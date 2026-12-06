@@ -1,6 +1,7 @@
 // Menu d'éditeur « Genofauna > Créer la scène Main » : génère la scène de
-// démonstration de l'étape 1, l'enregistre dans Assets/Scenes/Main.unity et la
-// place en tête de la liste des scènes du build (en retirant les scènes supprimées).
+// démonstration de l'étape 1, l'enregistre dans Assets/Scenes/Main.unity et
+// l'ajoute à la liste des scènes du build, après la scène Visionneuse (étape 4)
+// qui reste en tête. Les scènes supprimées sont retirées de la liste.
 
 using System.IO;
 using System.Linq;
@@ -44,12 +45,15 @@ namespace Genofauna.Editeur
 
             EditorSceneManager.SaveScene(scene, Chemin);
 
-            // Main en première position dans la liste des scènes du build ; les
-            // entrées dont le fichier n'existe plus (scènes supprimées) sont retirées.
+            // Main garde sa place dans la liste des scènes du build, ou s'ajoute à
+            // la fin ; les entrées dont le fichier n'existe plus sont retirées.
             var scenes = EditorBuildSettings.scenes
-                .Where(s => s.path != Chemin && File.Exists(s.path))
+                .Where(s => File.Exists(s.path))
                 .ToList();
-            scenes.Insert(0, new EditorBuildSettingsScene(Chemin, true));
+            if (!scenes.Any(s => s.path == Chemin))
+            {
+                scenes.Add(new EditorBuildSettingsScene(Chemin, true));
+            }
             EditorBuildSettings.scenes = scenes.ToArray();
 
             Debug.Log($"[Genofauna] Scène créée : {Chemin}. Appuyez sur Play.");

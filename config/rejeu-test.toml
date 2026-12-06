@@ -1,0 +1,16 @@
+# Petit monde pour le rejeu de test de la visionneuse (tests Unity) :
+#   powershell -ExecutionPolicy Bypass -File scripts/generer-rejeu-test.ps1
+# Peu de réserve au départ : des créatures meurent vite (carcasses), d'autres
+# mangent. Les champs absents prennent les valeurs par défaut.
+
+graine = 7
+largeur = 60.0
+hauteur = 60.0
+energie_totale_max = 1000.0
+debit_nourriture = 2.0
+granules_initiales = 40
+billes_essai = 3
+
+[creatures]
+nombre = 5
+energie_initiale = 4.0

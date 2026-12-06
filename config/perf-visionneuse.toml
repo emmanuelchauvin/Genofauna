@@ -1,0 +1,15 @@
+# Monde chargé pour mesurer la fluidité de la visionneuse (étape 4) :
+# 1 000 créatures et plus de 3 000 granules.
+#   genofauna-lab run --config config/perf-visionneuse.toml --pas 1800 --rejeu-pas 2 --rejeu target/perf.gfrj
+# Budget : 1 000 créatures × 70 + 3 500 granules × 10 = 105 000 au départ ; la marge
+# couvre les réserves qui se remplissent (jusqu'à 150 par créature).
+
+graine = 42
+largeur = 300.0
+hauteur = 300.0
+energie_totale_max = 250000.0
+debit_nourriture = 250.0   # repousse rapide : plus de 3 000 granules tout du long
+granules_initiales = 3500
+
+[creatures]
+nombre = 1000

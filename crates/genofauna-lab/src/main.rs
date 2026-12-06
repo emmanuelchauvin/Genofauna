@@ -492,14 +492,7 @@ fn info_rejeu(rejeu: &Rejeu, taille: usize) -> String {
         format!("morts : {}", compte[4]),
         format!("granules_de_carcasse : {carcasses}"),
         format!("controles : {}", rejeu.controles.len()),
-        format!(
-            "fin : {}",
-            if rejeu.fin.is_some() {
-                "présente"
-            } else {
-                "absente"
-            }
-        ),
+        format!("fin : {}", if rejeu.fin.is_some() { "oui" } else { "non" }),
     ];
     if let Some(fin) = &rejeu.fin {
         lignes.push(format!("empreinte_finale : {:016x}", fin.empreinte_finale));
@@ -1111,34 +1104,10 @@ mod tests {
         assert_eq!(config.creatures.nombre, 20);
 
         let info = info_rejeu(&rejeu, taille);
-        assert!(
-            info.contains(
-                "images : 351
-"
-            ),
-            "{info}"
-        );
-        assert!(
-            info.contains(
-                "naissances : 20
-"
-            ),
-            "{info}"
-        );
-        assert!(
-            info.contains(
-                "billes : 3
-"
-            ),
-            "{info}"
-        );
-        assert!(
-            info.contains(
-                "fin : présente
-"
-            ),
-            "{info}"
-        );
+        assert!(info.contains("images : 351\n"), "{info}");
+        assert!(info.contains("naissances : 20\n"), "{info}");
+        assert!(info.contains("billes : 3\n"), "{info}");
+        assert!(info.contains("fin : oui\n"), "{info}");
     }
 
     #[test]

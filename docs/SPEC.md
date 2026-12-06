@@ -179,6 +179,13 @@ La visionneuse ne simule rien : elle rejoue un **fichier de rejeu** (`.gfrj`) é
   Les granules ne sont pas répétées dans chaque image : on les reconstitue en rejouant les événements.
 - **Contrôle.** Une empreinte de contrôle est écrite toutes les 300 images, plus l'empreinte finale. `rejeu-verifier` relit la configuration TOML et la graine de l'en-tête, refait la simulation sans journal et compare les empreintes.
 
+### Visionneuse
+
+- **Lecture seule.** La visionneuse Unity lit le rejeu avec son propre lecteur C# (`LecteurRejeu.cs`, d'après `docs/FORMAT-REJEU.md`) et n'exécute aucune règle du monde.
+- **Granules.** Au chargement, elle précalcule un **instantané** de l'ensemble des granules toutes les 10 s simulées. Pour afficher une image, elle part de l'instantané précédent et rejoue les apparitions et retraits jusqu'à l'image voulue.
+- **Créatures.** Elle précalcule aussi, pour chaque créature, son pas de naissance, son pas de mort et les pas de ses repas, d'où son âge et ses granules mangées à tout instant. Entre deux images, positions et orientations sont interpolées (affichage seulement).
+- **Rendu.** Tout le monde est dessiné dans un seul maillage coloré par sommet, reconstruit à chaque image affichée (pas un objet Unity par entité). Une créature morte s'efface en 0,5 s simulée.
+
 ## Étape 5 — Évolution et prédateur
 
 À préciser.

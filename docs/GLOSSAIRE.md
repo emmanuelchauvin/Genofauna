@@ -36,5 +36,7 @@ Vocabulaire du projet. Ces termes sont utilisés tels quels, en français, dans 
 | **Image** | État du monde enregistré dans un rejeu après un pas donné : créatures, billes, résumé, et les événements survenus depuis l'image précédente. | `ImageRejeu` |
 | **Événement** | Ce qui se passe pendant un pas et que le rejeu doit transmettre : apparition ou retrait d'une granule, naissance, repas, mort. Noté seulement par un monde journalisé. | `Evenement` |
 | **Empreinte de contrôle** | Empreinte du monde enregistrée dans le rejeu (toutes les 300 images et à la fin), pour vérifier qu'une nouvelle simulation redonne le même rejeu. | `EmpreinteControle` |
+| **Visionneuse** | Le programme Unity qui rejoue un rejeu, vu de dessus, et permet d'inspecter une créature. Elle lit et affiche ; elle n'exécute aucune règle du monde. | `VisionneuseRejeu` |
+| **Instantané** | Copie de l'ensemble des granules à une image, gardée par la visionneuse (toutes les 10 s simulées) pour se déplacer vite dans le temps. | `Rejeu.Instantane` |
 
 Les noms de types n'ont pas d'accents (`Creature`, `Espece`, `Cable`) ; les commentaires et la documentation, si.

@@ -11,9 +11,9 @@ Vision et feuille de route : [docs/Fiche-projet-Genofauna.md](docs/Fiche-projet-
 | `crates/genofauna-core` | Le cœur : génome, cerveau, règles du monde (bibliothèque sans entrées-sorties) |
 | `crates/genofauna-lab` | L'atelier : exécutable en ligne de commande qui lance les simulations |
 | `crates/genofauna-ffi` | Le pont vers Unity : bibliothèque native à interface C (en-tête dans `include/genofauna.h`) |
-| `config/` | Paramètres du monde (TOML) : `monde-defaut.toml`, `comparaison.toml` (démo de l'étape 3) |
+| `config/` | Paramètres du monde (TOML) : `monde-defaut.toml`, `comparaison.toml` (démo des étapes 3 et 4), `rejeu-test.toml` (rejeu des tests Unity), `perf-visionneuse.toml` (mesure de fluidité de la visionneuse) |
 | `docs/` | Spécifications, glossaire, journal des décisions |
-| `scripts/` | Scripts utilitaires (compilation du plugin Unity) |
+| `scripts/` | Scripts utilitaires (compilation du plugin Unity, rejeu de test de la visionneuse) |
 | `unity/GenofaunaViewer` | Projet Unity (visionneuse) |
 
 ## Prérequis
@@ -115,3 +115,46 @@ Ouvrir `unity/GenofaunaViewer` dans Unity Hub, puis :
 2. **Play** : l'écran affiche la version du cœur Rust et « 100 pas ».
 
 Les déclarations C# des fonctions natives sont dans `Assets/Scripts/GenofaunaNative.cs` ; elles doivent rester alignées sur `crates/genofauna-ffi/include/genofauna.h`.
+
+## Visionneuse de rejeu (étape 4)
+
+La visionneuse rejoue un fichier de rejeu écrit par l'atelier ; elle n'exécute aucune règle du monde (elle n'utilise pas le plugin natif).
+
+```
+cargo run -p genofauna-lab --release -- run --config config/comparaison.toml --pas 30000 --rejeu target/demo.gfrj
+```
+
+Dans Unity :
+1. menu **Genofauna > Créer la scène Visionneuse** (une seule fois ; la scène est déjà dans le dépôt) ;
+2. ouvrir `Assets/Scenes/Visionneuse.unity`, puis **Play** ;
+3. dans le champ « Fichier », le chemin de `target/demo.gfrj` est proposé : **Ouvrir**. Le dernier fichier ouvert est rouvert automatiquement au Play suivant. Dans un exécutable, l'argument `-rejeu <chemin>` ouvre un fichier au démarrage.
+
+| Commande | Effet |
+| --- | --- |
+| Espace | Lecture / pause |
+| Flèches gauche et droite | Image précédente / suivante (met en pause) |
+| ×0,25 … ×32 | Vitesse de lecture |
+| Barre de temps, courbes | Cliquer ou glisser pour se déplacer dans le temps |
+| Clic gauche | Sélectionner une créature (dans le vide : désélectionner) ; Échap : désélectionner |
+| Molette | Zoom vers le point sous la souris |
+| Bouton droit ou du milieu, glisser | Déplacer la vue |
+| F | Recadrer sur tout le monde |
+| « Suivre » | Garder la créature sélectionnée au centre |
+
+Créature sélectionnée : âge, granules mangées, réserve, énergie du corps, entrées (yeux) et sorties (déplaceurs) du cerveau, schéma du cerveau. Dans le monde : ses cônes de vision (plus lumineux quand l'œil voit de la nourriture) et sa trace des 10 dernières secondes.
+
+Couleurs : granules vertes, granules de carcasse brunes, billes grises, créatures du rouge (réserve vide) au bleu (réserve pleine), flammes orange des déplaceurs proportionnelles à leur commande.
+
+### Tests de la visionneuse
+
+Unity fermé :
+
+```
+"C:\Program Files\Unity\Hub\Editor\6000.3.30f1\Editor\Unity.exe" -batchmode -projectPath unity/GenofaunaViewer -runTests -testPlatform EditMode -testResults target/unity-tests.xml
+```
+
+Les tests relisent `Assets/Tests/Donnees/petit.gfrj` et le comparent à `petit.info.txt` (sortie de `rejeu-info`). Après un changement du format ou des règles du monde, régénérer ces deux fichiers :
+
+```
+powershell -ExecutionPolicy Bypass -File scripts/generer-rejeu-test.ps1
+```

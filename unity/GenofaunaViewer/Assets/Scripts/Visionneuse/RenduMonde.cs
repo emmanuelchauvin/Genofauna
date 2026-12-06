@@ -1,0 +1,246 @@
+// Dessin du monde rejoué, vu de dessus : fond et murs, granules (vertes, brunes
+// pour les carcasses), billes (grises), créatures (couleur du rouge au bleu
+// selon l'énergie, organes d'après le plan du corps), fondu de 0,5 s à la mort ;
+// pour la créature sélectionnée : cônes de vision, trace des 10 dernières
+// secondes et anneau de sélection.
+//
+// Tout est rangé dans un seul maillage coloré par sommet, reconstruit à chaque
+// image ; le matériau utilise le shader de sprite non éclairé d'URP.
+
+using UnityEngine;
+
+namespace Genofauna.Visionneuse
+{
+    [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
+    public class RenduMonde : MonoBehaviour
+    {
+        /// <summary>Durée du fondu à la mort, en secondes simulées.</summary>
+        public const float DureeFondu = 0.5f;
+        /// <summary>Durée de la trace de la créature sélectionnée, en secondes simulées.</summary>
+        public const float DureeTrace = 10f;
+
+        private static readonly Color32 CouleurFond = new Color32(30, 35, 42, 255);
+        private static readonly Color32 CouleurMur = new Color32(150, 160, 170, 255);
+        private static readonly Color32 CouleurGranule = new Color32(90, 200, 90, 255);
+        private static readonly Color32 CouleurCarcasse = new Color32(150, 95, 55, 255);
+        private static readonly Color32 CouleurBille = new Color32(140, 140, 140, 255);
+        private static readonly Color CouleurFaible = new Color(0.90f, 0.25f, 0.20f);
+        private static readonly Color CouleurForte = new Color(0.25f, 0.50f, 0.95f);
+
+        private Mesh maillage;
+        private readonly TamponMaillage tampon = new TamponMaillage();
+
+        /// <summary>Nombre de sommets du dernier dessin (affiché pour les mesures).</summary>
+        public int NombreSommets => tampon.NombreSommets;
+
+        private void Awake()
+        {
+            maillage = new Mesh { name = "Monde rejoué" };
+            maillage.MarkDynamic();
+            GetComponent<MeshFilter>().sharedMesh = maillage;
+            var rendu = GetComponent<MeshRenderer>();
+            if (rendu.sharedMaterial == null)
+            {
+                // Matériau de secours (l'éditeur en assigne un, inclus dans le build).
+                var shader = Shader.Find("Universal Render Pipeline/2D/Sprite-Unlit-Default");
+                if (shader != null) rendu.sharedMaterial = new Material(shader);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (maillage != null) Destroy(maillage);
+        }
+
+        /// <summary>Efface le dessin (aucun rejeu chargé).</summary>
+        public void Effacer()
+        {
+            tampon.Vider();
+            if (maillage != null) tampon.Remplir(maillage);
+        }
+
+        /// <summary>Dessine le monde au pas (fractionnaire) donné. taillePixel :
+        /// taille d'un pixel de l'écran en unités du monde (pour les traits).</summary>
+        public void Dessiner(Rejeu rejeu, EtatGranules granules, double pas, ulong selection, float taillePixel)
+        {
+            EnteteRejeu e = rejeu.Entete;
+            rejeu.Situer(pas, out int numero, out float fraction);
+            ImageRejeu image = rejeu.Images[numero];
+            ImageRejeu suivante = numero + 1 < rejeu.NombreImages ? rejeu.Images[numero + 1] : null;
+            granules.AllerA(numero);
+
+            tampon.Vider();
+
+            // Fond et murs.
+            var coinMin = Vector2.zero;
+            var coinMax = new Vector2(e.Largeur, e.Hauteur);
+            tampon.Rectangle(coinMin, coinMax, CouleurFond);
+            float mur = 2f * taillePixel;
+            tampon.Trait(new Vector2(0, 0), new Vector2(e.Largeur, 0), mur, CouleurMur);
+            tampon.Trait(new Vector2(e.Largeur, 0), new Vector2(e.Largeur, e.Hauteur), mur, CouleurMur);
+            tampon.Trait(new Vector2(e.Largeur, e.Hauteur), new Vector2(0, e.Hauteur), mur, CouleurMur);
+            tampon.Trait(new Vector2(0, e.Hauteur), new Vector2(0, 0), mur, CouleurMur);
+
+            // Granules : moins de segments quand elles sont minuscules à l'écran.
+            int segmentsGranule = e.RayonGranule / taillePixel < 2f ? 4 : 8;
+            foreach (GranuleRejeu g in granules.Granules)
+            {
+                tampon.Disque(g.Position, e.RayonGranule,
+                    g.Origine == OrigineGranule.Carcasse ? CouleurCarcasse : CouleurGranule, segmentsGranule);
+            }
+
+            // Créature sélectionnée : cônes de vision et trace, sous les corps.
+            if (selection != 0)
+            {
+                DessinerTrace(rejeu, selection, pas, numero, fraction, taillePixel);
+                DessinerCones(rejeu, selection, image, numero, fraction);
+            }
+
+            // Billes (mêmes identifiants dans toutes les images, dans le même ordre).
+            for (int i = 0; i < image.Billes.Length; i++)
+            {
+                Vector2 p = image.Billes[i].Position;
+                if (suivante != null && i < suivante.Billes.Length && suivante.Billes[i].Id == image.Billes[i].Id)
+                {
+                    p = Vector2.Lerp(p, suivante.Billes[i].Position, fraction);
+                }
+                tampon.Disque(p, e.RayonBille, CouleurBille, 12);
+            }
+
+            // Créatures mortes depuis moins de DureeFondu : elles s'effacent.
+            double pasFondu = DureeFondu / e.PasDeTemps;
+            foreach (VieCreature vie in rejeu.Morts)
+            {
+                if (!vie.DernierEtat.HasValue || vie.PasMort.Value > pas || pas - vie.PasMort.Value >= pasFondu) continue;
+                float alpha = 1f - (float)((pas - vie.PasMort.Value) / pasFondu);
+                EtatCreature d = vie.DernierEtat.Value;
+                DessinerCreature(vie.Description, d.Position, d.Orientation, 0f, null, 0, 0, alpha, taillePixel, e);
+            }
+
+            // Créatures vivantes.
+            for (int i = 0; i < image.Creatures.Length; i++)
+            {
+                EtatCreature c = image.Creatures[i];
+                if (!rejeu.Vies.TryGetValue(c.Id, out VieCreature vie)) continue;
+                rejeu.PoseCreature(c.Id, numero, fraction, out Vector2 position, out float orientation);
+                float ratio = e.EnergieMaxCreature > 0 ? Mathf.Clamp01((float)c.Energie / e.EnergieMaxCreature) : 0f;
+                DessinerCreature(vie.Description, position, orientation, ratio, image.ValeursCerveau,
+                    c.DebutSorties, c.NombreSorties, 1f, taillePixel, e);
+                if (c.Id == selection)
+                {
+                    float r = vie.Description.Rayon;
+                    tampon.Anneau(position, r * 1.5f, 2f * taillePixel, new Color32(255, 255, 255, 230), 32);
+                }
+            }
+
+            tampon.Remplir(maillage);
+            // Limites larges : le maillage n'est jamais écarté par la caméra.
+            maillage.bounds = new Bounds(new Vector3(e.Largeur / 2f, e.Hauteur / 2f, 0f),
+                new Vector3(e.Largeur * 4f, e.Hauteur * 4f, 10f));
+        }
+
+        private static Vector2 Tourner(Vector2 v, float angle)
+        {
+            float c = Mathf.Cos(angle), s = Mathf.Sin(angle);
+            return new Vector2(v.x * c - v.y * s, v.x * s + v.y * c);
+        }
+
+        private static Color32 AvecAlpha(Color c, float alpha)
+        {
+            c.a *= alpha;
+            return c;
+        }
+
+        /// <summary>Corps, marque de l'avant et organes. Les flammes des déplaceurs
+        /// montrent leur commande (sorties du cerveau).</summary>
+        private void DessinerCreature(DescriptionCreature d, Vector2 position, float orientation, float ratioEnergie,
+            float[] valeurs, int debutSorties, int nombreSorties, float alpha, float taillePixel, EnteteRejeu e)
+        {
+            float r = d.Rayon;
+            Color corps = Color.Lerp(CouleurFaible, CouleurForte, ratioEnergie);
+            bool detaille = r / taillePixel >= 3f;
+            tampon.Disque(position, r, AvecAlpha(corps, alpha), detaille ? 20 : 10);
+            if (!detaille) return;
+
+            // Avant : un trait clair du centre vers l'avant.
+            Vector2 avant = Tourner(Vector2.right, orientation);
+            tampon.Trait(position, position + avant * (0.75f * r), 0.12f * r, AvecAlpha(new Color(1f, 1f, 1f, 0.6f), alpha));
+
+            int numeroDeplaceur = 0;
+            foreach (OrganeRejeu organe in d.Organes)
+            {
+                Vector2 p = position + Tourner(organe.Position, orientation);
+                float direction = orientation + organe.Orientation;
+                Vector2 dir = new Vector2(Mathf.Cos(direction), Mathf.Sin(direction));
+                switch (organe.Type)
+                {
+                    case TypeOrgane.Oeil:
+                        tampon.Disque(p, 0.28f * r, AvecAlpha(Color.white, alpha), 10);
+                        tampon.Disque(p + dir * (0.12f * r), 0.13f * r, AvecAlpha(Color.black, alpha), 8);
+                        break;
+                    case TypeOrgane.Deplaceur:
+                        // Flamme vers l'arrière, longueur proportionnelle à la commande.
+                        float commande = 0f;
+                        if (valeurs != null && numeroDeplaceur < nombreSorties)
+                        {
+                            commande = valeurs[debutSorties + numeroDeplaceur];
+                        }
+                        if (commande > 0.01f)
+                        {
+                            Vector2 n = new Vector2(-dir.y, dir.x) * (0.18f * r);
+                            Vector2 bout = p - dir * (r * (0.3f + 0.9f * commande));
+                            tampon.Triangle(p + n, p - n, bout, AvecAlpha(new Color(1f, 0.65f, 0.2f, 0.85f), alpha));
+                        }
+                        Vector2 l = dir * (0.3f * r), w = new Vector2(-dir.y, dir.x) * (0.15f * r);
+                        tampon.Quad(p - l - w, p + l - w, p + l + w, p - l + w, AvecAlpha(new Color(0.2f, 0.2f, 0.22f), alpha));
+                        numeroDeplaceur++;
+                        break;
+                    case TypeOrgane.Bouche:
+                        tampon.Disque(p, 0.25f * r, AvecAlpha(new Color(0.45f, 0.05f, 0.08f), alpha), 10);
+                        break;
+                }
+            }
+        }
+
+        /// <summary>Cônes de vision de la créature sélectionnée : plus lumineux
+        /// quand l'œil voit de la nourriture (son entrée).</summary>
+        private void DessinerCones(Rejeu rejeu, ulong id, ImageRejeu image, int numero, float fraction)
+        {
+            int rang = image.RangCreature(id);
+            if (rang < 0 || !rejeu.Vies.TryGetValue(id, out VieCreature vie)) return;
+            rejeu.PoseCreature(id, numero, fraction, out Vector2 position, out float orientation);
+            EtatCreature c = image.Creatures[rang];
+            EnteteRejeu e = rejeu.Entete;
+            int numeroOeil = 0;
+            foreach (OrganeRejeu organe in vie.Description.Organes)
+            {
+                if (organe.Type != TypeOrgane.Oeil) continue;
+                float vu = numeroOeil < c.NombreEntrees ? image.ValeursCerveau[c.DebutEntrees + numeroOeil] : 0f;
+                Vector2 p = position + Tourner(organe.Position, orientation);
+                var couleur = new Color(1f, 0.9f, 0.3f, 0.07f + 0.30f * Mathf.Clamp01(vu));
+                tampon.Secteur(p, orientation + organe.Orientation, e.DemiAngleOeil, e.PorteeOeil, couleur, 24);
+                numeroOeil++;
+            }
+        }
+
+        /// <summary>Trace des DureeTrace dernières secondes : un trait qui s'estompe.</summary>
+        private void DessinerTrace(Rejeu rejeu, ulong id, double pas, int numero, float fraction, float taillePixel)
+        {
+            if (!rejeu.PoseCreature(id, numero, fraction, out Vector2 precedent, out _)) return;
+            double pasTrace = DureeTrace / rejeu.Entete.PasDeTemps;
+            float epaisseur = 1.5f * taillePixel;
+            for (int j = numero; j >= 0; j--)
+            {
+                ImageRejeu image = rejeu.Images[j];
+                double age = pas - image.Pas;
+                if (age > pasTrace) break;
+                int rang = image.RangCreature(id);
+                if (rang < 0) break;
+                Vector2 p = image.Creatures[rang].Position;
+                float alpha = 0.8f * (1f - (float)(age / pasTrace));
+                tampon.Trait(precedent, p, epaisseur, new Color(0.85f, 0.85f, 1f, alpha));
+                precedent = p;
+            }
+        }
+    }
+}
