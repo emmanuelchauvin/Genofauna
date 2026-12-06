@@ -12,6 +12,8 @@
 /unity/*/*.csproj
 /unity/*/*.sln
 /unity/*/*.slnx
+# Fichier encodé généré par le Package Manager de Unity 6.3 (contenu illisible)
+/unity/*/ProjectSettings/PackageManager.policy
 # Bibliothèque native : générée par scripts/build-unity-plugin.ps1
 /unity/*/Assets/Plugins/genofauna_ffi.dll
 /unity/*/Assets/Plugins/genofauna_ffi.dll.meta
