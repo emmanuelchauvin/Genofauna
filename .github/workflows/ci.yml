@@ -8,7 +8,7 @@ jobs:
   rust:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # rust-toolchain.toml installe la version figée, avec rustfmt et clippy.
       - run: rustup show
       - run: cargo fmt --all --check
