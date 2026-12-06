@@ -6,7 +6,10 @@
 //!   tourner un monde, affiche des statistiques régulières, la vitesse et
 //!   l'empreinte finale ;
 //! - `genofauna-lab determinisme --config <fichier> --pas <N> [options]` :
-//!   fait tourner deux fois le même monde et compare les empreintes.
+//!   fait tourner deux fois le même monde et compare les empreintes ;
+//! - `genofauna-lab comparer --config <fichier> --pas <N> --graines <G>` :
+//!   compare les trois cerveaux (braitenberg, hasard, immobile) sur les
+//!   graines 1 à G.
 
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
@@ -15,7 +18,8 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use clap::{Args, Parser, Subcommand};
-use genofauna_core::{ConfigMonde, Monde, Statistiques};
+use genofauna_core::{BilanCreatures, ConfigMonde, Monde, Statistiques, TypeCerveau};
+use rayon::prelude::*;
 
 #[derive(Parser)]
 #[command(name = "genofauna-lab", about = "Atelier d'évolution de Genofauna")]
@@ -41,6 +45,18 @@ enum Commande {
         #[command(flatten)]
         simulation: OptionsSimulation,
     },
+    /// Compare les trois cerveaux sur plusieurs graines (simulations en parallèle).
+    Comparer {
+        /// Fichier de configuration du monde (TOML), avec des créatures.
+        #[arg(long, default_value = "config/comparaison.toml")]
+        config: PathBuf,
+        /// Nombre de pas maximal de chaque simulation.
+        #[arg(long, default_value_t = 30_000)]
+        pas: u64,
+        /// Nombre de graines : chaque cerveau tourne avec les graines 1 à N.
+        #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..))]
+        graines: u64,
+    },
 }
 
 /// Options communes à `run` et `determinisme`.
@@ -58,6 +74,12 @@ struct OptionsSimulation {
     /// Remplace le nombre de billes d'essai de la configuration.
     #[arg(long)]
     billes: Option<u32>,
+    /// Remplace le nombre de créatures de la configuration.
+    #[arg(long)]
+    creatures: Option<u32>,
+    /// Remplace le cerveau des créatures : braitenberg, hasard ou immobile.
+    #[arg(long)]
+    cerveau: Option<TypeCerveau>,
     /// Intervalle entre deux rapports, en pas.
     #[arg(long, default_value_t = 10_000, value_parser = clap::value_parser!(u64).range(1..))]
     rapport: u64,
@@ -92,12 +114,29 @@ fn preparer_monde(options: &OptionsSimulation) -> Result<Monde, String> {
     if let Some(billes) = options.billes {
         config.billes_essai = billes;
     }
+    if let Some(creatures) = options.creatures {
+        config.creatures.nombre = creatures;
+    }
+    if let Some(cerveau) = options.cerveau {
+        config.creatures.cerveau = cerveau;
+    }
+    creer_monde(config, &options.config)
+}
+
+/// Crée le monde, avec un message d'erreur clair si la configuration est
+/// refusée.
+fn creer_monde(config: ConfigMonde, chemin: &Path) -> Result<Monde, String> {
     Monde::nouveau(config).map_err(|erreur| {
         format!(
             "la configuration « {} » n'est pas utilisable :\n{erreur}",
-            options.config.display()
+            chemin.display()
         )
     })
+}
+
+/// Toutes les créatures sont-elles mortes (alors qu'il y en avait) ?
+fn extinction(monde: &Monde) -> bool {
+    monde.bilan_creatures().nees > 0 && monde.creatures().is_empty()
 }
 
 /// Faut-il faire un rapport après le pas `numero` (sur `total`) ?
@@ -105,17 +144,26 @@ fn est_un_rapport(numero: u64, intervalle: u64, total: u64) -> bool {
     numero.is_multiple_of(intervalle) || numero == total
 }
 
-const ENTETE_CSV: &str = "pas,temps_simule,granules,energie_granules,energie_totale,reservoir,billes,energie_cinetique_billes";
+const ENTETE_CSV: &str = "pas,temps_simule,granules,energie_granules,energie_totale,reservoir,\
+creatures,energie_creatures,energie_moyenne_vivantes,granules_mangees,morts,granules_de_carcasse,\
+duree_de_vie_moyenne_mortes,billes,energie_cinetique_billes";
 
 fn ligne_csv(s: &Statistiques) -> String {
     format!(
-        "{},{},{},{},{},{},{},{}",
+        "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
         s.pas,
         s.temps_simule,
         s.nombre_granules,
         s.energie_granules,
         s.energie_totale,
         s.reservoir,
+        s.nombre_creatures,
+        s.energie_creatures,
+        s.energie_moyenne_vivantes,
+        s.granules_mangees,
+        s.morts,
+        s.granules_de_carcasse,
+        s.duree_de_vie_moyenne_mortes,
         s.nombre_billes,
         s.energie_cinetique_billes
     )
@@ -124,20 +172,34 @@ fn ligne_csv(s: &Statistiques) -> String {
 fn entete_console(sortie: &mut dyn Write) -> io::Result<()> {
     writeln!(
         sortie,
-        "{:>10} {:>10} {:>9} {:>12} {:>12} {:>7} {:>14}",
-        "pas", "temps (s)", "granules", "énergie", "réservoir", "billes", "én. cinétique"
+        "{:>9} {:>9} {:>8} {:>9} {:>9} {:>9} {:>9} {:>8} {:>6} {:>7} {:>12}",
+        "pas",
+        "temps (s)",
+        "granules",
+        "én. gran.",
+        "réservoir",
+        "créatures",
+        "én. créa.",
+        "mangées",
+        "morts",
+        "billes",
+        "én. cinét."
     )
 }
 
 fn ligne_console(sortie: &mut dyn Write, s: &Statistiques) -> io::Result<()> {
     writeln!(
         sortie,
-        "{:>10} {:>10.1} {:>9} {:>12.1} {:>12.1} {:>7} {:>14.2}",
+        "{:>9} {:>9.1} {:>8} {:>9.1} {:>9.1} {:>9} {:>9.1} {:>8} {:>6} {:>7} {:>12.2}",
         s.pas,
         s.temps_simule,
         s.nombre_granules,
         s.energie_granules,
         s.reservoir,
+        s.nombre_creatures,
+        s.energie_creatures,
+        s.granules_mangees,
+        s.morts,
         s.nombre_billes,
         s.energie_cinetique_billes
     )
@@ -145,14 +207,15 @@ fn ligne_console(sortie: &mut dyn Write, s: &Statistiques) -> io::Result<()> {
 
 /// Fait avancer `monde` de `pas` pas, en écrivant un rapport tous les
 /// `intervalle` pas (et au dernier) sur la console et, s'il est fourni,
-/// dans le CSV.
+/// dans le CSV. S'arrête plus tôt si toutes les créatures sont mortes
+/// (avec un dernier rapport) ; renvoie alors `true`.
 fn simuler(
     monde: &mut Monde,
     pas: u64,
     intervalle: u64,
     console: &mut dyn Write,
     mut csv: Option<&mut dyn Write>,
-) -> io::Result<()> {
+) -> io::Result<bool> {
     entete_console(console)?;
     if let Some(csv) = csv.as_deref_mut() {
         writeln!(csv, "{ENTETE_CSV}")?;
@@ -161,26 +224,32 @@ fn simuler(
         // black_box empêche le compilateur de simplifier la boucle : la
         // vitesse mesurée reflète de vrais pas.
         std::hint::black_box(&mut *monde).pas();
-        if est_un_rapport(numero, intervalle, pas) {
+        let fin = extinction(monde);
+        if fin || est_un_rapport(numero, intervalle, pas) {
             let stats = monde.statistiques();
             ligne_console(console, &stats)?;
             if let Some(csv) = csv.as_deref_mut() {
                 writeln!(csv, "{}", ligne_csv(&stats))?;
             }
         }
+        if fin {
+            return Ok(true);
+        }
     }
-    Ok(())
+    Ok(false)
 }
 
 fn lancer(options: &OptionsSimulation, chemin_csv: Option<&Path>) -> Result<(), String> {
     let mut monde = preparer_monde(options)?;
     let config = monde.config();
     println!(
-        "Monde {} × {}, graine {}, {} granules, {} billes",
+        "Monde {} × {}, graine {}, {} granules, {} créatures ({}), {} billes",
         config.largeur,
         config.hauteur,
         config.graine,
         monde.granules().len(),
+        monde.creatures().len(),
+        config.creatures.cerveau,
         monde.billes().len()
     );
 
@@ -196,7 +265,7 @@ fn lancer(options: &OptionsSimulation, chemin_csv: Option<&Path>) -> Result<(), 
 
     let mut console = io::stdout().lock();
     let debut = Instant::now();
-    simuler(
+    let eteinte = simuler(
         &mut monde,
         options.pas,
         options.rapport,
@@ -211,6 +280,12 @@ fn lancer(options: &OptionsSimulation, chemin_csv: Option<&Path>) -> Result<(), 
     }
 
     println!();
+    if eteinte {
+        println!(
+            "Toutes les créatures sont mortes au pas {} : simulation arrêtée.",
+            monde.nombre_de_pas()
+        );
+    }
     println!("Pas effectués    : {}", monde.nombre_de_pas());
     println!("Temps réel       : {duree:.3} s");
     if duree > 0.0 {
@@ -258,8 +333,9 @@ fn verifier_determinisme(options: &OptionsSimulation) -> Result<bool, String> {
     let mut a = preparer_monde(options)?;
     let mut b = preparer_monde(options)?;
     println!(
-        "Deux mondes identiques (graine {}, {} billes), {} pas, comparaison tous les {} pas…",
+        "Deux mondes identiques (graine {}, {} créatures, {} billes), {} pas, comparaison tous les {} pas…",
         a.config().graine,
+        a.creatures().len(),
         a.billes().len(),
         options.pas,
         options.rapport
@@ -282,6 +358,146 @@ fn verifier_determinisme(options: &OptionsSimulation) -> Result<bool, String> {
     }
 }
 
+/// Résultat d'un cerveau, toutes graines confondues.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct LigneComparaison {
+    cerveau: TypeCerveau,
+    /// Créatures nées, toutes graines confondues.
+    nees: u64,
+    /// Durée de vie moyenne, en secondes simulées (les vivantes comptent
+    /// avec leur âge actuel).
+    duree_de_vie_moyenne: f64,
+    /// Granules mangées par créature.
+    granules_par_creature: f64,
+    /// Créatures encore vivantes à la fin, toutes graines confondues.
+    survivantes: u64,
+}
+
+/// Fait tourner un monde jusqu'à `pas` pas, ou jusqu'à l'extinction.
+fn bilan_d_une_simulation(
+    config: ConfigMonde,
+    pas: u64,
+    chemin: &Path,
+) -> Result<BilanCreatures, String> {
+    let mut monde = creer_monde(config, chemin)?;
+    for _ in 0..pas {
+        monde.pas();
+        if extinction(&monde) {
+            break;
+        }
+    }
+    Ok(monde.bilan_creatures())
+}
+
+/// Pour chaque cerveau et chaque graine de 1 à `graines`, fait tourner le
+/// même monde, puis fait les moyennes par cerveau.
+///
+/// Les simulations sont indépendantes et chacune reste déterministe : elles
+/// tournent en parallèle (une simulation par fil, avec `rayon`), et les
+/// résultats sont rangés dans l'ordre des travaux, donc identiques d'une
+/// exécution à l'autre.
+fn comparer_cerveaux(
+    config: &ConfigMonde,
+    pas: u64,
+    graines: u64,
+    chemin: &Path,
+) -> Result<Vec<LigneComparaison>, String> {
+    if config.creatures.nombre == 0 {
+        return Err(format!(
+            "la configuration « {} » ne contient aucune créature (section [creatures], champ nombre)",
+            chemin.display()
+        ));
+    }
+    let travaux: Vec<(TypeCerveau, u64)> = TypeCerveau::TOUS
+        .iter()
+        .flat_map(|&cerveau| (1..=graines).map(move |graine| (cerveau, graine)))
+        .collect();
+    let bilans: Vec<Result<BilanCreatures, String>> = travaux
+        .par_iter()
+        .map(|&(cerveau, graine)| {
+            let mut c = config.clone();
+            c.graine = graine;
+            c.creatures.cerveau = cerveau;
+            bilan_d_une_simulation(c, pas, chemin)
+        })
+        .collect();
+
+    let dt = f64::from(config.pas_de_temps);
+    let mut lignes = Vec::new();
+    for cerveau in TypeCerveau::TOUS {
+        let mut total = BilanCreatures::default();
+        for (&(c, _), bilan) in travaux.iter().zip(&bilans) {
+            if c == cerveau {
+                let b = bilan.clone()?;
+                total.nees += b.nees;
+                total.survivantes += b.survivantes;
+                total.somme_des_ages += b.somme_des_ages;
+                total.granules_mangees += b.granules_mangees;
+            }
+        }
+        let nees = total.nees.max(1) as f64;
+        lignes.push(LigneComparaison {
+            cerveau,
+            nees: total.nees,
+            duree_de_vie_moyenne: total.somme_des_ages as f64 * dt / nees,
+            granules_par_creature: total.granules_mangees as f64 / nees,
+            survivantes: total.survivantes,
+        });
+    }
+    Ok(lignes)
+}
+
+/// Rapport des durées de vie moyennes braitenberg / hasard.
+fn rapport_braitenberg_hasard(lignes: &[LigneComparaison]) -> f64 {
+    let duree = |cerveau| {
+        lignes
+            .iter()
+            .find(|l| l.cerveau == cerveau)
+            .map_or(0.0, |l| l.duree_de_vie_moyenne)
+    };
+    duree(TypeCerveau::Braitenberg) / duree(TypeCerveau::Hasard)
+}
+
+fn lancer_comparaison(chemin: &Path, pas: u64, graines: u64) -> Result<bool, String> {
+    let config = charger_config(chemin)?;
+    println!(
+        "Comparaison des cerveaux : {} créatures, graines 1 à {graines}, {pas} pas au plus ({:.0} s simulées), {} fils",
+        config.creatures.nombre,
+        pas as f64 * f64::from(config.pas_de_temps),
+        rayon::current_num_threads()
+    );
+    let debut = Instant::now();
+    let lignes = comparer_cerveaux(&config, pas, graines, chemin)?;
+    let duree = debut.elapsed().as_secs_f64();
+
+    println!();
+    println!(
+        "{:<13} {:>22} {:>28} {:>21}",
+        "cerveau", "durée de vie moy. (s)", "granules mangées / créature", "survivantes à la fin"
+    );
+    for l in &lignes {
+        println!(
+            "{:<13} {:>22.1} {:>28.2} {:>21}",
+            l.cerveau.nom(),
+            l.duree_de_vie_moyenne,
+            l.granules_par_creature,
+            format!("{} / {}", l.survivantes, l.nees)
+        );
+    }
+    let rapport = rapport_braitenberg_hasard(&lignes);
+    println!();
+    println!(
+        "Durée de vie braitenberg / hasard : {rapport:.2} (objectif ≥ 2 : {})",
+        if rapport >= 2.0 {
+            "atteint"
+        } else {
+            "NON atteint"
+        }
+    );
+    println!("Temps réel : {duree:.1} s");
+    Ok(true)
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let resultat = match cli.commande {
@@ -291,6 +507,11 @@ fn main() -> ExitCode {
         }
         Commande::Run { simulation, csv } => lancer(&simulation, csv.as_deref()).map(|()| true),
         Commande::Determinisme { simulation } => verifier_determinisme(&simulation),
+        Commande::Comparer {
+            config,
+            pas,
+            graines,
+        } => lancer_comparaison(&config, pas, graines),
     };
     match resultat {
         Ok(true) => ExitCode::SUCCESS,
@@ -316,8 +537,120 @@ mod tests {
             pas,
             graine: None,
             billes: None,
+            creatures: None,
+            cerveau: None,
             rapport: 100,
         }
+    }
+
+    fn chemin_comparaison() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/comparaison.toml")
+    }
+
+    #[test]
+    fn les_options_creatures_et_cerveau_remplacent_la_configuration() {
+        let monde = preparer_monde(&OptionsSimulation {
+            creatures: Some(4),
+            cerveau: Some(TypeCerveau::Hasard),
+            ..options(1)
+        })
+        .unwrap();
+        assert_eq!(monde.creatures().len(), 4);
+        assert_eq!(monde.config().creatures.cerveau, TypeCerveau::Hasard);
+    }
+
+    #[test]
+    fn la_configuration_de_comparaison_se_charge() {
+        let config = charger_config(&chemin_comparaison()).expect("configuration valide");
+        assert_eq!(config.valider(), Ok(()));
+        assert_eq!(config.creatures.nombre, 20);
+        assert_eq!(config.energie_totale_max, 3000.0);
+    }
+
+    #[test]
+    fn l_invariant_de_l_energie_tient_sur_comparaison_toml() {
+        // Etape-3.md §5 : 100 000 pas, créatures braitenberg, invariant exact
+        // à chaque pas, au moins une mort et une carcasse.
+        let config = charger_config(&chemin_comparaison()).unwrap();
+        assert_eq!(config.creatures.cerveau, TypeCerveau::Braitenberg);
+        let max = genofauna_core::Energie::depuis_unites(config.energie_totale_max);
+        let mut monde = Monde::nouveau(config).unwrap();
+        for _ in 0..100_000 {
+            monde.pas();
+            assert_eq!(
+                monde.energie_totale_exacte(),
+                max,
+                "pas {}",
+                monde.nombre_de_pas()
+            );
+        }
+        let s = monde.statistiques();
+        assert!(s.morts >= 1, "au moins une mort");
+        assert!(s.granules_de_carcasse >= 1, "au moins une carcasse");
+    }
+
+    #[test]
+    fn run_s_arrete_quand_toutes_les_creatures_sont_mortes() {
+        let mut monde = preparer_monde(&OptionsSimulation {
+            config: chemin_comparaison(),
+            cerveau: Some(TypeCerveau::Immobile),
+            ..options(1)
+        })
+        .unwrap();
+        let mut console = Vec::new();
+        // Les immobiles meurent de faim en 2 500 pas (83 s), un peu plus si
+        // une granule repousse dans leur bouche : bien avant 10 000.
+        let eteinte = simuler(&mut monde, 10_000, 1000, &mut console, None).unwrap();
+        assert!(eteinte);
+        let fin = monde.nombre_de_pas();
+        assert!((2500..10_000).contains(&fin), "arrêt au pas {fin}");
+        let sortie = String::from_utf8(console).unwrap();
+        assert!(
+            sortie
+                .lines()
+                .last()
+                .unwrap()
+                .trim_start()
+                .starts_with(&format!("{fin} ")),
+            "dernier rapport au pas de l'extinction"
+        );
+    }
+
+    #[test]
+    fn comparer_cerveaux_donne_une_ligne_par_cerveau() {
+        let config = charger_config(&chemin_comparaison()).unwrap();
+        let lignes = comparer_cerveaux(&config, 300, 2, &chemin_comparaison()).unwrap();
+        let cerveaux: Vec<_> = lignes.iter().map(|l| l.cerveau).collect();
+        assert_eq!(cerveaux, TypeCerveau::TOUS);
+        for l in &lignes {
+            assert_eq!(l.nees, 40, "20 créatures × 2 graines");
+            assert!(l.duree_de_vie_moyenne > 0.0);
+        }
+        // Le parallélisme ne change pas le résultat.
+        assert_eq!(
+            lignes,
+            comparer_cerveaux(&config, 300, 2, &chemin_comparaison()).unwrap()
+        );
+    }
+
+    #[test]
+    fn comparer_refuse_un_monde_sans_creature() {
+        let config = ConfigMonde::default();
+        let erreur = comparer_cerveaux(&config, 10, 1, Path::new("x.toml")).unwrap_err();
+        assert!(erreur.contains("aucune créature"));
+    }
+
+    /// Démo de l'étape 3 (Etape-3.md §5) : sur 10 graines de
+    /// `config/comparaison.toml`, la durée de vie moyenne `braitenberg` est
+    /// au moins 2 fois celle de `hasard`. Test long, lancé à part :
+    /// `cargo test --release -p genofauna-lab -- --ignored`.
+    #[test]
+    #[ignore]
+    fn braitenberg_vit_au_moins_deux_fois_plus_longtemps_que_hasard() {
+        let config = charger_config(&chemin_comparaison()).unwrap();
+        let lignes = comparer_cerveaux(&config, 30_000, 10, &chemin_comparaison()).unwrap();
+        let rapport = rapport_braitenberg_hasard(&lignes);
+        assert!(rapport >= 2.0, "rapport {rapport:.2} : {lignes:?}");
     }
 
     #[test]

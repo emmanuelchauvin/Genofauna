@@ -22,3 +22,20 @@ taille_cellule_grille = 4.0   # taille d'une cellule de la grille spatiale (u)
 
 # Essais
 billes_essai = 0              # billes mobiles d'essai (sans cerveau)
+
+# Créatures faites à la main (étape 3)
+[creatures]
+nombre = 0                    # créatures créées au démarrage
+cerveau = "braitenberg"       # "braitenberg", "hasard" ou "immobile"
+rayon = 1.5                   # rayon du corps (u)
+masse = 1.0                   # masse du corps
+energie_initiale = 50.0       # énergie de réserve à la naissance
+energie_max = 150.0           # au-delà, la créature ne mange plus
+energie_corps = 20.0          # énergie du corps, rendue en carcasse à la mort
+cout_base = 0.5               # métabolisme, par seconde
+cout_deplaceur = 0.5          # par déplaceur, par seconde, à pleine poussée
+cout_oeil = 0.05              # par œil, par seconde
+force_deplaceur = 3.0         # poussée maximale d'un déplaceur
+portee_oeil = 15.0            # distance de vision (u)
+demi_angle_oeil = 0.8         # demi-ouverture du cône de vision (radians)
+angle_oeil = 0.5              # décalage de chaque œil par rapport à l'avant (radians)

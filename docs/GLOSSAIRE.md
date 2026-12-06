@@ -7,11 +7,11 @@ Vocabulaire du projet. Ces termes sont utilisés tels quels, en français, dans 
 | **Monde** | L'espace 2D simulé, continu et fermé par des murs. | `Monde` |
 | **Pas** | Une avancée de la simulation d'une durée fixe (`pas_de_temps`, 1/30 s par défaut). | `Monde::pas()` |
 | **Entité** | Tout ce qui occupe le monde : créature ou granule de nourriture. | — |
-| **Créature** | Entité vivante dotée d'un corps, d'un cerveau et d'une énergie. | `Creature` (étape 3) |
+| **Créature** | Entité vivante dotée d'un corps, d'un cerveau et d'une énergie. | `Creature` |
 | **Granule** | Unité de nourriture contenant de l'énergie. | `Granule` (étape 2) |
 | **Énergie** | Ressource limitée du monde. Bouger, percevoir et se reproduire en coûtent ; manger en rapporte. Une créature meurt quand son énergie tombe à zéro. | `energie` |
 | **Génome** | La recette d'une créature : corps, cerveau et paramètres d'apprentissage. | `Genome` (étape 5) |
-| **Organe** | Partie du corps ayant une fonction. Cinq types : collecteur (bouche), générateur (reproduction), déplaceur (propulsion), tueur (attaque), capteur (perception). | `Organe` |
+| **Organe** | Partie du corps ayant une fonction. Cinq types : collecteur (bouche), générateur (reproduction), déplaceur (propulsion), tueur (attaque), capteur (perception, l'œil). Le corps est décrit par une liste d'organes placés dans le repère de la créature (le plan du corps). | `Organe`, `PlanCorps` |
 | **Cerveau** | Réseau de neurones (capteurs, cachés, actions) reliés par des câbles pondérés. | `Cerveau` |
 | **Câble** | Connexion pondérée entre deux neurones. | `Cable` |
 | **Mutation** | Modification aléatoire du génome lors de la reproduction. | `Mutation` |
@@ -22,7 +22,14 @@ Vocabulaire du projet. Ces termes sont utilisés tels quels, en français, dans 
 | **Corps physique** | Ce qui fait bouger une entité : position, vitesse, orientation, vitesse angulaire, masse, rayon, et les forces reçues pendant le pas. | `CorpsPhysique` |
 | **Grille spatiale** | Découpage du monde en cellules carrées pour retrouver vite les entités proches d'un point, sans parcourir tout le monde. | `GrilleSpatiale` |
 | **Budget d'énergie** | `energie_totale_max` : l'énergie totale du monde, constante. La nourriture ne repousse qu'avec l'énergie libre du réservoir. | `energie_totale_max` |
-| **Réservoir** | Énergie libre du monde, pas encore repoussée en granules. Au démarrage, il contient tout le budget d'énergie. | `Monde::reservoir()` |
+| **Réservoir** | Énergie libre du monde, pas encore repoussée en granules. Au démarrage, il contient tout le budget d'énergie ; les dépenses des créatures y retournent. | `Monde::reservoir()` |
+| **Carcasse** | Granules déposées autour du corps d'une créature morte, faites de l'énergie qu'elle portait encore (essentiellement l'énergie de son corps). Le reliquat retourne au réservoir. | `energie_corps` |
+| **Œil** | Organe capteur : renvoie, pour chaque canal de perception, une intensité dans [0, 1] selon la distance et l'alignement de la chose vue. | `TypeOrgane::Oeil` |
+| **Déplaceur** | Organe de propulsion : pousse le corps vers l'avant selon sa commande (0 = arrêt, 1 = pleine poussée) ; placé sur un flanc, il fait aussi tourner. | `TypeOrgane::Deplaceur` |
+| **Bouche** | Organe collecteur : mange les granules dont le centre passe dans son rayon de capture. | `TypeOrgane::Bouche` |
+| **Canal de perception** | Sorte de chose qu'un œil sait voir. Un seul à l'étape 3 : la nourriture ; viendront proie, prédateur, mur, humain. | `Canal` |
+| **Biais** | Valeur constante ajoutée à l'entrée d'un neurone de sortie : il commande quelque chose même sans rien percevoir. | `Cerveau::biais` |
+| **Cerveau de Braitenberg** | Cerveau câblé à la main : chaque œil excite le déplaceur du côté opposé (câblage croisé), avec un biais qui fait avancer. La créature tourne vers la nourriture et fonce dessus. | `Cerveau::braitenberg()` |
 | **Empreinte** | Nombre qui résume tout l'état du monde ; deux mondes identiques ont la même empreinte. Sert à vérifier le déterminisme. | `Monde::empreinte()` |
 | **Repousse** | Apparition progressive de nouvelles granules, au débit `debit_nourriture`, dans la limite du budget d'énergie. | `debit_nourriture` |
 

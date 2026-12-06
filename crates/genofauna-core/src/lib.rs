@@ -5,21 +5,26 @@
 //! disque se trouve dans `genofauna-lab`. Le même code est utilisé par
 //! l'atelier et, via `genofauna-ffi`, par Unity.
 
+pub mod cerveau;
 pub mod collisions;
 pub mod config;
+pub mod creature;
 pub mod empreinte;
 pub mod energie;
 pub mod entites;
 pub mod geometrie;
 pub mod grille;
 pub mod monde;
+pub mod organes;
+pub mod perception;
 pub mod physique;
 pub mod rng;
 pub mod version;
 
-pub use config::{ConfigMonde, ErreurConfig};
+pub use config::{ConfigCreatures, ConfigMonde, ErreurConfig, TypeCerveau};
+pub use creature::Creature;
 pub use energie::Energie;
 pub use entites::Identifiant;
 pub use geometrie::Vec2;
-pub use monde::{Monde, Statistiques};
+pub use monde::{BilanCreatures, Monde, Statistiques};
 pub use version::version;

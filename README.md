@@ -11,7 +11,7 @@ Vision et feuille de route : [docs/Fiche-projet-Genofauna.md](docs/Fiche-projet-
 | `crates/genofauna-core` | Le cœur : génome, cerveau, règles du monde (bibliothèque sans entrées-sorties) |
 | `crates/genofauna-lab` | L'atelier : exécutable en ligne de commande qui lance les simulations |
 | `crates/genofauna-ffi` | Le pont vers Unity : bibliothèque native à interface C (en-tête dans `include/genofauna.h`) |
-| `config/` | Paramètres du monde (TOML) |
+| `config/` | Paramètres du monde (TOML) : `monde-defaut.toml`, `comparaison.toml` (démo de l'étape 3) |
 | `docs/` | Spécifications, glossaire, journal des décisions |
 | `scripts/` | Scripts utilitaires (compilation du plugin Unity) |
 | `unity/GenofaunaViewer` | Projet Unity (visionneuse) |
@@ -34,6 +34,10 @@ cargo fmt --all --check
 cargo run -p genofauna-lab -- version
 cargo run -p genofauna-lab --release -- run --config config/monde-defaut.toml --pas 100000
 cargo run -p genofauna-lab --release -- determinisme --config config/monde-defaut.toml --pas 100000
+cargo run -p genofauna-lab --release -- comparer --config config/comparaison.toml --pas 30000 --graines 10
+
+# Test long de la démo de l'étape 3 (ignoré par défaut)
+cargo test --release -p genofauna-lab -- --ignored
 ```
 
 ### `genofauna-lab run`
@@ -46,14 +50,33 @@ Fait tourner un monde, affiche une ligne de statistiques à intervalle régulier
 | `--pas <N>` | Nombre de pas (défaut : 1000) |
 | `--graine <N>` | Remplace la graine de la configuration |
 | `--billes <N>` | Remplace le nombre de billes d'essai |
+| `--creatures <N>` | Remplace le nombre de créatures |
+| `--cerveau <type>` | Remplace le cerveau des créatures : `braitenberg`, `hasard` ou `immobile` |
 | `--rapport <N>` | Une ligne de statistiques tous les N pas (défaut : 10 000) |
 | `--csv <fichier>` | Écrit aussi les statistiques dans un fichier CSV |
 
-Exemple : `cargo run -p genofauna-lab --release -- run --pas 100000 --billes 500 --csv target/stats.csv`
+S'il y avait des créatures et qu'elles sont toutes mortes, la simulation s'arrête d'elle-même et le signale.
+
+Exemples :
+
+```
+cargo run -p genofauna-lab --release -- run --pas 100000 --billes 500 --csv target/stats.csv
+cargo run -p genofauna-lab --release -- run --config config/comparaison.toml --pas 30000 --rapport 1000 --cerveau hasard
+```
 
 ### `genofauna-lab determinisme`
 
-Fait tourner deux fois le même monde et compare leurs empreintes à chaque rapport. Affiche « Déterministe : oui » (code de sortie 0), ou « Déterministe : NON » avec le premier pas de divergence constaté (code 1). Accepte `--config`, `--pas`, `--graine`, `--billes` et `--rapport`.
+Fait tourner deux fois le même monde et compare leurs empreintes à chaque rapport. Affiche « Déterministe : oui » (code de sortie 0), ou « Déterministe : NON » avec le premier pas de divergence constaté (code 1). Accepte les mêmes options que `run`, sauf `--csv`.
+
+### `genofauna-lab comparer`
+
+Pour chaque graine de 1 à N, fait tourner le même monde avec chacun des trois cerveaux (`braitenberg`, `hasard`, `immobile`), puis affiche, par cerveau : la durée de vie moyenne (les créatures encore vivantes comptent avec leur âge actuel), les granules mangées par créature et les survivantes à la fin. Les simulations tournent en parallèle (une par fil) ; le résultat ne dépend pas du nombre de fils.
+
+| Option | Rôle |
+| --- | --- |
+| `--config <fichier>` | Configuration du monde, avec une section `[creatures]` (défaut : `config/comparaison.toml`) |
+| `--pas <N>` | Nombre de pas maximal de chaque simulation (défaut : 30 000) |
+| `--graines <N>` | Graines 1 à N (défaut : 10) |
 
 ## Plugin Unity
 

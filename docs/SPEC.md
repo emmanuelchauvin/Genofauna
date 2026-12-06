@@ -74,7 +74,85 @@ Intégration d'Euler semi-implicite, pour `dt = pas_de_temps` :
 
 ## Étape 3 — Créature faite à la main
 
-À préciser.
+Référence détaillée : `docs/Etape-3.md`. Cette section remplace, là où elles diffèrent, les règles de l'étape 2 (en particulier l'ordre d'un pas).
+
+### Cycle fermé de l'énergie
+
+L'énergie totale du monde est constante. Elle se répartit entre trois compartiments : **les granules**, **les créatures** et **le réservoir** (l'énergie libre, pas encore repoussée). Tout est compté en millièmes entiers (`Energie`).
+
+- **Naître** (démarrage) : une créature prend dans le réservoir son énergie de réserve (`energie_initiale`) et l'énergie de son corps (`energie_corps`). Sans assez d'énergie au réservoir, elle ne naît pas.
+- **Repousse** : une granule ne naît que si le réservoir contient `energie_par_granule` ; elle la lui prend.
+- **Manger** : l'énergie passe de la granule à la réserve de la créature.
+- **Dépenser** : l'énergie passe de la réserve de la créature au réservoir.
+- **Mourir** : quand sa réserve tombe à zéro. L'énergie qu'elle porte encore (réserve + corps) devient une carcasse ; le reliquat retourne au réservoir.
+
+**Invariant** : à chaque pas, `granules + créatures (réserve + corps) + réservoir == energie_totale_max`, exactement. Au démarrage, le réservoir contient `energie_totale_max` ; on crée d'abord les créatures, puis les granules initiales, puis les billes d'essai.
+
+**Énergie du corps** (`energie_corps`, 20 par défaut) : la réserve étant nulle à la mort, la carcasse serait toujours vide. Le corps immobilise donc une énergie qui n'est jamais dépensée et qui devient la carcasse.
+
+### Corps
+
+Corps fixe, symétrique, décrit par des **données** (`PlanCorps` : liste d'organes avec type, position et orientation dans le repère de la créature ; avant = +x local, gauche = +y local) :
+
+- **Tronc** : un corps physique de rayon `rayon` et de masse `masse`.
+- **Deux yeux**, au centre, orientés à `+angle_oeil` (gauche) puis `−angle_oeil` (droit).
+- **Deux déplaceurs**, en `(0, +rayon)` (gauche) puis `(0, −rayon)` (droit), poussant vers l'avant.
+- **Une bouche** en `(rayon, 0)`, de rayon de capture `rayon_granule + 0,3`.
+
+L'ordre des organes dans la liste fixe l'ordre des entrées (yeux) et des sorties (déplaceurs) du cerveau.
+
+### Perception
+
+Pour un œil de position `p` et de direction `d` (repère du monde), et pour chaque granule trouvée par la grille dans la portée :
+
+- `proximite = 1 − distance / portee_oeil` (0 au-delà de la portée) ;
+- `alignement = 1 − |angle relatif à d| / demi_angle_oeil` (0 hors du cône ; angle ramené dans [−π, π]).
+
+L'intensité de l'œil est le **maximum** de `proximite × alignement`, dans [0, 1]. Les entrées sont rangées par **canaux** : entrée n° `œil × nombre de canaux + canal`. Un seul canal à l'étape 3 : la nourriture.
+
+### Cerveau
+
+Neurones d'entrée (un par œil et par canal), neurones de sortie (un par déplaceur), câbles `(source, cible, poids)`, un biais par sortie. Numérotation : entrées, puis sorties (puis, plus tard, neurones cachés). `sortie = borner(biais + Σ poids × entrée, 0, 1)`.
+
+- **braitenberg** : œil gauche → déplaceur droit, œil droit → déplaceur gauche, poids 1, biais 0,3.
+- **hasard** : chaque déplaceur reçoit à chaque pas une commande uniforme dans [0, 1), tirée avec `rng::deriver(graine, identifiant)`.
+- **immobile** : aucun câble, biais nuls ; commandes nulles.
+
+### Mouvement
+
+Chaque déplaceur de commande `c` pousse dans sa direction locale avec l'intensité `c × force_deplaceur` ; la poussée, tournée dans le repère du monde, s'ajoute à la force du corps, et `position × poussée` (produit vectoriel, repère local) s'ajoute au couple. Pour le corps fixe : force `(c_g + c_d) × F` vers l'avant, couple `(c_d − c_g) × F × rayon` (positif = vers la gauche). Le reste réutilise la physique de l'étape 2 ; créatures et billes se heurtent entre elles.
+
+### Repas
+
+Créatures par identifiant croissant ; chacune mange, par identifiant croissant, les granules dont le centre est dans le rayon de capture d'une bouche, tant que sa réserve est sous `energie_max`. Une granule mangée est aussitôt marquée et sortie de la grille : elle ne peut pas être mangée deux fois.
+
+### Dépenses et mort
+
+- Dépense par pas : `(cout_base + cout_deplaceur × Σ commandes + cout_oeil × nombre d'yeux) × dt`, convertie en millièmes (arrondi au plus proche), prélevée au plus sur la réserve, versée au réservoir. L'âge (en pas) augmente de 1.
+- Réserve à zéro : la créature meurt. **Carcasse** : l'énergie qu'elle porte (réserve + corps) devient des granules d'`energie_par_granule`, tirées avec le générateur du monde uniformément dans un disque de rayon `3 × rayon` centré sur le corps, avec les règles de la repousse (à `rayon_granule` des murs, sans chevauchement, 1 + 10 tirages). Le reliquat (moins d'une granule, ou faute de place) retourne au réservoir.
+- Statistiques cumulées : morts, somme des âges à la mort, granules mangées, granules de carcasse.
+
+### Ordre d'un pas
+
+`Monde::pas()` exécute toujours, dans cet ordre :
+
+1. Repousse de la nourriture (depuis le réservoir).
+2. Perception des créatures.
+3. Évaluation des cerveaux.
+4. Forces : déplaceurs des créatures, poussée aléatoire des billes.
+5. Intégration des corps.
+6. Collisions avec les murs.
+7. Reconstruction de la grille des corps mobiles (créatures et billes).
+8. Collisions entre corps (tous les corps par identifiant croissant).
+9. Repas.
+10. Dépenses énergétiques.
+11. Morts et carcasses.
+12. Retraits groupés (compactage des `Vec` de granules et de créatures).
+13. Incrément du compteur de pas.
+
+### Empreinte
+
+L'empreinte couvre aussi les créatures (corps complet, réserve, énergie du corps, âge, compteurs, dernières commandes, position dans le flux de leur générateur) et les cumuls.
 
 ## Étape 4 — Visionneuse Unity
 

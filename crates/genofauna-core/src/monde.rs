@@ -1,36 +1,53 @@
-//! Le monde simulé : un espace 2D fermé par des murs, avec de la nourriture
-//! qui repousse depuis un réservoir d'énergie et des billes d'essai mobiles.
+//! Le monde simulé : un espace 2D fermé par des murs, avec de la nourriture,
+//! des créatures et des billes d'essai.
 //!
-//! L'énergie est comptée en millièmes entiers (`Energie`) : l'énergie totale
-//! (granules + réservoir) reste exactement égale à `energie_totale_max`.
+//! **Cycle fermé de l'énergie** : l'énergie est comptée en millièmes
+//! entiers (`Energie`) et se répartit entre trois compartiments, les
+//! granules, les créatures et le réservoir (énergie libre). Leur somme
+//! reste exactement égale à `energie_totale_max`.
 //!
 //! Ordre d'un pas (règle du monde, voir docs/SPEC.md) :
 //! 1. repousse de la nourriture (depuis le réservoir) ;
-//! 2. forces (billes d'essai ; plus tard, les créatures) ;
-//! 3. intégration des corps ;
-//! 4. collisions avec les murs ;
-//! 5. reconstruction de la grille des corps mobiles ;
-//! 6. collisions entre corps ;
-//! 7. retraits groupés (compactage des `Vec`) ;
-//! 8. incrément du compteur de pas.
+//! 2. perception des créatures ;
+//! 3. évaluation des cerveaux ;
+//! 4. forces : déplaceurs des créatures, poussée aléatoire des billes ;
+//! 5. intégration des corps ;
+//! 6. collisions avec les murs ;
+//! 7. reconstruction de la grille des corps mobiles ;
+//! 8. collisions entre corps ;
+//! 9. repas ;
+//! 10. dépenses énergétiques ;
+//! 11. morts et carcasses ;
+//! 12. retraits groupés (compactage des `Vec`) ;
+//! 13. incrément du compteur de pas.
 
 use std::f32::consts::TAU;
 
 use rand::RngExt;
 
 use crate::collisions::resoudre_paire;
-use crate::config::{ConfigMonde, ErreurConfig};
+use crate::config::{ConfigMonde, ErreurConfig, TypeCerveau};
+use crate::creature::{Creature, Pilote};
 use crate::empreinte::Empreinte;
 use crate::energie::Energie;
 use crate::entites::{BilleEssai, FORCE_BILLES, Granule, Identifiant, MASSE_BILLE, RAYON_BILLE};
 use crate::geometrie::Vec2;
 use crate::grille::GrilleSpatiale;
+use crate::organes::{TypeOrgane, produit_vectoriel};
+use crate::perception::{CANAUX, Canal, Oeil, numero_entree};
 use crate::physique::CorpsPhysique;
 use crate::rng::{self, Generateur};
 
 /// Nombre maximal de nouveaux tirages pour placer une granule sans
 /// chevauchement, après le premier essai.
 const NOUVEAUX_TIRAGES_GRANULE: u32 = 10;
+
+/// Le rayon de capture d'une bouche vaut `rayon_granule + MARGE_CAPTURE_BOUCHE`.
+pub const MARGE_CAPTURE_BOUCHE: f32 = 0.3;
+
+/// Les granules d'une carcasse tombent dans un disque de rayon
+/// `RAYON_CARCASSE × rayon du corps`, centré sur le corps.
+pub const RAYON_CARCASSE: f32 = 3.0;
 
 /// Statistiques instantanées du monde. Les énergies sont données en unités
 /// décimales (converties depuis les millièmes exacts).
@@ -43,14 +60,55 @@ pub struct Statistiques {
     pub nombre_granules: usize,
     /// Énergie contenue dans les granules.
     pub energie_granules: f64,
-    /// Énergie totale du monde (granules + réservoir) : toujours égale à
-    /// `energie_totale_max`.
+    /// Énergie totale du monde (granules + créatures + réservoir) : toujours
+    /// égale à `energie_totale_max`.
     pub energie_totale: f64,
     /// Réservoir : énergie libre, pas encore repoussée en granules.
     pub reservoir: f64,
+    /// Créatures vivantes.
+    pub nombre_creatures: usize,
+    /// Énergie portée par les créatures vivantes (réserve + corps).
+    pub energie_creatures: f64,
+    /// Énergie de réserve moyenne des créatures vivantes (0 s'il n'y en a pas).
+    pub energie_moyenne_vivantes: f64,
+    /// Granules mangées depuis le début.
+    pub granules_mangees: u64,
+    /// Créatures mortes depuis le début.
+    pub morts: u64,
+    /// Granules déposées par des carcasses depuis le début.
+    pub granules_de_carcasse: u64,
+    /// Durée de vie moyenne des créatures mortes, en secondes simulées
+    /// (0 s'il n'y en a pas).
+    pub duree_de_vie_moyenne_mortes: f64,
     pub nombre_billes: usize,
     /// Somme des énergies cinétiques des billes.
     pub energie_cinetique_billes: f32,
+}
+
+/// Bilan des créatures depuis le début de la simulation (commande
+/// `comparer` de l'atelier).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BilanCreatures {
+    /// Créatures nées (créées au démarrage).
+    pub nees: u64,
+    /// Créatures encore vivantes.
+    pub survivantes: u64,
+    /// Somme des âges, en pas : âge à la mort pour les mortes, âge actuel
+    /// pour les vivantes.
+    pub somme_des_ages: u64,
+    /// Granules mangées par toutes les créatures.
+    pub granules_mangees: u64,
+}
+
+/// Compteurs cumulés depuis le début de la simulation.
+#[derive(Debug, Clone, Default)]
+struct Cumuls {
+    nees: u64,
+    morts: u64,
+    /// Somme des âges à la mort, en pas.
+    somme_ages_morts: u64,
+    granules_mangees: u64,
+    granules_de_carcasse: u64,
 }
 
 /// L'espace 2D simulé, fermé par des murs.
@@ -60,8 +118,8 @@ pub struct Monde {
     nombre_de_pas: u64,
     /// Prochain identifiant à attribuer (commence à 1).
     prochain_id: Identifiant,
-    /// Générateur du monde (placement de la nourriture et des billes).
-    /// Il correspond au flux 0, d'où des identifiants d'entités à partir de 1.
+    /// Générateur du monde (placements, carcasses). Il correspond au flux 0,
+    /// d'où des identifiants d'entités à partir de 1.
     generateur: Generateur,
     /// Granules, triées par identifiant croissant. Peut contenir, pendant
     /// un pas, des granules marquées `retiree` (compactées en fin de pas).
@@ -74,22 +132,32 @@ pub struct Monde {
     reservoir: Energie,
     /// `energie_par_granule`, converti une fois pour toutes en millièmes.
     energie_par_granule: Energie,
+    /// `creatures.energie_max`, en millièmes.
+    energie_max_creature: Energie,
     /// Granules marquées pour retrait pendant le pas en cours.
     retraits_en_attente: bool,
+    /// Créatures mortes pendant le pas en cours.
+    morts_en_attente: bool,
     /// Fraction de granule en attente de repousse.
     accumulateur_repousse: f32,
+    /// Créatures vivantes, triées par identifiant croissant.
+    creatures: Vec<Creature>,
     /// Billes d'essai, triées par identifiant croissant.
     billes: Vec<BilleEssai>,
+    cumuls: Cumuls,
     grille_granules: GrilleSpatiale,
+    /// Créatures et billes, reconstruite à chaque pas.
     grille_corps: GrilleSpatiale,
-    /// Mémoire réutilisée par les requêtes de voisinage.
+    /// Mémoires réutilisées d'un pas à l'autre (évitent des allocations).
     tampon_voisins: Vec<Identifiant>,
+    ordre_corps: Vec<(Identifiant, Place)>,
 }
 
 impl Monde {
     /// Crée un monde à partir de sa configuration : vérifie la configuration,
-    /// pose les granules initiales (dans la limite du budget), puis les
-    /// billes d'essai.
+    /// puis, en prenant l'énergie dans le réservoir (qui contient d'abord
+    /// tout le budget) : les créatures, puis les granules initiales. Les
+    /// billes d'essai viennent ensuite (elles n'ont pas d'énergie).
     pub fn nouveau(config: ConfigMonde) -> Result<Self, ErreurConfig> {
         config.valider()?;
         let grille_granules =
@@ -103,15 +171,29 @@ impl Monde {
             energie_granules: Energie::ZERO,
             reservoir: Energie::depuis_unites(config.energie_totale_max),
             energie_par_granule: Energie::depuis_unites(config.energie_par_granule),
+            energie_max_creature: Energie::depuis_unites(config.creatures.energie_max),
             retraits_en_attente: false,
+            morts_en_attente: false,
             accumulateur_repousse: 0.0,
+            creatures: Vec::new(),
             billes: Vec::new(),
+            cumuls: Cumuls::default(),
             grille_granules,
             grille_corps,
             tampon_voisins: Vec::new(),
+            ordre_corps: Vec::new(),
             config,
         };
 
+        let type_cerveau = monde.config.creatures.cerveau;
+        for _ in 0..monde.config.creatures.nombre {
+            let r = monde.config.creatures.rayon;
+            let position = monde.position_au_hasard(r);
+            let orientation = monde.generateur.random::<f32>() * TAU;
+            if !monde.ajouter_creature(position, orientation, type_cerveau) {
+                break; // réservoir insuffisant
+            }
+        }
         for _ in 0..monde.config.granules_initiales {
             if !monde.reservoir_permet_une_granule() {
                 break;
@@ -127,45 +209,18 @@ impl Monde {
     /// Fait avancer la simulation d'un pas (durée : `config.pas_de_temps`).
     pub fn pas(&mut self) {
         let dt = self.config.pas_de_temps;
-
-        // 1. Repousse de la nourriture.
-        self.repousse(dt);
-
-        // 2. Forces : chaque bille reçoit une petite force aléatoire, tirée
-        //    avec son propre générateur.
-        for bille in &mut self.billes {
-            let angle = bille.generateur.random::<f32>() * TAU;
-            let intensite = bille.generateur.random::<f32>() * FORCE_BILLES;
-            bille.corps.force += Vec2::depuis_angle(angle) * intensite;
-        }
-
-        // 3. Intégration et 4. murs.
-        let (largeur, hauteur) = (self.config.largeur, self.config.hauteur);
-        for bille in &mut self.billes {
-            bille
-                .corps
-                .integrer(dt, self.config.frottement, self.config.frottement_angulaire);
-            bille
-                .corps
-                .contraindre_aux_murs(largeur, hauteur, self.config.restitution_murs);
-        }
-
-        // 5. Reconstruction de la grille des corps mobiles.
-        self.grille_corps.vider();
-        for bille in &self.billes {
-            self.grille_corps
-                .inserer(bille.id, bille.corps.position, bille.corps.rayon);
-        }
-
-        // 6. Collisions entre corps : chaque paire une seule fois, la plus
-        //    petite identité d'abord, dans l'ordre croissant des identifiants.
-        self.collisions_entre_corps();
-
-        // 7. Retraits groupés : compactage des `Vec`.
-        self.compacter();
-
-        // 8. Compteur.
-        self.nombre_de_pas += 1;
+        self.repousse(dt); // 1
+        self.percevoir(); // 2
+        self.decider(); // 3
+        self.appliquer_forces(); // 4
+        self.integrer_et_contraindre(dt); // 5 et 6
+        self.reconstruire_grille_corps(); // 7
+        self.collisions_entre_corps(); // 8
+        self.repas(); // 9
+        self.depenses(dt); // 10
+        self.morts(); // 11
+        self.compacter(); // 12
+        self.nombre_de_pas += 1; // 13
     }
 
     /// Nombre de pas effectués depuis la création du monde.
@@ -181,6 +236,11 @@ impl Monde {
     /// Granules présentes, triées par identifiant.
     pub fn granules(&self) -> &[Granule] {
         &self.granules
+    }
+
+    /// Créatures vivantes, triées par identifiant.
+    pub fn creatures(&self) -> &[Creature] {
+        &self.creatures
     }
 
     /// Billes d'essai, triées par identifiant.
@@ -208,8 +268,9 @@ impl Monde {
     }
 
     /// Énergie totale du monde, exacte, recalculée à partir de chaque
-    /// compartiment (granules une à une + réservoir). Doit toujours valoir
-    /// `energie_totale_max` : c'est l'invariant du cycle fermé.
+    /// compartiment (granules une à une, créatures une à une, réservoir).
+    /// Doit toujours valoir `energie_totale_max` : c'est l'invariant du
+    /// cycle fermé.
     pub fn energie_totale_exacte(&self) -> Energie {
         let granules: Energie = self
             .granules
@@ -217,7 +278,8 @@ impl Monde {
             .filter(|g| !g.retiree)
             .map(|g| g.energie)
             .sum();
-        granules + self.reservoir
+        let creatures: Energie = self.creatures.iter().map(Creature::energie_totale).sum();
+        granules + creatures + self.reservoir
     }
 
     /// Réservoir : énergie libre, pas encore repoussée.
@@ -225,22 +287,54 @@ impl Monde {
         self.reservoir
     }
 
+    /// Bilan des créatures depuis le début.
+    pub fn bilan_creatures(&self) -> BilanCreatures {
+        BilanCreatures {
+            nees: self.cumuls.nees,
+            survivantes: self.creatures.len() as u64,
+            somme_des_ages: self.cumuls.somme_ages_morts
+                + self.creatures.iter().map(|c| c.age).sum::<u64>(),
+            granules_mangees: self.cumuls.granules_mangees,
+        }
+    }
+
     /// Statistiques instantanées.
     pub fn statistiques(&self) -> Statistiques {
-        let energie_totale = self.energie_granules + self.reservoir;
+        let dt = f64::from(self.config.pas_de_temps);
+        let energie_creatures: Energie = self.creatures.iter().map(Creature::energie_totale).sum();
+        let reserves: Energie = self.creatures.iter().map(|c| c.energie).sum();
+        let energie_totale = self.energie_granules + energie_creatures + self.reservoir;
+        let moyenne = |total: f64, nombre: u64| {
+            if nombre == 0 {
+                0.0
+            } else {
+                total / nombre as f64
+            }
+        };
         Statistiques {
             pas: self.nombre_de_pas,
-            temps_simule: self.nombre_de_pas as f64 * f64::from(self.config.pas_de_temps),
+            temps_simule: self.nombre_de_pas as f64 * dt,
             nombre_granules: self.granules.len(),
             energie_granules: self.energie_granules.en_unites(),
             energie_totale: energie_totale.en_unites(),
             reservoir: self.reservoir.en_unites(),
+            nombre_creatures: self.creatures.len(),
+            energie_creatures: energie_creatures.en_unites(),
+            energie_moyenne_vivantes: moyenne(reserves.en_unites(), self.creatures.len() as u64),
+            granules_mangees: self.cumuls.granules_mangees,
+            morts: self.cumuls.morts,
+            granules_de_carcasse: self.cumuls.granules_de_carcasse,
+            duree_de_vie_moyenne_mortes: moyenne(
+                self.cumuls.somme_ages_morts as f64 * dt,
+                self.cumuls.morts,
+            ),
             nombre_billes: self.billes.len(),
+            // fold à partir de +0 : la somme vide d'un `sum()` de f32 vaut −0.
             energie_cinetique_billes: self
                 .billes
                 .iter()
                 .map(|b| b.corps.energie_cinetique())
-                .sum(),
+                .fold(0.0, |total, e| total + e),
         }
     }
 
@@ -254,6 +348,16 @@ impl Monde {
         e.ecrire_i64(self.reservoir.milliemes());
         e.ecrire_f32(self.accumulateur_repousse);
         e.ecrire_u128(self.generateur.get_word_pos());
+        let c = &self.cumuls;
+        for valeur in [
+            c.nees,
+            c.morts,
+            c.somme_ages_morts,
+            c.granules_mangees,
+            c.granules_de_carcasse,
+        ] {
+            e.ecrire_u64(valeur);
+        }
 
         e.ecrire_u64(self.granules.len() as u64);
         for granule in &self.granules {
@@ -263,25 +367,308 @@ impl Monde {
             e.ecrire_i64(granule.energie.milliemes());
         }
 
+        e.ecrire_u64(self.creatures.len() as u64);
+        for creature in &self.creatures {
+            e.ecrire_u64(creature.id);
+            ecrire_corps(&mut e, &creature.corps);
+            e.ecrire_i64(creature.energie.milliemes());
+            e.ecrire_i64(creature.energie_corps.milliemes());
+            e.ecrire_u64(creature.age);
+            e.ecrire_u64(creature.granules_mangees);
+            e.ecrire_i64(creature.energie_mangee.milliemes());
+            for &commande in &creature.commandes {
+                e.ecrire_f32(commande);
+            }
+            e.ecrire_u128(creature.generateur.get_word_pos());
+        }
+
         e.ecrire_u64(self.billes.len() as u64);
         for bille in &self.billes {
-            let c = &bille.corps;
             e.ecrire_u64(bille.id);
-            for valeur in [
-                c.position.x,
-                c.position.y,
-                c.vitesse.x,
-                c.vitesse.y,
-                c.orientation,
-                c.vitesse_angulaire,
-                c.masse,
-                c.rayon,
-            ] {
-                e.ecrire_f32(valeur);
-            }
+            ecrire_corps(&mut e, &bille.corps);
             e.ecrire_u128(bille.generateur.get_word_pos());
         }
         e.valeur()
+    }
+
+    // --- Étapes d'un pas ---------------------------------------------------
+
+    /// 1. Repousse : l'accumulateur reçoit `debit × dt` ; une granule naît
+    ///    par unité accumulée, tant que le réservoir le permet.
+    fn repousse(&mut self, dt: f32) {
+        self.accumulateur_repousse += self.config.debit_nourriture * dt;
+        while self.accumulateur_repousse >= 1.0 {
+            // Réservoir insuffisant, ou aucune place trouvée : on plafonne
+            // l'accumulateur à 1 pour éviter une rafale de repousse plus tard.
+            if !self.reservoir_permet_une_granule() || !self.placer_granule() {
+                self.accumulateur_repousse = self.accumulateur_repousse.min(1.0);
+                return;
+            }
+            self.accumulateur_repousse -= 1.0;
+        }
+    }
+
+    /// 2. Perception : chaque œil remplit ses entrées du cerveau, canal par
+    ///    canal.
+    fn percevoir(&mut self) {
+        let portee = self.config.creatures.portee_oeil;
+        let demi_angle = self.config.creatures.demi_angle_oeil;
+        let mut voisins = std::mem::take(&mut self.tampon_voisins);
+        for creature in &mut self.creatures {
+            for (numero_oeil, organe) in creature.plan.organes_de_type(TypeOrgane::Oeil).enumerate()
+            {
+                let oeil = Oeil {
+                    position: creature.corps.position
+                        + organe.position.tourner(creature.corps.orientation),
+                    direction: creature.corps.orientation + organe.orientation,
+                    portee,
+                    demi_angle,
+                };
+                for (numero_canal, canal) in CANAUX.iter().enumerate() {
+                    let intensite = match canal {
+                        Canal::Nourriture => {
+                            self.grille_granules
+                                .voisins_dans(oeil.position, portee, &mut voisins);
+                            let granules = &self.granules;
+                            oeil.intensite(
+                                voisins
+                                    .iter()
+                                    .filter_map(|&id| position_granule(granules, id)),
+                            )
+                        }
+                    };
+                    creature.entrees[numero_entree(numero_oeil, numero_canal)] = intensite;
+                }
+            }
+        }
+        self.tampon_voisins = voisins;
+    }
+
+    /// 3. Évaluation des cerveaux : commandes des déplaceurs, dans `[0, 1]`.
+    fn decider(&mut self) {
+        for creature in &mut self.creatures {
+            match &creature.pilote {
+                Pilote::Cerveau(cerveau) => {
+                    cerveau.evaluer(&creature.entrees, &mut creature.commandes);
+                }
+                Pilote::Hasard => {
+                    for commande in creature.commandes.iter_mut() {
+                        *commande = creature.generateur.random::<f32>();
+                    }
+                }
+            }
+        }
+    }
+
+    /// 4. Forces. Chaque déplaceur pousse dans sa direction (repère local),
+    ///    avec une intensité `commande × force_deplaceur` ; la poussée,
+    ///    appliquée à la position du déplaceur, produit aussi un couple.
+    ///    Pour le corps fixe : force = `(c_g + c_d) × F` vers l'avant,
+    ///    couple = `(c_d − c_g) × F × rayon`. Les billes reçoivent leur
+    ///    poussée aléatoire.
+    fn appliquer_forces(&mut self) {
+        let force_max = self.config.creatures.force_deplaceur;
+        for creature in &mut self.creatures {
+            let orientation = creature.corps.orientation;
+            let mut force = Vec2::ZERO;
+            let mut couple = 0.0;
+            for (organe, &commande) in creature
+                .plan
+                .organes_de_type(TypeOrgane::Deplaceur)
+                .zip(&creature.commandes)
+            {
+                let poussee = Vec2::depuis_angle(organe.orientation) * (commande * force_max);
+                force += poussee.tourner(orientation);
+                couple += produit_vectoriel(organe.position, poussee);
+            }
+            creature.corps.force += force;
+            creature.corps.couple += couple;
+        }
+        for bille in &mut self.billes {
+            let angle = bille.generateur.random::<f32>() * TAU;
+            let intensite = bille.generateur.random::<f32>() * FORCE_BILLES;
+            bille.corps.force += Vec2::depuis_angle(angle) * intensite;
+        }
+    }
+
+    /// 5. Intégration des corps et 6. collisions avec les murs.
+    fn integrer_et_contraindre(&mut self, dt: f32) {
+        let c = &self.config;
+        let corps = self
+            .creatures
+            .iter_mut()
+            .map(|cr| &mut cr.corps)
+            .chain(self.billes.iter_mut().map(|b| &mut b.corps));
+        for corps in corps {
+            corps.integrer(dt, c.frottement, c.frottement_angulaire);
+            corps.contraindre_aux_murs(c.largeur, c.hauteur, c.restitution_murs);
+        }
+    }
+
+    /// 7. Reconstruction de la grille des corps mobiles.
+    fn reconstruire_grille_corps(&mut self) {
+        self.grille_corps.vider();
+        for creature in &self.creatures {
+            let c = &creature.corps;
+            self.grille_corps.inserer(creature.id, c.position, c.rayon);
+        }
+        for bille in &self.billes {
+            let c = &bille.corps;
+            self.grille_corps.inserer(bille.id, c.position, c.rayon);
+        }
+    }
+
+    /// 8. Collisions entre corps (créatures et billes mélangées) : tous les
+    ///    corps par identifiant croissant ; chaque paire une seule fois, la
+    ///    plus petite identité d'abord ; voisins trouvés par la grille.
+    fn collisions_entre_corps(&mut self) {
+        let mut ordre = std::mem::take(&mut self.ordre_corps);
+        ordre.clear();
+        ordre.extend(
+            self.creatures
+                .iter()
+                .enumerate()
+                .map(|(rang, c)| (c.id, Place::Creature(rang))),
+        );
+        ordre.extend(
+            self.billes
+                .iter()
+                .enumerate()
+                .map(|(rang, b)| (b.id, Place::Bille(rang))),
+        );
+        ordre.sort_unstable_by_key(|&(id, _)| id);
+
+        let mut voisins = std::mem::take(&mut self.tampon_voisins);
+        for &(id, place) in &ordre {
+            let (position, rayon) = {
+                let c = self.corps_a(place);
+                (c.position, c.rayon)
+            };
+            self.grille_corps
+                .voisins_dans(position, rayon, &mut voisins);
+            for &autre in voisins.iter().filter(|&&autre| autre > id) {
+                let place_autre = self.place(autre);
+                let (a, b) = self.deux_corps_mut(place, place_autre);
+                resoudre_paire(a, b);
+            }
+        }
+        self.tampon_voisins = voisins;
+        self.ordre_corps = ordre;
+    }
+
+    /// 9. Repas : créatures par identifiant croissant ; chacune mange,
+    ///    par identifiant croissant, les granules dont le centre est dans le
+    ///    rayon de capture d'une de ses bouches, tant que sa réserve est
+    ///    sous `energie_max`. Une granule mangée est aussitôt marquée et
+    ///    sortie de la grille : personne d'autre ne peut la manger.
+    fn repas(&mut self) {
+        let capture = self.config.rayon_granule + MARGE_CAPTURE_BOUCHE;
+        let mut voisins = std::mem::take(&mut self.tampon_voisins);
+        for i in 0..self.creatures.len() {
+            let nombre_bouches = self.creatures[i].plan.nombre(TypeOrgane::Bouche);
+            for numero_bouche in 0..nombre_bouches {
+                let bouche = {
+                    let c = &self.creatures[i];
+                    let organe = c
+                        .plan
+                        .organes_de_type(TypeOrgane::Bouche)
+                        .nth(numero_bouche)
+                        .expect("bouche comptée");
+                    c.vers_monde(organe.position)
+                };
+                self.grille_granules
+                    .voisins_dans(bouche, capture, &mut voisins);
+                for &id in &voisins {
+                    if self.creatures[i].energie >= self.energie_max_creature {
+                        break;
+                    }
+                    let Some(rang) = self.rang_granule(id) else {
+                        continue;
+                    };
+                    if (self.granules[rang].position - bouche).norme_carre() > capture * capture {
+                        continue; // le disque touche, mais le centre est hors de portée
+                    }
+                    let energie = self.marquer_granule_retiree(rang);
+                    let creature = &mut self.creatures[i];
+                    creature.energie += energie;
+                    creature.granules_mangees += 1;
+                    creature.energie_mangee += energie;
+                    self.cumuls.granules_mangees += 1;
+                }
+            }
+        }
+        self.tampon_voisins = voisins;
+    }
+
+    /// 10. Dépenses : `(cout_base + cout_deplaceur × Σ commandes + cout_oeil
+    ///     × nombre d'yeux) × dt`, prélevées au plus sur la réserve et
+    ///     versées au réservoir. Une créature dont la réserve tombe à zéro
+    ///     meurt.
+    fn depenses(&mut self, dt: f32) {
+        let c = &self.config.creatures;
+        for creature in &mut self.creatures {
+            let yeux = creature.plan.nombre(TypeOrgane::Oeil) as f32;
+            let commandes: f32 = creature.commandes.iter().sum();
+            let cout = Energie::depuis_unites(
+                (c.cout_base + c.cout_deplaceur * commandes + c.cout_oeil * yeux) * dt,
+            );
+            let preleve = cout.min(creature.energie);
+            creature.energie -= preleve;
+            self.reservoir += preleve;
+            creature.age += 1;
+            if creature.energie <= Energie::ZERO {
+                creature.morte = true;
+                self.morts_en_attente = true;
+            }
+        }
+    }
+
+    /// 11. Morts et carcasses : l'énergie que porte encore la créature
+    ///     (réserve + corps) devient des granules d'`energie_par_granule`,
+    ///     posées dans un disque de rayon `3 × rayon` autour du corps ; le
+    ///     reliquat (moins d'une granule, ou faute de place) retourne au
+    ///     réservoir.
+    fn morts(&mut self) {
+        if !self.morts_en_attente {
+            return;
+        }
+        for i in 0..self.creatures.len() {
+            if !self.creatures[i].morte {
+                continue;
+            }
+            let creature = &mut self.creatures[i];
+            let centre = creature.corps.position;
+            let rayon_disque = RAYON_CARCASSE * creature.corps.rayon;
+            let mut reste = creature.energie_totale();
+            let age = creature.age;
+            creature.energie = Energie::ZERO;
+            creature.energie_corps = Energie::ZERO;
+
+            while reste >= self.energie_par_granule {
+                let Some(position) = self.place_dans_disque(centre, rayon_disque) else {
+                    break;
+                };
+                reste -= self.energie_par_granule;
+                self.creer_granule(position);
+                self.cumuls.granules_de_carcasse += 1;
+            }
+            self.reservoir += reste;
+            self.cumuls.morts += 1;
+            self.cumuls.somme_ages_morts += age;
+        }
+    }
+
+    /// 12. Retraits groupés : une seule passe `retain` par `Vec`, qui garde
+    ///     l'ordre des identifiants.
+    fn compacter(&mut self) {
+        if self.retraits_en_attente {
+            self.granules.retain(|g| !g.retiree);
+            self.retraits_en_attente = false;
+        }
+        if self.morts_en_attente {
+            self.creatures.retain(|c| !c.morte);
+            self.morts_en_attente = false;
+        }
     }
 
     // --- Fonctions internes ------------------------------------------------
@@ -290,6 +677,83 @@ impl Monde {
         let id = self.prochain_id;
         self.prochain_id += 1;
         id
+    }
+
+    /// Position tirée uniformément dans le monde, à `marge` des murs.
+    fn position_au_hasard(&mut self, marge: f32) -> Vec2 {
+        Vec2::new(
+            self.generateur
+                .random_range(marge..self.config.largeur - marge),
+            self.generateur
+                .random_range(marge..self.config.hauteur - marge),
+        )
+    }
+
+    /// Crée une créature si le réservoir contient son énergie initiale et
+    /// celle de son corps ; renvoie `false` sinon.
+    fn ajouter_creature(
+        &mut self,
+        position: Vec2,
+        orientation: f32,
+        type_cerveau: TypeCerveau,
+    ) -> bool {
+        let cout = Energie::depuis_unites(self.config.creatures.energie_initiale)
+            + Energie::depuis_unites(self.config.creatures.energie_corps);
+        if self.reservoir < cout {
+            return false;
+        }
+        let id = self.nouvel_identifiant();
+        let creature = Creature::nouvelle(
+            id,
+            position,
+            orientation,
+            &self.config.creatures,
+            type_cerveau,
+            rng::deriver(self.config.graine, id),
+        );
+        self.reservoir -= creature.energie_totale();
+        self.creatures.push(creature);
+        self.cumuls.nees += 1;
+        true
+    }
+
+    /// Où se trouve le corps mobile d'identifiant `id`.
+    fn place(&self, id: Identifiant) -> Place {
+        if let Ok(rang) = self.creatures.binary_search_by_key(&id, |c| c.id) {
+            return Place::Creature(rang);
+        }
+        let rang = self
+            .billes
+            .binary_search_by_key(&id, |b| b.id)
+            .expect("corps mobile présent dans la grille");
+        Place::Bille(rang)
+    }
+
+    fn corps_a(&self, place: Place) -> &CorpsPhysique {
+        match place {
+            Place::Creature(rang) => &self.creatures[rang].corps,
+            Place::Bille(rang) => &self.billes[rang].corps,
+        }
+    }
+
+    /// Deux corps mobiles distincts, modifiables en même temps.
+    fn deux_corps_mut(&mut self, a: Place, b: Place) -> (&mut CorpsPhysique, &mut CorpsPhysique) {
+        match (a, b) {
+            (Place::Creature(i), Place::Creature(j)) => {
+                let (x, y) = deux_elements_mut(&mut self.creatures, i, j);
+                (&mut x.corps, &mut y.corps)
+            }
+            (Place::Bille(i), Place::Bille(j)) => {
+                let (x, y) = deux_elements_mut(&mut self.billes, i, j);
+                (&mut x.corps, &mut y.corps)
+            }
+            (Place::Creature(i), Place::Bille(j)) => {
+                (&mut self.creatures[i].corps, &mut self.billes[j].corps)
+            }
+            (Place::Bille(i), Place::Creature(j)) => {
+                (&mut self.billes[i].corps, &mut self.creatures[j].corps)
+            }
+        }
     }
 
     /// Le réservoir contient-il assez d'énergie pour une granule ?
@@ -318,42 +782,14 @@ impl Monde {
         granule.energie
     }
 
-    /// Retraits groupés : une seule passe `retain` retire du `Vec` toutes
-    /// les granules marquées, en gardant l'ordre des identifiants.
-    fn compacter(&mut self) {
-        if self.retraits_en_attente {
-            self.granules.retain(|g| !g.retiree);
-            self.retraits_en_attente = false;
-        }
-    }
-
-    /// Repousse : l'accumulateur reçoit `debit × dt` ; une granule naît par
-    /// unité accumulée, tant que le réservoir le permet.
-    fn repousse(&mut self, dt: f32) {
-        self.accumulateur_repousse += self.config.debit_nourriture * dt;
-        while self.accumulateur_repousse >= 1.0 {
-            // Réservoir vide, ou aucune place trouvée : on plafonne
-            // l'accumulateur à 1 pour éviter une rafale de repousse plus tard.
-            if !self.reservoir_permet_une_granule() || !self.placer_granule() {
-                self.accumulateur_repousse = self.accumulateur_repousse.min(1.0);
-                return;
-            }
-            self.accumulateur_repousse -= 1.0;
-        }
-    }
-
     /// Tire une position libre (à `rayon_granule` des murs, sans chevaucher
     /// une autre granule) et y crée une granule, dont l'énergie est prise
     /// dans le réservoir. Jusqu'à 1 + 10 tirages ; renvoie `false` si aucun
     /// n'a abouti. L'appelant vérifie d'abord que le réservoir suffit.
     fn placer_granule(&mut self) -> bool {
         let r = self.config.rayon_granule;
-        let (largeur, hauteur) = (self.config.largeur, self.config.hauteur);
         for _ in 0..=NOUVEAUX_TIRAGES_GRANULE {
-            let position = Vec2::new(
-                self.generateur.random_range(r..largeur - r),
-                self.generateur.random_range(r..hauteur - r),
-            );
+            let position = self.position_au_hasard(r);
             if self.position_libre_pour_granule(position) {
                 self.reservoir -= self.energie_par_granule;
                 self.creer_granule(position);
@@ -361,6 +797,28 @@ impl Monde {
             }
         }
         false
+    }
+
+    /// Tire une position libre pour une granule de carcasse, uniformément
+    /// dans un disque, avec les mêmes règles qu'à la repousse (à
+    /// `rayon_granule` des murs, sans chevauchement ; 1 + 10 tirages).
+    fn place_dans_disque(&mut self, centre: Vec2, rayon_disque: f32) -> Option<Vec2> {
+        let r = self.config.rayon_granule;
+        let (largeur, hauteur) = (self.config.largeur, self.config.hauteur);
+        for _ in 0..=NOUVEAUX_TIRAGES_GRANULE {
+            // La racine carrée rend le tirage uniforme sur la surface du disque.
+            let distance = rayon_disque * self.generateur.random::<f32>().sqrt();
+            let angle = self.generateur.random::<f32>() * TAU;
+            let position = centre + Vec2::depuis_angle(angle) * distance;
+            let dans_le_monde = position.x >= r
+                && position.x <= largeur - r
+                && position.y >= r
+                && position.y <= hauteur - r;
+            if dans_le_monde && self.position_libre_pour_granule(position) {
+                return Some(position);
+            }
+        }
+        None
     }
 
     /// Aucune granule présente ne chevauche une granule placée en `position`.
@@ -392,39 +850,55 @@ impl Monde {
     /// Crée une bille d'essai immobile, à une position tirée au hasard.
     fn ajouter_bille(&mut self) {
         let id = self.nouvel_identifiant();
-        let r = RAYON_BILLE;
-        let position = Vec2::new(
-            self.generateur.random_range(r..self.config.largeur - r),
-            self.generateur.random_range(r..self.config.hauteur - r),
-        );
+        let position = self.position_au_hasard(RAYON_BILLE);
         self.billes.push(BilleEssai {
             id,
             corps: CorpsPhysique::new(position, MASSE_BILLE, RAYON_BILLE),
             generateur: rng::deriver(self.config.graine, id),
         });
     }
+}
 
-    fn collisions_entre_corps(&mut self) {
-        let mut voisins = std::mem::take(&mut self.tampon_voisins);
-        for i in 0..self.billes.len() {
-            let (id, position, rayon) = {
-                let b = &self.billes[i];
-                (b.id, b.corps.position, b.corps.rayon)
-            };
-            self.grille_corps
-                .voisins_dans(position, rayon, &mut voisins);
-            for &autre in voisins.iter().filter(|&&autre| autre > id) {
-                // Les billes sont triées par identifiant et `autre > id` :
-                // son rang est donc après `i`.
-                let j = match self.billes[i + 1..].binary_search_by_key(&autre, |b| b.id) {
-                    Ok(rang) => i + 1 + rang,
-                    Err(_) => continue,
-                };
-                let (avant, apres) = self.billes.split_at_mut(j);
-                resoudre_paire(&mut avant[i].corps, &mut apres[0].corps);
-            }
-        }
-        self.tampon_voisins = voisins;
+/// Emplacement d'un corps mobile : rang dans la liste des créatures ou
+/// dans celle des billes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Creature(usize),
+    Bille(usize),
+}
+
+/// Deux éléments distincts d'une liste, modifiables en même temps.
+fn deux_elements_mut<T>(liste: &mut [T], i: usize, j: usize) -> (&mut T, &mut T) {
+    assert_ne!(i, j, "un corps ne se heurte pas lui-même");
+    if i < j {
+        let (avant, apres) = liste.split_at_mut(j);
+        (&mut avant[i], &mut apres[0])
+    } else {
+        let (avant, apres) = liste.split_at_mut(i);
+        (&mut apres[0], &mut avant[j])
+    }
+}
+
+/// Position de la granule `id` si elle est encore présente.
+fn position_granule(granules: &[Granule], id: Identifiant) -> Option<Vec2> {
+    let rang = granules.binary_search_by_key(&id, |g| g.id).ok()?;
+    let granule = &granules[rang];
+    (!granule.retiree).then_some(granule.position)
+}
+
+/// Ajoute à l'empreinte tous les champs d'un corps physique.
+fn ecrire_corps(e: &mut Empreinte, c: &CorpsPhysique) {
+    for valeur in [
+        c.position.x,
+        c.position.y,
+        c.vitesse.x,
+        c.vitesse.y,
+        c.orientation,
+        c.vitesse_angulaire,
+        c.masse,
+        c.rayon,
+    ] {
+        e.ecrire_f32(valeur);
     }
 }
 
@@ -705,5 +1179,371 @@ mod tests {
         let id = m.granules()[0].id;
         m.retirer_granule(id);
         assert_ne!(m.empreinte(), e1);
+    }
+
+    // --- Étape 3 : créatures ---------------------------------------------
+
+    use crate::cerveau::Cerveau;
+    use crate::config::ConfigCreatures;
+    use std::f32::consts::PI;
+
+    /// Monde sans nourriture ni repousse, pour poser les choses à la main.
+    fn monde_vide() -> Monde {
+        monde(ConfigMonde {
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..ConfigMonde::default()
+        })
+    }
+
+    fn poser_creature(
+        m: &mut Monde,
+        position: Vec2,
+        orientation: f32,
+        cerveau: TypeCerveau,
+    ) -> Identifiant {
+        assert!(m.ajouter_creature(position, orientation, cerveau));
+        m.creatures.last().unwrap().id
+    }
+
+    /// Pose une granule en prenant son énergie dans le réservoir.
+    fn poser_granule(m: &mut Monde, position: Vec2) -> Identifiant {
+        m.reservoir -= m.energie_par_granule;
+        m.creer_granule(position);
+        m.granules.last().unwrap().id
+    }
+
+    fn creature(m: &Monde, id: Identifiant) -> &Creature {
+        m.creatures
+            .iter()
+            .find(|c| c.id == id)
+            .expect("créature vivante")
+    }
+
+    /// Remplace le cerveau d'une créature par des commandes constantes.
+    fn commandes_constantes(m: &mut Monde, id: Identifiant, gauche: f32, droite: f32) {
+        let mut cerveau = Cerveau::vide(2, 2);
+        cerveau.biais = vec![gauche, droite];
+        let c = m.creatures.iter_mut().find(|c| c.id == id).unwrap();
+        c.pilote = Pilote::Cerveau(cerveau);
+    }
+
+    fn config_creatures(nombre: u32, cerveau: TypeCerveau) -> ConfigMonde {
+        ConfigMonde {
+            energie_totale_max: 3000.0,
+            debit_nourriture: 1.0,
+            granules_initiales: 50,
+            creatures: ConfigCreatures {
+                nombre,
+                cerveau,
+                ..ConfigCreatures::default()
+            },
+            ..ConfigMonde::default()
+        }
+    }
+
+    #[test]
+    fn au_demarrage_les_creatures_prennent_leur_energie_dans_le_reservoir() {
+        let m = monde(config_creatures(20, TypeCerveau::Braitenberg));
+        assert_eq!(m.creatures().len(), 20);
+        // Créatures d'abord (ids 1 à 20), puis les granules.
+        assert_eq!(m.creatures()[0].id, 1);
+        assert_eq!(m.granules()[0].id, 21);
+        // 3 000 − 20 × (50 + 20) − 50 × 10 = 1 100.
+        assert_eq!(m.reservoir(), Energie::depuis_unites(1100.0));
+        assert_eq!(m.energie_totale_exacte(), Energie::depuis_unites(3000.0));
+
+        // Réservoir trop petit : seulement 2 créatures de 70.
+        let m = monde(ConfigMonde {
+            energie_totale_max: 150.0,
+            ..config_creatures(5, TypeCerveau::Braitenberg)
+        });
+        assert_eq!(m.creatures().len(), 2);
+    }
+
+    #[test]
+    fn invariant_exact_a_chaque_pas_avec_morts_et_carcasses() {
+        // Version courte (20 000 pas, billes comprises) ; la version longue
+        // sur config/comparaison.toml est un test de l'atelier.
+        let mut m = monde(ConfigMonde {
+            billes_essai: 20,
+            ..config_creatures(20, TypeCerveau::Hasard)
+        });
+        let max = Energie::depuis_unites(3000.0);
+        for _ in 0..20_000 {
+            m.pas();
+            assert_eq!(m.energie_totale_exacte(), max, "pas {}", m.nombre_de_pas());
+            assert!(m.reservoir() >= Energie::ZERO);
+        }
+        let s = m.statistiques();
+        assert!(s.morts > 0, "au moins une mort");
+        assert!(s.granules_de_carcasse > 0, "au moins une carcasse");
+        assert!((s.energie_totale - 3000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn perception_dans_le_monde_oeil_gauche_et_oeil_droit() {
+        let mut m = monde_vide();
+        let id = poser_creature(&mut m, Vec2::new(100.0, 100.0), 0.0, TypeCerveau::Immobile);
+        poser_granule(&mut m, Vec2::new(108.0, 104.0)); // devant, à gauche
+        m.percevoir();
+        let entrees = &creature(&m, id).entrees;
+        assert!(
+            entrees[0] > entrees[1],
+            "gauche {} > droit {}",
+            entrees[0],
+            entrees[1]
+        );
+        assert!((0.0..=1.0).contains(&entrees[0]));
+
+        // Granule derrière : rien.
+        let mut m = monde_vide();
+        let id = poser_creature(&mut m, Vec2::new(100.0, 100.0), 0.0, TypeCerveau::Immobile);
+        poser_granule(&mut m, Vec2::new(95.0, 100.0));
+        m.percevoir();
+        assert_eq!(creature(&m, id).entrees, vec![0.0, 0.0]);
+    }
+
+    #[test]
+    fn braitenberg_mange_une_granule_devant_a_gauche_en_moins_de_300_pas() {
+        let mut m = monde_vide();
+        let id = poser_creature(
+            &mut m,
+            Vec2::new(100.0, 100.0),
+            0.0,
+            TypeCerveau::Braitenberg,
+        );
+        let granule = Vec2::new(100.0, 100.0) + Vec2::depuis_angle(0.5) * 10.0;
+        poser_granule(&mut m, granule);
+        for _ in 0..300 {
+            m.pas();
+            if creature(&m, id).granules_mangees == 1 {
+                assert!(m.granules().is_empty());
+                return;
+            }
+        }
+        panic!("la granule n'a pas été mangée en 300 pas");
+    }
+
+    #[test]
+    fn commandes_egales_trajectoire_droite() {
+        let mut m = monde_vide();
+        let id = poser_creature(&mut m, Vec2::new(50.0, 100.0), 0.0, TypeCerveau::Immobile);
+        commandes_constantes(&mut m, id, 0.5, 0.5);
+        for _ in 0..200 {
+            m.pas();
+        }
+        let c = &creature(&m, id).corps;
+        assert!(c.position.x > 55.0, "a avancé : {}", c.position.x);
+        assert!(
+            (c.position.y - 100.0).abs() < 1e-4,
+            "tout droit : {}",
+            c.position.y
+        );
+        assert!(c.orientation.abs() < 1e-6);
+    }
+
+    #[test]
+    fn commande_droite_plus_forte_la_creature_tourne_a_gauche() {
+        let mut m = monde_vide();
+        let id = poser_creature(&mut m, Vec2::new(100.0, 100.0), 0.0, TypeCerveau::Immobile);
+        commandes_constantes(&mut m, id, 0.2, 0.8);
+        for _ in 0..10 {
+            m.pas();
+        }
+        let c = &creature(&m, id).corps;
+        assert!(
+            c.orientation > 0.0 && c.orientation < PI,
+            "orientation {}",
+            c.orientation
+        );
+        assert!(c.position.y > 100.0, "dérive vers la gauche");
+    }
+
+    #[test]
+    fn une_granule_dans_la_bouche_est_mangee_et_transfere_exactement_son_energie() {
+        let mut m = monde_vide();
+        let id = poser_creature(&mut m, Vec2::new(100.0, 100.0), 0.0, TypeCerveau::Immobile);
+        poser_granule(&mut m, Vec2::new(101.5, 100.0)); // sur la bouche
+        let avant = creature(&m, id).energie;
+        m.pas();
+        let c = creature(&m, id);
+        assert_eq!(c.granules_mangees, 1);
+        assert_eq!(c.energie_mangee, Energie::depuis_unites(10.0));
+        // + 10 mangés − 0,02 de dépense (0,6 par seconde × 1/30 s).
+        assert_eq!(c.energie, avant + Energie(10_000) - Energie(20));
+        assert!(m.granules().is_empty());
+        assert!(m.granules_proches(Vec2::new(101.5, 100.0), 1.0).is_empty());
+        assert_eq!(m.statistiques().granules_mangees, 1);
+    }
+
+    #[test]
+    fn une_creature_rassasiee_ne_mange_pas() {
+        let mut m = monde_vide();
+        let id = poser_creature(&mut m, Vec2::new(100.0, 100.0), 0.0, TypeCerveau::Immobile);
+        // Réserve portée à energie_max (prise dans le réservoir).
+        let manque = m.energie_max_creature - creature(&m, id).energie;
+        m.reservoir -= manque;
+        m.creatures[0].energie += manque;
+        poser_granule(&mut m, Vec2::new(101.5, 100.0));
+        m.pas();
+        assert_eq!(creature(&m, id).granules_mangees, 0);
+        assert_eq!(m.granules().len(), 1);
+    }
+
+    #[test]
+    fn deux_creatures_ne_mangent_jamais_la_meme_granule() {
+        let mut m = monde_vide();
+        // Face à face, bouches au même point (101,5 ; 100).
+        let a = poser_creature(&mut m, Vec2::new(100.0, 100.0), 0.0, TypeCerveau::Immobile);
+        let b = poser_creature(&mut m, Vec2::new(103.0, 100.0), PI, TypeCerveau::Immobile);
+        poser_granule(&mut m, Vec2::new(101.5, 100.0));
+        m.pas();
+        assert_eq!(
+            creature(&m, a).granules_mangees,
+            1,
+            "la plus petite identité d'abord"
+        );
+        assert_eq!(creature(&m, b).granules_mangees, 0);
+        assert_eq!(m.statistiques().granules_mangees, 1);
+        assert_eq!(m.energie_totale_exacte(), Energie::depuis_unites(10_000.0));
+    }
+
+    #[test]
+    fn une_creature_immobile_affamee_meurt_et_laisse_une_carcasse() {
+        let mut m = monde_vide();
+        let position = Vec2::new(100.0, 100.0);
+        poser_creature(&mut m, position, 0.0, TypeCerveau::Immobile);
+        // 50 / (0,5 + 2 × 0,05) = 83,3 s, soit 2 500 pas de 0,02.
+        let attendu = 2500;
+        for _ in 0..attendu - 1 {
+            m.pas();
+        }
+        assert_eq!(
+            m.creatures().len(),
+            1,
+            "encore vivante au pas {}",
+            attendu - 1
+        );
+        m.pas();
+        assert!(m.creatures().is_empty(), "morte au pas {attendu}");
+
+        let s = m.statistiques();
+        assert_eq!(s.morts, 1);
+        assert!((s.duree_de_vie_moyenne_mortes - 2500.0 * 0.0333333).abs() < 1e-3);
+        // Carcasse : energie_corps = 20 → 2 granules de 10, aucun reliquat.
+        assert_eq!(m.granules().len(), 2);
+        assert_eq!(s.granules_de_carcasse, 2);
+        for g in m.granules() {
+            assert!((g.position - position).norme() <= RAYON_CARCASSE * 1.5 + 1e-4);
+        }
+        assert_eq!(
+            m.reservoir(),
+            Energie::depuis_unites(10_000.0) - Energie::depuis_unites(20.0)
+        );
+        assert_eq!(m.energie_totale_exacte(), Energie::depuis_unites(10_000.0));
+    }
+
+    #[test]
+    fn le_reliquat_d_une_carcasse_retourne_au_reservoir() {
+        let mut m = monde(ConfigMonde {
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            creatures: ConfigCreatures {
+                energie_corps: 25.0,
+                ..ConfigCreatures::default()
+            },
+            ..ConfigMonde::default()
+        });
+        poser_creature(&mut m, Vec2::new(100.0, 100.0), 0.0, TypeCerveau::Immobile);
+        while !m.creatures().is_empty() {
+            m.pas();
+        }
+        // 25 → 2 granules de 10, 5 retournent au réservoir.
+        assert_eq!(m.granules().len(), 2);
+        assert_eq!(
+            m.reservoir(),
+            Energie::depuis_unites(10_000.0) - Energie::depuis_unites(20.0)
+        );
+    }
+
+    #[test]
+    fn retraits_groupes_apres_un_repas_les_vec_restent_tries() {
+        let mut m = monde_vide();
+        let mut mangees = Vec::new();
+        for k in 0..3 {
+            let y = 50.0 + 20.0 * k as f32;
+            poser_creature(&mut m, Vec2::new(100.0, y), 0.0, TypeCerveau::Immobile);
+            mangees.push(poser_granule(&mut m, Vec2::new(101.5, y)));
+            poser_granule(&mut m, Vec2::new(150.0, y)); // hors de portée
+        }
+        m.pas();
+        assert_eq!(m.statistiques().granules_mangees, 3);
+        assert_eq!(m.granules().len(), 3);
+        assert!(m.granules().windows(2).all(|w| w[0].id < w[1].id));
+        assert!(m.creatures().windows(2).all(|w| w[0].id < w[1].id));
+        for (id, k) in mangees.iter().zip(0..) {
+            assert!(m.granules().iter().all(|g| g.id != *id));
+            let bouche = Vec2::new(101.5, 50.0 + 20.0 * k as f32);
+            assert!(!m.granules_proches(bouche, 0.0).contains(id));
+        }
+    }
+
+    #[test]
+    fn creatures_et_billes_se_heurtent() {
+        let mut m = monde(ConfigMonde {
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            billes_essai: 1,
+            ..ConfigMonde::default()
+        });
+        let id = poser_creature(&mut m, Vec2::new(100.0, 100.0), 0.0, TypeCerveau::Immobile);
+        m.billes[0].corps.position = Vec2::new(101.0, 100.0);
+        m.billes[0].corps.vitesse = Vec2::ZERO;
+        m.pas();
+        let d = (creature(&m, id).corps.position - m.billes()[0].corps.position).norme();
+        assert!(d >= 2.5 - 1e-4, "séparées : {d}");
+    }
+
+    #[test]
+    fn meme_graine_meme_empreinte_avec_creatures_et_billes() {
+        let config = ConfigMonde {
+            billes_essai: 100,
+            ..config_creatures(20, TypeCerveau::Braitenberg)
+        };
+        let mut a = monde(config.clone());
+        let mut b = monde(config.clone());
+        let mut c = monde(ConfigMonde {
+            graine: 43,
+            ..config
+        });
+        for _ in 0..20_000 {
+            a.pas();
+            b.pas();
+            c.pas();
+        }
+        assert_eq!(a.empreinte(), b.empreinte());
+        assert_ne!(a.empreinte(), c.empreinte());
+    }
+
+    #[test]
+    fn les_creatures_hasard_tirent_des_commandes_differentes() {
+        let mut m = monde(config_creatures(3, TypeCerveau::Hasard));
+        m.pas();
+        let commandes: Vec<_> = m.creatures().iter().map(|c| c.commandes.clone()).collect();
+        assert_ne!(commandes[0], commandes[1]);
+        assert!(commandes.iter().flatten().all(|c| (0.0..=1.0).contains(c)));
+    }
+
+    #[test]
+    fn bilan_des_creatures() {
+        let mut m = monde(config_creatures(5, TypeCerveau::Immobile));
+        for _ in 0..100 {
+            m.pas();
+        }
+        let bilan = m.bilan_creatures();
+        assert_eq!(bilan.nees, 5);
+        assert_eq!(bilan.survivantes, 5);
+        assert_eq!(bilan.somme_des_ages, 500);
     }
 }
