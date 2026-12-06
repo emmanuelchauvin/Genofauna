@@ -1,0 +1,12 @@
+[package]
+name = "genofauna-core"
+description = "Cœur de Genofauna : génome, cerveau et règles du monde (sans entrées-sorties)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true

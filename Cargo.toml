@@ -1,0 +1,24 @@
+# Espace de travail Rust de Genofauna : trois crates qui partagent le même cœur.
+[workspace]
+resolver = "3"
+members = [
+    "crates/genofauna-core",
+    "crates/genofauna-lab",
+    "crates/genofauna-ffi",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+
+# Versions des dépendances, définies une seule fois pour tout l'espace de travail.
+[workspace.dependencies]
+genofauna-core = { path = "crates/genofauna-core" }
+serde = { version = "1", features = ["derive"] }
+rand = "0.10"
+rand_chacha = "0.10"
+clap = { version = "4", features = ["derive"] }
+toml = "1"
+cbindgen = "0.29"

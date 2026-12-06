@@ -1,0 +1,9 @@
+# Paramètres du monde par défaut.
+# Ces valeurs doivent rester identiques à ConfigMonde::default() (un test le vérifie).
+
+graine = 42                   # graine du générateur aléatoire
+largeur = 200.0               # largeur du monde
+hauteur = 200.0               # hauteur du monde
+pas_de_temps = 0.0333333      # durée simulée d'un pas, en secondes (1/30)
+energie_totale_max = 10000.0  # énergie maximale présente dans le monde
+debit_nourriture = 5.0        # granules par seconde simulée

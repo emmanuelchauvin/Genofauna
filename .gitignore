@@ -1,0 +1,19 @@
+# Rust
+/target
+
+# Unity (projet dans unity/GenofaunaViewer)
+/unity/*/[Ll]ibrary/
+/unity/*/[Tt]emp/
+/unity/*/[Oo]bj/
+/unity/*/[Bb]uild/
+/unity/*/[Bb]uilds/
+/unity/*/[Ll]ogs/
+/unity/*/[Uu]ser[Ss]ettings/
+/unity/*/*.csproj
+/unity/*/*.sln
+# Bibliothèque native : générée par scripts/build-unity-plugin.ps1
+/unity/*/Assets/Plugins/genofauna_ffi.dll
+
+# Éditeurs
+.vs/
+.idea/

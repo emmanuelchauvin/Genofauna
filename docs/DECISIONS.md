@@ -1,0 +1,11 @@
+# Genofauna — Journal des décisions techniques
+
+Une ligne datée par décision, la plus récente en bas.
+
+- 2026-12-06 — Espace de travail Rust en trois crates (`genofauna-core`, `genofauna-lab`, `genofauna-ffi`) ; versions des dépendances centralisées dans `[workspace.dependencies]`.
+- 2026-12-06 — Rust figé en 1.100.1 (`rust-toolchain.toml`), édition 2024.
+- 2026-12-06 — Générateur aléatoire : `rand_chacha::ChaCha8Rng` (rand 0.10). Les sous-générateurs utilisent un flux ChaCha distinct par identifiant (`set_stream`), même graine.
+- 2026-12-06 — `genofauna-ffi` compilé en `cdylib` (pour Unity) et en `rlib` (pour que les tests Rust appellent les fonctions `extern "C"`).
+- 2026-12-06 — En-tête C généré par `cbindgen` en dépendance de compilation (`build.rs`) plutôt qu'en outil à installer : l'en-tête est toujours à jour et rien n'est à installer à part Rust. `Monde` est déclaré comme type opaque dans l'en-tête.
+- 2026-12-06 — Atelier : `clap` pour la ligne de commande, `toml` pour la configuration, erreurs sous forme de messages en français (pas de bibliothèque d'erreurs pour l'instant).
+- 2026-12-06 — Les spécifications d'origine (`Fiche-projet-Genofauna.md`, `ROADMAP.md`, `Etape-1.md`) sont rangées dans `docs/`.
