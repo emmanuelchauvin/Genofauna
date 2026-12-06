@@ -422,3 +422,18 @@ La taille du monde (200 × 200) et l'énergie totale (3 000) sont inchangées. L
 - l'empreinte n'est garantie que sur une même machine ;
 - le script du plugin n'existe qu'en version Windows ;
 - l'absence de fuite mémoire n'est vérifiée par aucun outil.
+
+## 6. Addendum : passage de Unity en LTS (6 décembre 2026, après le rapport)
+
+La limite « Unity n'est pas en LTS » (§5.7, et rapports des étapes 1 et 2) est levée. Le projet `unity/GenofaunaViewer` a été recréé en **Unity 6000.3.30f1 (6.3 LTS)** avec le modèle Universal 2D. Les scripts ont été restaurés depuis git avec leurs `.meta`, donc avec les mêmes GUID, et la scène `Main` a été régénérée. Constatations dans les fichiers du projet :
+
+| Point | Valeur constatée | Fichier |
+| --- | --- | --- |
+| Version Unity | `6000.3.30f1 (2fdaaa454674)` | `ProjectSettings/ProjectVersion.txt` |
+| Mode de l'éditeur | `m_DefaultBehaviorMode: 1` (2D) | `ProjectSettings/EditorSettings.asset` |
+| Pipeline de rendu | URP 17.3.0 | `Packages/manifest.json` |
+| Scènes du build | une seule : `Assets/Scenes/Main.unity` (activée) | `ProjectSettings/EditorBuildSettings.asset` |
+| Script de la démo | `m_Script` → guid `9d1e146271b594e48a3728ca4ea79bf2` (= `AffichageVersion.cs.meta`), graine 42, 100 pas | `Assets/Scenes/Main.unity` |
+| Unity Cloud | `cloudEnabled: 0` | `ProjectSettings/ProjectSettings.asset` |
+
+La DLL de l'étape 3 (SHA-256 `116FAA25…`) a été recopiée par le script. Le porteur du projet a confirmé en mode Play l'affichage « Genofauna 0.1.0 / 100 pas ».

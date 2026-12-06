@@ -20,7 +20,7 @@ Vision et feuille de route : [docs/Fiche-projet-Genofauna.md](docs/Fiche-projet-
 
 - Rust : la version est figée dans `rust-toolchain.toml` et installée automatiquement par `rustup`.
 - Windows : Build Tools C++ de Visual Studio (charge de travail « Développement Desktop en C++ »).
-- Unity 6 LTS, pour la visionneuse.
+- Unity 6.3 LTS (6000.3.30f1), pour la visionneuse.
 
 ## Commandes
 
