@@ -140,6 +140,7 @@ Dans Unity :
 | Bouton droit ou du milieu, glisser | Déplacer la vue |
 | F | Recadrer sur tout le monde |
 | « Suivre » | Garder la créature sélectionnée au centre |
+| + et - | Agrandir ou réduire l'interface (réglage mémorisé) |
 
 Créature sélectionnée : âge, granules mangées, réserve, énergie du corps, entrées (yeux) et sorties (déplaceurs) du cerveau, schéma du cerveau. Dans le monde : ses cônes de vision (plus lumineux quand l'œil voit de la nourriture) et sa trace des 10 dernières secondes.
 

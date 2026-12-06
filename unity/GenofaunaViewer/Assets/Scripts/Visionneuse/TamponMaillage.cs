@@ -42,6 +42,14 @@ namespace Genofauna.Visionneuse
             return points;
         }
 
+        /// <summary>Couleurs données en sRGB (comme dans un éditeur d'images). Le
+        /// projet est en espace linéaire et le shader ne convertit pas les couleurs
+        /// des sommets : on les convertit ici, sinon tout paraît délavé.</summary>
+        private static Color32 Convertir(Color32 c)
+        {
+            return QualitySettings.activeColorSpace == ColorSpace.Linear ? (Color32)((Color)c).linear : c;
+        }
+
         private int Sommet(Vector2 p, Color32 c)
         {
             sommets.Add(new Vector3(p.x, p.y, 0f));
@@ -51,6 +59,7 @@ namespace Genofauna.Visionneuse
 
         public void Triangle(Vector2 a, Vector2 b, Vector2 c, Color32 couleur)
         {
+            couleur = Convertir(couleur);
             int i = Sommet(a, couleur);
             Sommet(b, couleur);
             Sommet(c, couleur);
@@ -62,6 +71,7 @@ namespace Genofauna.Visionneuse
         /// <summary>Quadrilatère a-b-c-d (dans l'ordre du contour).</summary>
         public void Quad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color32 couleur)
         {
+            couleur = Convertir(couleur);
             int i = Sommet(a, couleur);
             Sommet(b, couleur);
             Sommet(c, couleur);
@@ -78,6 +88,7 @@ namespace Genofauna.Visionneuse
         /// <summary>Disque plein (éventail de triangles).</summary>
         public void Disque(Vector2 centre, float rayon, Color32 couleur, int segments)
         {
+            couleur = Convertir(couleur);
             Vector2[] cercle = Cercle(segments);
             int c = Sommet(centre, couleur);
             for (int i = 0; i < segments; i++) Sommet(centre + cercle[i] * rayon, couleur);
@@ -92,6 +103,7 @@ namespace Genofauna.Visionneuse
         /// <summary>Anneau entre rayon - épaisseur/2 et rayon + épaisseur/2.</summary>
         public void Anneau(Vector2 centre, float rayon, float epaisseur, Color32 couleur, int segments)
         {
+            couleur = Convertir(couleur);
             Vector2[] cercle = Cercle(segments);
             float r1 = Mathf.Max(0f, rayon - epaisseur / 2f), r2 = rayon + epaisseur / 2f;
             int debut = sommets.Count;
@@ -121,6 +133,7 @@ namespace Genofauna.Visionneuse
         /// <summary>Secteur de disque : centre, direction (radians), demi-angle, rayon.</summary>
         public void Secteur(Vector2 centre, float direction, float demiAngle, float rayon, Color32 couleur, int segments)
         {
+            couleur = Convertir(couleur);
             int c = Sommet(centre, couleur);
             for (int i = 0; i <= segments; i++)
             {

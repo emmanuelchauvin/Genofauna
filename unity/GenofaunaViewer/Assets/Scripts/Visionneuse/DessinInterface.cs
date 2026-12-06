@@ -46,11 +46,14 @@ namespace Genofauna.Visionneuse
             Vector2 d = b - a;
             if (d.sqrMagnitude < 1e-4f) return;
             float angle = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
+            // On compose la rotation avec la matrice courante (qui contient
+            // l'échelle de l'interface) : GUIUtility.RotateAroundPivot ne tient
+            // pas compte de cette échelle et décalait les traits.
             Matrix4x4 matrice = GUI.matrix;
             Color ancienne = GUI.color;
             GUI.color = couleur;
-            GUIUtility.RotateAroundPivot(angle, a);
-            GUI.DrawTexture(new Rect(a.x, a.y - epaisseur / 2f, d.magnitude, epaisseur), Texture2D.whiteTexture);
+            GUI.matrix = matrice * Matrix4x4.TRS(new Vector3(a.x, a.y, 0f), Quaternion.Euler(0f, 0f, angle), Vector3.one);
+            GUI.DrawTexture(new Rect(0f, -epaisseur / 2f, d.magnitude, epaisseur), Texture2D.whiteTexture);
             GUI.matrix = matrice;
             GUI.color = ancienne;
         }
@@ -76,7 +79,13 @@ namespace Genofauna.Visionneuse
         {
             Rectangle(rect, new Color(0f, 0f, 0f, 0.5f));
             Rectangle(new Rect(rect.x, rect.y, rect.width * Mathf.Clamp01(valeur), rect.height), couleur);
+            // Texte clair avec une ombre noire : lisible sur toutes les couleurs de barre.
+            Color ancienne = GUI.contentColor;
+            GUI.contentColor = Color.black;
+            GUI.Label(new Rect(rect.x + 5f, rect.y - 1f, rect.width, rect.height + 4f), texte);
+            GUI.contentColor = Color.white;
             GUI.Label(new Rect(rect.x + 4f, rect.y - 2f, rect.width, rect.height + 4f), texte);
+            GUI.contentColor = ancienne;
         }
 
         /// <summary>Texture d'une ou plusieurs courbes : une valeur (0 à 1) par

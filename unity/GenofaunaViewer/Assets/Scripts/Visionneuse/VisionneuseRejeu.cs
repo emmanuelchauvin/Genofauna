@@ -58,12 +58,21 @@ namespace Genofauna.Visionneuse
         // Zones de l'interface (pour que la caméra et la sélection ignorent la souris dessus).
         private readonly List<Rect> zonesInterface = new List<Rect>();
 
+        /// <summary>Échelle de l'interface : elle garde la même taille apparente
+        /// quelle que soit la définition de l'écran (référence : 720 pixels de haut),
+        /// multipliée par un réglage (touches + et -, mémorisé).</summary>
+        private float echelle = 1f;
+        private const float HauteurDeReference = 720f;
+        private const string CleTailleInterface = "Genofauna.Visionneuse.TailleInterface";
+        private float tailleInterface = 1f;
+
         private GUIStyle styleTitre;
         private GUIStyle styleAvertissement;
 
         private void Start()
         {
             if (cameraVisionneuse != null) cameraVisionneuse.SourisSurInterface = SourisSurInterface;
+            tailleInterface = Mathf.Clamp(PlayerPrefs.GetFloat(CleTailleInterface, 1f), 0.5f, 3f);
 
             string depuisLigneDeCommande = CheminDeLaLigneDeCommande();
             string memorise = PlayerPrefs.GetString(CleDernierRejeu, "");
@@ -156,7 +165,8 @@ namespace Genofauna.Visionneuse
         {
             if (Mouse.current == null) return false;
             Vector2 p = Mouse.current.position.ReadValue();
-            var gui = new Vector2(p.x, Screen.height - p.y);
+            // Coordonnées de l'interface : origine en haut à gauche, à l'échelle.
+            var gui = new Vector2(p.x, Screen.height - p.y) / echelle;
             foreach (Rect zone in zonesInterface)
             {
                 if (zone.Contains(gui)) return true;
@@ -167,10 +177,23 @@ namespace Genofauna.Visionneuse
         private void Update()
         {
             MesurerImagesParSeconde();
-            if (rejeu == null) return;
-
             var clavier = Keyboard.current;
             bool saisie = GUIUtility.keyboardControl != 0; // champ de texte actif
+
+            // Taille de l'interface : + et - (pavé numérique ou clavier principal).
+            if (clavier != null && !saisie)
+            {
+                float avant = tailleInterface;
+                if (clavier.numpadPlusKey.wasPressedThisFrame || clavier.equalsKey.wasPressedThisFrame) tailleInterface *= 1.15f;
+                if (clavier.numpadMinusKey.wasPressedThisFrame || clavier.minusKey.wasPressedThisFrame) tailleInterface /= 1.15f;
+                tailleInterface = Mathf.Clamp(tailleInterface, 0.5f, 3f);
+                if (tailleInterface != avant)
+                {
+                    PlayerPrefs.SetFloat(CleTailleInterface, tailleInterface);
+                    PlayerPrefs.Save();
+                }
+            }
+            if (rejeu == null) return;
             if (clavier != null && !saisie)
             {
                 if (clavier.spaceKey.wasPressedThisFrame) BasculerLecture();
@@ -279,16 +302,22 @@ namespace Genofauna.Visionneuse
             }
             if (Event.current.type == EventType.Layout) zonesInterface.Clear();
 
-            PanneauFichier(new Rect(10, 10, 340, 112));
+            // Tout est dessiné dans un écran virtuel de 720 pixels de haut,
+            // agrandi à la taille réelle (jamais réduit), puis selon le réglage + / -.
+            echelle = Mathf.Max(1f, Screen.height / HauteurDeReference) * tailleInterface;
+            GUI.matrix = Matrix4x4.Scale(new Vector3(echelle, echelle, 1f));
+            float largeur = Screen.width / echelle, hauteur = Screen.height / echelle;
+
+            PanneauFichier(new Rect(10, 10, 340, 132));
             if (rejeu != null)
             {
-                PanneauEnsemble(new Rect(10, 130, 340, 300));
-                BarreDeLecture(new Rect(10, Screen.height - 74, Screen.width - 20, 64));
-                if (selection != 0) PanneauCreature(new Rect(Screen.width - 330, 10, 320, 560));
+                PanneauEnsemble(new Rect(10, 150, 340, 280));
+                BarreDeLecture(new Rect(10, hauteur - 74, largeur - 20, 64));
+                if (selection != 0) PanneauCreature(new Rect(largeur - 330, 10, 320, 490));
             }
             else
             {
-                var zone = new Rect(Screen.width - 130, Screen.height - 34, 120, 24);
+                var zone = new Rect(largeur - 130, hauteur - 34, 120, 24);
                 GUI.Label(zone, $"{imagesParSeconde:0} images/s");
             }
         }
@@ -338,8 +367,9 @@ namespace Genofauna.Visionneuse
             y += 18;
             GUI.Label(new Rect(x, y, l, 20), $"Granules : {r.NombreGranules}, mangées : {rejeu.RepasCumules[numero]}");
             y += 18;
-            GUI.Label(new Rect(x, y, l, 20),
-                $"Énergie : granules {Unites(r.EnergieGranules)}, créatures {Unites(r.EnergieCreatures)}, réservoir {Unites(r.Reservoir)}");
+            GUI.Label(new Rect(x, y, l, 20), $"Énergie : granules {Unites(r.EnergieGranules)}, créatures {Unites(r.EnergieCreatures)},");
+            y += 18;
+            GUI.Label(new Rect(x, y, l, 20), $"réservoir {Unites(r.Reservoir)}");
             y += 24;
 
             GUI.Label(new Rect(x, y, l, 20), $"Population (max {rejeu.PopulationMax})");
