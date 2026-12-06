@@ -38,6 +38,11 @@ impl Empreinte {
         self.ecrire_octets(&valeur.to_le_bytes());
     }
 
+    /// Ajoute un entier signé 64 bits (petit-boutiste).
+    pub fn ecrire_i64(&mut self, valeur: i64) {
+        self.ecrire_octets(&valeur.to_le_bytes());
+    }
+
     /// Ajoute un entier 128 bits.
     pub fn ecrire_u128(&mut self, valeur: u128) {
         self.ecrire_octets(&valeur.to_le_bytes());

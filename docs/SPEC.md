@@ -48,11 +48,12 @@ Intégration d'Euler semi-implicite, pour `dt = pas_de_temps` :
 
 ### Nourriture et budget d'énergie
 
-- La somme de l'énergie des granules ne dépasse jamais `energie_totale_max` (à l'étape 3, l'énergie des créatures entrera dans ce même budget).
-- Démarrage : `granules_initiales` granules, dans la limite du budget.
-- Repousse : un accumulateur reçoit `debit_nourriture × dt` à chaque pas ; tant qu'il atteint 1 et que le budget le permet, une granule naît et l'accumulateur perd 1. Si le budget est plein ou qu'aucune place n'est trouvée, l'accumulateur est plafonné à 1 (pas de rafale de repousse plus tard).
+- L'énergie est comptée en **millièmes entiers** (`Energie`, 1 unité = 1 000) : les transferts sont exacts. La configuration reste décimale et est convertie à la création du monde (arrondi au millième le plus proche).
+- Au démarrage, le **réservoir** contient `energie_totale_max`. Chaque granule prend son énergie dans le réservoir ; une granule retirée la lui rend. Granules + réservoir = `energie_totale_max`, exactement (à l'étape 3, les créatures forment un troisième compartiment).
+- Démarrage : `granules_initiales` granules, tant que le réservoir le permet.
+- Repousse : un accumulateur reçoit `debit_nourriture × dt` à chaque pas ; tant qu'il atteint 1 et que le réservoir contient `energie_par_granule`, une granule naît et l'accumulateur perd 1. Si le réservoir ne suffit pas ou qu'aucune place n'est trouvée, l'accumulateur est plafonné à 1 (pas de rafale de repousse plus tard).
 - Position : uniforme dans le monde, à `rayon_granule` des murs, sans chevaucher une autre granule (1 tirage + 10 nouveaux tirages au plus ; sinon la repousse s'arrête pour ce pas).
-- `retirer_granule(id)` supprime une granule et rend son énergie au budget.
+- **Retraits groupés** : une granule retirée pendant un pas est marquée et sort aussitôt de la grille ; les `Vec` sont compactés une seule fois, en fin de pas, en gardant l'ordre des identifiants. `retirer_granule(id)`, appelé entre deux pas, rend l'énergie au réservoir et compacte aussitôt.
 
 ### Ordre d'un pas
 
@@ -64,7 +65,8 @@ Intégration d'Euler semi-implicite, pour `dt = pas_de_temps` :
 4. Collisions avec les murs.
 5. Reconstruction de la grille des corps mobiles.
 6. Collisions entre corps.
-7. Incrément du compteur de pas.
+7. Retraits groupés (compactage des `Vec`).
+8. Incrément du compteur de pas.
 
 ### Empreinte
 

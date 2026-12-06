@@ -1,14 +1,18 @@
 //! Le monde simulé : un espace 2D fermé par des murs, avec de la nourriture
-//! dans un budget d'énergie et des billes d'essai mobiles.
+//! qui repousse depuis un réservoir d'énergie et des billes d'essai mobiles.
+//!
+//! L'énergie est comptée en millièmes entiers (`Energie`) : l'énergie totale
+//! (granules + réservoir) reste exactement égale à `energie_totale_max`.
 //!
 //! Ordre d'un pas (règle du monde, voir docs/SPEC.md) :
-//! 1. repousse de la nourriture ;
+//! 1. repousse de la nourriture (depuis le réservoir) ;
 //! 2. forces (billes d'essai ; plus tard, les créatures) ;
 //! 3. intégration des corps ;
 //! 4. collisions avec les murs ;
 //! 5. reconstruction de la grille des corps mobiles ;
 //! 6. collisions entre corps ;
-//! 7. incrément du compteur de pas.
+//! 7. retraits groupés (compactage des `Vec`) ;
+//! 8. incrément du compteur de pas.
 
 use std::f32::consts::TAU;
 
@@ -17,6 +21,7 @@ use rand::RngExt;
 use crate::collisions::resoudre_paire;
 use crate::config::{ConfigMonde, ErreurConfig};
 use crate::empreinte::Empreinte;
+use crate::energie::Energie;
 use crate::entites::{BilleEssai, FORCE_BILLES, Granule, Identifiant, MASSE_BILLE, RAYON_BILLE};
 use crate::geometrie::Vec2;
 use crate::grille::GrilleSpatiale;
@@ -27,7 +32,8 @@ use crate::rng::{self, Generateur};
 /// chevauchement, après le premier essai.
 const NOUVEAUX_TIRAGES_GRANULE: u32 = 10;
 
-/// Statistiques instantanées du monde.
+/// Statistiques instantanées du monde. Les énergies sont données en unités
+/// décimales (converties depuis les millièmes exacts).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Statistiques {
     /// Numéro du pas (nombre de pas effectués).
@@ -36,11 +42,12 @@ pub struct Statistiques {
     pub temps_simule: f64,
     pub nombre_granules: usize,
     /// Énergie contenue dans les granules.
-    pub energie_granules: f32,
-    /// Énergie totale du monde (granules ; les créatures s'y ajouteront).
-    pub energie_totale: f32,
-    /// Énergie qui peut encore apparaître : `energie_totale_max − energie_totale`.
-    pub budget_restant: f32,
+    pub energie_granules: f64,
+    /// Énergie totale du monde (granules + réservoir) : toujours égale à
+    /// `energie_totale_max`.
+    pub energie_totale: f64,
+    /// Réservoir : énergie libre, pas encore repoussée en granules.
+    pub reservoir: f64,
     pub nombre_billes: usize,
     /// Somme des énergies cinétiques des billes.
     pub energie_cinetique_billes: f32,
@@ -56,10 +63,19 @@ pub struct Monde {
     /// Générateur du monde (placement de la nourriture et des billes).
     /// Il correspond au flux 0, d'où des identifiants d'entités à partir de 1.
     generateur: Generateur,
-    /// Granules, triées par identifiant croissant.
+    /// Granules, triées par identifiant croissant. Peut contenir, pendant
+    /// un pas, des granules marquées `retiree` (compactées en fin de pas).
     granules: Vec<Granule>,
-    /// Somme de l'énergie des granules, tenue à jour à chaque ajout ou retrait.
-    energie_granules: f32,
+    /// Somme de l'énergie des granules présentes, tenue à jour à chaque
+    /// ajout ou retrait.
+    energie_granules: Energie,
+    /// Réservoir : énergie libre, pas encore repoussée. Au démarrage, il
+    /// contient `energie_totale_max`.
+    reservoir: Energie,
+    /// `energie_par_granule`, converti une fois pour toutes en millièmes.
+    energie_par_granule: Energie,
+    /// Granules marquées pour retrait pendant le pas en cours.
+    retraits_en_attente: bool,
     /// Fraction de granule en attente de repousse.
     accumulateur_repousse: f32,
     /// Billes d'essai, triées par identifiant croissant.
@@ -84,7 +100,10 @@ impl Monde {
             nombre_de_pas: 0,
             prochain_id: 1,
             granules: Vec::new(),
-            energie_granules: 0.0,
+            energie_granules: Energie::ZERO,
+            reservoir: Energie::depuis_unites(config.energie_totale_max),
+            energie_par_granule: Energie::depuis_unites(config.energie_par_granule),
+            retraits_en_attente: false,
             accumulateur_repousse: 0.0,
             billes: Vec::new(),
             grille_granules,
@@ -94,7 +113,7 @@ impl Monde {
         };
 
         for _ in 0..monde.config.granules_initiales {
-            if !monde.budget_permet_une_granule() {
+            if !monde.reservoir_permet_une_granule() {
                 break;
             }
             monde.placer_granule();
@@ -142,7 +161,10 @@ impl Monde {
         //    petite identité d'abord, dans l'ordre croissant des identifiants.
         self.collisions_entre_corps();
 
-        // 7. Compteur.
+        // 7. Retraits groupés : compactage des `Vec`.
+        self.compacter();
+
+        // 8. Compteur.
         self.nombre_de_pas += 1;
     }
 
@@ -173,25 +195,46 @@ impl Monde {
     }
 
     /// Supprime la granule `id` et renvoie son énergie, qui retourne au
-    /// budget. Renvoie `None` si elle n'existe pas (ou plus).
-    pub fn retirer_granule(&mut self, id: Identifiant) -> Option<f32> {
-        let rang = self.granules.binary_search_by_key(&id, |g| g.id).ok()?;
-        let granule = self.granules.remove(rang);
-        self.grille_granules.retirer(granule.id, granule.position);
-        self.energie_granules -= granule.energie;
-        Some(granule.energie)
+    /// réservoir. Renvoie `None` si elle n'existe pas (ou plus).
+    ///
+    /// Appelée de l'extérieur, entre deux pas : le `Vec` est compacté
+    /// aussitôt, pour que `granules()` reste exact.
+    pub fn retirer_granule(&mut self, id: Identifiant) -> Option<Energie> {
+        let rang = self.rang_granule(id)?;
+        let energie = self.marquer_granule_retiree(rang);
+        self.reservoir += energie;
+        self.compacter();
+        Some(energie)
+    }
+
+    /// Énergie totale du monde, exacte, recalculée à partir de chaque
+    /// compartiment (granules une à une + réservoir). Doit toujours valoir
+    /// `energie_totale_max` : c'est l'invariant du cycle fermé.
+    pub fn energie_totale_exacte(&self) -> Energie {
+        let granules: Energie = self
+            .granules
+            .iter()
+            .filter(|g| !g.retiree)
+            .map(|g| g.energie)
+            .sum();
+        granules + self.reservoir
+    }
+
+    /// Réservoir : énergie libre, pas encore repoussée.
+    pub fn reservoir(&self) -> Energie {
+        self.reservoir
     }
 
     /// Statistiques instantanées.
     pub fn statistiques(&self) -> Statistiques {
-        let energie_totale = self.energie_granules;
+        let energie_totale = self.energie_granules + self.reservoir;
         Statistiques {
             pas: self.nombre_de_pas,
             temps_simule: self.nombre_de_pas as f64 * f64::from(self.config.pas_de_temps),
             nombre_granules: self.granules.len(),
-            energie_granules: self.energie_granules,
-            energie_totale,
-            budget_restant: self.config.energie_totale_max - energie_totale,
+            energie_granules: self.energie_granules.en_unites(),
+            energie_totale: energie_totale.en_unites(),
+            reservoir: self.reservoir.en_unites(),
             nombre_billes: self.billes.len(),
             energie_cinetique_billes: self
                 .billes
@@ -207,7 +250,8 @@ impl Monde {
         let mut e = Empreinte::new();
         e.ecrire_u64(self.nombre_de_pas);
         e.ecrire_u64(self.prochain_id);
-        e.ecrire_f32(self.energie_granules);
+        e.ecrire_i64(self.energie_granules.milliemes());
+        e.ecrire_i64(self.reservoir.milliemes());
         e.ecrire_f32(self.accumulateur_repousse);
         e.ecrire_u128(self.generateur.get_word_pos());
 
@@ -216,7 +260,7 @@ impl Monde {
             e.ecrire_u64(granule.id);
             e.ecrire_f32(granule.position.x);
             e.ecrire_f32(granule.position.y);
-            e.ecrire_f32(granule.energie);
+            e.ecrire_i64(granule.energie.milliemes());
         }
 
         e.ecrire_u64(self.billes.len() as u64);
@@ -248,19 +292,49 @@ impl Monde {
         id
     }
 
-    /// Le budget d'énergie peut-il accueillir une granule de plus ?
-    fn budget_permet_une_granule(&self) -> bool {
-        self.energie_granules + self.config.energie_par_granule <= self.config.energie_totale_max
+    /// Le réservoir contient-il assez d'énergie pour une granule ?
+    fn reservoir_permet_une_granule(&self) -> bool {
+        self.reservoir >= self.energie_par_granule
+    }
+
+    /// Rang de la granule `id` dans le `Vec` (encore présente, non marquée).
+    fn rang_granule(&self, id: Identifiant) -> Option<usize> {
+        let rang = self.granules.binary_search_by_key(&id, |g| g.id).ok()?;
+        (!self.granules[rang].retiree).then_some(rang)
+    }
+
+    /// Marque la granule de rang `rang` pour retrait : elle sort tout de
+    /// suite de la grille (personne ne peut plus la voir ni la manger) et
+    /// du décompte des granules. Renvoie son énergie, que l'appelant doit
+    /// transférer (au réservoir ou à une créature). Le `Vec` sera compacté
+    /// en fin de pas.
+    fn marquer_granule_retiree(&mut self, rang: usize) -> Energie {
+        let granule = &mut self.granules[rang];
+        debug_assert!(!granule.retiree, "granule retirée deux fois");
+        granule.retiree = true;
+        self.grille_granules.retirer(granule.id, granule.position);
+        self.energie_granules -= granule.energie;
+        self.retraits_en_attente = true;
+        granule.energie
+    }
+
+    /// Retraits groupés : une seule passe `retain` retire du `Vec` toutes
+    /// les granules marquées, en gardant l'ordre des identifiants.
+    fn compacter(&mut self) {
+        if self.retraits_en_attente {
+            self.granules.retain(|g| !g.retiree);
+            self.retraits_en_attente = false;
+        }
     }
 
     /// Repousse : l'accumulateur reçoit `debit × dt` ; une granule naît par
-    /// unité accumulée, tant que le budget le permet.
+    /// unité accumulée, tant que le réservoir le permet.
     fn repousse(&mut self, dt: f32) {
         self.accumulateur_repousse += self.config.debit_nourriture * dt;
         while self.accumulateur_repousse >= 1.0 {
-            // Budget plein, ou aucune place trouvée : on plafonne
+            // Réservoir vide, ou aucune place trouvée : on plafonne
             // l'accumulateur à 1 pour éviter une rafale de repousse plus tard.
-            if !self.budget_permet_une_granule() || !self.placer_granule() {
+            if !self.reservoir_permet_une_granule() || !self.placer_granule() {
                 self.accumulateur_repousse = self.accumulateur_repousse.min(1.0);
                 return;
             }
@@ -269,8 +343,9 @@ impl Monde {
     }
 
     /// Tire une position libre (à `rayon_granule` des murs, sans chevaucher
-    /// une autre granule) et y crée une granule. Jusqu'à 1 + 10 tirages ;
-    /// renvoie `false` si aucun n'a abouti.
+    /// une autre granule) et y crée une granule, dont l'énergie est prise
+    /// dans le réservoir. Jusqu'à 1 + 10 tirages ; renvoie `false` si aucun
+    /// n'a abouti. L'appelant vérifie d'abord que le réservoir suffit.
     fn placer_granule(&mut self) -> bool {
         let r = self.config.rayon_granule;
         let (largeur, hauteur) = (self.config.largeur, self.config.hauteur);
@@ -279,22 +354,39 @@ impl Monde {
                 self.generateur.random_range(r..largeur - r),
                 self.generateur.random_range(r..hauteur - r),
             );
-            self.grille_granules
-                .voisins_dans(position, r, &mut self.tampon_voisins);
-            if self.tampon_voisins.is_empty() {
-                let id = self.nouvel_identifiant();
-                let energie = self.config.energie_par_granule;
-                self.granules.push(Granule {
-                    id,
-                    position,
-                    energie,
-                });
-                self.grille_granules.inserer(id, position, r);
-                self.energie_granules += energie;
+            if self.position_libre_pour_granule(position) {
+                self.reservoir -= self.energie_par_granule;
+                self.creer_granule(position);
                 return true;
             }
         }
         false
+    }
+
+    /// Aucune granule présente ne chevauche une granule placée en `position`.
+    fn position_libre_pour_granule(&mut self, position: Vec2) -> bool {
+        self.grille_granules.voisins_dans(
+            position,
+            self.config.rayon_granule,
+            &mut self.tampon_voisins,
+        );
+        self.tampon_voisins.is_empty()
+    }
+
+    /// Crée une granule d'`energie_par_granule` en `position`. L'énergie doit
+    /// déjà avoir été retirée de son compartiment d'origine par l'appelant.
+    fn creer_granule(&mut self, position: Vec2) {
+        let id = self.nouvel_identifiant();
+        let energie = self.energie_par_granule;
+        self.granules.push(Granule {
+            id,
+            position,
+            energie,
+            retiree: false,
+        });
+        self.grille_granules
+            .inserer(id, position, self.config.rayon_granule);
+        self.energie_granules += energie;
     }
 
     /// Crée une bille d'essai immobile, à une position tirée au hasard.
@@ -372,6 +464,7 @@ mod tests {
         let m = monde(ConfigMonde::default());
         assert_eq!(m.granules().len(), 200);
         assert_eq!(m.statistiques().energie_granules, 2000.0);
+        assert_eq!(m.reservoir(), Energie::depuis_unites(8000.0));
 
         // Budget de 55 : seulement 5 granules de 10.
         let m = monde(ConfigMonde {
@@ -417,19 +510,25 @@ mod tests {
 
     #[test]
     fn l_energie_des_granules_ne_depasse_jamais_le_budget() {
-        // Avec la configuration par défaut, le budget (10 000) est atteint
-        // vers 160 s simulées : les 100 000 pas couvrent largement ce régime.
+        // Avec la configuration par défaut, le réservoir est vidé vers 160 s
+        // simulées : les 100 000 pas couvrent largement ce régime.
         let mut m = monde(ConfigMonde::default());
-        let max = m.config().energie_totale_max;
+        let max = Energie::depuis_unites(m.config().energie_totale_max);
+        let par_granule = Energie::depuis_unites(m.config().energie_par_granule);
         let mut budget_atteint = false;
         for _ in 0..100_000 {
             m.pas();
-            let reelle: f32 = m.granules().iter().map(|g| g.energie).sum();
-            let stats = m.statistiques();
+            let reelle: Energie = m.granules().iter().map(|g| g.energie).sum();
             assert!(reelle <= max, "énergie {reelle} > budget {max}");
-            assert_eq!(stats.energie_granules, reelle, "total tenu à jour");
-            assert!(stats.budget_restant >= 0.0);
-            budget_atteint |= stats.budget_restant < m.config().energie_par_granule;
+            assert_eq!(
+                reelle.en_unites(),
+                m.statistiques().energie_granules,
+                "total tenu à jour"
+            );
+            assert!(m.reservoir() >= Energie::ZERO);
+            // Conservation exacte, au millième près.
+            assert_eq!(m.energie_totale_exacte(), max);
+            budget_atteint |= m.reservoir() < par_granule;
         }
         assert!(budget_atteint, "le test doit couvrir le budget plein");
     }
@@ -495,13 +594,47 @@ mod tests {
 
         let apres = m.statistiques();
         assert_eq!(apres.nombre_granules, avant.nombre_granules - 1);
-        assert_eq!(apres.budget_restant, avant.budget_restant + granule.energie);
+        assert_eq!(
+            apres.reservoir,
+            avant.reservoir + granule.energie.en_unites()
+        );
         assert!(
             !m.granules_proches(granule.position, 0.0)
                 .contains(&granule.id)
         );
         assert!(m.granules().iter().all(|g| g.id != granule.id));
         assert_eq!(m.retirer_granule(granule.id), None, "déjà retirée");
+    }
+
+    #[test]
+    fn retraits_groupes_un_seul_compactage_garde_l_ordre() {
+        let mut m = monde(ConfigMonde::default());
+        let n = m.granules().len();
+        let cibles: Vec<_> = [3, 7, 11]
+            .iter()
+            .map(|&r| m.granules()[r].clone())
+            .collect();
+        let total = m.energie_totale_exacte();
+
+        // Pendant le pas : marquées, sorties de la grille, mais encore dans le Vec.
+        for g in &cibles {
+            let rang = m.rang_granule(g.id).unwrap();
+            let energie = m.marquer_granule_retiree(rang);
+            m.reservoir += energie;
+            assert!(!m.granules_proches(g.position, 0.0).contains(&g.id));
+            assert_eq!(m.rang_granule(g.id), None, "plus visible");
+        }
+        assert_eq!(m.granules().len(), n);
+        assert_eq!(m.energie_totale_exacte(), total, "énergie conservée");
+
+        // Fin de pas : une seule passe.
+        m.compacter();
+        assert_eq!(m.granules().len(), n - 3);
+        assert!(m.granules().windows(2).all(|w| w[0].id < w[1].id));
+        for g in &cibles {
+            assert!(m.granules().iter().all(|x| x.id != g.id));
+        }
+        assert_eq!(m.energie_totale_exacte(), total);
     }
 
     #[test]

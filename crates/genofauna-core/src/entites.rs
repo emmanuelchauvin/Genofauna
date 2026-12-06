@@ -3,6 +3,7 @@
 //! À l'étape 2 : les granules de nourriture (immobiles) et les billes d'essai
 //! (mobiles, sans cerveau). Les créatures arriveront à l'étape 3.
 
+use crate::energie::Energie;
 use crate::geometrie::Vec2;
 use crate::physique::CorpsPhysique;
 use crate::rng::Generateur;
@@ -17,7 +18,11 @@ pub type Identifiant = u64;
 pub struct Granule {
     pub id: Identifiant,
     pub position: Vec2,
-    pub energie: f32,
+    pub energie: Energie,
+    /// Marquée pour retrait (mangée pendant le pas) : déjà sortie de la
+    /// grille et du décompte d'énergie, elle disparaît du `Vec` lors du
+    /// compactage de fin de pas (retraits groupés).
+    pub retiree: bool,
 }
 
 /// Bille mobile sans cerveau, qui sert à tester la physique, les collisions

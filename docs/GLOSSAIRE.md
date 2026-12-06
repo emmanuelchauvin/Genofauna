@@ -21,7 +21,8 @@ Vocabulaire du projet. Ces termes sont utilisés tels quels, en français, dans 
 | **Bille d'essai** | Entité mobile sans cerveau, poussée par une force aléatoire, qui sert à tester la physique, les collisions et les performances avant l'arrivée des créatures. | `BilleEssai` |
 | **Corps physique** | Ce qui fait bouger une entité : position, vitesse, orientation, vitesse angulaire, masse, rayon, et les forces reçues pendant le pas. | `CorpsPhysique` |
 | **Grille spatiale** | Découpage du monde en cellules carrées pour retrouver vite les entités proches d'un point, sans parcourir tout le monde. | `GrilleSpatiale` |
-| **Budget d'énergie** | Plafond `energie_totale_max` de l'énergie présente dans le monde ; la nourriture ne repousse que dans la place laissée libre. | `budget_restant` |
+| **Budget d'énergie** | `energie_totale_max` : l'énergie totale du monde, constante. La nourriture ne repousse qu'avec l'énergie libre du réservoir. | `energie_totale_max` |
+| **Réservoir** | Énergie libre du monde, pas encore repoussée en granules. Au démarrage, il contient tout le budget d'énergie. | `Monde::reservoir()` |
 | **Empreinte** | Nombre qui résume tout l'état du monde ; deux mondes identiques ont la même empreinte. Sert à vérifier le déterminisme. | `Monde::empreinte()` |
 | **Repousse** | Apparition progressive de nouvelles granules, au débit `debit_nourriture`, dans la limite du budget d'énergie. | `debit_nourriture` |
 

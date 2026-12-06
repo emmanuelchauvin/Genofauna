@@ -105,7 +105,7 @@ fn est_un_rapport(numero: u64, intervalle: u64, total: u64) -> bool {
     numero.is_multiple_of(intervalle) || numero == total
 }
 
-const ENTETE_CSV: &str = "pas,temps_simule,granules,energie_granules,energie_totale,budget_restant,billes,energie_cinetique_billes";
+const ENTETE_CSV: &str = "pas,temps_simule,granules,energie_granules,energie_totale,reservoir,billes,energie_cinetique_billes";
 
 fn ligne_csv(s: &Statistiques) -> String {
     format!(
@@ -115,7 +115,7 @@ fn ligne_csv(s: &Statistiques) -> String {
         s.nombre_granules,
         s.energie_granules,
         s.energie_totale,
-        s.budget_restant,
+        s.reservoir,
         s.nombre_billes,
         s.energie_cinetique_billes
     )
@@ -125,7 +125,7 @@ fn entete_console(sortie: &mut dyn Write) -> io::Result<()> {
     writeln!(
         sortie,
         "{:>10} {:>10} {:>9} {:>12} {:>12} {:>7} {:>14}",
-        "pas", "temps (s)", "granules", "énergie", "budget rest.", "billes", "én. cinétique"
+        "pas", "temps (s)", "granules", "énergie", "réservoir", "billes", "én. cinétique"
     )
 }
 
@@ -137,7 +137,7 @@ fn ligne_console(sortie: &mut dyn Write, s: &Statistiques) -> io::Result<()> {
         s.temps_simule,
         s.nombre_granules,
         s.energie_granules,
-        s.budget_restant,
+        s.reservoir,
         s.nombre_billes,
         s.energie_cinetique_billes
     )
