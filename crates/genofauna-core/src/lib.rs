@@ -12,12 +12,14 @@ pub mod creature;
 pub mod empreinte;
 pub mod energie;
 pub mod entites;
+pub mod evenements;
 pub mod geometrie;
 pub mod grille;
 pub mod monde;
 pub mod organes;
 pub mod perception;
 pub mod physique;
+pub mod rejeu;
 pub mod rng;
 pub mod version;
 

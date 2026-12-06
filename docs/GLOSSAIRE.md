@@ -32,5 +32,9 @@ Vocabulaire du projet. Ces termes sont utilisés tels quels, en français, dans 
 | **Cerveau de Braitenberg** | Cerveau câblé à la main : chaque œil excite le déplaceur du côté opposé (câblage croisé), avec un biais qui fait avancer. La créature tourne vers la nourriture et fonce dessus. | `Cerveau::braitenberg()` |
 | **Empreinte** | Nombre qui résume tout l'état du monde ; deux mondes identiques ont la même empreinte. Sert à vérifier le déterminisme. | `Monde::empreinte()` |
 | **Repousse** | Apparition progressive de nouvelles granules, au débit `debit_nourriture`, dans la limite du budget d'énergie. | `debit_nourriture` |
+| **Rejeu** | Enregistrement d'une simulation, écrit par l'atelier (fichier `.gfrj`), que la visionneuse relit sans exécuter aucune règle du monde. | `Rejeu`, `Enregistreur` |
+| **Image** | État du monde enregistré dans un rejeu après un pas donné : créatures, billes, résumé, et les événements survenus depuis l'image précédente. | `ImageRejeu` |
+| **Événement** | Ce qui se passe pendant un pas et que le rejeu doit transmettre : apparition ou retrait d'une granule, naissance, repas, mort. Noté seulement par un monde journalisé. | `Evenement` |
+| **Empreinte de contrôle** | Empreinte du monde enregistrée dans le rejeu (toutes les 300 images et à la fin), pour vérifier qu'une nouvelle simulation redonne le même rejeu. | `EmpreinteControle` |
 
 Les noms de types n'ont pas d'accents (`Creature`, `Espece`, `Cable`) ; les commentaires et la documentation, si.

@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::entites::RAYON_BILLE;
 
@@ -15,7 +15,7 @@ use crate::entites::RAYON_BILLE;
 /// du fichier `config/monde-defaut.toml` ; un test de l'atelier le vérifie.
 /// Un champ absent du fichier prend sa valeur par défaut ; un champ inconnu
 /// est refusé (faute de frappe probable).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ConfigMonde {
     /// Graine du générateur aléatoire : même graine, même simulation.
@@ -51,7 +51,7 @@ pub struct ConfigMonde {
 }
 
 /// Cerveau des créatures créées au démarrage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TypeCerveau {
     /// Câblage croisé excitateur : la créature tourne vers la nourriture.
@@ -101,7 +101,7 @@ impl std::str::FromStr for TypeCerveau {
 }
 
 /// Paramètres des créatures faites à la main (étape 3).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ConfigCreatures {
     /// Créatures créées au démarrage.

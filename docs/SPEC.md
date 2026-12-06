@@ -156,7 +156,28 @@ L'empreinte couvre aussi les créatures (corps complet, réserve, énergie du co
 
 ## Étape 4 — Visionneuse Unity
 
-À préciser.
+### Fichier de rejeu
+
+La visionneuse ne simule rien : elle rejoue un **fichier de rejeu** (`.gfrj`) écrit par l'atelier (`run --rejeu fichier.gfrj [--rejeu-pas k]`). Format détaillé : `docs/FORMAT-REJEU.md`.
+
+- **Journal d'événements.** Un monde créé par `Monde::nouveau_journalise` note ses événements :
+  - apparition de granule (origine : départ, repousse ou carcasse) ;
+  - retrait de granule ;
+  - naissance (description complète : organes et cerveau) ;
+  - repas, toujours suivi du retrait de la granule mangée ;
+  - mort, suivie des granules de la carcasse.
+
+  Le journal n'influence ni la simulation ni l'empreinte. Un monde ordinaire (`Monde::nouveau`) n'en tient pas.
+- **Images.** L'image 0 contient l'état de départ et les événements du démarrage. Ensuite, une image est écrite tous les k pas, plus une dernière au pas final.
+
+  Une image contient :
+  - l'état des créatures (position, orientation, réserve, entrées et sorties du cerveau) ;
+  - l'état des billes ;
+  - les événements depuis l'image précédente ;
+  - un résumé : nombre et énergie des granules, énergie des créatures, réservoir.
+
+  Les granules ne sont pas répétées dans chaque image : on les reconstitue en rejouant les événements.
+- **Contrôle.** Une empreinte de contrôle est écrite toutes les 300 images, plus l'empreinte finale. `rejeu-verifier` relit la configuration TOML et la graine de l'en-tête, refait la simulation sans journal et compare les empreintes.
 
 ## Étape 5 — Évolution et prédateur
 

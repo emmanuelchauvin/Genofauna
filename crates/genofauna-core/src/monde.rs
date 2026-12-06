@@ -31,6 +31,7 @@ use crate::creature::{Creature, Pilote};
 use crate::empreinte::Empreinte;
 use crate::energie::Energie;
 use crate::entites::{BilleEssai, FORCE_BILLES, Granule, Identifiant, MASSE_BILLE, RAYON_BILLE};
+use crate::evenements::{DescriptionCreature, Evenement, OrigineGranule};
 use crate::geometrie::Vec2;
 use crate::grille::GrilleSpatiale;
 use crate::organes::{TypeOrgane, produit_vectoriel};
@@ -194,6 +195,9 @@ pub struct Monde {
     /// Mémoires réutilisées d'un pas à l'autre (évitent des allocations).
     tampon_voisins: Vec<Identifiant>,
     ordre_corps: Vec<(Identifiant, Place)>,
+    /// Journal des événements (fichier de rejeu) : `None` si le monde n'est
+    /// pas journalisé. N'influence ni la simulation ni l'empreinte.
+    journal: Option<Vec<Evenement>>,
 }
 
 impl Monde {
@@ -212,6 +216,24 @@ impl Monde {
     /// pas, il y a moins de créatures ou de granules que demandé.
     pub fn nouveau_avec_rapport(
         config: ConfigMonde,
+    ) -> Result<(Self, RapportDemarrage), ErreurConfig> {
+        Self::construire(config, false)
+    }
+
+    /// Comme [`Monde::nouveau_avec_rapport`], mais le monde tient un
+    /// **journal** de ses événements (voir le module `evenements`). Les
+    /// événements du démarrage (naissances, granules initiales) sont déjà
+    /// dans le journal : `prendre_evenements` les renvoie avant le premier
+    /// pas.
+    pub fn nouveau_journalise(
+        config: ConfigMonde,
+    ) -> Result<(Self, RapportDemarrage), ErreurConfig> {
+        Self::construire(config, true)
+    }
+
+    fn construire(
+        config: ConfigMonde,
+        journalise: bool,
     ) -> Result<(Self, RapportDemarrage), ErreurConfig> {
         config.valider()?;
         let grille_granules =
@@ -236,6 +258,7 @@ impl Monde {
             grille_corps,
             tampon_voisins: Vec::new(),
             ordre_corps: Vec::new(),
+            journal: journalise.then(Vec::new),
             config,
         };
 
@@ -252,7 +275,7 @@ impl Monde {
             if !monde.reservoir_permet_une_granule() {
                 break;
             }
-            monde.placer_granule();
+            monde.placer_granule(OrigineGranule::Depart);
         }
         for _ in 0..monde.config.billes_essai {
             monde.ajouter_bille();
@@ -296,6 +319,21 @@ impl Monde {
         self.morts(); // 11
         self.compacter(); // 12
         self.nombre_de_pas += 1; // 13
+    }
+
+    /// Le monde tient-il un journal de ses événements ?
+    pub fn est_journalise(&self) -> bool {
+        self.journal.is_some()
+    }
+
+    /// Vide le journal et renvoie les événements notés depuis le dernier
+    /// appel, dans l'ordre où ils se sont produits. Toujours vide si le
+    /// monde n'est pas journalisé.
+    pub fn prendre_evenements(&mut self) -> Vec<Evenement> {
+        self.journal
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
     }
 
     /// Nombre de pas effectués depuis la création du monde.
@@ -355,6 +393,11 @@ impl Monde {
             .sum();
         let creatures: Energie = self.creatures.iter().map(Creature::energie_totale).sum();
         granules + creatures + self.reservoir
+    }
+
+    /// Énergie contenue dans les granules présentes (exacte).
+    pub fn energie_granules(&self) -> Energie {
+        self.energie_granules
     }
 
     /// Réservoir : énergie libre, pas encore repoussée.
@@ -475,7 +518,9 @@ impl Monde {
         while self.accumulateur_repousse >= 1.0 {
             // Réservoir insuffisant, ou aucune place trouvée : on plafonne
             // l'accumulateur à 1 pour éviter une rafale de repousse plus tard.
-            if !self.reservoir_permet_une_granule() || !self.placer_granule() {
+            if !self.reservoir_permet_une_granule()
+                || !self.placer_granule(OrigineGranule::Repousse)
+            {
                 self.accumulateur_repousse = self.accumulateur_repousse.min(1.0);
                 return;
             }
@@ -663,6 +708,13 @@ impl Monde {
                     if (self.granules[rang].position - bouche).norme_carre() > capture * capture {
                         continue; // le disque touche, mais le centre est hors de portée
                     }
+                    let (creature_id, energie_granule) =
+                        (self.creatures[i].id, self.granules[rang].energie);
+                    self.noter(|| Evenement::Repas {
+                        creature: creature_id,
+                        granule: id,
+                        energie: energie_granule,
+                    });
                     let energie = self.marquer_granule_retiree(rang);
                     let creature = &mut self.creatures[i];
                     creature.energie += energie;
@@ -716,15 +768,21 @@ impl Monde {
             let rayon_disque = RAYON_CARCASSE * creature.corps.rayon;
             let mut reste = creature.energie_totale();
             let age = creature.age;
+            let mort = Evenement::Mort {
+                id: creature.id,
+                age,
+                granules_mangees: creature.granules_mangees,
+            };
             creature.energie = Energie::ZERO;
             creature.energie_corps = Energie::ZERO;
+            self.noter(|| mort);
 
             while reste >= self.energie_par_granule {
                 let Some(position) = self.place_dans_disque(centre, rayon_disque) else {
                     break;
                 };
                 reste -= self.energie_par_granule;
-                self.creer_granule(position);
+                self.creer_granule(position, OrigineGranule::Carcasse);
                 self.cumuls.granules_de_carcasse += 1;
             }
             self.reservoir += reste;
@@ -747,6 +805,17 @@ impl Monde {
     }
 
     // --- Fonctions internes ------------------------------------------------
+
+    /// Note un événement dans le journal, s'il est tenu. L'événement n'est
+    /// construit que dans ce cas (fermeture), pour ne rien coûter sinon.
+    fn noter(&mut self, evenement: impl FnOnce() -> Evenement) {
+        if self.journal.is_some() {
+            let evenement = evenement();
+            if let Some(journal) = &mut self.journal {
+                journal.push(evenement);
+            }
+        }
+    }
 
     fn nouvel_identifiant(&mut self) -> Identifiant {
         let id = self.prochain_id;
@@ -787,6 +856,7 @@ impl Monde {
             rng::deriver(self.config.graine, id),
         );
         self.reservoir -= creature.energie_totale();
+        self.noter(|| Evenement::Naissance(DescriptionCreature::de(&creature)));
         self.creatures.push(creature);
         self.cumuls.nees += 1;
         true
@@ -851,23 +921,25 @@ impl Monde {
         let granule = &mut self.granules[rang];
         debug_assert!(!granule.retiree, "granule retirée deux fois");
         granule.retiree = true;
-        self.grille_granules.retirer(granule.id, granule.position);
-        self.energie_granules -= granule.energie;
+        let (id, energie) = (granule.id, granule.energie);
+        self.grille_granules.retirer(id, granule.position);
+        self.energie_granules -= energie;
         self.retraits_en_attente = true;
-        granule.energie
+        self.noter(|| Evenement::RetraitGranule { id });
+        energie
     }
 
     /// Tire une position libre (à `rayon_granule` des murs, sans chevaucher
     /// une autre granule) et y crée une granule, dont l'énergie est prise
     /// dans le réservoir. Jusqu'à 1 + 10 tirages ; renvoie `false` si aucun
     /// n'a abouti. L'appelant vérifie d'abord que le réservoir suffit.
-    fn placer_granule(&mut self) -> bool {
+    fn placer_granule(&mut self, origine: OrigineGranule) -> bool {
         let r = self.config.rayon_granule;
         for _ in 0..=NOUVEAUX_TIRAGES_GRANULE {
             let position = self.position_au_hasard(r);
             if self.position_libre_pour_granule(position) {
                 self.reservoir -= self.energie_par_granule;
-                self.creer_granule(position);
+                self.creer_granule(position, origine);
                 return true;
             }
         }
@@ -908,7 +980,7 @@ impl Monde {
 
     /// Crée une granule d'`energie_par_granule` en `position`. L'énergie doit
     /// déjà avoir été retirée de son compartiment d'origine par l'appelant.
-    fn creer_granule(&mut self, position: Vec2) {
+    fn creer_granule(&mut self, position: Vec2, origine: OrigineGranule) {
         let id = self.nouvel_identifiant();
         let energie = self.energie_par_granule;
         self.granules.push(Granule {
@@ -920,6 +992,12 @@ impl Monde {
         self.grille_granules
             .inserer(id, position, self.config.rayon_granule);
         self.energie_granules += energie;
+        self.noter(|| Evenement::ApparitionGranule {
+            id,
+            position,
+            energie,
+            origine,
+        });
     }
 
     /// Crée une bille d'essai immobile, à une position tirée au hasard.
@@ -1284,7 +1362,7 @@ mod tests {
     /// Pose une granule en prenant son énergie dans le réservoir.
     fn poser_granule(m: &mut Monde, position: Vec2) -> Identifiant {
         m.reservoir -= m.energie_par_granule;
-        m.creer_granule(position);
+        m.creer_granule(position, OrigineGranule::Depart);
         m.granules.last().unwrap().id
     }
 

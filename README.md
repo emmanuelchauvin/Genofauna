@@ -35,6 +35,9 @@ cargo run -p genofauna-lab -- version
 cargo run -p genofauna-lab --release -- run --config config/monde-defaut.toml --pas 100000
 cargo run -p genofauna-lab --release -- determinisme --config config/monde-defaut.toml --pas 100000
 cargo run -p genofauna-lab --release -- comparer --config config/comparaison.toml --pas 30000 --graines 10
+cargo run -p genofauna-lab --release -- run --config config/comparaison.toml --pas 30000 --rejeu target/demo.gfrj
+cargo run -p genofauna-lab --release -- rejeu-info target/demo.gfrj
+cargo run -p genofauna-lab --release -- rejeu-verifier target/demo.gfrj
 
 # Test long de la démo de l'étape 3 (ignoré par défaut)
 cargo test --release -p genofauna-lab -- --ignored
@@ -54,6 +57,8 @@ Fait tourner un monde, affiche une ligne de statistiques à intervalle régulier
 | `--cerveau <type>` | Remplace le cerveau des créatures : `braitenberg`, `hasard` ou `immobile` |
 | `--rapport <N>` | Une ligne de statistiques tous les N pas (défaut : 10 000) |
 | `--csv <fichier>` | Écrit aussi les statistiques dans un fichier CSV |
+| `--rejeu <fichier.gfrj>` | Enregistre aussi la simulation dans un fichier de rejeu (voir `docs/FORMAT-REJEU.md`) |
+| `--rejeu-pas <k>` | Une image de rejeu tous les k pas (défaut : 1) |
 
 S'il y avait des créatures et qu'elles sont toutes mortes, la simulation s'arrête d'elle-même et le signale.
 
@@ -77,6 +82,22 @@ Pour chaque graine de 1 à N, fait tourner le même monde avec chacun des trois 
 | `--config <fichier>` | Configuration du monde, avec une section `[creatures]` (défaut : `config/comparaison.toml`) |
 | `--pas <N>` | Nombre de pas maximal de chaque simulation (défaut : 30 000) |
 | `--graines <N>` | Graines 1 à N (défaut : 10) |
+
+### `genofauna-lab rejeu-info <fichier.gfrj>`
+
+Décrit un fichier de rejeu, en lignes `clé : valeur` :
+- l'en-tête ;
+- le nombre d'images, le dernier pas et la durée simulée ;
+- les créatures nées et vivantes à la fin ;
+- le nombre d'événements de chaque type ;
+- les contrôles, la taille du fichier ;
+- l'avertissement éventuel, si le fichier est tronqué.
+
+### `genofauna-lab rejeu-verifier <fichier.gfrj>`
+
+Refait la simulation d'un rejeu (configuration et graine de l'en-tête) et compare les empreintes aux contrôles enregistrés, puis à l'empreinte finale.
+
+Affiche « Rejeu conforme : oui » (code de sortie 0), ou « Rejeu conforme : non » avec la première image divergente (code 1).
 
 ## Plugin Unity
 

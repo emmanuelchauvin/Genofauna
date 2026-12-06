@@ -9,7 +9,12 @@
 //!   fait tourner deux fois le même monde et compare les empreintes ;
 //! - `genofauna-lab comparer --config <fichier> --pas <N> --graines <G>` :
 //!   compare les trois cerveaux (braitenberg, hasard, immobile) sur les
-//!   graines 1 à G.
+//!   graines 1 à G ;
+//! - `genofauna-lab run ... --rejeu <fichier.gfrj> [--rejeu-pas k]` :
+//!   enregistre aussi un fichier de rejeu, une image tous les k pas ;
+//! - `genofauna-lab rejeu-info <fichier.gfrj>` : décrit un rejeu ;
+//! - `genofauna-lab rejeu-verifier <fichier.gfrj>` : refait la simulation
+//!   et vérifie qu'elle redonne les empreintes enregistrées.
 
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
@@ -18,6 +23,8 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use clap::{Args, Parser, Subcommand};
+use genofauna_core::evenements::{Evenement, OrigineGranule};
+use genofauna_core::rejeu::{self, Enregistreur, Rejeu};
 use genofauna_core::{
     BilanCreatures, ConfigMonde, Monde, RapportDemarrage, Statistiques, TypeCerveau,
 };
@@ -41,6 +48,12 @@ enum Commande {
         /// Écrit les statistiques dans un fichier CSV (une ligne par rapport).
         #[arg(long)]
         csv: Option<PathBuf>,
+        /// Enregistre la simulation dans un fichier de rejeu (.gfrj).
+        #[arg(long)]
+        rejeu: Option<PathBuf>,
+        /// Une image de rejeu tous les k pas.
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+        rejeu_pas: u32,
     },
     /// Fait tourner deux fois le même monde et vérifie qu'ils restent identiques.
     Determinisme {
@@ -59,6 +72,22 @@ enum Commande {
         #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..))]
         graines: u64,
     },
+    /// Décrit un fichier de rejeu (lignes « clé : valeur »).
+    RejeuInfo {
+        /// Fichier de rejeu (.gfrj).
+        fichier: PathBuf,
+    },
+    /// Refait la simulation d'un rejeu et compare ses empreintes.
+    RejeuVerifier {
+        /// Fichier de rejeu (.gfrj).
+        fichier: PathBuf,
+    },
+}
+
+/// Où et comment enregistrer un rejeu.
+struct OptionsRejeu<'a> {
+    chemin: &'a Path,
+    pas_par_image: u32,
 }
 
 /// Options communes à `run` et `determinisme`.
@@ -165,6 +194,19 @@ fn creer_monde_avec_rapport(
     })
 }
 
+/// Crée un monde journalisé (pour un rejeu) et renvoie son rapport.
+fn creer_monde_journalise(
+    config: ConfigMonde,
+    chemin: &Path,
+) -> Result<(Monde, RapportDemarrage), String> {
+    Monde::nouveau_journalise(config).map_err(|erreur| {
+        format!(
+            "la configuration « {} » n'est pas utilisable :\n{erreur}",
+            chemin.display()
+        )
+    })
+}
+
 /// Toutes les créatures sont-elles mortes (alors qu'il y en avait) ?
 fn extinction(monde: &Monde) -> bool {
     monde.bilan_creatures().nees > 0 && monde.creatures().is_empty()
@@ -240,12 +282,16 @@ fn ligne_console(sortie: &mut dyn Write, s: &Statistiques) -> io::Result<()> {
 /// `intervalle` pas (et au dernier) sur la console et, s'il est fourni,
 /// dans le CSV. S'arrête plus tôt si toutes les créatures sont mortes
 /// (avec un dernier rapport) ; renvoie alors `true`.
+///
+/// Si `rejeu` est fourni, les octets du rejeu sont écrits au fil des pas
+/// (le bloc de fin est écrit par l'appelant).
 fn simuler(
     monde: &mut Monde,
     pas: u64,
     intervalle: u64,
     console: &mut dyn Write,
     mut csv: Option<&mut dyn Write>,
+    mut rejeu: Option<(&mut Enregistreur, &mut dyn Write)>,
 ) -> io::Result<bool> {
     entete_console(console)?;
     if let Some(csv) = csv.as_deref_mut() {
@@ -255,6 +301,9 @@ fn simuler(
         // black_box empêche le compilateur de simplifier la boucle : la
         // vitesse mesurée reflète de vrais pas.
         std::hint::black_box(&mut *monde).pas();
+        if let Some((enregistreur, sortie)) = rejeu.as_mut() {
+            sortie.write_all(&enregistreur.apres_pas(monde))?;
+        }
         let fin = extinction(monde);
         if fin || est_un_rapport(numero, intervalle, pas) {
             let stats = monde.statistiques();
@@ -270,8 +319,17 @@ fn simuler(
     Ok(false)
 }
 
-fn lancer(options: &OptionsSimulation, chemin_csv: Option<&Path>) -> Result<(), String> {
-    let mut monde = preparer_monde_et_avertir(options)?;
+fn lancer(
+    options: &OptionsSimulation,
+    chemin_csv: Option<&Path>,
+    options_rejeu: Option<OptionsRejeu>,
+) -> Result<(), String> {
+    let config = config_des_options(options)?;
+    let (mut monde, rapport) = match options_rejeu {
+        Some(_) => creer_monde_journalise(config, &options.config)?,
+        None => creer_monde_avec_rapport(config, &options.config)?,
+    };
+    avertir_si_incomplet(&rapport);
     let config = monde.config();
     println!(
         "Monde {} × {}, graine {}, {} granules, {} créatures ({}), {} billes",
@@ -294,6 +352,12 @@ fn lancer(options: &OptionsSimulation, chemin_csv: Option<&Path>) -> Result<(), 
         None => None,
     };
 
+    // Rejeu : en-tête et image 0 écrits tout de suite.
+    let mut rejeu = match &options_rejeu {
+        Some(o) => Some(demarrer_rejeu(&mut monde, o)?),
+        None => None,
+    };
+
     let mut console = io::stdout().lock();
     let debut = Instant::now();
     let eteinte = simuler(
@@ -302,9 +366,17 @@ fn lancer(options: &OptionsSimulation, chemin_csv: Option<&Path>) -> Result<(), 
         options.rapport,
         &mut console,
         csv.as_mut().map(|c| c as &mut dyn Write),
+        rejeu.as_mut().map(|(e, f)| (e, f as &mut dyn Write)),
     )
     .map_err(|erreur| format!("erreur d'écriture : {erreur}"))?;
     let duree = debut.elapsed().as_secs_f64();
+    // Rejeu : dernière image éventuelle et bloc de fin.
+    if let Some((enregistreur, mut fichier)) = rejeu {
+        fichier
+            .write_all(&enregistreur.terminer(&mut monde))
+            .and_then(|()| fichier.flush())
+            .map_err(|erreur| format!("erreur d'écriture du rejeu : {erreur}"))?;
+    }
     if let Some(mut csv) = csv {
         csv.flush()
             .map_err(|erreur| format!("erreur d'écriture du CSV : {erreur}"))?;
@@ -327,7 +399,193 @@ fn lancer(options: &OptionsSimulation, chemin_csv: Option<&Path>) -> Result<(), 
     if let Some(chemin) = chemin_csv {
         println!("CSV écrit        : {}", chemin.display());
     }
+    if let Some(o) = options_rejeu {
+        println!("Rejeu écrit      : {}", o.chemin.display());
+    }
     Ok(())
+}
+
+/// Crée le fichier de rejeu et y écrit l'en-tête et l'image 0. La
+/// configuration complète (options appliquées) est enregistrée en TOML.
+fn demarrer_rejeu(
+    monde: &mut Monde,
+    options: &OptionsRejeu,
+) -> Result<(Enregistreur, BufWriter<File>), String> {
+    let erreur_ecriture = |erreur: io::Error| {
+        format!(
+            "impossible d'écrire le fichier de rejeu « {} » : {erreur}",
+            options.chemin.display()
+        )
+    };
+    let config_toml = toml::to_string(monde.config())
+        .map_err(|erreur| format!("configuration impossible à écrire en TOML : {erreur}"))?;
+    let mut fichier = BufWriter::new(File::create(options.chemin).map_err(erreur_ecriture)?);
+    let (enregistreur, octets) = Enregistreur::demarrer(monde, config_toml, options.pas_par_image);
+    fichier.write_all(&octets).map_err(erreur_ecriture)?;
+    Ok((enregistreur, fichier))
+}
+
+/// Lit et décode un fichier de rejeu.
+fn lire_rejeu(chemin: &Path) -> Result<(Rejeu, usize), String> {
+    let octets = std::fs::read(chemin).map_err(|erreur| {
+        format!(
+            "impossible de lire le fichier de rejeu « {} » : {erreur}",
+            chemin.display()
+        )
+    })?;
+    let rejeu = rejeu::decoder(&octets)
+        .map_err(|erreur| format!("rejeu « {} » illisible : {erreur}", chemin.display()))?;
+    Ok((rejeu, octets.len()))
+}
+
+/// Description d'un rejeu, en lignes stables « clé : valeur » (les tests
+/// de la visionneuse les relisent).
+fn info_rejeu(rejeu: &Rejeu, taille: usize) -> String {
+    let e = &rejeu.entete;
+    let mut compte = [0u64; 5];
+    let mut carcasses = 0u64;
+    let mut granules_depart = 0u64;
+    for evenement in rejeu.evenements() {
+        let rang = match evenement {
+            Evenement::ApparitionGranule { origine, .. } => {
+                match origine {
+                    OrigineGranule::Depart => granules_depart += 1,
+                    OrigineGranule::Carcasse => carcasses += 1,
+                    OrigineGranule::Repousse => {}
+                }
+                0
+            }
+            Evenement::RetraitGranule { .. } => 1,
+            Evenement::Naissance(_) => 2,
+            Evenement::Repas { .. } => 3,
+            Evenement::Mort { .. } => 4,
+        };
+        compte[rang] += 1;
+    }
+    let dernier_pas = rejeu.images.last().map_or(0, |i| i.pas);
+    let vivantes = rejeu.images.last().map_or(0, |i| i.creatures.len());
+    let billes = rejeu.images.first().map_or(0, |i| i.billes.len());
+    let mut lignes = vec![
+        format!("taille_octets : {taille}"),
+        format!("version_format : {}", rejeu::VERSION_FORMAT),
+        format!("version_coeur : {}", e.version_coeur),
+        format!("graine : {}", e.graine),
+        format!("largeur : {}", e.largeur),
+        format!("hauteur : {}", e.hauteur),
+        format!("pas_de_temps : {}", e.pas_de_temps),
+        format!("pas_par_image : {}", e.pas_par_image),
+        format!("energie_totale_max : {}", e.energie_totale_max),
+        format!("images : {}", rejeu.images.len()),
+        format!("dernier_pas : {dernier_pas}"),
+        format!(
+            "duree_simulee_s : {:.1}",
+            dernier_pas as f64 * f64::from(e.pas_de_temps)
+        ),
+        format!("creatures_nees : {}", compte[2]),
+        format!("creatures_vivantes_fin : {vivantes}"),
+        format!("billes : {billes}"),
+        format!("granules_depart : {granules_depart}"),
+        format!("apparitions_granules : {}", compte[0]),
+        format!("retraits_granules : {}", compte[1]),
+        format!("naissances : {}", compte[2]),
+        format!("repas : {}", compte[3]),
+        format!("morts : {}", compte[4]),
+        format!("granules_de_carcasse : {carcasses}"),
+        format!("controles : {}", rejeu.controles.len()),
+        format!(
+            "fin : {}",
+            if rejeu.fin.is_some() {
+                "présente"
+            } else {
+                "absente"
+            }
+        ),
+    ];
+    if let Some(fin) = &rejeu.fin {
+        lignes.push(format!("empreinte_finale : {:016x}", fin.empreinte_finale));
+    }
+    if let Some(message) = &rejeu.avertissement {
+        lignes.push(format!("avertissement : {message}"));
+    }
+    let mut texte = lignes.join("\n");
+    texte.push('\n');
+    texte
+}
+
+fn lancer_rejeu_info(chemin: &Path) -> Result<bool, String> {
+    let (rejeu, taille) = lire_rejeu(chemin)?;
+    print!("{}", info_rejeu(&rejeu, taille));
+    Ok(true)
+}
+
+/// Résultat de `rejeu-verifier`.
+#[derive(Debug, PartialEq)]
+enum VerdictRejeu {
+    /// Toutes les empreintes enregistrées ont été retrouvées.
+    Conforme { verifications: usize },
+    /// Première empreinte différente : image `image` (pas `pas`).
+    Divergence { image: u64, pas: u64 },
+}
+
+/// Refait la simulation d'un rejeu (configuration TOML et graine de
+/// l'en-tête, sans journal) et compare les empreintes aux contrôles
+/// enregistrés, puis à l'empreinte finale.
+fn verifier_rejeu(rejeu: &Rejeu) -> Result<VerdictRejeu, String> {
+    let mut config: ConfigMonde = toml::from_str(&rejeu.entete.config_toml)
+        .map_err(|erreur| format!("configuration du rejeu illisible : {erreur}"))?;
+    // La graine de l'en-tête fait foi.
+    config.graine = rejeu.entete.graine;
+    let mut monde = Monde::nouveau(config)
+        .map_err(|erreur| format!("configuration du rejeu refusée :\n{erreur}"))?;
+
+    let mut points: Vec<(u64, u64, u64)> = rejeu
+        .controles
+        .iter()
+        .map(|c| (c.image, c.pas, c.empreinte))
+        .collect();
+    if let Some(fin) = &rejeu.fin {
+        points.push((
+            fin.nombre_images.saturating_sub(1),
+            fin.pas_final,
+            fin.empreinte_finale,
+        ));
+    }
+    for &(image, pas, empreinte) in &points {
+        if pas < monde.nombre_de_pas() {
+            return Err(format!("contrôles du rejeu dans le désordre (pas {pas})"));
+        }
+        while monde.nombre_de_pas() < pas {
+            monde.pas();
+        }
+        if monde.empreinte() != empreinte {
+            return Ok(VerdictRejeu::Divergence { image, pas });
+        }
+    }
+    Ok(VerdictRejeu::Conforme {
+        verifications: points.len(),
+    })
+}
+
+fn lancer_rejeu_verifier(chemin: &Path) -> Result<bool, String> {
+    let (rejeu, _) = lire_rejeu(chemin)?;
+    if let Some(message) = &rejeu.avertissement {
+        eprintln!("Avertissement : {message}");
+    }
+    let debut = Instant::now();
+    let verdict = verifier_rejeu(&rejeu)?;
+    println!("Rejeu            : {}", chemin.display());
+    println!("Temps réel       : {:.1} s", debut.elapsed().as_secs_f64());
+    match verdict {
+        VerdictRejeu::Conforme { verifications } => {
+            println!("Empreintes comparées : {verifications}");
+            println!("Rejeu conforme : oui");
+            Ok(true)
+        }
+        VerdictRejeu::Divergence { image, pas } => {
+            println!("Rejeu conforme : non (première divergence à l'image {image}, pas {pas})");
+            Ok(false)
+        }
+    }
 }
 
 /// Résultat de la comparaison de deux mondes.
@@ -541,13 +799,26 @@ fn main() -> ExitCode {
             println!("genofauna-core {}", genofauna_core::version());
             Ok(true)
         }
-        Commande::Run { simulation, csv } => lancer(&simulation, csv.as_deref()).map(|()| true),
+        Commande::Run {
+            simulation,
+            csv,
+            rejeu,
+            rejeu_pas,
+        } => {
+            let options_rejeu = rejeu.as_deref().map(|chemin| OptionsRejeu {
+                chemin,
+                pas_par_image: rejeu_pas,
+            });
+            lancer(&simulation, csv.as_deref(), options_rejeu).map(|()| true)
+        }
         Commande::Determinisme { simulation } => verifier_determinisme(&simulation),
         Commande::Comparer {
             config,
             pas,
             graines,
         } => lancer_comparaison(&config, pas, graines),
+        Commande::RejeuInfo { fichier } => lancer_rejeu_info(&fichier),
+        Commande::RejeuVerifier { fichier } => lancer_rejeu_verifier(&fichier),
     };
     match resultat {
         Ok(true) => ExitCode::SUCCESS,
@@ -636,7 +907,7 @@ mod tests {
         let mut console = Vec::new();
         // Les immobiles meurent de faim en 2 500 pas (83 s), un peu plus si
         // une granule repousse dans leur bouche : bien avant 10 000.
-        let eteinte = simuler(&mut monde, 10_000, 1000, &mut console, None).unwrap();
+        let eteinte = simuler(&mut monde, 10_000, 1000, &mut console, None, None).unwrap();
         assert!(eteinte);
         let fin = monde.nombre_de_pas();
         assert!((2500..10_000).contains(&fin), "arrêt au pas {fin}");
@@ -741,7 +1012,7 @@ mod tests {
         let mut monde = preparer_monde(&options(1)).unwrap();
         let mut console = Vec::new();
         let mut csv = Vec::new();
-        simuler(&mut monde, 250, 100, &mut console, Some(&mut csv)).unwrap();
+        simuler(&mut monde, 250, 100, &mut console, Some(&mut csv), None).unwrap();
 
         let csv = String::from_utf8(csv).unwrap();
         let lignes: Vec<&str> = csv.lines().collect();
@@ -796,5 +1067,113 @@ mod tests {
         assert_eq!(monde.creatures().len(), 42);
         let message = rapport.avertissement().expect("un avertissement");
         assert!(message.contains("sur 1000 demandées"), "{message}");
+    }
+
+    /// Chemin temporaire propre à un test (dans `target/`).
+    fn chemin_temporaire(nom: &str) -> PathBuf {
+        let dossier = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tests-atelier");
+        std::fs::create_dir_all(&dossier).unwrap();
+        dossier.join(nom)
+    }
+
+    /// Enregistre un rejeu de `comparaison.toml` (20 créatures) sur `pas`
+    /// pas, avec une image tous les `k` pas.
+    fn enregistrer_rejeu(nom: &str, pas: u64, k: u32) -> PathBuf {
+        let chemin = chemin_temporaire(nom);
+        let options = OptionsSimulation {
+            config: chemin_comparaison(),
+            billes: Some(3),
+            rapport: 1000,
+            ..options(pas)
+        };
+        lancer(
+            &options,
+            None,
+            Some(OptionsRejeu {
+                chemin: &chemin,
+                pas_par_image: k,
+            }),
+        )
+        .unwrap();
+        chemin
+    }
+
+    #[test]
+    fn run_avec_rejeu_ecrit_un_fichier_complet_et_lisible() {
+        let chemin = enregistrer_rejeu("complet.gfrj", 700, 2);
+        let (rejeu, taille) = lire_rejeu(&chemin).unwrap();
+        assert_eq!(rejeu.avertissement, None);
+        assert_eq!(rejeu.images.len(), 351); // image 0, puis tous les 2 pas
+        assert_eq!(rejeu.fin.unwrap().pas_final, 700);
+        // La configuration enregistrée est complète : options appliquées.
+        let config: ConfigMonde = toml::from_str(&rejeu.entete.config_toml).unwrap();
+        assert_eq!(config.billes_essai, 3);
+        assert_eq!(config.creatures.nombre, 20);
+
+        let info = info_rejeu(&rejeu, taille);
+        assert!(
+            info.contains(
+                "images : 351
+"
+            ),
+            "{info}"
+        );
+        assert!(
+            info.contains(
+                "naissances : 20
+"
+            ),
+            "{info}"
+        );
+        assert!(
+            info.contains(
+                "billes : 3
+"
+            ),
+            "{info}"
+        );
+        assert!(
+            info.contains(
+                "fin : présente
+"
+            ),
+            "{info}"
+        );
+    }
+
+    #[test]
+    fn rejeu_verifier_reconnait_un_rejeu_conforme() {
+        let chemin = enregistrer_rejeu("conforme.gfrj", 700, 1);
+        let (rejeu, _) = lire_rejeu(&chemin).unwrap();
+        // Contrôles aux images 0, 300 et 600, puis la fin.
+        assert_eq!(
+            verifier_rejeu(&rejeu).unwrap(),
+            VerdictRejeu::Conforme { verifications: 4 }
+        );
+    }
+
+    #[test]
+    fn rejeu_verifier_detecte_une_graine_modifiee() {
+        let chemin = enregistrer_rejeu("graine-modifiee.gfrj", 400, 1);
+        let (mut rejeu, _) = lire_rejeu(&chemin).unwrap();
+        rejeu.entete.graine += 1;
+        // On réécrit le fichier modifié, puis on le relit comme l'atelier.
+        let modifie = chemin_temporaire("graine-modifiee-2.gfrj");
+        std::fs::write(&modifie, rejeu::encoder(&rejeu)).unwrap();
+        let (relu, _) = lire_rejeu(&modifie).unwrap();
+        assert_eq!(
+            verifier_rejeu(&relu).unwrap(),
+            VerdictRejeu::Divergence { image: 0, pas: 0 }
+        );
+    }
+
+    #[test]
+    fn un_rejeu_absent_ou_invalide_donne_une_erreur_claire() {
+        let erreur = lire_rejeu(Path::new("absent.gfrj")).unwrap_err();
+        assert!(erreur.contains("impossible de lire"), "{erreur}");
+        let chemin = chemin_temporaire("invalide.gfrj");
+        std::fs::write(&chemin, "pas un rejeu").unwrap();
+        let erreur = lire_rejeu(&chemin).unwrap_err();
+        assert!(erreur.contains("signature GFRJ absente"), "{erreur}");
     }
 }
