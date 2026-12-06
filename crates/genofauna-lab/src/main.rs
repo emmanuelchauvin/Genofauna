@@ -18,7 +18,9 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use clap::{Args, Parser, Subcommand};
-use genofauna_core::{BilanCreatures, ConfigMonde, Monde, Statistiques, TypeCerveau};
+use genofauna_core::{
+    BilanCreatures, ConfigMonde, Monde, RapportDemarrage, Statistiques, TypeCerveau,
+};
 use rayon::prelude::*;
 
 #[derive(Parser)]
@@ -107,6 +109,27 @@ fn charger_config(chemin: &Path) -> Result<ConfigMonde, String> {
 /// Charge la configuration, applique les options qui la remplacent, puis
 /// crée le monde (ce qui valide la configuration).
 fn preparer_monde(options: &OptionsSimulation) -> Result<Monde, String> {
+    creer_monde(config_des_options(options)?, &options.config)
+}
+
+/// Comme `preparer_monde`, mais affiche un avertissement si le réservoir
+/// n'a pas permis de créer tout ce qui était demandé.
+fn preparer_monde_et_avertir(options: &OptionsSimulation) -> Result<Monde, String> {
+    let (monde, rapport) = creer_monde_avec_rapport(config_des_options(options)?, &options.config)?;
+    avertir_si_incomplet(&rapport);
+    Ok(monde)
+}
+
+/// Affiche un avertissement (sur la sortie d'erreur) si le démarrage est
+/// incomplet.
+fn avertir_si_incomplet(rapport: &RapportDemarrage) {
+    if let Some(message) = rapport.avertissement() {
+        eprintln!("Avertissement : {message}");
+    }
+}
+
+/// Configuration du fichier, avec les options qui la remplacent.
+fn config_des_options(options: &OptionsSimulation) -> Result<ConfigMonde, String> {
     let mut config = charger_config(&options.config)?;
     if let Some(graine) = options.graine {
         config.graine = graine;
@@ -120,13 +143,21 @@ fn preparer_monde(options: &OptionsSimulation) -> Result<Monde, String> {
     if let Some(cerveau) = options.cerveau {
         config.creatures.cerveau = cerveau;
     }
-    creer_monde(config, &options.config)
+    Ok(config)
 }
 
 /// Crée le monde, avec un message d'erreur clair si la configuration est
 /// refusée.
 fn creer_monde(config: ConfigMonde, chemin: &Path) -> Result<Monde, String> {
-    Monde::nouveau(config).map_err(|erreur| {
+    creer_monde_avec_rapport(config, chemin).map(|(monde, _)| monde)
+}
+
+/// Crée le monde et renvoie aussi son rapport de démarrage.
+fn creer_monde_avec_rapport(
+    config: ConfigMonde,
+    chemin: &Path,
+) -> Result<(Monde, RapportDemarrage), String> {
+    Monde::nouveau_avec_rapport(config).map_err(|erreur| {
         format!(
             "la configuration « {} » n'est pas utilisable :\n{erreur}",
             chemin.display()
@@ -240,7 +271,7 @@ fn simuler(
 }
 
 fn lancer(options: &OptionsSimulation, chemin_csv: Option<&Path>) -> Result<(), String> {
-    let mut monde = preparer_monde(options)?;
+    let mut monde = preparer_monde_et_avertir(options)?;
     let config = monde.config();
     println!(
         "Monde {} × {}, graine {}, {} granules, {} créatures ({}), {} billes",
@@ -330,7 +361,7 @@ fn comparer(a: &mut Monde, b: &mut Monde, pas: u64, intervalle: u64) -> Verdict 
 }
 
 fn verifier_determinisme(options: &OptionsSimulation) -> Result<bool, String> {
-    let mut a = preparer_monde(options)?;
+    let mut a = preparer_monde_et_avertir(options)?;
     let mut b = preparer_monde(options)?;
     println!(
         "Deux mondes identiques (graine {}, {} créatures, {} billes), {} pas, comparaison tous les {} pas…",
@@ -466,6 +497,11 @@ fn lancer_comparaison(chemin: &Path, pas: u64, graines: u64) -> Result<bool, Str
         pas as f64 * f64::from(config.pas_de_temps),
         rayon::current_num_threads()
     );
+    // Le réservoir ne dépend pas de la graine : un seul contrôle suffit.
+    if config.creatures.nombre > 0 {
+        let (_, rapport) = creer_monde_avec_rapport(config.clone(), chemin)?;
+        avertir_si_incomplet(&rapport);
+    }
     let debut = Instant::now();
     let lignes = comparer_cerveaux(&config, pas, graines, chemin)?;
     let duree = debut.elapsed().as_secs_f64();
@@ -746,5 +782,19 @@ mod tests {
                 dernier_identique: 0
             }
         );
+    }
+
+    #[test]
+    fn un_reservoir_insuffisant_donne_un_avertissement() {
+        let config = config_des_options(&OptionsSimulation {
+            config: chemin_comparaison(),
+            creatures: Some(1000),
+            ..options(1)
+        })
+        .unwrap();
+        let (monde, rapport) = creer_monde_avec_rapport(config, &chemin_comparaison()).unwrap();
+        assert_eq!(monde.creatures().len(), 42);
+        let message = rapport.avertissement().expect("un avertissement");
+        assert!(message.contains("sur 1000 demandées"), "{message}");
     }
 }

@@ -26,5 +26,5 @@ pub use creature::Creature;
 pub use energie::Energie;
 pub use entites::Identifiant;
 pub use geometrie::Vec2;
-pub use monde::{BilanCreatures, Monde, Statistiques};
+pub use monde::{BilanCreatures, Monde, RapportDemarrage, Statistiques};
 pub use version::version;

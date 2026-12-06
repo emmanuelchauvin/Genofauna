@@ -85,6 +85,49 @@ pub struct Statistiques {
     pub energie_cinetique_billes: f32,
 }
 
+/// Ce qui a réellement été créé au démarrage d'un monde.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RapportDemarrage {
+    pub creatures_demandees: u32,
+    pub creatures_creees: u32,
+    pub granules_demandees: u32,
+    pub granules_creees: u32,
+    /// Énergie qu'il aurait fallu en plus dans le budget pour tout créer
+    /// (zéro si le budget suffisait).
+    pub energie_manquante: Energie,
+}
+
+impl RapportDemarrage {
+    /// Tout ce qui était demandé a-t-il été créé ?
+    pub fn complet(&self) -> bool {
+        self.creatures_creees == self.creatures_demandees
+            && self.granules_creees == self.granules_demandees
+    }
+
+    /// Avertissement en français si le démarrage est incomplet.
+    pub fn avertissement(&self) -> Option<String> {
+        if self.complet() {
+            return None;
+        }
+        let mut message = format!(
+            "{} créatures créées sur {} demandées, {} granules créées sur {} demandées",
+            self.creatures_creees,
+            self.creatures_demandees,
+            self.granules_creees,
+            self.granules_demandees
+        );
+        if self.energie_manquante > Energie::ZERO {
+            message.push_str(&format!(
+                " ; il manque {} d'énergie dans le budget (energie_totale_max)",
+                self.energie_manquante
+            ));
+        } else {
+            message.push_str(" ; place insuffisante pour poser toutes les granules");
+        }
+        Some(message)
+    }
+}
+
 /// Bilan des créatures depuis le début de la simulation (commande
 /// `comparer` de l'atelier).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -154,11 +197,22 @@ pub struct Monde {
 }
 
 impl Monde {
+    /// Crée un monde à partir de sa configuration (voir
+    /// [`Monde::nouveau_avec_rapport`]), sans rapport de démarrage.
+    pub fn nouveau(config: ConfigMonde) -> Result<Self, ErreurConfig> {
+        Self::nouveau_avec_rapport(config).map(|(monde, _)| monde)
+    }
+
     /// Crée un monde à partir de sa configuration : vérifie la configuration,
     /// puis, en prenant l'énergie dans le réservoir (qui contient d'abord
     /// tout le budget) : les créatures, puis les granules initiales. Les
     /// billes d'essai viennent ensuite (elles n'ont pas d'énergie).
-    pub fn nouveau(config: ConfigMonde) -> Result<Self, ErreurConfig> {
+    ///
+    /// Renvoie aussi un rapport de démarrage : si le réservoir ne suffit
+    /// pas, il y a moins de créatures ou de granules que demandé.
+    pub fn nouveau_avec_rapport(
+        config: ConfigMonde,
+    ) -> Result<(Self, RapportDemarrage), ErreurConfig> {
         config.valider()?;
         let grille_granules =
             GrilleSpatiale::new(config.largeur, config.hauteur, config.taille_cellule_grille);
@@ -203,7 +257,28 @@ impl Monde {
         for _ in 0..monde.config.billes_essai {
             monde.ajouter_bille();
         }
-        Ok(monde)
+
+        // Énergie nécessaire pour tout créer, comparée au budget.
+        let c = &monde.config;
+        let par_creature = Energie::depuis_unites(c.creatures.energie_initiale)
+            + Energie::depuis_unites(c.creatures.energie_corps);
+        let necessaire = Energie(
+            par_creature.milliemes() * i64::from(c.creatures.nombre)
+                + monde.energie_par_granule.milliemes() * i64::from(c.granules_initiales),
+        );
+        let budget = Energie::depuis_unites(c.energie_totale_max);
+        let rapport = RapportDemarrage {
+            creatures_demandees: c.creatures.nombre,
+            creatures_creees: monde.creatures.len() as u32,
+            granules_demandees: c.granules_initiales,
+            granules_creees: monde.granules.len() as u32,
+            energie_manquante: if necessaire > budget {
+                necessaire - budget
+            } else {
+                Energie::ZERO
+            },
+        };
+        Ok((monde, rapport))
     }
 
     /// Fait avancer la simulation d'un pas (durée : `config.pas_de_temps`).
@@ -1545,5 +1620,31 @@ mod tests {
         assert_eq!(bilan.nees, 5);
         assert_eq!(bilan.survivantes, 5);
         assert_eq!(bilan.somme_des_ages, 500);
+    }
+
+    #[test]
+    fn le_rapport_de_demarrage_signale_un_reservoir_insuffisant() {
+        // Complet : rien à signaler.
+        let (_, rapport) =
+            Monde::nouveau_avec_rapport(config_creatures(20, TypeCerveau::Braitenberg)).unwrap();
+        assert!(rapport.complet());
+        assert_eq!(rapport.avertissement(), None);
+
+        // 1 000 créatures de 70 et 50 granules de 10 dans un budget de 3 000 :
+        // 42 créatures (2 940), puis 6 granules avec les 60 restants ;
+        // il manque 70 500 − 3 000 = 67 500.
+        let (m, rapport) =
+            Monde::nouveau_avec_rapport(config_creatures(1000, TypeCerveau::Braitenberg)).unwrap();
+        assert_eq!(rapport.creatures_demandees, 1000);
+        assert_eq!(rapport.creatures_creees, 42);
+        assert_eq!(m.creatures().len(), 42);
+        assert_eq!(rapport.granules_creees, 6);
+        assert_eq!(rapport.energie_manquante, Energie::depuis_unites(67_500.0));
+        let message = rapport.avertissement().unwrap();
+        assert!(
+            message.contains("42 créatures créées sur 1000 demandées"),
+            "{message}"
+        );
+        assert!(message.contains("67500.000"), "{message}");
     }
 }
