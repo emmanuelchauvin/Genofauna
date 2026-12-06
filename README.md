@@ -14,7 +14,7 @@ Vision et feuille de route : [docs/Fiche-projet-Genofauna.md](docs/Fiche-projet-
 | `config/` | Paramètres du monde (TOML) |
 | `docs/` | Spécifications, glossaire, journal des décisions |
 | `scripts/` | Scripts utilitaires (compilation du plugin Unity) |
-| `unity/GenofaunaViewer` | Projet Unity (à créer, voir plus bas) |
+| `unity/GenofaunaViewer` | Projet Unity (visionneuse) |
 
 ## Prérequis
 
@@ -43,4 +43,11 @@ powershell -ExecutionPolicy Bypass -File scripts/build-unity-plugin.ps1
 
 Le script compile `genofauna-ffi` en mode release et copie `genofauna_ffi.dll` dans `unity/GenofaunaViewer/Assets/Plugins/`.
 
-Le projet Unity se crée avec Unity Hub : nouveau projet Unity 6 LTS, modèle « Universal 2D », nommé `GenofaunaViewer`, dans le dossier `unity/`.
+Unity verrouille la DLL dès qu'elle est chargée (premier Play) : pour recompiler le plugin, fermez Unity, lancez le script, puis rouvrez le projet.
+
+Ouvrir `unity/GenofaunaViewer` dans Unity Hub, puis :
+
+1. menu **Genofauna > Créer la scène Main** (une seule fois) ;
+2. **Play** : l'écran affiche la version du cœur Rust et « 100 pas ».
+
+Les déclarations C# des fonctions natives sont dans `Assets/Scripts/GenofaunaNative.cs` ; elles doivent rester alignées sur `crates/genofauna-ffi/include/genofauna.h`.

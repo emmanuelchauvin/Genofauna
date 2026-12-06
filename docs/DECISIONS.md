@@ -8,4 +8,6 @@ Une ligne datée par décision, la plus récente en bas.
 - 2026-12-06 — `genofauna-ffi` compilé en `cdylib` (pour Unity) et en `rlib` (pour que les tests Rust appellent les fonctions `extern "C"`).
 - 2026-12-06 — En-tête C généré par `cbindgen` en dépendance de compilation (`build.rs`) plutôt qu'en outil à installer : l'en-tête est toujours à jour et rien n'est à installer à part Rust. `Monde` est déclaré comme type opaque dans l'en-tête.
 - 2026-12-06 — Atelier : `clap` pour la ligne de commande, `toml` pour la configuration, erreurs sous forme de messages en français (pas de bibliothèque d'erreurs pour l'instant).
+- 2026-12-06 — Projet Unity `unity/GenofaunaViewer` créé avec le modèle Universal 2D, en Unity 6000.6.12f1 (version « prise en charge », pas LTS) : passer sur une LTS avant toute livraison. Projet non relié à Unity Cloud ; paquet de tutoriels (`com.unity.learn.iet-framework`) et page d'accueil du modèle retirés.
+- 2026-12-06 — Démo Unity de l'étape 1 affichée en IMGUI (`OnGUI`) : aucune dépendance à un paquet d'interface ; la visionneuse de l'étape 4 aura sa propre interface. La scène `Main` est générée par le menu d'éditeur « Genofauna > Créer la scène Main ».
 - 2026-12-06 — Les spécifications d'origine (`Fiche-projet-Genofauna.md`, `ROADMAP.md`, `Etape-1.md`) sont rangées dans `docs/`.

@@ -11,8 +11,10 @@
 /unity/*/[Uu]ser[Ss]ettings/
 /unity/*/*.csproj
 /unity/*/*.sln
+/unity/*/*.slnx
 # Bibliothèque native : générée par scripts/build-unity-plugin.ps1
 /unity/*/Assets/Plugins/genofauna_ffi.dll
+/unity/*/Assets/Plugins/genofauna_ffi.dll.meta
 
 # Éditeurs
 .vs/
