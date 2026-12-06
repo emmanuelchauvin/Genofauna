@@ -33,7 +33,27 @@ cargo fmt --all --check
 # L'atelier
 cargo run -p genofauna-lab -- version
 cargo run -p genofauna-lab --release -- run --config config/monde-defaut.toml --pas 100000
+cargo run -p genofauna-lab --release -- determinisme --config config/monde-defaut.toml --pas 100000
 ```
+
+### `genofauna-lab run`
+
+Fait tourner un monde, affiche une ligne de statistiques à intervalle régulier puis, à la fin, le nombre de pas, le temps réel, la vitesse (pas par seconde) et l'empreinte finale de l'état du monde.
+
+| Option | Rôle |
+| --- | --- |
+| `--config <fichier>` | Configuration du monde (défaut : `config/monde-defaut.toml`) |
+| `--pas <N>` | Nombre de pas (défaut : 1000) |
+| `--graine <N>` | Remplace la graine de la configuration |
+| `--billes <N>` | Remplace le nombre de billes d'essai |
+| `--rapport <N>` | Une ligne de statistiques tous les N pas (défaut : 10 000) |
+| `--csv <fichier>` | Écrit aussi les statistiques dans un fichier CSV |
+
+Exemple : `cargo run -p genofauna-lab --release -- run --pas 100000 --billes 500 --csv target/stats.csv`
+
+### `genofauna-lab determinisme`
+
+Fait tourner deux fois le même monde et compare leurs empreintes à chaque rapport. Affiche « Déterministe : oui » (code de sortie 0), ou « Déterministe : NON » avec le premier pas de divergence constaté (code 1). Accepte `--config`, `--pas`, `--graine`, `--billes` et `--rapport`.
 
 ## Plugin Unity
 

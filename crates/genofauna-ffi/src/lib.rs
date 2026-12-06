@@ -32,7 +32,8 @@ pub extern "C" fn gf_version() -> *const c_char {
 /// Crée un monde avec la configuration par défaut et la graine donnée.
 ///
 /// Mémoire : le monde renvoyé appartient à l'appelant, qui doit le libérer
-/// avec `gf_monde_detruire`. Renvoie un pointeur nul en cas d'erreur interne.
+/// avec `gf_monde_detruire`. Renvoie un pointeur nul en cas d'erreur interne
+/// ou de configuration invalide.
 #[unsafe(no_mangle)]
 pub extern "C" fn gf_monde_creer(graine: u64) -> *mut Monde {
     catch_unwind(|| {
@@ -40,7 +41,10 @@ pub extern "C" fn gf_monde_creer(graine: u64) -> *mut Monde {
             graine,
             ..ConfigMonde::default()
         };
-        Box::into_raw(Box::new(Monde::nouveau(config)))
+        match Monde::nouveau(config) {
+            Ok(monde) => Box::into_raw(Box::new(monde)),
+            Err(_) => std::ptr::null_mut(),
+        }
     })
     .unwrap_or(std::ptr::null_mut())
 }

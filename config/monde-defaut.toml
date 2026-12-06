@@ -1,9 +1,24 @@
 # Paramètres du monde par défaut.
 # Ces valeurs doivent rester identiques à ConfigMonde::default() (un test le vérifie).
+# Unités : distances en unités de monde (u), temps en secondes simulées.
 
 graine = 42                   # graine du générateur aléatoire
-largeur = 200.0               # largeur du monde
-hauteur = 200.0               # hauteur du monde
+largeur = 200.0               # largeur du monde (u)
+hauteur = 200.0               # hauteur du monde (u)
 pas_de_temps = 0.0333333      # durée simulée d'un pas, en secondes (1/30)
-energie_totale_max = 10000.0  # énergie maximale présente dans le monde
-debit_nourriture = 5.0        # granules par seconde simulée
+
+# Nourriture et budget d'énergie
+energie_totale_max = 10000.0  # budget : énergie maximale présente dans le monde
+debit_nourriture = 5.0        # granules qui repoussent par seconde simulée
+energie_par_granule = 10.0    # énergie contenue dans une granule
+granules_initiales = 200      # granules posées au démarrage
+rayon_granule = 0.5           # rayon d'une granule (u)
+
+# Physique simplifiée
+frottement = 2.0              # amortissement de la vitesse (par seconde)
+frottement_angulaire = 4.0    # amortissement de la rotation (par seconde)
+restitution_murs = 0.3        # rebond contre les murs (0 = aucun, 1 = parfait)
+taille_cellule_grille = 4.0   # taille d'une cellule de la grille spatiale (u)
+
+# Essais
+billes_essai = 0              # billes mobiles d'essai (sans cerveau)

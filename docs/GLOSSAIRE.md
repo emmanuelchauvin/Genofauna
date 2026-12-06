@@ -18,5 +18,11 @@ Vocabulaire du projet. Ces termes sont utilisés tels quels, en français, dans 
 | **Espèce** | Groupe de créatures aux génomes proches. | `Espece` |
 | **Atelier** | Le simulateur sans rendu où se fait l'évolution (`genofauna-lab`). | `genofauna-lab` |
 | **Graine** | Nombre qui initialise le générateur aléatoire et rend une simulation reproductible. | `graine` |
+| **Bille d'essai** | Entité mobile sans cerveau, poussée par une force aléatoire, qui sert à tester la physique, les collisions et les performances avant l'arrivée des créatures. | `BilleEssai` |
+| **Corps physique** | Ce qui fait bouger une entité : position, vitesse, orientation, vitesse angulaire, masse, rayon, et les forces reçues pendant le pas. | `CorpsPhysique` |
+| **Grille spatiale** | Découpage du monde en cellules carrées pour retrouver vite les entités proches d'un point, sans parcourir tout le monde. | `GrilleSpatiale` |
+| **Budget d'énergie** | Plafond `energie_totale_max` de l'énergie présente dans le monde ; la nourriture ne repousse que dans la place laissée libre. | `budget_restant` |
+| **Empreinte** | Nombre qui résume tout l'état du monde ; deux mondes identiques ont la même empreinte. Sert à vérifier le déterminisme. | `Monde::empreinte()` |
+| **Repousse** | Apparition progressive de nouvelles granules, au débit `debit_nourriture`, dans la limite du budget d'énergie. | `debit_nourriture` |
 
 Les noms de types n'ont pas d'accents (`Creature`, `Espece`, `Cable`) ; les commentaires et la documentation, si.

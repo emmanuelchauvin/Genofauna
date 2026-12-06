@@ -19,7 +19,8 @@ const char *gf_version(void);
 // Crée un monde avec la configuration par défaut et la graine donnée.
 //
 // Mémoire : le monde renvoyé appartient à l'appelant, qui doit le libérer
-// avec `gf_monde_detruire`. Renvoie un pointeur nul en cas d'erreur interne.
+// avec `gf_monde_detruire`. Renvoie un pointeur nul en cas d'erreur interne
+// ou de configuration invalide.
 Monde *gf_monde_creer(uint64_t graine);
 
 // Exécute `n` pas de simulation.
