@@ -17,11 +17,17 @@
 //! donc toutes les images terminées ; le décodeur les lit et signale la
 //! troncature par un avertissement.
 //!
+//! Un rejeu peut commencer en cours de simulation (**fenêtre de rejeu**) :
+//! sa première image décrit alors l'état présent du monde par des
+//! événements (une naissance par créature vivante, une apparition par
+//! granule), et son en-tête donne le pas de début.
+//!
 //! Tout est petit-boutiste ; flottants en f32, énergies en i64 (millièmes).
 
 use std::fmt;
 
 use crate::cerveau::{Cable, Cerveau};
+use crate::creature::OrigineCreature;
 use crate::energie::Energie;
 use crate::entites::{Identifiant, RAYON_BILLE};
 use crate::evenements::{DescriptionCreature, Evenement, OrigineGranule};
@@ -32,7 +38,7 @@ use crate::organes::{Organe, TypeOrgane};
 /// Les quatre premiers octets d'un fichier de rejeu.
 pub const SIGNATURE: [u8; 4] = *b"GFRJ";
 /// Version du format écrite par cet encodeur, la seule que lit le décodeur.
-pub const VERSION_FORMAT: u16 = 1;
+pub const VERSION_FORMAT: u16 = 2;
 /// Une empreinte de contrôle toutes les `IMAGES_PAR_CONTROLE` images.
 pub const IMAGES_PAR_CONTROLE: u64 = 300;
 
@@ -48,8 +54,9 @@ const EVT_MORT: u8 = 5;
 
 // --- Données --------------------------------------------------------------
 
-/// En-tête : de quoi refaire la simulation (configuration complète et
-/// graine) et de quoi l'afficher sans lire le TOML (dimensions, rayons...).
+/// En-tête : de quoi refaire la simulation (configuration complète, graine
+/// et pas de début) et de quoi l'afficher sans lire le TOML (dimensions,
+/// rayons...).
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnteteRejeu {
     /// Version du cœur qui a produit le fichier (par exemple « 0.1.0 »).
@@ -58,6 +65,9 @@ pub struct EnteteRejeu {
     pub config_toml: String,
     /// Graine de la simulation (celle qui fait foi pour `rejeu-verifier`).
     pub graine: u64,
+    /// Pas de la première image : 0 pour un enregistrement depuis le
+    /// démarrage, davantage pour une fenêtre de rejeu.
+    pub pas_debut: u64,
     pub largeur: f32,
     pub hauteur: f32,
     /// Durée simulée d'un pas, en secondes.
@@ -69,19 +79,20 @@ pub struct EnteteRejeu {
     pub energie_max_creature: Energie,
     pub rayon_granule: f32,
     pub rayon_bille: f32,
-    pub portee_oeil: f32,
-    pub demi_angle_oeil: f32,
+    /// Évolution active (reproduction, mutations, plancher).
+    pub evolution: bool,
 }
 
 impl EnteteRejeu {
-    /// En-tête d'un rejeu du monde `monde`, dont la configuration est
-    /// donnée en texte TOML.
+    /// En-tête d'un rejeu du monde `monde` qui commence maintenant ; la
+    /// configuration est donnée en texte TOML.
     pub fn de(monde: &Monde, config_toml: String, pas_par_image: u32) -> Self {
         let c = monde.config();
         Self {
             version_coeur: crate::version().to_string(),
             config_toml,
             graine: c.graine,
+            pas_debut: monde.nombre_de_pas(),
             largeur: c.largeur,
             hauteur: c.hauteur,
             pas_de_temps: c.pas_de_temps,
@@ -91,8 +102,7 @@ impl EnteteRejeu {
             energie_max_creature: Energie::depuis_unites(c.creatures.energie_max),
             rayon_granule: c.rayon_granule,
             rayon_bille: RAYON_BILLE,
-            portee_oeil: c.creatures.portee_oeil,
-            demi_angle_oeil: c.creatures.demi_angle_oeil,
+            evolution: c.evolution.actif,
         }
     }
 }
@@ -234,10 +244,14 @@ impl std::error::Error for ErreurRejeu {}
 /// image, une empreinte de contrôle, et le bloc de fin. Renvoie des
 /// octets ; c'est l'appelant (l'atelier) qui les écrit.
 ///
-/// Le monde doit être journalisé (`Monde::nouveau_journalise`).
+/// L'enregistrement peut commencer à n'importe quel pas (fenêtre de
+/// rejeu) : l'enregistreur tient le journal du monde de `demarrer` à
+/// `terminer`, et seulement pendant ce temps.
 #[derive(Debug)]
 pub struct Enregistreur {
     pas_par_image: u64,
+    /// Pas de la première image.
+    pas_debut: u64,
     /// Nombre d'images déjà produites.
     nombre_images: u64,
     /// Pas de la dernière image produite.
@@ -245,50 +259,56 @@ pub struct Enregistreur {
 }
 
 impl Enregistreur {
-    /// Commence l'enregistrement : en-tête, puis image 0 (état de départ et
-    /// événements du démarrage) et sa première empreinte de contrôle.
+    /// Commence l'enregistrement, au pas où en est le monde : en-tête,
+    /// puis image 0 et sa première empreinte de contrôle. L'image 0 décrit
+    /// l'état présent par des événements (voir
+    /// [`evenements_de_l_etat_present`]) ; le journal du monde est activé
+    /// pour les images suivantes.
     ///
     /// # Panics
-    /// Si le monde n'est pas journalisé, ou si `pas_par_image` vaut 0
-    /// (erreurs de programmation).
+    /// Si `pas_par_image` vaut 0 (erreur de programmation).
     pub fn demarrer(monde: &mut Monde, config_toml: String, pas_par_image: u32) -> (Self, Vec<u8>) {
-        assert!(
-            monde.est_journalise(),
-            "le rejeu demande un monde journalisé"
-        );
         assert!(pas_par_image > 0, "pas_par_image doit être au moins 1");
+        let pas_debut = monde.nombre_de_pas();
         let mut enregistreur = Self {
             pas_par_image: u64::from(pas_par_image),
+            pas_debut,
             nombre_images: 0,
-            pas_derniere_image: 0,
+            pas_derniere_image: pas_debut,
         };
         let mut octets = encoder_entete(&EnteteRejeu::de(monde, config_toml, pas_par_image));
-        octets.extend(enregistreur.image(monde));
+        monde.activer_journal();
+        let evenements = evenements_de_l_etat_present(monde);
+        octets.extend(enregistreur.image(monde, evenements));
         (enregistreur, octets)
     }
 
     /// À appeler après chaque pas : produit une image tous les
-    /// `pas_par_image` pas (sinon, rien).
+    /// `pas_par_image` pas depuis le début (sinon, rien).
     pub fn apres_pas(&mut self, monde: &mut Monde) -> Vec<u8> {
-        if monde.nombre_de_pas().is_multiple_of(self.pas_par_image) {
-            self.image(monde)
+        if (monde.nombre_de_pas() - self.pas_debut).is_multiple_of(self.pas_par_image) {
+            let evenements = monde.prendre_evenements();
+            self.image(monde, evenements)
         } else {
             Vec::new()
         }
     }
 
     /// Termine l'enregistrement : une dernière image si le dernier pas
-    /// n'en a pas eu, puis le bloc de fin.
+    /// n'en a pas eu, puis le bloc de fin. Le journal du monde est
+    /// désactivé.
     pub fn terminer(mut self, monde: &mut Monde) -> Vec<u8> {
         let mut octets = Vec::new();
         if monde.nombre_de_pas() != self.pas_derniere_image {
-            octets.extend(self.image(monde));
+            let evenements = monde.prendre_evenements();
+            octets.extend(self.image(monde, evenements));
         }
         octets.extend(encoder_fin(&FinRejeu {
             nombre_images: self.nombre_images,
             pas_final: monde.nombre_de_pas(),
             empreinte_finale: monde.empreinte(),
         }));
+        monde.desactiver_journal();
         octets
     }
 
@@ -297,12 +317,11 @@ impl Enregistreur {
         self.nombre_images
     }
 
-    /// Image de l'état actuel (avec les événements depuis l'image
+    /// Image de l'état actuel, avec les événements donnés (depuis l'image
     /// précédente), suivie d'une empreinte de contrôle toutes les
     /// `IMAGES_PAR_CONTROLE` images.
-    fn image(&mut self, monde: &mut Monde) -> Vec<u8> {
+    fn image(&mut self, monde: &Monde, evenements: Vec<Evenement>) -> Vec<u8> {
         let numero = self.nombre_images;
-        let evenements = monde.prendre_evenements();
         let mut octets = encoder_image(&ImageRejeu::de(monde, evenements));
         if numero.is_multiple_of(IMAGES_PAR_CONTROLE) {
             octets.extend(encoder_controle(&EmpreinteControle {
@@ -317,6 +336,37 @@ impl Enregistreur {
     }
 }
 
+/// Événements qui décrivent l'état présent du monde, pour la première
+/// image d'un rejeu : une naissance par créature vivante, puis une
+/// apparition par granule présente, par identifiant croissant.
+///
+/// - Au pas 0, ce sont exactement les événements du démarrage (le monde
+///   crée ses créatures, puis ses granules).
+/// - Plus tard (fenêtre de rejeu), les naissances sont marquées
+///   `debut_fenetre` : elles donnent l'âge, les granules mangées et les
+///   descendants du moment.
+pub fn evenements_de_l_etat_present(monde: &Monde) -> Vec<Evenement> {
+    let debut_fenetre = monde.nombre_de_pas() > 0;
+    let naissances = monde.creatures().iter().map(|c| {
+        Evenement::Naissance(DescriptionCreature {
+            debut_fenetre,
+            ..DescriptionCreature::de(c)
+        })
+    });
+    let granules =
+        monde
+            .granules()
+            .iter()
+            .filter(|g| !g.retiree)
+            .map(|g| Evenement::ApparitionGranule {
+                id: g.id,
+                position: g.position,
+                energie: g.energie,
+                origine: g.origine,
+            });
+    naissances.chain(granules).collect()
+}
+
 // --- Encodeur -------------------------------------------------------------
 
 /// Octets du début du fichier : signature, version, en-tête.
@@ -325,6 +375,7 @@ pub fn encoder_entete(entete: &EnteteRejeu) -> Vec<u8> {
     contenu.texte(&entete.version_coeur);
     contenu.texte(&entete.config_toml);
     contenu.u64(entete.graine);
+    contenu.u64(entete.pas_debut);
     contenu.f32(entete.largeur);
     contenu.f32(entete.hauteur);
     contenu.f32(entete.pas_de_temps);
@@ -334,8 +385,7 @@ pub fn encoder_entete(entete: &EnteteRejeu) -> Vec<u8> {
     contenu.energie(entete.energie_max_creature);
     contenu.f32(entete.rayon_granule);
     contenu.f32(entete.rayon_bille);
-    contenu.f32(entete.portee_oeil);
-    contenu.f32(entete.demi_angle_oeil);
+    contenu.u8(u8::from(entete.evolution));
 
     let mut sortie = Ecrivain::default();
     sortie.octets.extend_from_slice(&SIGNATURE);
@@ -522,21 +572,39 @@ impl Ecrivain {
             });
             self.vec2(organe.position);
             self.f32(organe.orientation);
+            self.f32(organe.portee);
+            self.f32(organe.demi_angle);
+            self.f32(organe.force);
         }
         self.u8(u8::from(d.hasard));
         let c = &d.cerveau;
         self.u16(c.nombre_entrees as u16);
         self.u16(c.nombre_sorties as u16);
-        // Format v1 : seuls les câbles actifs sont écrits (le format v2
-        // transmettra aussi les câbles inactifs).
-        let actifs: Vec<_> = c.cables.iter().filter(|cable| cable.actif).collect();
-        self.u32(actifs.len() as u32);
-        for cable in actifs {
+        self.u16(c.nombre_caches as u16);
+        // Tous les câbles, actifs ou non (la visionneuse dessine les
+        // inactifs autrement).
+        self.u32(c.cables.len() as u32);
+        for cable in &c.cables {
             self.u16(cable.source as u16);
             self.u16(cable.cible as u16);
             self.f32(cable.poids);
+            self.u8(u8::from(cable.actif));
         }
         self.liste_f32(&c.biais);
+        // Lignée, puis état au moment de l'événement. Les identifiants
+        // commencent à 1 : 0 signifie « sans parent ».
+        self.u64(d.parent.unwrap_or(0));
+        self.u32(d.generation);
+        self.u64(d.fondateur);
+        self.u8(match d.origine {
+            OrigineCreature::Depart => 0,
+            OrigineCreature::Reproduction => 1,
+            OrigineCreature::Reensemencement => 2,
+        });
+        self.u8(u8::from(d.debut_fenetre));
+        self.u64(d.age);
+        self.u64(d.granules_mangees);
+        self.u32(d.descendants);
     }
 }
 
@@ -603,7 +671,7 @@ pub fn decoder(octets: &[u8]) -> Result<Rejeu, ErreurRejeu> {
         };
         match type_bloc {
             BLOC_IMAGE => {
-                let image = lire_image(&mut c, &rejeu.entete).map_err(|_| illisible("image"))?;
+                let image = lire_image(&mut c).map_err(|_| illisible("image"))?;
                 rejeu.images.push(image);
             }
             BLOC_CONTROLE => {
@@ -674,6 +742,14 @@ impl<'a> Lecteur<'a> {
     fn u8(&mut self) -> Lu<u8> {
         Ok(self.tableau::<1>()?[0])
     }
+    /// Booléen sur un octet : 0 ou 1 (toute autre valeur est illisible).
+    fn booleen(&mut self) -> Lu<bool> {
+        match self.u8()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(FinDesOctets),
+        }
+    }
     fn u16(&mut self) -> Lu<u16> {
         Ok(u16::from_le_bytes(self.tableau()?))
     }
@@ -709,6 +785,7 @@ fn lire_entete(l: &mut Lecteur) -> Lu<EnteteRejeu> {
         version_coeur: l.texte()?,
         config_toml: l.texte()?,
         graine: l.u64()?,
+        pas_debut: l.u64()?,
         largeur: l.f32()?,
         hauteur: l.f32()?,
         pas_de_temps: l.f32()?,
@@ -718,12 +795,11 @@ fn lire_entete(l: &mut Lecteur) -> Lu<EnteteRejeu> {
         energie_max_creature: l.energie()?,
         rayon_granule: l.f32()?,
         rayon_bille: l.f32()?,
-        portee_oeil: l.f32()?,
-        demi_angle_oeil: l.f32()?,
+        evolution: l.booleen()?,
     })
 }
 
-fn lire_image(l: &mut Lecteur, entete: &EnteteRejeu) -> Lu<ImageRejeu> {
+fn lire_image(l: &mut Lecteur) -> Lu<ImageRejeu> {
     let pas = l.u64()?;
     let nombre_creatures = l.u32()?;
     let mut creatures = Vec::with_capacity(nombre_creatures as usize);
@@ -748,7 +824,7 @@ fn lire_image(l: &mut Lecteur, entete: &EnteteRejeu) -> Lu<ImageRejeu> {
     let nombre_evenements = l.u32()?;
     let mut evenements = Vec::with_capacity(nombre_evenements as usize);
     for _ in 0..nombre_evenements {
-        evenements.push(lire_evenement(l, entete)?);
+        evenements.push(lire_evenement(l)?);
     }
     let resume = Resume {
         nombre_granules: l.u32()?,
@@ -765,7 +841,7 @@ fn lire_image(l: &mut Lecteur, entete: &EnteteRejeu) -> Lu<ImageRejeu> {
     })
 }
 
-fn lire_evenement(l: &mut Lecteur, entete: &EnteteRejeu) -> Lu<Evenement> {
+fn lire_evenement(l: &mut Lecteur) -> Lu<Evenement> {
     Ok(match l.u8()? {
         EVT_APPARITION_GRANULE => Evenement::ApparitionGranule {
             id: l.u64()?,
@@ -779,7 +855,7 @@ fn lire_evenement(l: &mut Lecteur, entete: &EnteteRejeu) -> Lu<Evenement> {
             },
         },
         EVT_RETRAIT_GRANULE => Evenement::RetraitGranule { id: l.u64()? },
-        EVT_NAISSANCE => Evenement::Naissance(lire_description(l, entete)?),
+        EVT_NAISSANCE => Evenement::Naissance(lire_description(l)?),
         EVT_REPAS => Evenement::Repas {
             creature: l.u64()?,
             granule: l.u64()?,
@@ -794,10 +870,8 @@ fn lire_evenement(l: &mut Lecteur, entete: &EnteteRejeu) -> Lu<Evenement> {
     })
 }
 
-/// Lit la description d'une créature. Le format v1 ne donne pas les
-/// paramètres propres à chaque organe : les yeux reçoivent la portée et le
-/// demi-angle de l'en-tête, les déplaceurs une force de 1.
-fn lire_description(l: &mut Lecteur, entete: &EnteteRejeu) -> Lu<DescriptionCreature> {
+/// Lit la description d'une créature (événement de naissance).
+fn lire_description(l: &mut Lecteur) -> Lu<DescriptionCreature> {
     let id = l.u64()?;
     let rayon = l.f32()?;
     let masse = l.f32()?;
@@ -805,24 +879,25 @@ fn lire_description(l: &mut Lecteur, entete: &EnteteRejeu) -> Lu<DescriptionCrea
     let nombre_organes = l.u16()?;
     let mut organes = Vec::with_capacity(nombre_organes as usize);
     for _ in 0..nombre_organes {
-        let type_organe = l.u8()?;
-        let position = l.vec2()?;
-        let orientation = l.f32()?;
-        organes.push(match type_organe {
-            0 => Organe::oeil(
-                position,
-                orientation,
-                entete.portee_oeil,
-                entete.demi_angle_oeil,
-            ),
-            1 => Organe::deplaceur(position, orientation, 1.0),
-            2 => Organe::bouche(position),
+        let type_organe = match l.u8()? {
+            0 => TypeOrgane::Oeil,
+            1 => TypeOrgane::Deplaceur,
+            2 => TypeOrgane::Bouche,
             _ => return Err(FinDesOctets),
+        };
+        organes.push(Organe {
+            type_organe,
+            position: l.vec2()?,
+            orientation: l.f32()?,
+            portee: l.f32()?,
+            demi_angle: l.f32()?,
+            force: l.f32()?,
         });
     }
-    let hasard = l.u8()? != 0;
+    let hasard = l.booleen()?;
     let nombre_entrees = l.u16()? as usize;
     let nombre_sorties = l.u16()? as usize;
+    let nombre_caches = l.u16()? as usize;
     let nombre_cables = l.u32()?;
     let mut cables = Vec::with_capacity(nombre_cables as usize);
     for _ in 0..nombre_cables {
@@ -830,18 +905,26 @@ fn lire_description(l: &mut Lecteur, entete: &EnteteRejeu) -> Lu<DescriptionCrea
             source: l.u16()? as usize,
             cible: l.u16()? as usize,
             poids: l.f32()?,
-            actif: true,
+            actif: l.booleen()?,
         });
     }
     let biais = l.liste_f32()?;
-    // Les biais en surnombre sont ceux des neurones cachés.
-    let nombre_caches = biais
-        .len()
-        .checked_sub(nombre_sorties)
-        .ok_or(FinDesOctets)?;
-    // Un cerveau incohérent (câble invalide, cycle) rend l'image illisible.
+    // Un cerveau incohérent (câble invalide, cycle, nombre de biais) rend
+    // l'image illisible.
     let cerveau = Cerveau::nouveau(nombre_entrees, nombre_sorties, nombre_caches, cables, biais)
         .map_err(|_| FinDesOctets)?;
+    let parent = match l.u64()? {
+        0 => None,
+        id => Some(id),
+    };
+    let generation = l.u32()?;
+    let fondateur = l.u64()?;
+    let origine = match l.u8()? {
+        0 => OrigineCreature::Depart,
+        1 => OrigineCreature::Reproduction,
+        2 => OrigineCreature::Reensemencement,
+        _ => return Err(FinDesOctets),
+    };
     Ok(DescriptionCreature {
         id,
         rayon,
@@ -850,6 +933,14 @@ fn lire_description(l: &mut Lecteur, entete: &EnteteRejeu) -> Lu<DescriptionCrea
         organes,
         cerveau,
         hasard,
+        parent,
+        generation,
+        fondateur,
+        origine,
+        debut_fenetre: l.booleen()?,
+        age: l.u64()?,
+        granules_mangees: l.u64()?,
+        descendants: l.u32()?,
     })
 }
 
@@ -874,7 +965,9 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::config::{ConfigCreatures, ConfigMonde, TypeCerveau};
+    use crate::config::{ConfigCreatures, ConfigEvolution, ConfigMonde, TypeCerveau};
+    use crate::genome::Genome;
+    use crate::{mutation, rng};
 
     /// Petit monde vivant : des créatures qui naissent avec peu de réserve
     /// (certaines meurent vite, d'autres mangent), et des billes.
@@ -897,10 +990,41 @@ mod tests {
         }
     }
 
+    /// Monde avec évolution où, en quelques dizaines de secondes, des
+    /// petits naissent et des créatures meurent : peu de réserve au départ
+    /// (20) et un petit bon marché (corps de 5, coût de 2).
+    fn config_evolution() -> ConfigMonde {
+        ConfigMonde {
+            graine: 5,
+            largeur: 60.0,
+            hauteur: 60.0,
+            energie_totale_max: 1500.0,
+            granules_initiales: 100,
+            debit_nourriture: 6.0,
+            billes_essai: 2,
+            creatures: ConfigCreatures {
+                energie_initiale: 20.0,
+                energie_corps: 5.0,
+                ..ConfigCreatures::default()
+            },
+            evolution: ConfigEvolution {
+                actif: true,
+                seuil_reproduction: 30.0,
+                age_min_reproduction: 2.0,
+                cout_reproduction: 2.0,
+                population_initiale: 12,
+                population_min: 6,
+                population_max: 40,
+                ..ConfigEvolution::default()
+            },
+            ..ConfigMonde::default()
+        }
+    }
+
     /// Simule `pas` pas en enregistrant une image tous les `k` pas ; renvoie
     /// les octets du rejeu et le monde final.
     fn enregistrer(config: ConfigMonde, pas: u64, k: u32) -> (Vec<u8>, Monde) {
-        let (mut monde, _) = Monde::nouveau_journalise(config).unwrap();
+        let mut monde = Monde::nouveau(config).unwrap();
         let (mut enregistreur, mut octets) =
             Enregistreur::demarrer(&mut monde, "graine = 7".to_string(), k);
         for _ in 0..pas {
@@ -911,43 +1035,43 @@ mod tests {
         (octets, monde)
     }
 
-    #[test]
-    fn aller_retour_encoder_decoder() {
-        let (octets, monde) = enregistrer(config_test(), 1000, 1);
-        let rejeu = decoder(&octets).unwrap();
-        assert_eq!(rejeu.avertissement, None);
-        assert_eq!(rejeu.images.len(), 1001);
-        assert_eq!(rejeu.entete.graine, 7);
-        assert_eq!(rejeu.entete.config_toml, "graine = 7");
-        assert_eq!(rejeu.entete.version_coeur, crate::version());
-        let fin = rejeu.fin.unwrap();
-        assert_eq!(fin.pas_final, 1000);
-        assert_eq!(fin.empreinte_finale, monde.empreinte());
-        // Contrôles aux images 0, 300, 600, 900.
-        let images: Vec<u64> = rejeu.controles.iter().map(|c| c.image).collect();
-        assert_eq!(images, vec![0, 300, 600, 900]);
-        // Ré-encoder le rejeu décodé redonne exactement les mêmes octets.
-        assert_eq!(encoder(&rejeu), octets);
-        // La dernière image est l'état final du monde.
-        let derniere = rejeu.images.last().unwrap();
-        assert_eq!(derniere.pas, 1000);
-        assert_eq!(derniere.creatures.len(), monde.creatures().len());
-        assert_eq!(derniere.billes.len(), 4);
+    /// Une fenêtre de rejeu et ce qu'on savait du monde à son début.
+    struct Fenetre {
+        octets: Vec<u8>,
+        rejeu: Rejeu,
+        /// Le monde au début de la fenêtre (avant l'enregistrement).
+        debut: Monde,
+        /// Le monde à la fin de la fenêtre.
+        fin: Monde,
     }
 
-    #[test]
-    fn une_image_tous_les_k_pas_et_une_derniere_image_a_la_fin() {
-        let (octets, _) = enregistrer(config_test(), 95, 10);
+    /// Simule `debut` pas sans rien enregistrer, puis enregistre une
+    /// fenêtre de `duree` pas, une image par pas.
+    fn enregistrer_fenetre(config: ConfigMonde, debut: u64, duree: u64) -> Fenetre {
+        let mut monde = Monde::nouveau(config).unwrap();
+        for _ in 0..debut {
+            monde.pas();
+        }
+        let copie = monde.clone();
+        let (mut enregistreur, mut octets) = Enregistreur::demarrer(&mut monde, String::new(), 1);
+        for _ in 0..duree {
+            monde.pas();
+            octets.extend(enregistreur.apres_pas(&mut monde));
+        }
+        octets.extend(enregistreur.terminer(&mut monde));
         let rejeu = decoder(&octets).unwrap();
-        let pas: Vec<u64> = rejeu.images.iter().map(|i| i.pas).collect();
-        assert_eq!(pas, vec![0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95]);
-        assert_eq!(rejeu.entete.pas_par_image, 10);
+        Fenetre {
+            octets,
+            rejeu,
+            debut: copie,
+            fin: monde,
+        }
     }
 
-    #[test]
-    fn les_evenements_reconstituent_les_granules_et_les_creatures_de_chaque_image() {
-        let (octets, _) = enregistrer(config_test(), 1000, 3);
-        let rejeu = decoder(&octets).unwrap();
+    /// Rejoue les événements comme le fait la visionneuse et vérifie qu'ils
+    /// redonnent, à chaque image, les granules du résumé et la liste des
+    /// créatures vivantes ; vérifie aussi le cycle fermé de l'énergie.
+    fn verifier_reconstitution(rejeu: &Rejeu) {
         let mut granules: BTreeMap<Identifiant, Energie> = BTreeMap::new();
         let mut vivantes: Vec<Identifiant> = Vec::new();
         for image in &rejeu.images {
@@ -969,13 +1093,93 @@ mod tests {
             assert_eq!(energie, image.resume.energie_granules, "pas {}", image.pas);
             let ids: Vec<Identifiant> = image.creatures.iter().map(|c| c.id).collect();
             assert_eq!(ids, vivantes, "pas {}", image.pas);
-            // Le cycle fermé se lit aussi dans le résumé.
             let r = image.resume;
             assert_eq!(
                 r.energie_granules + r.energie_creatures + r.reservoir,
                 rejeu.entete.energie_totale_max
             );
         }
+    }
+
+    /// Pas de l'image où chaque créature est décrite (naissance ou début de
+    /// fenêtre), avec sa description.
+    fn descriptions(rejeu: &Rejeu) -> BTreeMap<Identifiant, (u64, &DescriptionCreature)> {
+        let mut descriptions = BTreeMap::new();
+        for image in &rejeu.images {
+            for evenement in &image.evenements {
+                if let Evenement::Naissance(d) = evenement {
+                    descriptions.insert(d.id, (image.pas, d));
+                }
+            }
+        }
+        descriptions
+    }
+
+    #[test]
+    fn aller_retour_encoder_decoder() {
+        let (octets, monde) = enregistrer(config_test(), 1000, 1);
+        let rejeu = decoder(&octets).unwrap();
+        assert_eq!(rejeu.avertissement, None);
+        assert_eq!(rejeu.images.len(), 1001);
+        assert_eq!(rejeu.entete.graine, 7);
+        assert_eq!(rejeu.entete.pas_debut, 0);
+        assert!(!rejeu.entete.evolution);
+        assert_eq!(rejeu.entete.config_toml, "graine = 7");
+        assert_eq!(rejeu.entete.version_coeur, crate::version());
+        let fin = rejeu.fin.unwrap();
+        assert_eq!(fin.pas_final, 1000);
+        assert_eq!(fin.empreinte_finale, monde.empreinte());
+        // Contrôles aux images 0, 300, 600, 900.
+        let images: Vec<u64> = rejeu.controles.iter().map(|c| c.image).collect();
+        assert_eq!(images, vec![0, 300, 600, 900]);
+        // Ré-encoder le rejeu décodé redonne exactement les mêmes octets.
+        assert_eq!(encoder(&rejeu), octets);
+        // La dernière image est l'état final du monde.
+        let derniere = rejeu.images.last().unwrap();
+        assert_eq!(derniere.pas, 1000);
+        assert_eq!(derniere.creatures.len(), monde.creatures().len());
+        assert_eq!(derniere.billes.len(), 4);
+    }
+
+    #[test]
+    fn au_pas_0_la_premiere_image_decrit_le_demarrage() {
+        let (octets, _) = enregistrer(config_test(), 10, 1);
+        let rejeu = decoder(&octets).unwrap();
+        let evenements = &rejeu.images[0].evenements;
+        // Les 12 naissances (identifiants 1 à 12), puis les 80 granules.
+        assert_eq!(evenements.len(), 12 + 80);
+        for (i, evenement) in evenements.iter().enumerate() {
+            match evenement {
+                Evenement::Naissance(d) => {
+                    assert!(i < 12);
+                    assert_eq!(d.id, i as u64 + 1);
+                    assert!(!d.debut_fenetre, "vraie naissance");
+                    assert_eq!((d.age, d.granules_mangees, d.descendants), (0, 0, 0));
+                    assert_eq!(d.origine, OrigineCreature::Depart);
+                    assert_eq!((d.parent, d.generation, d.fondateur), (None, 0, d.id));
+                }
+                Evenement::ApparitionGranule { origine, .. } => {
+                    assert!(i >= 12);
+                    assert_eq!(*origine, OrigineGranule::Depart);
+                }
+                autre => panic!("événement inattendu au démarrage : {autre:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn une_image_tous_les_k_pas_et_une_derniere_image_a_la_fin() {
+        let (octets, _) = enregistrer(config_test(), 95, 10);
+        let rejeu = decoder(&octets).unwrap();
+        let pas: Vec<u64> = rejeu.images.iter().map(|i| i.pas).collect();
+        assert_eq!(pas, vec![0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95]);
+        assert_eq!(rejeu.entete.pas_par_image, 10);
+    }
+
+    #[test]
+    fn les_evenements_reconstituent_les_granules_et_les_creatures_de_chaque_image() {
+        let (octets, _) = enregistrer(config_test(), 1000, 3);
+        verifier_reconstitution(&decoder(&octets).unwrap());
     }
 
     #[test]
@@ -1024,16 +1228,185 @@ mod tests {
     }
 
     #[test]
-    fn le_journal_ne_change_pas_la_simulation() {
-        let (mut journalise, _) = Monde::nouveau_journalise(config_test()).unwrap();
-        let mut ordinaire = Monde::nouveau(config_test()).unwrap();
-        assert_eq!(journalise.empreinte(), ordinaire.empreinte());
-        for _ in 0..1000 {
-            journalise.pas();
+    fn une_fenetre_commence_par_l_etat_present_du_monde() {
+        let f = enregistrer_fenetre(config_evolution(), 900, 600);
+        let rejeu = &f.rejeu;
+        assert_eq!(rejeu.avertissement, None);
+        assert_eq!(rejeu.entete.pas_debut, 900);
+        assert!(rejeu.entete.evolution);
+        assert_eq!(rejeu.images[0].pas, 900);
+        assert_eq!(rejeu.images.len(), 601);
+        assert_eq!(rejeu.fin.unwrap().pas_final, 1500);
+        // Image 0 : une naissance « début de fenêtre » par créature vivante,
+        // avec son état du moment, puis une apparition par granule présente,
+        // avec son origine.
+        let creatures = f.debut.creatures();
+        let granules = f.debut.granules();
+        let evenements = &rejeu.images[0].evenements;
+        assert_eq!(evenements.len(), creatures.len() + granules.len());
+        for (evenement, c) in evenements.iter().zip(creatures) {
+            let Evenement::Naissance(d) = evenement else {
+                panic!("naissance attendue : {evenement:?}");
+            };
+            assert!(d.debut_fenetre);
+            assert_eq!(d.id, c.id);
+            assert_eq!(
+                (d.age, d.granules_mangees, d.descendants),
+                (c.age, c.granules_mangees, c.descendants)
+            );
+            assert_eq!(
+                (d.parent, d.generation, d.fondateur, d.origine),
+                (c.parent, c.generation, c.fondateur, c.origine)
+            );
+        }
+        for (evenement, g) in evenements[creatures.len()..].iter().zip(granules) {
+            assert_eq!(
+                evenement,
+                &Evenement::ApparitionGranule {
+                    id: g.id,
+                    position: g.position,
+                    energie: g.energie,
+                    origine: g.origine,
+                }
+            );
+        }
+        assert!(
+            granules.iter().any(|g| g.origine != OrigineGranule::Depart),
+            "le début de la fenêtre doit montrer des repousses ou des carcasses"
+        );
+        // Le premier contrôle est l'empreinte du monde au début de la
+        // fenêtre ; les événements reconstituent chaque image.
+        assert_eq!(rejeu.controles[0].pas, 900);
+        assert_eq!(rejeu.controles[0].empreinte, f.debut.empreinte());
+        verifier_reconstitution(rejeu);
+        assert_eq!(encoder(rejeu), f.octets);
+    }
+
+    #[test]
+    fn dans_une_fenetre_l_age_et_les_repas_se_retrouvent_a_la_mort() {
+        let f = enregistrer_fenetre(config_evolution(), 900, 600);
+        let descriptions = descriptions(&f.rejeu);
+        let mut repas: BTreeMap<Identifiant, u64> = BTreeMap::new();
+        let (mut morts_presentes, mut morts_nees) = (0, 0);
+        for image in &f.rejeu.images {
+            for evenement in &image.evenements {
+                match evenement {
+                    Evenement::Repas { creature, .. } => *repas.entry(*creature).or_default() += 1,
+                    Evenement::Mort {
+                        id,
+                        age,
+                        granules_mangees,
+                    } => {
+                        let (pas_description, d) = descriptions[id];
+                        assert_eq!(*age, d.age + (image.pas - pas_description), "créature {id}");
+                        let mangees = repas.get(id).copied().unwrap_or(0);
+                        assert_eq!(*granules_mangees, d.granules_mangees + mangees);
+                        if d.debut_fenetre {
+                            morts_presentes += 1;
+                        } else {
+                            morts_nees += 1;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(
+            morts_presentes > 0,
+            "aucune mort d'une créature déjà présente"
+        );
+        assert!(morts_nees + morts_presentes > 0);
+    }
+
+    #[test]
+    fn les_naissances_d_une_fenetre_donnent_la_lignee() {
+        let f = enregistrer_fenetre(config_evolution(), 900, 600);
+        let descriptions = descriptions(&f.rejeu);
+        let mut petits: BTreeMap<Identifiant, u32> = BTreeMap::new();
+        let mut reproductions = 0;
+        for (_, d) in descriptions.values() {
+            if d.debut_fenetre {
+                continue;
+            }
+            assert_eq!((d.age, d.granules_mangees, d.descendants), (0, 0, 0));
+            match d.origine {
+                OrigineCreature::Reproduction => {
+                    reproductions += 1;
+                    let parent = d.parent.expect("un petit a un parent");
+                    let (_, p) = descriptions[&parent];
+                    assert_eq!(d.generation, p.generation + 1);
+                    assert_eq!(d.fondateur, p.fondateur);
+                    *petits.entry(parent).or_default() += 1;
+                }
+                OrigineCreature::Reensemencement => {
+                    assert_eq!((d.parent, d.generation, d.fondateur), (None, 0, d.id));
+                }
+                OrigineCreature::Depart => panic!("naissance de départ dans une fenêtre"),
+            }
+        }
+        assert!(reproductions > 0, "aucune reproduction dans la fenêtre");
+        // Descendants en fin de fenêtre = au début + petits nés pendant.
+        for c in f.fin.creatures() {
+            let (_, d) = descriptions[&c.id];
+            let nes = petits.get(&c.id).copied().unwrap_or(0);
+            assert_eq!(c.descendants, d.descendants + nes, "créature {}", c.id);
+        }
+    }
+
+    #[test]
+    fn les_neurones_caches_les_cables_inactifs_et_les_organes_passent_dans_le_rejeu() {
+        let (octets, _) = enregistrer(config_test(), 5, 1);
+        let mut rejeu = decoder(&octets).unwrap();
+        // Un génome de Braitenberg muté à la main : un neurone caché (son
+        // insertion désactive un câble) et une deuxième paire d'yeux.
+        let c = ConfigCreatures::default();
+        let mut genome = Genome::braitenberg(&c);
+        let mut g = rng::creer(1);
+        assert!(mutation::inserer_neurone(&mut genome, &mut g));
+        mutation::ajouter_paire_yeux(&mut genome, &mut g);
+        genome.paire_deplaceurs.force = 1.4;
+        let cerveau = genome.cerveau().unwrap();
+        assert_eq!(cerveau.nombre_caches, 1);
+        assert!(cerveau.cables.iter().any(|c| !c.actif));
+        let Evenement::Naissance(d) = &mut rejeu.images[0].evenements[0] else {
+            panic!("naissance attendue");
+        };
+        d.organes = genome.plan().organes;
+        d.cerveau = cerveau;
+        d.parent = Some(3);
+        d.generation = 7;
+        d.fondateur = 2;
+        d.origine = OrigineCreature::Reproduction;
+        let modifie = rejeu.clone();
+        assert_eq!(decoder(&encoder(&modifie)).unwrap(), modifie);
+    }
+
+    #[test]
+    fn le_journal_n_est_tenu_que_pendant_l_enregistrement_et_ne_change_rien() {
+        let mut enregistre = Monde::nouveau(config_evolution()).unwrap();
+        let mut ordinaire = Monde::nouveau(config_evolution()).unwrap();
+        for _ in 0..300 {
+            enregistre.pas();
             ordinaire.pas();
         }
-        assert_eq!(journalise.empreinte(), ordinaire.empreinte());
-        assert!(!journalise.prendre_evenements().is_empty());
+        assert!(!enregistre.est_journalise());
+        let (mut enregistreur, _) = Enregistreur::demarrer(&mut enregistre, String::new(), 2);
+        assert!(enregistre.est_journalise());
+        let mut octets_images = 0;
+        for _ in 0..300 {
+            enregistre.pas();
+            ordinaire.pas();
+            octets_images += enregistreur.apres_pas(&mut enregistre).len();
+        }
+        assert!(octets_images > 0);
+        let _ = enregistreur.terminer(&mut enregistre);
+        assert!(!enregistre.est_journalise());
+        for _ in 0..300 {
+            enregistre.pas();
+            ordinaire.pas();
+        }
+        assert_eq!(enregistre.empreinte(), ordinaire.empreinte());
+        assert!(enregistre.prendre_evenements().is_empty());
         assert!(ordinaire.prendre_evenements().is_empty());
     }
 
@@ -1065,9 +1438,13 @@ mod tests {
     #[test]
     fn une_version_inconnue_est_refusee_clairement() {
         let (mut octets, _) = enregistrer(config_test(), 10, 1);
-        octets[4..6].copy_from_slice(&2u16.to_le_bytes());
-        let erreur = decoder(&octets).unwrap_err();
-        assert!(erreur.0.contains("version 2"), "{erreur}");
+        // L'ancienne version 1 comme une version future sont refusées.
+        for version in [1u16, 3] {
+            octets[4..6].copy_from_slice(&version.to_le_bytes());
+            let erreur = decoder(&octets).unwrap_err();
+            assert!(erreur.0.contains(&format!("version {version}")), "{erreur}");
+            assert!(erreur.0.contains("refaites le rejeu"), "{erreur}");
+        }
 
         let erreur = decoder(b"PNG pas un rejeu").unwrap_err();
         assert!(erreur.0.contains("signature GFRJ absente"), "{erreur}");

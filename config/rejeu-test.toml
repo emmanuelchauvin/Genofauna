@@ -1,16 +1,36 @@
-# Petit monde pour le rejeu de test de la visionneuse (tests Unity) :
+# Petit monde pour les rejeux de test de la visionneuse (tests Unity) :
 #   powershell -ExecutionPolicy Bypass -File scripts/generer-rejeu-test.ps1
-# Peu de réserve au départ : des créatures meurent vite (carcasses), d'autres
-# mangent. Les champs absents prennent les valeurs par défaut.
+# Le rejeu de test est une fenêtre : il va de 40 s à 60 s simulées.
+#
+# L'évolution est active, avec des réglages faits pour qu'il se passe
+# beaucoup de choses en 20 s : des petits bon marché (réserve de 10, corps
+# de 10, seuil de 15), des déplaceurs plus forts pour trouver la nourriture
+# sans câble, et des mutations du cerveau fréquentes (câbles, neurones
+# cachés, câbles désactivés, paires d'yeux). Les champs absents prennent les
+# valeurs par défaut.
 
 graine = 7
 largeur = 60.0
 hauteur = 60.0
-energie_totale_max = 1000.0
-debit_nourriture = 2.0
-granules_initiales = 40
+energie_totale_max = 3000.0
+debit_nourriture = 1.0
+granules_initiales = 250
 billes_essai = 3
 
 [creatures]
-nombre = 5
-energie_initiale = 4.0
+energie_initiale = 10.0
+energie_corps = 10.0
+force_deplaceur = 6.0
+
+[evolution]
+actif = true
+seuil_reproduction = 15.0
+age_min_reproduction = 2.0
+cout_reproduction = 2.0
+population_initiale = 8
+population_min = 5
+population_max = 20
+proba_ajouter_cable = 0.9
+proba_inserer_neurone = 0.5
+proba_desactiver_cable = 0.3
+proba_ajouter_yeux = 0.3

@@ -59,6 +59,7 @@ Fait tourner un monde, affiche une ligne de statistiques à intervalle régulier
 | `--csv <fichier>` | Écrit aussi les statistiques dans un fichier CSV |
 | `--rejeu <fichier.gfrj>` | Enregistre aussi la simulation dans un fichier de rejeu (voir `docs/FORMAT-REJEU.md`) |
 | `--rejeu-pas <k>` | Une image de rejeu tous les k pas (défaut : 1) |
+| `--rejeu-debut <P>` | Commence le rejeu au pas P : une **fenêtre de rejeu** (défaut : 0, dès le démarrage) |
 
 S'il y avait des créatures et qu'elles sont toutes mortes, la simulation s'arrête d'elle-même et le signale.
 
@@ -86,16 +87,17 @@ Pour chaque graine de 1 à N, fait tourner le même monde avec chacun des trois 
 ### `genofauna-lab rejeu-info <fichier.gfrj>`
 
 Décrit un fichier de rejeu, en lignes `clé : valeur` :
-- l'en-tête ;
+- l'en-tête (dont le pas de début et l'indicateur d'évolution) ;
 - le nombre d'images, le dernier pas et la durée simulée ;
-- les créatures nées et vivantes à la fin ;
+- les créatures nées et vivantes à la fin, les créatures déjà présentes au début d'une fenêtre ;
 - le nombre d'événements de chaque type ;
+- les reproductions, les réensemencements, la génération maximale, les neurones cachés et les câbles inactifs ;
 - les contrôles, la taille du fichier ;
 - l'avertissement éventuel, si le fichier est tronqué.
 
 ### `genofauna-lab rejeu-verifier <fichier.gfrj>`
 
-Refait la simulation d'un rejeu (configuration et graine de l'en-tête) et compare les empreintes aux contrôles enregistrés, puis à l'empreinte finale.
+Refait la simulation d'un rejeu (configuration et graine de l'en-tête) et compare les empreintes aux contrôles enregistrés, puis à l'empreinte finale. Pour une fenêtre de rejeu, la simulation refait d'abord tous les pas jusqu'au pas de début.
 
 Affiche « Rejeu conforme : oui » (code de sortie 0), ou « Rejeu conforme : non » avec la première image divergente (code 1).
 
@@ -154,7 +156,7 @@ Unity fermé :
 "C:\Program Files\Unity\Hub\Editor\6000.3.30f1\Editor\Unity.exe" -batchmode -projectPath unity/GenofaunaViewer -runTests -testPlatform EditMode -testResults target/unity-tests.xml
 ```
 
-Les tests relisent `Assets/Tests/Donnees/petit.gfrj` et le comparent à `petit.info.txt` (sortie de `rejeu-info`). Après un changement du format ou des règles du monde, régénérer ces deux fichiers :
+Les tests relisent `Assets/Tests/Donnees/petit.gfrj` (une fenêtre de rejeu d'un monde qui évolue, `config/rejeu-test.toml`) et le comparent à `petit.info.txt` (sortie de `rejeu-info`). Ils relisent aussi `corps-varies.gfrj` (corps modifiés à la main). Après un changement du format ou des règles du monde, régénérer ces fichiers :
 
 ```
 powershell -ExecutionPolicy Bypass -File scripts/generer-rejeu-test.ps1

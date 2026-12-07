@@ -202,15 +202,15 @@ namespace Genofauna.Visionneuse
             }
         }
 
-        /// <summary>Cônes de vision de la créature sélectionnée : plus lumineux
-        /// quand l'œil voit de la nourriture (son entrée).</summary>
+        /// <summary>Cônes de vision de la créature sélectionnée, chacun avec la
+        /// portée et l'ouverture de son œil : plus lumineux quand l'œil voit de
+        /// la nourriture (son entrée).</summary>
         private void DessinerCones(Rejeu rejeu, ulong id, ImageRejeu image, int numero, float fraction)
         {
             int rang = image.RangCreature(id);
             if (rang < 0 || !rejeu.Vies.TryGetValue(id, out VieCreature vie)) return;
             rejeu.PoseCreature(id, numero, fraction, out Vector2 position, out float orientation);
             EtatCreature c = image.Creatures[rang];
-            EnteteRejeu e = rejeu.Entete;
             int numeroOeil = 0;
             foreach (OrganeRejeu organe in vie.Description.Organes)
             {
@@ -218,7 +218,7 @@ namespace Genofauna.Visionneuse
                 float vu = numeroOeil < c.NombreEntrees ? image.ValeursCerveau[c.DebutEntrees + numeroOeil] : 0f;
                 Vector2 p = position + Tourner(organe.Position, orientation);
                 var couleur = new Color(1f, 0.9f, 0.3f, 0.07f + 0.30f * Mathf.Clamp01(vu));
-                tampon.Secteur(p, orientation + organe.Orientation, e.DemiAngleOeil, e.PorteeOeil, couleur, 24);
+                tampon.Secteur(p, orientation + organe.Orientation, organe.DemiAngle, organe.Portee, couleur, 24);
                 numeroOeil++;
             }
         }

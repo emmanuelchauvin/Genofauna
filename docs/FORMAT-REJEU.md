@@ -1,6 +1,16 @@
-# Format du fichier de rejeu (`.gfrj`), version 1
+# Format du fichier de rejeu (`.gfrj`), version 2
 
 Le fichier de rejeu enregistre une simulation : l'atelier l'écrit (`run --rejeu`), la visionneuse Unity le relit et l'affiche sans exécuter aucune règle du monde.
+
+Un rejeu peut commencer en cours de simulation : c'est une **fenêtre de rejeu** (`run --rejeu-debut P`). Sa première image décrit alors l'état du monde au pas P.
+
+La version 2 (étape 5a) ajoute à la version 1 :
+- le pas de début et l'indicateur d'évolution dans l'en-tête ;
+- la portée et l'ouverture de chaque œil, la force de chaque déplaceur ;
+- les neurones cachés et les câbles inactifs ;
+- la lignée de chaque créature (parent, génération, fondateur, descendants) et son état au début d'une fenêtre.
+
+Un fichier de version 1 est refusé : il faut refaire le rejeu.
 
 - Encodeur et décodeur de référence : `crates/genofauna-core/src/rejeu.rs`.
 - Lecteur C# : `unity/GenofaunaViewer/Assets/Scripts/Visionneuse/LecteurRejeu.cs`.
@@ -21,7 +31,7 @@ Le fichier de rejeu enregistre une simulation : l'atelier l'écrit (`run --rejeu
 
 ```
 "GFRJ"            4 octets (signature)
-version           u16 (= 1)
+version           u16 (= 2)
 longueur_entete   u32
 entete            longueur_entete octets
 bloc*             suite de blocs
@@ -50,6 +60,7 @@ Un lecteur **saute** un bloc de type inconnu grâce à sa longueur.
 | `version_coeur` | texte | version de `genofauna-core` qui a écrit le fichier |
 | `config_toml` | texte | configuration complète du monde (options de l'atelier appliquées), en TOML |
 | `graine` | u64 | graine de la simulation (elle fait foi pour `rejeu-verifier`) |
+| `pas_debut` | u64 | pas de la première image : 0 pour un enregistrement depuis le démarrage, P pour une fenêtre |
 | `largeur`, `hauteur` | f32, f32 | dimensions du monde (u) |
 | `pas_de_temps` | f32 | durée simulée d'un pas (s) |
 | `pas_par_image` | u32 | k : une image tous les k pas |
@@ -58,17 +69,20 @@ Un lecteur **saute** un bloc de type inconnu grâce à sa longueur.
 | `energie_max_creature` | energie | réserve maximale d'une créature |
 | `rayon_granule` | f32 | rayon d'une granule (u) |
 | `rayon_bille` | f32 | rayon d'une bille d'essai (u) |
-| `portee_oeil` | f32 | portée des yeux (u) |
-| `demi_angle_oeil` | f32 | demi-angle du cône de vision (rad) |
+| `evolution` | u8 | 1 si l'évolution est active (reproduction, mutations, plancher), 0 sinon |
 
-Les champs après `config_toml` répètent des valeurs de la configuration : la visionneuse n'a pas besoin de lire le TOML.
+Les champs après `pas_debut` répètent des valeurs de la configuration : la visionneuse n'a pas besoin de lire le TOML.
+
+La configuration, la graine et le pas de début suffisent à refaire la simulation jusqu'à la fenêtre.
 
 ## Bloc image (`0x01`)
 
 Une image est l'état du monde après le pas `pas`, avec les événements survenus depuis l'image précédente.
 
-- L'image 0 (pas 0) contient l'état de départ et les événements du démarrage : naissances, puis granules initiales.
-- Les images suivantes viennent tous les k pas.
+- L'image 0 (pas `pas_debut`) décrit l'état présent du monde par des événements : une naissance par créature vivante, puis une apparition par granule présente, par identifiant croissant.
+  - Au pas 0, ce sont exactement les événements du démarrage : naissances, puis granules initiales.
+  - Dans une fenêtre, ces naissances sont marquées `debut_fenetre` ; les apparitions donnent l'origine réelle de chaque granule (départ, repousse ou carcasse).
+- Les images suivantes viennent tous les k pas à partir de `pas_debut`.
 - Si la simulation s'arrête sur un pas qui n'est pas un multiple de k (extinction ou dernier pas), une dernière image est ajoutée pour ce pas.
 
 ```
@@ -115,27 +129,43 @@ Une **mort** est suivie des apparitions des granules de sa carcasse (origine 2).
 ### Description d'une créature (événement Naissance)
 
 ```
-id                id
-rayon             f32
-masse             f32
-energie_corps     energie
-nombre_organes    u16
-organe*           (dans l'ordre du plan du corps)
-    type          u8   (0 œil, 1 déplaceur, 2 bouche)
-    position      vec2 (repère de la créature : avant = +x, gauche = +y)
-    orientation   f32  (par rapport à l'avant, radians)
-hasard            u8   (1 : commandes tirées au hasard ; le réseau ci-dessous est alors vide)
-nombre_entrees    u16
-nombre_sorties    u16
-nombre_cables     u32
-cable*
-    source        u16  (neurone : entrées 0..E, puis sorties E..E+S)
-    cible         u16
-    poids         f32
-biais             liste_f32 (un par sortie)
+id                  id
+rayon               f32
+masse               f32
+energie_corps       energie
+nombre_organes      u16
+organe*             (dans l'ordre du plan du corps)
+    type            u8   (0 œil, 1 déplaceur, 2 bouche)
+    position        vec2 (repère de la créature : avant = +x, gauche = +y)
+    orientation     f32  (par rapport à l'avant, radians)
+    portee          f32  (œil : distance de vision ; 0 sinon)
+    demi_angle      f32  (œil : demi-ouverture du cône, radians ; 0 sinon)
+    force           f32  (déplaceur : facteur de force_deplaceur ; 0 sinon)
+hasard              u8   (1 : commandes tirées au hasard ; le réseau ci-dessous est alors vide)
+nombre_entrees      u16  (E)
+nombre_sorties      u16  (S)
+nombre_caches       u16  (C : neurones cachés)
+nombre_cables       u32
+cable*              (tous les câbles, actifs ou non)
+    source          u16  (neurone : entrées 0..E, sorties E..E+S, cachés E+S..E+S+C)
+    cible           u16
+    poids           f32
+    actif           u8   (1 actif ; 0 inactif : ne transmet rien)
+biais               liste_f32 (S + C valeurs : un par sortie, puis un par neurone caché)
+parent              id   (0 : aucun, la créature est née au démarrage ou par réensemencement)
+generation          u32  (0 pour un fondateur, celle du parent + 1 sinon)
+fondateur           id   (ancêtre de la lignée, né au démarrage ou par réensemencement)
+origine             u8   (0 départ, 1 reproduction, 2 réensemencement)
+debut_fenetre       u8   (1 : la créature vivait déjà au début de la fenêtre)
+age                 u64  (âge en pas au moment de l'événement)
+granules_mangees    u64  (au moment de l'événement)
+descendants         u32  (descendants directs au moment de l'événement)
 ```
 
-Le k-ième œil (dans l'ordre des organes) alimente l'entrée k × (nombre de canaux) + canal. À l'étape 4, il n'y a qu'un canal (nourriture). La k-ième sortie commande le k-ième déplaceur.
+- Une vraie naissance a `debut_fenetre` = 0 et `age`, `granules_mangees`, `descendants` à 0.
+- Une créature décrite au début d'une fenêtre (`debut_fenetre` = 1) garde son origine réelle ; ses trois derniers champs sont ceux du début de la fenêtre. Son âge au pas p de la fenêtre vaut `age + (p − pas_debut)`.
+- Le k-ième œil (dans l'ordre des organes) alimente l'entrée k × (nombre de canaux) + canal. Il n'y a pour l'instant qu'un canal (nourriture). La k-ième sortie commande le k-ième déplaceur.
+- Le cerveau ne contient pas de cycle. Les valeurs des neurones cachés ne sont pas enregistrées dans les images.
 
 ## Bloc empreinte de contrôle (`0x02`)
 
@@ -145,7 +175,7 @@ pas        u64
 empreinte  u64   (empreinte complète du monde après ce pas)
 ```
 
-L'atelier écrit un contrôle juste après les images 0, 300, 600… `rejeu-verifier` refait la simulation et compare.
+L'atelier écrit un contrôle juste après les images 0, 300, 600… `rejeu-verifier` refait la simulation depuis le démarrage et compare. Pour une fenêtre, il refait d'abord tous les pas jusqu'à `pas_debut` (le contrôle de l'image 0).
 
 ## Bloc de fin (`0xFF`)
 
@@ -163,11 +193,12 @@ Le lecteur lit alors toutes les images complètes et donne un **avertissement** 
 
 Les cas suivants sont des **erreurs** :
 - signature absente ;
-- version inconnue ;
+- version inconnue (dont l'ancienne version 1) ;
 - en-tête incomplet ;
 - bloc complet mais illisible ;
 - nombre d'images du bloc de fin différent du nombre lu.
 
 ## Taille
 
-Rejeu de `config/comparaison.toml` (graine 42, 20 créatures, k = 1) : 19 245 images jusqu'à l'extinction au pas 19 244, soit **6,2 Mo**.
+- Rejeu de `config/comparaison.toml` (graine 42, 20 créatures, k = 1) : 19 245 images jusqu'à l'extinction au pas 19 244, soit **6,2 Mo**. La version 2 n'ajoute que quelques dizaines d'octets par naissance.
+- Fenêtre de test de la visionneuse (`config/rejeu-test.toml`, pas 1 200 à 1 800, au plus 20 créatures, k = 1) : 601 images, **295 Ko**.

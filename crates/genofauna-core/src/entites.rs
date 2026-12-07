@@ -4,6 +4,7 @@
 //! (mobiles, sans cerveau). Les créatures arriveront à l'étape 3.
 
 use crate::energie::Energie;
+use crate::evenements::OrigineGranule;
 use crate::geometrie::Vec2;
 use crate::physique::CorpsPhysique;
 use crate::rng::Generateur;
@@ -19,6 +20,9 @@ pub struct Granule {
     pub id: Identifiant,
     pub position: Vec2,
     pub energie: Energie,
+    /// D'où vient la granule (départ, repousse ou carcasse) : la
+    /// visionneuse colore les carcasses autrement.
+    pub origine: OrigineGranule,
     /// Marquée pour retrait (mangée pendant le pas) : déjà sortie de la
     /// grille et du décompte d'énergie, elle disparaît du `Vec` lors du
     /// compactage de fin de pas (retraits groupés).

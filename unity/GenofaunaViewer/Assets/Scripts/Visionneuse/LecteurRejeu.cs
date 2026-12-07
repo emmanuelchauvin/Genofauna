@@ -1,5 +1,5 @@
 // Lecture d'un fichier de rejeu (.gfrj), écrit par l'atelier Rust.
-// Le format, octet par octet, est décrit dans docs/FORMAT-REJEU.md (version 1).
+// Le format, octet par octet, est décrit dans docs/FORMAT-REJEU.md (version 2).
 // Ce lecteur ne dépend pas du plugin natif : la visionneuse lit et affiche,
 // elle n'exécute aucune règle du monde.
 
@@ -24,6 +24,9 @@ namespace Genofauna.Visionneuse
         /// <summary>Configuration complète du monde, en TOML.</summary>
         public string ConfigToml;
         public ulong Graine;
+        /// <summary>Pas de la première image : 0 pour un enregistrement depuis
+        /// le démarrage, davantage pour une fenêtre de rejeu.</summary>
+        public ulong PasDebut;
         public float Largeur;
         public float Hauteur;
         /// <summary>Durée simulée d'un pas, en secondes.</summary>
@@ -36,8 +39,8 @@ namespace Genofauna.Visionneuse
         public long EnergieMaxCreature;
         public float RayonGranule;
         public float RayonBille;
-        public float PorteeOeil;
-        public float DemiAngleOeil;
+        /// <summary>Évolution active (reproduction, mutations, plancher).</summary>
+        public bool Evolution;
     }
 
     /// <summary>État d'une créature dans une image. Les entrées et sorties du
@@ -109,17 +112,35 @@ namespace Genofauna.Visionneuse
         public TypeOrgane Type;
         public Vector2 Position;
         public float Orientation;
+        /// <summary>Œil : distance de vision (0 pour les autres organes).</summary>
+        public float Portee;
+        /// <summary>Œil : demi-ouverture du cône de vision, en radians (0 sinon).</summary>
+        public float DemiAngle;
+        /// <summary>Déplaceur : facteur de la force de base (0 sinon).</summary>
+        public float Force;
     }
 
-    /// <summary>Câble : neurones numérotés entrées d'abord, puis sorties.</summary>
+    /// <summary>Câble : neurones numérotés entrées d'abord, puis sorties, puis
+    /// neurones cachés. Un câble inactif ne transmet rien.</summary>
     public struct CableRejeu
     {
         public int Source;
         public int Cible;
         public float Poids;
+        public bool Actif;
     }
 
-    /// <summary>Description complète d'une créature, donnée à sa naissance.</summary>
+    public enum OrigineCreature : byte
+    {
+        Depart = 0,
+        Reproduction = 1,
+        Reensemencement = 2,
+    }
+
+    /// <summary>Description complète d'une créature, donnée à sa naissance.
+    /// Dans une fenêtre de rejeu, les créatures déjà vivantes au début sont
+    /// décrites par une naissance marquée DebutFenetre : Age, GranulesMangees
+    /// et Descendants sont alors ceux du début de la fenêtre (0 sinon).</summary>
     public sealed class DescriptionCreature
     {
         public ulong Id;
@@ -131,8 +152,23 @@ namespace Genofauna.Visionneuse
         public bool Hasard;
         public int NombreEntrees;
         public int NombreSorties;
+        public int NombreCaches;
+        /// <summary>Tous les câbles, actifs ou non.</summary>
         public CableRejeu[] Cables;
+        /// <summary>Un biais par sortie, puis par neurone caché.</summary>
         public float[] Biais;
+        /// <summary>Parent (0 : né au démarrage ou par réensemencement).</summary>
+        public ulong Parent;
+        public uint Generation;
+        /// <summary>Fondateur de la lignée.</summary>
+        public ulong Fondateur;
+        public OrigineCreature Origine;
+        public bool DebutFenetre;
+        /// <summary>Âge, en pas, au moment de l'événement.</summary>
+        public ulong Age;
+        public ulong GranulesMangees;
+        /// <summary>Descendants directs au moment de l'événement.</summary>
+        public uint Descendants;
     }
 
     public struct ResumeImage
@@ -196,10 +232,10 @@ namespace Genofauna.Visionneuse
         public string Avertissement;
     }
 
-    /// <summary>Décodeur du format de rejeu, version 1.</summary>
+    /// <summary>Décodeur du format de rejeu, version 2.</summary>
     public static class LecteurRejeu
     {
-        public const uint VersionFormat = 1;
+        public const uint VersionFormat = 2;
         private const byte BlocImage = 0x01;
         private const byte BlocControle = 0x02;
         private const byte BlocFin = 0xFF;
@@ -336,6 +372,14 @@ namespace Genofauna.Visionneuse
             return new Vector2(x, y);
         }
 
+        /// <summary>Booléen sur un octet : 0 ou 1.</summary>
+        private static bool LireBooleen(BinaryReader l)
+        {
+            byte valeur = l.ReadByte();
+            if (valeur > 1) throw new ArgumentException($"booléen invalide : {valeur}");
+            return valeur == 1;
+        }
+
         private static float[] LireListeF32(BinaryReader l)
         {
             int n = l.ReadUInt16();
@@ -351,6 +395,7 @@ namespace Genofauna.Visionneuse
                 VersionCoeur = LireTexte(l),
                 ConfigToml = LireTexte(l),
                 Graine = l.ReadUInt64(),
+                PasDebut = l.ReadUInt64(),
                 Largeur = l.ReadSingle(),
                 Hauteur = l.ReadSingle(),
                 PasDeTemps = l.ReadSingle(),
@@ -360,8 +405,7 @@ namespace Genofauna.Visionneuse
                 EnergieMaxCreature = l.ReadInt64(),
                 RayonGranule = l.ReadSingle(),
                 RayonBille = l.ReadSingle(),
-                PorteeOeil = l.ReadSingle(),
-                DemiAngleOeil = l.ReadSingle(),
+                Evolution = LireBooleen(l),
             };
         }
 
@@ -471,23 +515,48 @@ namespace Genofauna.Visionneuse
                     Type = (TypeOrgane)type,
                     Position = LireVec2(l),
                     Orientation = l.ReadSingle(),
+                    Portee = l.ReadSingle(),
+                    DemiAngle = l.ReadSingle(),
+                    Force = l.ReadSingle(),
                 };
             }
-            d.Hasard = l.ReadByte() != 0;
+            d.Hasard = LireBooleen(l);
             d.NombreEntrees = l.ReadUInt16();
             d.NombreSorties = l.ReadUInt16();
+            d.NombreCaches = l.ReadUInt16();
             int nombreCables = checked((int)l.ReadUInt32());
+            int neurones = d.NombreEntrees + d.NombreSorties + d.NombreCaches;
             d.Cables = new CableRejeu[nombreCables];
             for (int i = 0; i < nombreCables; i++)
             {
-                d.Cables[i] = new CableRejeu
+                var cable = new CableRejeu
                 {
                     Source = l.ReadUInt16(),
                     Cible = l.ReadUInt16(),
                     Poids = l.ReadSingle(),
+                    Actif = LireBooleen(l),
                 };
+                if (cable.Source >= neurones || cable.Cible >= neurones)
+                {
+                    throw new ArgumentException($"câble {cable.Source} → {cable.Cible} : neurone inexistant");
+                }
+                d.Cables[i] = cable;
             }
             d.Biais = LireListeF32(l);
+            if (d.Biais.Length != d.NombreSorties + d.NombreCaches)
+            {
+                throw new ArgumentException($"{d.Biais.Length} biais pour {d.NombreSorties} sorties et {d.NombreCaches} neurones cachés");
+            }
+            d.Parent = l.ReadUInt64();
+            d.Generation = l.ReadUInt32();
+            d.Fondateur = l.ReadUInt64();
+            byte origine = l.ReadByte();
+            if (origine > 2) throw new ArgumentException($"origine de créature inconnue : {origine}");
+            d.Origine = (OrigineCreature)origine;
+            d.DebutFenetre = LireBooleen(l);
+            d.Age = l.ReadUInt64();
+            d.GranulesMangees = l.ReadUInt64();
+            d.Descendants = l.ReadUInt32();
             return d;
         }
 

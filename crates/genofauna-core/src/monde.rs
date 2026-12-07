@@ -245,8 +245,8 @@ pub struct Monde {
     /// le plus de descendants directs, par descendants décroissants puis
     /// identifiant croissant ; au plus `TAILLE_ARCHIVE`.
     archive: Vec<EntreeArchive>,
-    /// Journal des événements (fichier de rejeu) : `None` si le monde n'est
-    /// pas journalisé. N'influence ni la simulation ni l'empreinte.
+    /// Journal des événements (fichier de rejeu) : `None` quand il n'est
+    /// pas tenu. N'influence ni la simulation ni l'empreinte.
     journal: Option<Vec<Evenement>>,
 }
 
@@ -266,24 +266,6 @@ impl Monde {
     /// pas, il y a moins de créatures ou de granules que demandé.
     pub fn nouveau_avec_rapport(
         config: ConfigMonde,
-    ) -> Result<(Self, RapportDemarrage), ErreurConfig> {
-        Self::construire(config, false)
-    }
-
-    /// Comme [`Monde::nouveau_avec_rapport`], mais le monde tient un
-    /// **journal** de ses événements (voir le module `evenements`). Les
-    /// événements du démarrage (naissances, granules initiales) sont déjà
-    /// dans le journal : `prendre_evenements` les renvoie avant le premier
-    /// pas.
-    pub fn nouveau_journalise(
-        config: ConfigMonde,
-    ) -> Result<(Self, RapportDemarrage), ErreurConfig> {
-        Self::construire(config, true)
-    }
-
-    fn construire(
-        config: ConfigMonde,
-        journalise: bool,
     ) -> Result<(Self, RapportDemarrage), ErreurConfig> {
         config.valider()?;
         let grille_granules =
@@ -310,7 +292,7 @@ impl Monde {
             ordre_corps: Vec::new(),
             tampon_neurones: Vec::new(),
             archive: Vec::new(),
-            journal: journalise.then(Vec::new),
+            journal: None,
             config,
         };
 
@@ -410,6 +392,19 @@ impl Monde {
         self.nombre_de_pas += 1; // 15
     }
 
+    /// Commence à tenir le **journal** des événements (voir le module
+    /// `evenements`) : ceux des pas suivants y seront notés. Un journal
+    /// déjà tenu est vidé.
+    pub fn activer_journal(&mut self) {
+        self.journal = Some(Vec::new());
+    }
+
+    /// Cesse de tenir le journal ; les événements qui n'ont pas été pris
+    /// sont perdus.
+    pub fn desactiver_journal(&mut self) {
+        self.journal = None;
+    }
+
     /// Le monde tient-il un journal de ses événements ?
     pub fn est_journalise(&self) -> bool {
         self.journal.is_some()
@@ -417,7 +412,7 @@ impl Monde {
 
     /// Vide le journal et renvoie les événements notés depuis le dernier
     /// appel, dans l'ordre où ils se sont produits. Toujours vide si le
-    /// monde n'est pas journalisé.
+    /// journal n'est pas tenu.
     pub fn prendre_evenements(&mut self) -> Vec<Evenement> {
         self.journal
             .as_mut()
@@ -1307,6 +1302,7 @@ impl Monde {
             id,
             position,
             energie,
+            origine,
             retiree: false,
         });
         self.grille_granules

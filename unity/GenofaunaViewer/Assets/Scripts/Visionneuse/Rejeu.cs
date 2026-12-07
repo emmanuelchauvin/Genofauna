@@ -23,6 +23,8 @@ namespace Genofauna.Visionneuse
     public sealed class VieCreature
     {
         public DescriptionCreature Description;
+        /// <summary>Pas de l'image où la créature est décrite : sa naissance, ou
+        /// le début de la fenêtre si elle vivait déjà.</summary>
         public ulong PasNaissance;
         /// <summary>Pas de la mort (null si encore vivante à la fin du rejeu).</summary>
         public ulong? PasMort;
@@ -34,14 +36,16 @@ namespace Genofauna.Visionneuse
         /// <summary>Pas de chaque repas (pas de l'image où il est noté), croissants.</summary>
         public readonly List<ulong> PasRepas = new List<ulong>();
 
-        /// <summary>Âge en pas au pas donné.</summary>
+        /// <summary>Âge en pas au pas donné (avec l'âge déjà atteint au début
+        /// d'une fenêtre de rejeu).</summary>
         public ulong AgeA(ulong pas)
         {
             ulong fin = PasMort.HasValue ? Math.Min(pas, PasMort.Value) : pas;
-            return fin > PasNaissance ? fin - PasNaissance : 0;
+            return Description.Age + (fin > PasNaissance ? fin - PasNaissance : 0);
         }
 
-        /// <summary>Granules mangées jusqu'au pas donné (compris).</summary>
+        /// <summary>Granules mangées jusqu'au pas donné (compris), avec celles
+        /// mangées avant le début d'une fenêtre de rejeu.</summary>
         public int GranulesMangeesA(ulong pas)
         {
             // Recherche du premier repas après `pas`.
@@ -51,7 +55,7 @@ namespace Genofauna.Visionneuse
                 int milieu = (bas + haut) / 2;
                 if (PasRepas[milieu] <= pas) bas = milieu + 1; else haut = milieu;
             }
-            return bas;
+            return (int)Description.GranulesMangees + bas;
         }
     }
 
@@ -162,6 +166,8 @@ namespace Genofauna.Visionneuse
             return instantanes[k];
         }
 
+        /// <summary>Pas de la première image (le début d'une fenêtre de rejeu).</summary>
+        public ulong PremierPas => Images[0].Pas;
         public ulong DernierPas => Images[NombreImages - 1].Pas;
 
         /// <summary>Temps simulé (s) d'un pas.</summary>

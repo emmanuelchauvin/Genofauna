@@ -1,7 +1,9 @@
 // Tests de la visionneuse (mode édition) : le lecteur C# relit le rejeu de test
-// écrit par l'atelier Rust (Assets/Tests/Donnees/petit.gfrj) et retrouve ce que
-// l'atelier en dit (petit.info.txt, sortie de « genofauna-lab rejeu-info »).
-// Régénérer les deux fichiers : scripts/generer-rejeu-test.ps1.
+// écrit par l'atelier Rust (Assets/Tests/Donnees/petit.gfrj, une fenêtre de
+// rejeu d'un monde qui évolue) et retrouve ce que l'atelier en dit
+// (petit.info.txt, sortie de « genofauna-lab rejeu-info »). Il relit aussi
+// corps-varies.gfrj (corps modifiés à la main).
+// Régénérer ces fichiers : scripts/generer-rejeu-test.ps1.
 
 using System;
 using System.Collections.Generic;
@@ -36,6 +38,20 @@ namespace Genofauna.Tests
             return info;
         }
 
+        /// <summary>Toutes les descriptions de créatures (événements de naissance).</summary>
+        private static List<DescriptionCreature> Descriptions(FichierRejeu fichier)
+        {
+            var descriptions = new List<DescriptionCreature>();
+            foreach (ImageRejeu image in fichier.Images)
+            {
+                foreach (Evenement e in image.Evenements)
+                {
+                    if (e.Type == TypeEvenement.Naissance) descriptions.Add(e.Description);
+                }
+            }
+            return descriptions;
+        }
+
         private static int Compter(FichierRejeu fichier, TypeEvenement type)
         {
             int n = 0;
@@ -60,6 +76,9 @@ namespace Genofauna.Tests
             Assert.AreEqual(info["images"], fichier.Images.Count.ToString());
             Assert.AreEqual(info["dernier_pas"], fichier.Images[fichier.Images.Count - 1].Pas.ToString());
             Assert.AreEqual(info["graine"], fichier.Entete.Graine.ToString());
+            Assert.AreEqual(info["pas_debut"], fichier.Entete.PasDebut.ToString());
+            Assert.AreEqual(info["pas_debut"], fichier.Images[0].Pas.ToString());
+            Assert.AreEqual(info["evolution"], fichier.Entete.Evolution ? "oui" : "non");
             Assert.AreEqual(info["pas_par_image"], fichier.Entete.PasParImage.ToString());
             Assert.AreEqual(info["version_coeur"], fichier.Entete.VersionCoeur);
             Assert.AreEqual(info["naissances"], Compter(fichier, TypeEvenement.Naissance).ToString());
@@ -71,6 +90,26 @@ namespace Genofauna.Tests
             Assert.AreEqual(info["controles"], fichier.Controles.Count.ToString());
             Assert.AreEqual(info["empreinte_finale"], fichier.Fin.Value.EmpreinteFinale.ToString("x16"));
             Assert.AreEqual(info["taille_octets"], Octets().Length.ToString());
+
+            // Naissances : présentes au début de la fenêtre, petits,
+            // réensemencements ; lignée et cerveaux.
+            int presentes = 0, reproductions = 0, reensemencements = 0, caches = 0, inactifs = 0;
+            uint generationMax = 0;
+            foreach (DescriptionCreature d in Descriptions(fichier))
+            {
+                if (d.DebutFenetre) presentes++;
+                else if (d.Origine == OrigineCreature.Reproduction) reproductions++;
+                else if (d.Origine == OrigineCreature.Reensemencement) reensemencements++;
+                generationMax = Math.Max(generationMax, d.Generation);
+                caches += d.NombreCaches;
+                foreach (CableRejeu c in d.Cables) if (!c.Actif) inactifs++;
+            }
+            Assert.AreEqual(info["presentes_debut"], presentes.ToString());
+            Assert.AreEqual(info["reproductions"], reproductions.ToString());
+            Assert.AreEqual(info["reensemencements"], reensemencements.ToString());
+            Assert.AreEqual(info["generation_max"], generationMax.ToString());
+            Assert.AreEqual(info["neurones_caches"], caches.ToString());
+            Assert.AreEqual(info["cables_inactifs"], inactifs.ToString());
         }
 
         [Test]
@@ -78,23 +117,77 @@ namespace Genofauna.Tests
         {
             var rejeu = new Rejeu(LecteurRejeu.Lire(Octets()));
             Assert.AreEqual(int.Parse(Info()["creatures_nees"]), rejeu.Vies.Count);
+            int mortesDejaPresentes = 0;
             foreach (VieCreature vie in rejeu.Vies.Values)
             {
                 DescriptionCreature d = vie.Description;
-                // Corps fixe de l'étape 3 : 2 yeux, 2 déplaceurs, 1 bouche ; cerveau de Braitenberg.
-                Assert.AreEqual(5, d.Organes.Length);
+                // Corps issu d'un génome : des paires d'yeux, 2 déplaceurs, 1 bouche.
+                int yeux = 0, deplaceurs = 0;
+                foreach (OrganeRejeu o in d.Organes)
+                {
+                    if (o.Type == TypeOrgane.Oeil)
+                    {
+                        yeux++;
+                        Assert.Greater(o.Portee, 0f);
+                        Assert.Greater(o.DemiAngle, 0f);
+                    }
+                    if (o.Type == TypeOrgane.Deplaceur)
+                    {
+                        deplaceurs++;
+                        Assert.Greater(o.Force, 0f);
+                    }
+                }
+                Assert.AreEqual(0, yeux % 2);
+                Assert.AreEqual(2, deplaceurs);
+                Assert.AreEqual(yeux + 3, d.Organes.Length);
                 Assert.IsFalse(d.Hasard);
-                Assert.AreEqual(2, d.NombreEntrees);
+                Assert.AreEqual(yeux, d.NombreEntrees); // un canal par œil
                 Assert.AreEqual(2, d.NombreSorties);
-                Assert.AreEqual(2, d.Cables.Length);
-                Assert.AreEqual(2, d.Biais.Length);
-                // L'âge et les repas recalculés égalent ceux annoncés à la mort.
+                Assert.AreEqual(d.NombreSorties + d.NombreCaches, d.Biais.Length);
+
+                // Lignée : un petit est de la génération suivante, dans la lignée de son parent.
+                if (!d.DebutFenetre && d.Origine == OrigineCreature.Reproduction)
+                {
+                    DescriptionCreature parent = rejeu.Vies[d.Parent].Description;
+                    Assert.AreEqual(parent.Generation + 1, d.Generation);
+                    Assert.AreEqual(parent.Fondateur, d.Fondateur);
+                }
+                if (d.Origine != OrigineCreature.Reproduction)
+                {
+                    Assert.AreEqual(0UL, d.Parent);
+                }
+
+                // L'âge et les repas recalculés égalent ceux annoncés à la mort,
+                // y compris pour une créature déjà vivante au début de la fenêtre.
                 if (vie.PasMort.HasValue)
                 {
                     Assert.AreEqual(vie.AgeMort, vie.AgeA(vie.PasMort.Value));
                     Assert.AreEqual((int)vie.GranulesMangeesMort, vie.GranulesMangeesA(vie.PasMort.Value));
+                    if (d.DebutFenetre) mortesDejaPresentes++;
                 }
             }
+            Assert.Greater(mortesDejaPresentes, 0, "le rejeu de test doit montrer des morts de créatures déjà présentes");
+        }
+
+        [Test]
+        public void ChaqueOeilGardeSaPorteeEtSonOuverture()
+        {
+            // corps-varies.gfrj : la première créature a 3 paires d'yeux, longue
+            // et étroite, moyenne, courte et large (voir l'atelier,
+            // generer_rejeu_corps_varies).
+            FichierRejeu fichier = LecteurRejeu.Lire(File.ReadAllBytes(Donnees("corps-varies.gfrj")));
+            DescriptionCreature d = Descriptions(fichier)[0];
+            var portees = new List<float>();
+            var ouvertures = new List<float>();
+            foreach (OrganeRejeu o in d.Organes)
+            {
+                if (o.Type != TypeOrgane.Oeil) continue;
+                portees.Add(o.Portee);
+                ouvertures.Add(o.DemiAngle);
+            }
+            CollectionAssert.AreEqual(new[] { 25f, 25f, 12f, 12f, 6f, 6f }, portees);
+            CollectionAssert.AreEqual(new[] { 0.2f, 0.2f, 0.6f, 0.6f, 1.2f, 1.2f }, ouvertures);
+            Assert.AreEqual(2.5f, d.Rayon);
         }
 
         [Test]
@@ -134,13 +227,17 @@ namespace Genofauna.Tests
         [Test]
         public void UneVersionInconnueEstRefusee()
         {
-            byte[] octets = Octets();
-            octets[4] = 2;
-            octets[5] = 0;
-            var erreur = Assert.Throws<ExceptionRejeu>(() => LecteurRejeu.Lire(octets));
-            StringAssert.Contains("version 2", erreur.Message);
+            // L'ancienne version 1 comme une version future sont refusées.
+            foreach (byte version in new byte[] { 1, 3 })
+            {
+                byte[] octets = Octets();
+                octets[4] = version;
+                octets[5] = 0;
+                var refus = Assert.Throws<ExceptionRejeu>(() => LecteurRejeu.Lire(octets));
+                StringAssert.Contains($"version {version}", refus.Message);
+            }
 
-            erreur = Assert.Throws<ExceptionRejeu>(() => LecteurRejeu.Lire(new byte[] { 1, 2, 3, 4, 5, 6, 7 }));
+            var erreur = Assert.Throws<ExceptionRejeu>(() => LecteurRejeu.Lire(new byte[] { 1, 2, 3, 4, 5, 6, 7 }));
             StringAssert.Contains("signature GFRJ absente", erreur.Message);
         }
 
@@ -164,10 +261,14 @@ namespace Genofauna.Tests
         public void ImageAuPasTrouveLaDerniereImageAtteinte()
         {
             var rejeu = new Rejeu(LecteurRejeu.Lire(Octets()));
+            // La fenêtre commence au pas PremierPas (image 0).
+            double debut = rejeu.PremierPas;
+            Assert.Greater(debut, 0.0);
             Assert.AreEqual(0, rejeu.ImageAuPas(0));
-            Assert.AreEqual(10, rejeu.ImageAuPas(10.5)); // une image par pas
+            Assert.AreEqual(0, rejeu.ImageAuPas(debut));
+            Assert.AreEqual(10, rejeu.ImageAuPas(debut + 10.5)); // une image par pas
             Assert.AreEqual(rejeu.NombreImages - 1, rejeu.ImageAuPas(1e9));
-            rejeu.Situer(10.25, out int image, out float fraction);
+            rejeu.Situer(debut + 10.25, out int image, out float fraction);
             Assert.AreEqual(10, image);
             Assert.AreEqual(0.25f, fraction, 1e-4f);
         }

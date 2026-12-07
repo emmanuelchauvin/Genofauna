@@ -117,7 +117,7 @@ namespace Genofauna.Visionneuse
 
                 rejeu = charge;
                 granules = new EtatGranules(rejeu);
-                pas = 0;
+                pas = rejeu.PremierPas;
                 lecture = true;
                 selection = 0;
                 ConstruireCourbes();
@@ -239,7 +239,7 @@ namespace Genofauna.Visionneuse
 
         private void BasculerLecture()
         {
-            if (!lecture && pas >= rejeu.DernierPas) pas = 0; // relire depuis le début
+            if (!lecture && pas >= rejeu.DernierPas) pas = rejeu.PremierPas; // relire depuis le début
             lecture = !lecture;
         }
 
@@ -345,6 +345,10 @@ namespace Genofauna.Visionneuse
             if (rejeu != null)
             {
                 GUILayout.Label($"{rejeu.NombreImages} images, {tailleFichier / 1e6:0.0} Mo, une image tous les {rejeu.Entete.PasParImage} pas, graine {rejeu.Entete.Graine}");
+                if (rejeu.Entete.PasDebut > 0)
+                {
+                    GUILayout.Label($"Fenêtre de rejeu : de {FormaterTemps(rejeu.Temps(rejeu.PremierPas))} à {FormaterTemps(rejeu.Temps(rejeu.DernierPas))}");
+                }
             }
             if (!string.IsNullOrEmpty(message))
             {
@@ -385,12 +389,14 @@ namespace Genofauna.Visionneuse
         private void Courbe(Rect rect, Texture2D texture)
         {
             if (texture != null) GUI.DrawTexture(rect, texture);
-            float t = rejeu.DernierPas > 0 ? (float)(pas / rejeu.DernierPas) : 0f;
+            // Une fenêtre de rejeu ne commence pas au pas 0.
+            double premier = rejeu.PremierPas, etendue = rejeu.DernierPas - premier;
+            float t = etendue > 0 ? (float)((pas - premier) / etendue) : 0f;
             DessinInterface.Rectangle(new Rect(rect.x + t * (rect.width - 1), rect.y, 1, rect.height), new Color(1f, 0.85f, 0.3f));
             Event e = Event.current;
             if (e.type == EventType.MouseDown && e.button == 0 && rect.Contains(e.mousePosition))
             {
-                pas = Math.Round((e.mousePosition.x - rect.x) / rect.width * rejeu.DernierPas);
+                pas = Math.Round(premier + (e.mousePosition.x - rect.x) / rect.width * etendue);
                 e.Use();
             }
         }
@@ -417,7 +423,7 @@ namespace Genofauna.Visionneuse
             GUILayout.EndHorizontal();
 
             // Barre de temps : glisser ou cliquer pour s'y déplacer.
-            float nouveau = GUILayout.HorizontalSlider((float)pas, 0f, rejeu.DernierPas);
+            float nouveau = GUILayout.HorizontalSlider((float)pas, rejeu.PremierPas, rejeu.DernierPas);
             if (Math.Abs(nouveau - pas) > 0.5) pas = Math.Round(nouveau);
             GUILayout.EndArea();
         }
@@ -482,7 +488,7 @@ namespace Genofauna.Visionneuse
             }
 
             GUI.Label(new Rect(x, y, l, 20),
-                d.Hasard ? "Cerveau : hasard (commandes tirées au hasard)" : $"Cerveau : réseau, {d.Cables.Length} câbles",
+                d.Hasard ? "Cerveau : hasard (commandes tirées au hasard)" : $"Cerveau : réseau, {CablesActifs(d)} câbles actifs",
                 styleTitre);
             y += 22;
             SchemaCerveau(new Rect(x, y, l, 190), d, rang >= 0 ? image : null, rang);
@@ -533,7 +539,8 @@ namespace Genofauna.Visionneuse
                 foreach (CableRejeu cable in d.Cables) poidsMax = Mathf.Max(poidsMax, Mathf.Abs(cable.Poids));
                 foreach (CableRejeu cable in d.Cables)
                 {
-                    if (cable.Source >= entrees + sorties || cable.Cible >= entrees + sorties) continue;
+                    // Pas encore dessinés : les câbles inactifs et ceux des neurones cachés.
+                    if (!cable.Actif || cable.Source >= entrees + sorties || cable.Cible >= entrees + sorties) continue;
                     float epaisseur = 1f + 5f * Mathf.Abs(cable.Poids) / poidsMax;
                     Color couleur = cable.Poids >= 0 ? new Color(0.3f, 0.85f, 0.4f, 0.9f) : new Color(0.95f, 0.3f, 0.3f, 0.9f);
                     DessinInterface.Trait(Neurone(cable.Source), Neurone(cable.Cible), epaisseur, couleur);
@@ -594,16 +601,26 @@ namespace Genofauna.Visionneuse
             return null;
         }
 
+        private static int CablesActifs(DescriptionCreature d)
+        {
+            int n = 0;
+            foreach (CableRejeu cable in d.Cables) if (cable.Actif) n++;
+            return n;
+        }
+
         /// <summary>Énergie en millièmes → texte en unités (« 12,3 »).</summary>
         private static string Unites(long milliemes)
         {
             return (milliemes / 1000.0).ToString("0.0");
         }
 
+        /// <summary>Temps simulé : « m:ss,s », ou « h:mm:ss » à partir d'une heure.</summary>
         private static string FormaterTemps(double secondes)
         {
-            int minutes = (int)(secondes / 60);
-            return $"{minutes:0}:{secondes - 60 * minutes:00.0}";
+            int heures = (int)(secondes / 3600);
+            int minutes = (int)(secondes / 60) - 60 * heures;
+            double reste = secondes - 3600.0 * heures - 60.0 * minutes;
+            return heures > 0 ? $"{heures}:{minutes:00}:{(int)reste:00}" : $"{minutes:0}:{reste:00.0}";
         }
 
         private void OnDestroy()
