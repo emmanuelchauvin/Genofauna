@@ -1145,4 +1145,82 @@ mod tests {
         let erreur = lire_rejeu(&chemin).unwrap_err();
         assert!(erreur.contains("signature GFRJ absente"), "{erreur}");
     }
+
+    /// Fabrique `corps-varies.gfrj` pour la visionneuse (étape 5a, §2) : un
+    /// rejeu ordinaire dont on modifie à la main la description de trois
+    /// créatures (rayon 2,5 avec 3 paires d'yeux ; rayon 1,0 avec des yeux
+    /// très écartés ; corps de l'étape 3 inchangé). Les positions restent
+    /// celles de la simulation : seul l'affichage des corps est vérifié.
+    /// Lancé par `scripts/generer-rejeu-test.ps1`.
+    #[test]
+    #[ignore]
+    fn generer_rejeu_corps_varies() {
+        use genofauna_core::Vec2;
+        use genofauna_core::organes::{Organe, TypeOrgane};
+
+        let chemin = chemin_temporaire("corps-varies-source.gfrj");
+        lancer(
+            &OptionsSimulation {
+                config: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/rejeu-test.toml"),
+                creatures: Some(3),
+                rapport: 1000,
+                ..options(300)
+            },
+            None,
+            Some(OptionsRejeu {
+                chemin: &chemin,
+                pas_par_image: 1,
+            }),
+        )
+        .unwrap();
+        let (mut rejeu, _) = lire_rejeu(&chemin).unwrap();
+
+        // Plan du corps d'après des paires d'yeux (angle) et un rayon, comme
+        // le fera le génome : yeux gauche puis droit, déplaceurs, bouche.
+        let plan = |rayon: f32, angles: &[f32]| -> Vec<Organe> {
+            let mut organes = Vec::new();
+            for &a in angles {
+                for signe in [1.0, -1.0] {
+                    organes.push(Organe {
+                        type_organe: TypeOrgane::Oeil,
+                        position: Vec2::new(rayon * a.cos(), signe * rayon * a.sin()),
+                        orientation: signe * a,
+                    });
+                }
+            }
+            for signe in [1.0, -1.0] {
+                organes.push(Organe {
+                    type_organe: TypeOrgane::Deplaceur,
+                    position: Vec2::new(0.0, signe * rayon),
+                    orientation: 0.0,
+                });
+            }
+            organes.push(Organe {
+                type_organe: TypeOrgane::Bouche,
+                position: Vec2::new(rayon, 0.0),
+                orientation: 0.0,
+            });
+            organes
+        };
+        let mut modifiees = 0;
+        for image in &mut rejeu.images {
+            for evenement in &mut image.evenements {
+                if let Evenement::Naissance(d) = evenement {
+                    let (rayon, angles): (f32, Vec<f32>) = match modifiees {
+                        0 => (2.5, vec![0.3, 0.8, 1.3]),
+                        1 => (1.0, vec![1.4]),
+                        _ => (d.rayon, vec![0.5]),
+                    };
+                    d.rayon = rayon;
+                    d.organes = plan(rayon, &angles);
+                    d.cerveau.nombre_entrees = 2 * angles.len();
+                    modifiees += 1;
+                }
+            }
+        }
+        assert_eq!(modifiees, 3);
+        let sortie = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../unity/GenofaunaViewer/Assets/Tests/Donnees/corps-varies.gfrj");
+        std::fs::write(&sortie, rejeu::encoder(&rejeu)).unwrap();
+    }
 }

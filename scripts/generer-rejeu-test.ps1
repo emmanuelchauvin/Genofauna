@@ -1,6 +1,7 @@
 ﻿# Régénère le rejeu de test de la visionneuse et sa description :
 #   unity/GenofaunaViewer/Assets/Tests/Donnees/petit.gfrj
 #   unity/GenofaunaViewer/Assets/Tests/Donnees/petit.info.txt
+#   unity/GenofaunaViewer/Assets/Tests/Donnees/corps-varies.gfrj (corps modifiés à la main)
 # À relancer quand le format de rejeu ou les règles du monde changent.
 # Usage : powershell -ExecutionPolicy Bypass -File scripts/generer-rejeu-test.ps1
 
@@ -21,6 +22,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "L'enregistrement du rejeu a échoué (code $LASTEXITCODE)." }
     $lignes = cargo run -q -p genofauna-lab --release -- rejeu-info $rejeu
     if ($LASTEXITCODE -ne 0) { throw "rejeu-info a échoué (code $LASTEXITCODE)." }
+    # Rejeu aux corps variés (vérification visuelle de la visionneuse).
+    cargo test -q -p genofauna-lab --release -- --ignored generer_rejeu_corps_varies
+    if ($LASTEXITCODE -ne 0) { throw "La fabrication de corps-varies.gfrj a échoué (code $LASTEXITCODE)." }
     $ErrorActionPreference = 'Stop'
 } finally {
     Pop-Location
@@ -30,3 +34,4 @@ try {
 [System.IO.File]::WriteAllText($info, (($lignes -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding $false))
 Write-Host "Rejeu de test écrit : $rejeu"
 Write-Host "Description écrite  : $info"
+Write-Host "Corps variés écrits : $(Join-Path $donnees 'corps-varies.gfrj')"
