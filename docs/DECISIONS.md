@@ -71,3 +71,7 @@ Une ligne datée par décision, la plus récente en bas.
   - la nourriture laissée au sol baisse (de 2 060 à 3 550 d'énergie à 1 h, à 820 à 1 020 à 2 h) : les créatures épuisent mieux la nourriture.
 
   Les génomes évolués sont pourtant bons. Jugés par `meilleur` puis `comparer` (30 000 pas, 10 graines), les meilleurs des 3 répliques vivent 878, 877 et 804 s, contre 161 s pour Braitenberg. Tous ont le plus petit corps (rayon 1,0) et un câblage qui tourne vers la nourriture. Dans la réplique 2, par exemple, chaque œil excite le moteur opposé et freine le sien : c'est le câblage croisé de Braitenberg, plus un frein. Le test reste écrit comme la spécification le demande ; le choix d'un autre critère est soumis au porteur du projet.
+- 2026-12-07 — Étape 5a, décisions du porteur du projet :
+  - `energie_totale_max = 60000` est gardé dans `config/evolution.toml` ;
+  - la règle du plancher est gardée telle quelle (énergie prise dans le réservoir ; il a servi 122 à 143 fois pendant la première demi-heure, puis plus jamais, sur 3 répliques de 2 h) ;
+  - test de sanité : la seconde condition sera mesurée dans un monde fixe. `evoluer` écrira aussi la population de chaque heure ; le test jugera en clones, dans le monde de comparaison, les génomes de la 1re et de la 2e heure, et vérifiera que les granules mangées par minute de vie augmentent. **Pas encore fait** : à faire avant le commit 6.
