@@ -847,6 +847,36 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/comparaison.toml")
     }
 
+    /// Empreintes de référence de l'étape 3 (docs/DECISIONS.md) : depuis
+    /// l'étape 5a, les créatures sont construites depuis un génome, et la
+    /// simulation doit rester identique bit à bit. Ignoré par défaut : les
+    /// valeurs sont celles de la machine de référence (Windows) ; sous un
+    /// autre système (la CI tourne sous Linux), les fonctions mathématiques
+    /// (`sin`, `atan2`…) peuvent arrondir autrement. À lancer avec
+    /// `cargo test -p genofauna-lab --release -- --ignored empreintes_de_reference`.
+    #[test]
+    #[ignore]
+    fn empreintes_de_reference_de_l_etape_3() {
+        let empreinte = |options: OptionsSimulation| {
+            let mut monde = preparer_monde(&options).unwrap();
+            for _ in 0..options.pas {
+                monde.pas();
+            }
+            format!("{:016x}", monde.empreinte())
+        };
+        let comparaison = OptionsSimulation {
+            config: chemin_comparaison(),
+            ..options(100_000)
+        };
+        assert_eq!(empreinte(comparaison), "2043db9c87ec6b3b");
+        assert_eq!(empreinte(options(100_000)), "b06978942a04dfcf");
+        let billes = OptionsSimulation {
+            billes: Some(500),
+            ..options(100_000)
+        };
+        assert_eq!(empreinte(billes), "b91321a70187c2d4");
+    }
+
     #[test]
     fn les_options_creatures_et_cerveau_remplacent_la_configuration() {
         let monde = preparer_monde(&OptionsSimulation {
@@ -1156,7 +1186,8 @@ mod tests {
     #[ignore]
     fn generer_rejeu_corps_varies() {
         use genofauna_core::Vec2;
-        use genofauna_core::organes::{Organe, TypeOrgane};
+        use genofauna_core::cerveau::{Cable, Cerveau};
+        use genofauna_core::organes::Organe;
 
         let chemin = chemin_temporaire("corps-varies-source.gfrj");
         lancer(
@@ -1175,32 +1206,38 @@ mod tests {
         .unwrap();
         let (mut rejeu, _) = lire_rejeu(&chemin).unwrap();
 
-        // Plan du corps d'après des paires d'yeux (angle) et un rayon, comme
-        // le fera le génome : yeux gauche puis droit, déplaceurs, bouche.
+        // Plan du corps d'après des paires d'yeux (angle) et un rayon : yeux
+        // gauche puis droit (ici posés sur le bord du corps), déplaceurs,
+        // bouche. La portée et le demi-angle sont ceux de l'en-tête (le
+        // format v1 ne les donne pas par œil).
+        let (portee, demi_angle) = (rejeu.entete.portee_oeil, rejeu.entete.demi_angle_oeil);
         let plan = |rayon: f32, angles: &[f32]| -> Vec<Organe> {
             let mut organes = Vec::new();
             for &a in angles {
                 for signe in [1.0, -1.0] {
-                    organes.push(Organe {
-                        type_organe: TypeOrgane::Oeil,
-                        position: Vec2::new(rayon * a.cos(), signe * rayon * a.sin()),
-                        orientation: signe * a,
-                    });
+                    organes.push(Organe::oeil(
+                        Vec2::new(rayon * a.cos(), signe * rayon * a.sin()),
+                        signe * a,
+                        portee,
+                        demi_angle,
+                    ));
                 }
             }
             for signe in [1.0, -1.0] {
-                organes.push(Organe {
-                    type_organe: TypeOrgane::Deplaceur,
-                    position: Vec2::new(0.0, signe * rayon),
-                    orientation: 0.0,
-                });
+                organes.push(Organe::deplaceur(Vec2::new(0.0, signe * rayon), 0.0, 1.0));
             }
-            organes.push(Organe {
-                type_organe: TypeOrgane::Bouche,
-                position: Vec2::new(rayon, 0.0),
-                orientation: 0.0,
-            });
+            organes.push(Organe::bouche(Vec2::new(rayon, 0.0)));
             organes
+        };
+        // Câblage de Braitenberg branché sur la première paire d'yeux.
+        let cerveau = |yeux: usize| {
+            let cable = |source: usize, sortie: usize| Cable {
+                source,
+                cible: yeux + sortie,
+                poids: 1.0,
+                actif: true,
+            };
+            Cerveau::nouveau(yeux, 2, 0, vec![cable(0, 1), cable(1, 0)], vec![0.3; 2]).unwrap()
         };
         let mut modifiees = 0;
         for image in &mut rejeu.images {
@@ -1213,7 +1250,7 @@ mod tests {
                     };
                     d.rayon = rayon;
                     d.organes = plan(rayon, &angles);
-                    d.cerveau.nombre_entrees = 2 * angles.len();
+                    d.cerveau = cerveau(2 * angles.len());
                     modifiees += 1;
                 }
             }

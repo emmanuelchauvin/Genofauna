@@ -32,6 +32,7 @@ use crate::empreinte::Empreinte;
 use crate::energie::Energie;
 use crate::entites::{BilleEssai, FORCE_BILLES, Granule, Identifiant, MASSE_BILLE, RAYON_BILLE};
 use crate::evenements::{DescriptionCreature, Evenement, OrigineGranule};
+use crate::genome::Genome;
 use crate::geometrie::Vec2;
 use crate::grille::GrilleSpatiale;
 use crate::organes::{TypeOrgane, produit_vectoriel};
@@ -195,6 +196,8 @@ pub struct Monde {
     /// Mémoires réutilisées d'un pas à l'autre (évitent des allocations).
     tampon_voisins: Vec<Identifiant>,
     ordre_corps: Vec<(Identifiant, Place)>,
+    /// Valeurs des neurones pendant l'évaluation d'un cerveau.
+    tampon_neurones: Vec<f32>,
     /// Journal des événements (fichier de rejeu) : `None` si le monde n'est
     /// pas journalisé. N'influence ni la simulation ni l'empreinte.
     journal: Option<Vec<Evenement>>,
@@ -258,16 +261,20 @@ impl Monde {
             grille_corps,
             tampon_voisins: Vec::new(),
             ordre_corps: Vec::new(),
+            tampon_neurones: Vec::new(),
             journal: journalise.then(Vec::new),
             config,
         };
 
+        // Créatures de l'étape 3 : toutes du même génome, selon le type de
+        // cerveau de la configuration.
         let type_cerveau = monde.config.creatures.cerveau;
+        let genome = Genome::pour_type(type_cerveau, &monde.config.creatures);
+        let hasard = type_cerveau == TypeCerveau::Hasard;
         for _ in 0..monde.config.creatures.nombre {
-            let r = monde.config.creatures.rayon;
-            let position = monde.position_au_hasard(r);
+            let position = monde.position_au_hasard(genome.rayon);
             let orientation = monde.generateur.random::<f32>() * TAU;
-            if !monde.ajouter_creature(position, orientation, type_cerveau) {
+            if !monde.ajouter_creature(position, orientation, genome.clone(), hasard) {
                 break; // réservoir insuffisant
             }
         }
@@ -528,11 +535,9 @@ impl Monde {
         }
     }
 
-    /// 2. Perception : chaque œil remplit ses entrées du cerveau, canal par
-    ///    canal.
+    /// 2. Perception : chaque œil, avec sa propre portée et sa propre
+    ///    ouverture, remplit ses entrées du cerveau, canal par canal.
     fn percevoir(&mut self) {
-        let portee = self.config.creatures.portee_oeil;
-        let demi_angle = self.config.creatures.demi_angle_oeil;
         let mut voisins = std::mem::take(&mut self.tampon_voisins);
         for creature in &mut self.creatures {
             for (numero_oeil, organe) in creature.plan.organes_de_type(TypeOrgane::Oeil).enumerate()
@@ -541,14 +546,17 @@ impl Monde {
                     position: creature.corps.position
                         + organe.position.tourner(creature.corps.orientation),
                     direction: creature.corps.orientation + organe.orientation,
-                    portee,
-                    demi_angle,
+                    portee: organe.portee,
+                    demi_angle: organe.demi_angle,
                 };
                 for (numero_canal, canal) in CANAUX.iter().enumerate() {
                     let intensite = match canal {
                         Canal::Nourriture => {
-                            self.grille_granules
-                                .voisins_dans(oeil.position, portee, &mut voisins);
+                            self.grille_granules.voisins_dans(
+                                oeil.position,
+                                oeil.portee,
+                                &mut voisins,
+                            );
                             let granules = &self.granules;
                             oeil.intensite(
                                 voisins
@@ -569,7 +577,11 @@ impl Monde {
         for creature in &mut self.creatures {
             match &creature.pilote {
                 Pilote::Cerveau(cerveau) => {
-                    cerveau.evaluer(&creature.entrees, &mut creature.commandes);
+                    cerveau.evaluer_avec(
+                        &creature.entrees,
+                        &mut creature.commandes,
+                        &mut self.tampon_neurones,
+                    );
                 }
                 Pilote::Hasard => {
                     for commande in creature.commandes.iter_mut() {
@@ -581,7 +593,8 @@ impl Monde {
     }
 
     /// 4. Forces. Chaque déplaceur pousse dans sa direction (repère local),
-    ///    avec une intensité `commande × force_deplaceur` ; la poussée,
+    ///    avec une intensité `commande × force_deplaceur × force` (`force` :
+    ///    le facteur propre au déplaceur, 1 pour le corps fixe) ; la poussée,
     ///    appliquée à la position du déplaceur, produit aussi un couple.
     ///    Pour le corps fixe : force = `(c_g + c_d) × F` vers l'avant,
     ///    couple = `(c_d − c_g) × F × rayon`. Les billes reçoivent leur
@@ -597,7 +610,8 @@ impl Monde {
                 .organes_de_type(TypeOrgane::Deplaceur)
                 .zip(&creature.commandes)
             {
-                let poussee = Vec2::depuis_angle(organe.orientation) * (commande * force_max);
+                let poussee =
+                    Vec2::depuis_angle(organe.orientation) * (commande * force_max * organe.force);
                 force += poussee.tourner(orientation);
                 couple += produit_vectoriel(organe.position, poussee);
             }
@@ -727,17 +741,24 @@ impl Monde {
         self.tampon_voisins = voisins;
     }
 
-    /// 10. Dépenses : `(cout_base + cout_deplaceur × Σ commandes + cout_oeil
-    ///     × nombre d'yeux) × dt`, prélevées au plus sur la réserve et
-    ///     versées au réservoir. Une créature dont la réserve tombe à zéro
-    ///     meurt.
+    /// 10. Dépenses :
+    ///     `(cout_corps + cout_deplaceur × Σ force × commande + cout_yeux) × dt`,
+    ///     prélevées au plus sur la réserve et versées au
+    ///     réservoir. `cout_corps` et `cout_yeux` sont propres à chaque
+    ///     créature (calculés depuis son génome) ; pour le corps fixe, ils
+    ///     valent `cout_base` et `2 × cout_oeil`. Une créature dont la
+    ///     réserve tombe à zéro meurt.
     fn depenses(&mut self, dt: f32) {
-        let c = &self.config.creatures;
+        let cout_deplaceur = self.config.creatures.cout_deplaceur;
         for creature in &mut self.creatures {
-            let yeux = creature.plan.nombre(TypeOrgane::Oeil) as f32;
-            let commandes: f32 = creature.commandes.iter().sum();
+            let poussee: f32 = creature
+                .plan
+                .organes_de_type(TypeOrgane::Deplaceur)
+                .zip(&creature.commandes)
+                .map(|(organe, &commande)| organe.force * commande)
+                .sum();
             let cout = Energie::depuis_unites(
-                (c.cout_base + c.cout_deplaceur * commandes + c.cout_oeil * yeux) * dt,
+                (creature.cout_corps + cout_deplaceur * poussee + creature.cout_yeux) * dt,
             );
             let preleve = cout.min(creature.energie);
             creature.energie -= preleve;
@@ -833,28 +854,31 @@ impl Monde {
         )
     }
 
-    /// Crée une créature si le réservoir contient son énergie initiale et
-    /// celle de son corps ; renvoie `false` sinon.
+    /// Crée une créature depuis un génome valide, si le réservoir contient
+    /// son énergie initiale et celle de son corps ; renvoie `false` sinon.
     fn ajouter_creature(
         &mut self,
         position: Vec2,
         orientation: f32,
-        type_cerveau: TypeCerveau,
+        genome: Genome,
+        hasard: bool,
     ) -> bool {
-        let cout = Energie::depuis_unites(self.config.creatures.energie_initiale)
-            + Energie::depuis_unites(self.config.creatures.energie_corps);
+        let c = &self.config.creatures;
+        let cout = Energie::depuis_unites(c.energie_initiale) + genome.energie_corps(c);
         if self.reservoir < cout {
             return false;
         }
         let id = self.nouvel_identifiant();
-        let creature = Creature::nouvelle(
+        let creature = Creature::depuis_genome(
             id,
             position,
             orientation,
+            genome,
+            hasard,
             &self.config.creatures,
-            type_cerveau,
             rng::deriver(self.config.graine, id),
-        );
+        )
+        .expect("génome validé avant la création de la créature");
         self.reservoir -= creature.energie_totale();
         self.noter(|| Evenement::Naissance(DescriptionCreature::de(&creature)));
         self.creatures.push(creature);
@@ -1355,7 +1379,13 @@ mod tests {
         orientation: f32,
         cerveau: TypeCerveau,
     ) -> Identifiant {
-        assert!(m.ajouter_creature(position, orientation, cerveau));
+        let genome = Genome::pour_type(cerveau, &m.config.creatures);
+        assert!(m.ajouter_creature(
+            position,
+            orientation,
+            genome,
+            cerveau == TypeCerveau::Hasard
+        ));
         m.creatures.last().unwrap().id
     }
 

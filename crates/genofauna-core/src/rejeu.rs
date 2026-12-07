@@ -600,7 +600,7 @@ pub fn decoder(octets: &[u8]) -> Result<Rejeu, ErreurRejeu> {
         };
         match type_bloc {
             BLOC_IMAGE => {
-                let image = lire_image(&mut c).map_err(|_| illisible("image"))?;
+                let image = lire_image(&mut c, &rejeu.entete).map_err(|_| illisible("image"))?;
                 rejeu.images.push(image);
             }
             BLOC_CONTROLE => {
@@ -720,7 +720,7 @@ fn lire_entete(l: &mut Lecteur) -> Lu<EnteteRejeu> {
     })
 }
 
-fn lire_image(l: &mut Lecteur) -> Lu<ImageRejeu> {
+fn lire_image(l: &mut Lecteur, entete: &EnteteRejeu) -> Lu<ImageRejeu> {
     let pas = l.u64()?;
     let nombre_creatures = l.u32()?;
     let mut creatures = Vec::with_capacity(nombre_creatures as usize);
@@ -745,7 +745,7 @@ fn lire_image(l: &mut Lecteur) -> Lu<ImageRejeu> {
     let nombre_evenements = l.u32()?;
     let mut evenements = Vec::with_capacity(nombre_evenements as usize);
     for _ in 0..nombre_evenements {
-        evenements.push(lire_evenement(l)?);
+        evenements.push(lire_evenement(l, entete)?);
     }
     let resume = Resume {
         nombre_granules: l.u32()?,
@@ -762,7 +762,7 @@ fn lire_image(l: &mut Lecteur) -> Lu<ImageRejeu> {
     })
 }
 
-fn lire_evenement(l: &mut Lecteur) -> Lu<Evenement> {
+fn lire_evenement(l: &mut Lecteur, entete: &EnteteRejeu) -> Lu<Evenement> {
     Ok(match l.u8()? {
         EVT_APPARITION_GRANULE => Evenement::ApparitionGranule {
             id: l.u64()?,
@@ -776,7 +776,7 @@ fn lire_evenement(l: &mut Lecteur) -> Lu<Evenement> {
             },
         },
         EVT_RETRAIT_GRANULE => Evenement::RetraitGranule { id: l.u64()? },
-        EVT_NAISSANCE => Evenement::Naissance(lire_description(l)?),
+        EVT_NAISSANCE => Evenement::Naissance(lire_description(l, entete)?),
         EVT_REPAS => Evenement::Repas {
             creature: l.u64()?,
             granule: l.u64()?,
@@ -791,7 +791,10 @@ fn lire_evenement(l: &mut Lecteur) -> Lu<Evenement> {
     })
 }
 
-fn lire_description(l: &mut Lecteur) -> Lu<DescriptionCreature> {
+/// Lit la description d'une créature. Le format v1 ne donne pas les
+/// paramètres propres à chaque organe : les yeux reçoivent la portée et le
+/// demi-angle de l'en-tête, les déplaceurs une force de 1.
+fn lire_description(l: &mut Lecteur, entete: &EnteteRejeu) -> Lu<DescriptionCreature> {
     let id = l.u64()?;
     let rayon = l.f32()?;
     let masse = l.f32()?;
@@ -799,16 +802,19 @@ fn lire_description(l: &mut Lecteur) -> Lu<DescriptionCreature> {
     let nombre_organes = l.u16()?;
     let mut organes = Vec::with_capacity(nombre_organes as usize);
     for _ in 0..nombre_organes {
-        let type_organe = match l.u8()? {
-            0 => TypeOrgane::Oeil,
-            1 => TypeOrgane::Deplaceur,
-            2 => TypeOrgane::Bouche,
+        let type_organe = l.u8()?;
+        let position = l.vec2()?;
+        let orientation = l.f32()?;
+        organes.push(match type_organe {
+            0 => Organe::oeil(
+                position,
+                orientation,
+                entete.portee_oeil,
+                entete.demi_angle_oeil,
+            ),
+            1 => Organe::deplaceur(position, orientation, 1.0),
+            2 => Organe::bouche(position),
             _ => return Err(FinDesOctets),
-        };
-        organes.push(Organe {
-            type_organe,
-            position: l.vec2()?,
-            orientation: l.f32()?,
         });
     }
     let hasard = l.u8()? != 0;
@@ -821,21 +827,25 @@ fn lire_description(l: &mut Lecteur) -> Lu<DescriptionCreature> {
             source: l.u16()? as usize,
             cible: l.u16()? as usize,
             poids: l.f32()?,
+            actif: true,
         });
     }
     let biais = l.liste_f32()?;
+    // Les biais en surnombre sont ceux des neurones cachés.
+    let nombre_caches = biais
+        .len()
+        .checked_sub(nombre_sorties)
+        .ok_or(FinDesOctets)?;
+    // Un cerveau incohérent (câble invalide, cycle) rend l'image illisible.
+    let cerveau = Cerveau::nouveau(nombre_entrees, nombre_sorties, nombre_caches, cables, biais)
+        .map_err(|_| FinDesOctets)?;
     Ok(DescriptionCreature {
         id,
         rayon,
         masse,
         energie_corps,
         organes,
-        cerveau: Cerveau {
-            nombre_entrees,
-            nombre_sorties,
-            cables,
-            biais,
-        },
+        cerveau,
         hasard,
     })
 }

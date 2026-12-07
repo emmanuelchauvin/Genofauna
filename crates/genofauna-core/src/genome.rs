@@ -1,0 +1,587 @@
+//! Génome : la recette d'une créature, son corps et son cerveau.
+//!
+//! Le génome est une **donnée** (sérialisable, versionnée), sans logique de
+//! simulation. Il se traduit en un `PlanCorps` et un `Cerveau` (son
+//! **phénotype**), les structures utilisées par le monde depuis l'étape 3.
+//!
+//! - **Symétrie bilatérale imposée** : le génome décrit des **paires**
+//!   d'organes ; chaque paire produit un organe gauche et un organe droit.
+//! - Les neurones d'entrée et de sortie sont rattachés à leur paire
+//!   d'organes par un **identifiant stable** : si une paire d'yeux disparaît,
+//!   ses entrées et les câbles qui en partent disparaissent avec elle.
+//! - Les neurones cachés ont aussi un identifiant stable.
+//!
+//! Ordre des organes du phénotype : pour chaque paire d'yeux, l'œil gauche
+//! puis l'œil droit ; le déplaceur gauche puis le droit ; la bouche, à
+//! l'avant. Avec une paire d'yeux, c'est le corps fixe de l'étape 3.
+
+use serde::{Deserialize, Serialize};
+
+use crate::cerveau::{Cable, Cerveau};
+use crate::config::{ConfigCreatures, TypeCerveau};
+use crate::energie::Energie;
+use crate::geometrie::Vec2;
+use crate::organes::{Organe, PlanCorps};
+use crate::perception::{CANAUX, numero_entree};
+use crate::rng::Generateur;
+
+use rand::RngExt;
+
+/// Version du format du génome.
+pub const VERSION_GENOME: u32 = 1;
+
+/// Bornes des gènes du corps (Etape-5a §3.2).
+pub const RAYON_MIN: f32 = 1.0;
+pub const RAYON_MAX: f32 = 2.5;
+pub const PAIRES_YEUX_MAX: usize = 3;
+pub const ANGLE_OEIL_MIN: f32 = 0.0;
+pub const ANGLE_OEIL_MAX: f32 = 1.5;
+pub const DEMI_ANGLE_MIN: f32 = 0.2;
+pub const DEMI_ANGLE_MAX: f32 = 1.2;
+pub const PORTEE_MIN: f32 = 5.0;
+pub const PORTEE_MAX: f32 = 25.0;
+pub const FORCE_MIN: f32 = 0.5;
+pub const FORCE_MAX: f32 = 1.5;
+
+/// Biais des sorties du génome de départ : tirés dans `[0, BIAIS_DEPART_MAX]`.
+pub const BIAIS_DEPART_MAX: f32 = 0.5;
+
+/// Côté d'un organe dans sa paire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Cote {
+    Gauche,
+    Droite,
+}
+
+impl Cote {
+    pub const TOUS: [Cote; 2] = [Cote::Gauche, Cote::Droite];
+
+    /// Signe de l'organe : +1 à gauche (y positif), −1 à droite.
+    pub fn signe(self) -> f32 {
+        match self {
+            Cote::Gauche => 1.0,
+            Cote::Droite => -1.0,
+        }
+    }
+
+    fn rang(self) -> usize {
+        match self {
+            Cote::Gauche => 0,
+            Cote::Droite => 1,
+        }
+    }
+}
+
+/// Une paire d'yeux symétriques.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PaireYeux {
+    pub id: u32,
+    /// Écart de chaque œil à l'axe de la créature (radians) : l'œil gauche
+    /// regarde à `+angle`, le droit à `−angle`.
+    pub angle: f32,
+    /// Demi-ouverture du cône de vision (radians).
+    pub demi_angle: f32,
+    /// Distance de vision (u).
+    pub portee: f32,
+}
+
+/// La paire de déplaceurs (une seule à l'étape 5a).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PaireDeplaceurs {
+    pub id: u32,
+    /// Facteur de `force_deplaceur`.
+    pub force: f32,
+}
+
+/// Un neurone caché (activation `tanh`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct NeuroneCache {
+    pub id: u32,
+    pub biais: f32,
+}
+
+/// Référence stable à un neurone du génome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RefNeurone {
+    /// Entrée : l'œil `cote` de la paire `paire`, pour le canal `canal`.
+    Entree { paire: u32, cote: Cote, canal: u8 },
+    /// Sortie : la commande du déplaceur `cote`.
+    Sortie { cote: Cote },
+    /// Neurone caché d'identifiant `id`.
+    Cache { id: u32 },
+}
+
+/// Un câble du génome.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct CableGene {
+    pub source: RefNeurone,
+    pub cible: RefNeurone,
+    pub poids: f32,
+    pub actif: bool,
+}
+
+/// Le génome d'une créature.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Genome {
+    /// Version du format (`VERSION_GENOME`).
+    pub version: u32,
+    pub rayon: f32,
+    /// De 1 à 3 paires d'yeux, dans l'ordre des entrées du cerveau.
+    pub paires_yeux: Vec<PaireYeux>,
+    pub paire_deplaceurs: PaireDeplaceurs,
+    /// Biais des sorties : déplaceur gauche, puis droit.
+    pub biais_sorties: [f32; 2],
+    pub neurones_caches: Vec<NeuroneCache>,
+    pub cables: Vec<CableGene>,
+    /// Prochain identifiant libre (paires, neurones cachés).
+    pub prochain_id: u32,
+}
+
+/// Ce que donne un génome : le corps, le cerveau, et les grandeurs qui en
+/// découlent (Etape-5a §3.3). Les références sont celles de `[creatures]`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Phenotype {
+    pub plan: PlanCorps,
+    pub cerveau: Cerveau,
+    pub rayon: f32,
+    /// `masse × (rayon / rayon_ref)²`.
+    pub masse: f32,
+    /// `energie_corps × (rayon / rayon_ref)²`.
+    pub energie_corps: Energie,
+    /// Métabolisme, par seconde : `cout_base × (rayon / rayon_ref)²`.
+    pub cout_corps: f32,
+    /// Somme sur les yeux, par seconde :
+    /// `cout_oeil × (portee / portee_ref) × (demi_angle / demi_angle_ref)`.
+    pub cout_yeux: f32,
+}
+
+/// Génome refusé (bornes, références, cycle, version).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ErreurGenome(pub String);
+
+impl std::fmt::Display for ErreurGenome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ErreurGenome {}
+
+impl Genome {
+    /// Corps de l'étape 3 (une paire d'yeux, une paire de déplaceurs, aux
+    /// valeurs de `[creatures]`), sans câble, biais nuls.
+    fn corps_de_reference(c: &ConfigCreatures) -> Self {
+        Self {
+            version: VERSION_GENOME,
+            rayon: c.rayon,
+            paires_yeux: vec![PaireYeux {
+                id: 1,
+                angle: c.angle_oeil,
+                demi_angle: c.demi_angle_oeil,
+                portee: c.portee_oeil,
+            }],
+            paire_deplaceurs: PaireDeplaceurs { id: 2, force: 1.0 },
+            biais_sorties: [0.0, 0.0],
+            neurones_caches: Vec::new(),
+            cables: Vec::new(),
+            prochain_id: 3,
+        }
+    }
+
+    /// La créature Braitenberg de l'étape 3 écrite comme un génome : câblage
+    /// croisé (œil gauche → déplaceur droit, œil droit → déplaceur gauche),
+    /// poids 1, biais 0,3.
+    pub fn braitenberg(c: &ConfigCreatures) -> Self {
+        let mut g = Self::corps_de_reference(c);
+        for (oeil, deplaceur) in [(Cote::Gauche, Cote::Droite), (Cote::Droite, Cote::Gauche)] {
+            g.cables.push(CableGene {
+                source: RefNeurone::Entree {
+                    paire: 1,
+                    cote: oeil,
+                    canal: 0,
+                },
+                cible: RefNeurone::Sortie { cote: deplaceur },
+                poids: crate::cerveau::POIDS_BRAITENBERG,
+                actif: true,
+            });
+        }
+        g.biais_sorties = [crate::cerveau::BIAIS_BRAITENBERG; 2];
+        g
+    }
+
+    /// Corps de l'étape 3, sans câble, biais nuls : la créature ne bouge pas.
+    pub fn immobile(c: &ConfigCreatures) -> Self {
+        Self::corps_de_reference(c)
+    }
+
+    /// Génome de départ de l'évolution (Etape-5a §3.5) : corps de l'étape
+    /// 3, **aucun câble**, biais des sorties tirés dans `[0, 0,5]` avec le
+    /// générateur de la créature.
+    pub fn depart(c: &ConfigCreatures, generateur: &mut Generateur) -> Self {
+        let mut g = Self::corps_de_reference(c);
+        for biais in g.biais_sorties.iter_mut() {
+            *biais = generateur.random::<f32>() * BIAIS_DEPART_MAX;
+        }
+        g
+    }
+
+    /// Génome d'une créature de l'étape 3 selon le type de cerveau
+    /// (`hasard` : corps sans câble, les commandes viennent du pilote).
+    pub fn pour_type(type_cerveau: TypeCerveau, c: &ConfigCreatures) -> Self {
+        match type_cerveau {
+            TypeCerveau::Braitenberg => Self::braitenberg(c),
+            TypeCerveau::Hasard | TypeCerveau::Immobile => Self::immobile(c),
+        }
+    }
+
+    /// Nombre d'yeux (deux par paire).
+    pub fn nombre_yeux(&self) -> usize {
+        2 * self.paires_yeux.len()
+    }
+
+    /// Nombre de neurones d'entrée (un par œil et par canal).
+    pub fn nombre_entrees(&self) -> usize {
+        self.nombre_yeux() * CANAUX.len()
+    }
+
+    /// Nombre de câbles actifs.
+    pub fn nombre_cables_actifs(&self) -> usize {
+        self.cables.iter().filter(|c| c.actif).count()
+    }
+
+    /// Numéro, dans le cerveau du phénotype, du neurone référencé (`None`
+    /// s'il n'existe pas dans ce génome).
+    pub fn numero(&self, r: RefNeurone) -> Option<usize> {
+        let entrees = self.nombre_entrees();
+        match r {
+            RefNeurone::Entree { paire, cote, canal } => {
+                let rang = self.paires_yeux.iter().position(|p| p.id == paire)?;
+                ((canal as usize) < CANAUX.len())
+                    .then(|| numero_entree(2 * rang + cote.rang(), canal as usize))
+            }
+            RefNeurone::Sortie { cote } => Some(entrees + cote.rang()),
+            RefNeurone::Cache { id } => {
+                let rang = self.neurones_caches.iter().position(|n| n.id == id)?;
+                Some(entrees + 2 + rang)
+            }
+        }
+    }
+
+    /// Toutes les références de neurones d'entrée de ce génome.
+    pub fn entrees(&self) -> Vec<RefNeurone> {
+        let mut refs = Vec::with_capacity(self.nombre_entrees());
+        for paire in &self.paires_yeux {
+            for cote in Cote::TOUS {
+                for canal in 0..CANAUX.len() {
+                    refs.push(RefNeurone::Entree {
+                        paire: paire.id,
+                        cote,
+                        canal: canal as u8,
+                    });
+                }
+            }
+        }
+        refs
+    }
+
+    /// Le cerveau décrit par le génome.
+    pub fn cerveau(&self) -> Result<Cerveau, ErreurGenome> {
+        let mut cables = Vec::with_capacity(self.cables.len());
+        for c in &self.cables {
+            let (Some(source), Some(cible)) = (self.numero(c.source), self.numero(c.cible)) else {
+                return Err(ErreurGenome(format!(
+                    "câble {:?} → {:?} : neurone absent du génome",
+                    c.source, c.cible
+                )));
+            };
+            cables.push(Cable {
+                source,
+                cible,
+                poids: c.poids,
+                actif: c.actif,
+            });
+        }
+        let mut biais = self.biais_sorties.to_vec();
+        biais.extend(self.neurones_caches.iter().map(|n| n.biais));
+        Cerveau::nouveau(
+            self.nombre_entrees(),
+            2,
+            self.neurones_caches.len(),
+            cables,
+            biais,
+        )
+        .map_err(|e| ErreurGenome(e.0))
+    }
+
+    /// Le plan du corps décrit par le génome.
+    pub fn plan(&self) -> PlanCorps {
+        let r = self.rayon;
+        let mut organes = Vec::with_capacity(self.nombre_yeux() + 3);
+        for paire in &self.paires_yeux {
+            for cote in Cote::TOUS {
+                // Les yeux sont au centre du corps, comme à l'étape 3.
+                organes.push(Organe::oeil(
+                    Vec2::ZERO,
+                    cote.signe() * paire.angle,
+                    paire.portee,
+                    paire.demi_angle,
+                ));
+            }
+        }
+        for cote in Cote::TOUS {
+            organes.push(Organe::deplaceur(
+                Vec2::new(0.0, cote.signe() * r),
+                0.0,
+                self.paire_deplaceurs.force,
+            ));
+        }
+        organes.push(Organe::bouche(Vec2::new(r, 0.0)));
+        PlanCorps { organes }
+    }
+
+    /// Facteur de taille `(rayon / rayon_ref)²`, où `rayon_ref` est le
+    /// rayon de `[creatures]` : il vaut exactement 1 pour le corps de
+    /// l'étape 3.
+    pub fn facteur_taille(&self, c: &ConfigCreatures) -> f32 {
+        let rapport = self.rayon / c.rayon;
+        rapport * rapport
+    }
+
+    /// Énergie immobilisée dans le corps : `energie_corps × facteur_taille`.
+    pub fn energie_corps(&self, c: &ConfigCreatures) -> Energie {
+        Energie::depuis_unites(c.energie_corps * self.facteur_taille(c))
+    }
+
+    /// Le phénotype complet. Les références des coûts (rayon, masse, énergie
+    /// du corps, portée et demi-angle des yeux) sont celles de `[creatures]` :
+    /// la créature de l'étape 3 garde exactement ses coûts.
+    pub fn phenotype(&self, c: &ConfigCreatures) -> Result<Phenotype, ErreurGenome> {
+        let cerveau = self.cerveau()?;
+        let facteur = self.facteur_taille(c);
+        let cout_yeux = self
+            .paires_yeux
+            .iter()
+            .flat_map(|p| [p, p])
+            .map(|p| c.cout_oeil * (p.portee / c.portee_oeil) * (p.demi_angle / c.demi_angle_oeil))
+            .fold(0.0, |somme, cout| somme + cout);
+        Ok(Phenotype {
+            plan: self.plan(),
+            cerveau,
+            rayon: self.rayon,
+            masse: c.masse * facteur,
+            energie_corps: self.energie_corps(c),
+            cout_corps: c.cout_base * facteur,
+            cout_yeux,
+        })
+    }
+
+    /// Vérifie la version du format.
+    pub fn verifier_version(&self) -> Result<(), ErreurGenome> {
+        if self.version == VERSION_GENOME {
+            Ok(())
+        } else {
+            Err(ErreurGenome(format!(
+                "version {} du génome non prise en charge (version lue : {VERSION_GENOME})",
+                self.version
+            )))
+        }
+    }
+
+    /// Vérifie que le génome est valide : version, bornes des gènes du
+    /// corps, identifiants uniques, câbles cohérents (sources et cibles
+    /// existantes, pas de doublon) et cerveau sans cycle.
+    pub fn valider(&self) -> Result<(), ErreurGenome> {
+        self.verifier_version()?;
+        let mut problemes = Vec::new();
+        let mut dans = |nom: &str, v: f32, min: f32, max: f32| {
+            if !(v >= min && v <= max) {
+                problemes.push(format!("{nom} = {v} hors de [{min}, {max}]"));
+            }
+        };
+        dans("rayon", self.rayon, RAYON_MIN, RAYON_MAX);
+        for p in &self.paires_yeux {
+            dans("angle", p.angle, ANGLE_OEIL_MIN, ANGLE_OEIL_MAX);
+            dans("demi_angle", p.demi_angle, DEMI_ANGLE_MIN, DEMI_ANGLE_MAX);
+            dans("portee", p.portee, PORTEE_MIN, PORTEE_MAX);
+        }
+        dans("force", self.paire_deplaceurs.force, FORCE_MIN, FORCE_MAX);
+        if self.paires_yeux.is_empty() || self.paires_yeux.len() > PAIRES_YEUX_MAX {
+            problemes.push(format!(
+                "{} paires d'yeux (de 1 à {PAIRES_YEUX_MAX})",
+                self.paires_yeux.len()
+            ));
+        }
+        let biais = self
+            .biais_sorties
+            .iter()
+            .chain(self.neurones_caches.iter().map(|n| &n.biais));
+        if biais
+            .chain(self.cables.iter().map(|c| &c.poids))
+            .any(|v| !v.is_finite())
+        {
+            problemes.push("biais ou poids non fini".to_string());
+        }
+        let mut ids: Vec<u32> = self
+            .paires_yeux
+            .iter()
+            .map(|p| p.id)
+            .chain([self.paire_deplaceurs.id])
+            .chain(self.neurones_caches.iter().map(|n| n.id))
+            .collect();
+        ids.sort_unstable();
+        if ids.windows(2).any(|w| w[0] == w[1]) {
+            problemes.push("identifiants en double".to_string());
+        }
+        if ids.last().is_some_and(|&max| max >= self.prochain_id) {
+            problemes.push("prochain_id déjà utilisé".to_string());
+        }
+        let mut paires: Vec<(RefNeurone, RefNeurone)> =
+            self.cables.iter().map(|c| (c.source, c.cible)).collect();
+        paires.sort_unstable();
+        if paires.windows(2).any(|w| w[0] == w[1]) {
+            problemes.push("deux câbles relient les mêmes neurones".to_string());
+        }
+        if let Err(e) = self.cerveau() {
+            problemes.push(e.0);
+        }
+        if problemes.is_empty() {
+            Ok(())
+        } else {
+            Err(ErreurGenome(format!(
+                "génome invalide : {}",
+                problemes.join(" ; ")
+            )))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::organes::TypeOrgane;
+    use crate::rng;
+
+    #[test]
+    fn le_genome_braitenberg_donne_le_corps_et_le_cerveau_de_l_etape_3() {
+        let c = ConfigCreatures::default();
+        let p = Genome::braitenberg(&c).phenotype(&c).unwrap();
+        assert_eq!(
+            p.plan,
+            PlanCorps::fixe(c.rayon, c.angle_oeil, c.portee_oeil, c.demi_angle_oeil)
+        );
+        assert_eq!(p.cerveau, Cerveau::braitenberg());
+        assert_eq!(p.masse, c.masse);
+        assert_eq!(p.energie_corps, Energie::depuis_unites(c.energie_corps));
+        // Coûts exacts de l'étape 3.
+        assert_eq!(p.cout_corps, c.cout_base);
+        assert_eq!(p.cout_yeux, c.cout_oeil * 2.0);
+        Genome::braitenberg(&c).valider().unwrap();
+    }
+
+    #[test]
+    fn un_oeil_deux_fois_plus_portant_coute_deux_fois_plus() {
+        let c = ConfigCreatures::default();
+        let mut g = Genome::immobile(&c);
+        let avant = g.phenotype(&c).unwrap().cout_yeux;
+        g.paires_yeux[0].portee *= 2.0;
+        let apres = g.phenotype(&c).unwrap().cout_yeux;
+        assert!((apres - 2.0 * avant).abs() < 1e-7, "{avant} → {apres}");
+    }
+
+    #[test]
+    fn un_gros_corps_coute_et_pese_plus() {
+        let c = ConfigCreatures::default();
+        let mut g = Genome::immobile(&c);
+        g.rayon = 2.0 * c.rayon;
+        let p = g.phenotype(&c).unwrap();
+        assert_eq!(p.masse, 4.0 * c.masse);
+        assert_eq!(p.cout_corps, 4.0 * c.cout_base);
+        assert_eq!(
+            p.energie_corps,
+            Energie::depuis_unites(4.0 * c.energie_corps)
+        );
+        assert_eq!(
+            p.plan
+                .organes_de_type(TypeOrgane::Bouche)
+                .next()
+                .unwrap()
+                .position,
+            Vec2::new(3.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn le_genome_de_depart_n_a_aucun_cable() {
+        let c = ConfigCreatures::default();
+        let g = Genome::depart(&c, &mut rng::deriver(1, 5));
+        assert!(g.cables.is_empty());
+        assert!(
+            g.biais_sorties
+                .iter()
+                .all(|&b| (0.0..=BIAIS_DEPART_MAX).contains(&b))
+        );
+        assert_ne!(g.biais_sorties[0], g.biais_sorties[1]);
+        assert_eq!(
+            g,
+            Genome::depart(&c, &mut rng::deriver(1, 5)),
+            "déterministe"
+        );
+        g.valider().unwrap();
+    }
+
+    #[test]
+    fn plusieurs_paires_d_yeux_donnent_les_entrees_dans_l_ordre() {
+        let c = ConfigCreatures::default();
+        let mut g = Genome::immobile(&c);
+        g.paires_yeux.push(PaireYeux {
+            id: 3,
+            angle: 1.0,
+            demi_angle: 0.5,
+            portee: 20.0,
+        });
+        g.prochain_id = 4;
+        g.cables.push(CableGene {
+            source: RefNeurone::Entree {
+                paire: 3,
+                cote: Cote::Droite,
+                canal: 0,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 1.0,
+            actif: true,
+        });
+        g.valider().unwrap();
+        let p = g.phenotype(&c).unwrap();
+        assert_eq!(p.plan.nombre(TypeOrgane::Oeil), 4);
+        assert_eq!(p.cerveau.nombre_entrees, 4);
+        // Paire 3, œil droit = 4e œil = entrée 3 ; sortie gauche = neurone 4.
+        assert_eq!(p.cerveau.cables[0].source, 3);
+        assert_eq!(p.cerveau.cables[0].cible, 4);
+        let yeux: Vec<_> = p.plan.organes_de_type(TypeOrgane::Oeil).collect();
+        assert_eq!(yeux[3].orientation, -1.0);
+        assert_eq!(yeux[3].portee, 20.0);
+    }
+
+    #[test]
+    fn un_genome_invalide_est_refuse() {
+        let c = ConfigCreatures::default();
+        let mut g = Genome::immobile(&c);
+        g.rayon = 9.0;
+        assert!(g.valider().unwrap_err().0.contains("rayon"));
+
+        let mut g = Genome::immobile(&c);
+        g.cables.push(CableGene {
+            source: RefNeurone::Cache { id: 42 },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 1.0,
+            actif: true,
+        });
+        assert!(g.valider().is_err(), "neurone absent");
+
+        let mut g = Genome::immobile(&c);
+        g.version = 2;
+        assert!(g.valider().unwrap_err().0.contains("version 2"));
+    }
+}

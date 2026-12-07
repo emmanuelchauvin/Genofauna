@@ -1,26 +1,33 @@
 //! Cerveau : un réseau de neurones reliés par des câbles pondérés.
 //!
-//! Structure générique qui servira à l'évolution (étape 5) :
 //! - des neurones d'**entrée**, un par sortie de capteur (œil × canal) ;
 //! - des neurones de **sortie**, un par commande d'organe (déplaceur) ;
-//! - des **câbles** `(source, cible, poids)` ;
-//! - un **biais** par neurone de sortie.
+//! - des neurones **cachés** (étape 5a), créés par l'évolution ;
+//! - des **câbles** `(source, cible, poids, actif)` ; un câble inactif est
+//!   gardé (il vient du génome) mais ne compte pas ;
+//! - un **biais** par neurone de sortie et par neurone caché.
 //!
-//! Numérotation des neurones : les entrées d'abord (`0 .. nombre_entrees`),
-//! puis les sorties (`nombre_entrees .. nombre_entrees + nombre_sorties`).
-//! Des neurones cachés pourront être numérotés ensuite sans rien casser ;
-//! il n'y en a pas à l'étape 3.
+//! Numérotation des neurones : les entrées d'abord (`0 .. E`), puis les
+//! sorties (`E .. E + S`), puis les cachés (`E + S .. E + S + C`).
 //!
-//! Évaluation : `sortie = borner(biais + Σ poids × entrée, 0, 1)`.
+//! Le réseau est un graphe **sans cycle** : il s'évalue en une passe, dans
+//! un **ordre topologique** calculé une fois à la construction. Pour chaque
+//! neurone (hors entrées), dans cet ordre :
+//! `valeur = biais + Σ poids × valeur de la source`, les câbles entrants
+//! étant pris dans l'ordre de la liste ; puis `tanh` pour un caché, et
+//! bornage dans `[0, 1]` pour une sortie. Sans neurone caché, c'est
+//! exactement le calcul de l'étape 3.
 
 /// Connexion pondérée entre deux neurones.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cable {
-    /// Neurone de départ (une entrée, à cette étape).
+    /// Neurone de départ (une entrée ou un caché).
     pub source: usize,
-    /// Neurone d'arrivée (une sortie, à cette étape).
+    /// Neurone d'arrivée (une sortie ou un caché).
     pub cible: usize,
     pub poids: f32,
+    /// Un câble inactif ne compte pas dans l'évaluation.
+    pub actif: bool,
 }
 
 /// Réseau de neurones d'une créature.
@@ -28,9 +35,23 @@ pub struct Cable {
 pub struct Cerveau {
     pub nombre_entrees: usize,
     pub nombre_sorties: usize,
+    pub nombre_caches: usize,
     pub cables: Vec<Cable>,
-    /// Un biais par neurone de sortie.
+    /// Un biais par neurone de sortie, puis par neurone caché.
     pub biais: Vec<f32>,
+    /// Plan d'évaluation, calculé à la construction : pour chaque neurone
+    /// (hors entrées) dans l'ordre topologique, la tranche de `liens` qui
+    /// contient ses câbles entrants actifs.
+    etapes: Vec<Etape>,
+    /// Câbles entrants actifs `(source, poids)`, rangés par neurone cible.
+    liens: Vec<(usize, f32)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Etape {
+    neurone: usize,
+    debut: usize,
+    fin: usize,
 }
 
 /// Poids des câbles du cerveau de Braitenberg.
@@ -39,36 +60,98 @@ pub const POIDS_BRAITENBERG: f32 = 1.0;
 /// explore même sans rien voir.
 pub const BIAIS_BRAITENBERG: f32 = 0.3;
 
+/// Construction refusée : un câble référence un neurone inexistant, ou le
+/// réseau contient un cycle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ErreurCerveau(pub String);
+
 impl Cerveau {
-    /// Cerveau sans câble, de biais nuls : toutes les sorties valent 0.
-    pub fn vide(nombre_entrees: usize, nombre_sorties: usize) -> Self {
-        Self {
+    /// Construit un cerveau et calcule son ordre d'évaluation.
+    ///
+    /// Refusé si un câble a une source ou une cible inexistante, une source
+    /// qui est une sortie, une cible qui est une entrée, ou si le réseau
+    /// (câbles actifs **et** inactifs) contient un cycle.
+    pub fn nouveau(
+        nombre_entrees: usize,
+        nombre_sorties: usize,
+        nombre_caches: usize,
+        cables: Vec<Cable>,
+        biais: Vec<f32>,
+    ) -> Result<Self, ErreurCerveau> {
+        let total = nombre_entrees + nombre_sorties + nombre_caches;
+        if biais.len() != nombre_sorties + nombre_caches {
+            return Err(ErreurCerveau(format!(
+                "{} biais pour {} sorties et {} neurones cachés",
+                biais.len(),
+                nombre_sorties,
+                nombre_caches
+            )));
+        }
+        let est_sortie = |n: usize| n >= nombre_entrees && n < nombre_entrees + nombre_sorties;
+        for c in &cables {
+            if c.source >= total || c.cible >= total {
+                return Err(ErreurCerveau(format!(
+                    "câble {} → {} : neurone inexistant",
+                    c.source, c.cible
+                )));
+            }
+            if est_sortie(c.source) || c.cible < nombre_entrees {
+                return Err(ErreurCerveau(format!(
+                    "câble {} → {} : une sortie ne peut pas émettre, une entrée ne peut pas recevoir",
+                    c.source, c.cible
+                )));
+            }
+        }
+        let ordre = ordre_topologique(nombre_entrees, total, &cables)
+            .ok_or_else(|| ErreurCerveau("le réseau contient un cycle".to_string()))?;
+
+        let mut etapes = Vec::with_capacity(ordre.len());
+        let mut liens = Vec::new();
+        for &neurone in &ordre {
+            let debut = liens.len();
+            liens.extend(
+                cables
+                    .iter()
+                    .filter(|c| c.actif && c.cible == neurone)
+                    .map(|c| (c.source, c.poids)),
+            );
+            etapes.push(Etape {
+                neurone,
+                debut,
+                fin: liens.len(),
+            });
+        }
+        Ok(Self {
             nombre_entrees,
             nombre_sorties,
-            cables: Vec::new(),
-            biais: vec![0.0; nombre_sorties],
-        }
+            nombre_caches,
+            cables,
+            biais,
+            etapes,
+            liens,
+        })
+    }
+
+    /// Cerveau sans câble ni caché, de biais nuls : toutes les sorties valent 0.
+    pub fn vide(nombre_entrees: usize, nombre_sorties: usize) -> Self {
+        Self::nouveau(
+            nombre_entrees,
+            nombre_sorties,
+            0,
+            Vec::new(),
+            vec![0.0; nombre_sorties],
+        )
+        .expect("un cerveau vide est valide")
+    }
+
+    /// Nombre total de neurones.
+    pub fn nombre_neurones(&self) -> usize {
+        self.nombre_entrees + self.nombre_sorties + self.nombre_caches
     }
 
     /// Numéro du neurone de la sortie `k`.
     pub fn neurone_sortie(&self, k: usize) -> usize {
         self.nombre_entrees + k
-    }
-
-    /// Ajoute un câble d'une entrée vers une sortie.
-    ///
-    /// # Panics
-    /// Si `entree` ou `sortie` n'existe pas (erreur de construction, pas une
-    /// situation de simulation).
-    pub fn relier(&mut self, entree: usize, sortie: usize, poids: f32) {
-        assert!(entree < self.nombre_entrees, "entrée {entree} inexistante");
-        assert!(sortie < self.nombre_sorties, "sortie {sortie} inexistante");
-        let cible = self.neurone_sortie(sortie);
-        self.cables.push(Cable {
-            source: entree,
-            cible,
-            poids,
-        });
     }
 
     /// Cerveau de Braitenberg pour le corps fixe (2 yeux, 2 déplaceurs, un
@@ -77,45 +160,118 @@ impl Cerveau {
     /// déplaceur gauche (sortie 0) ; poids 1, biais 0,3. La créature tourne
     /// vers la nourriture et fonce dessus.
     pub fn braitenberg() -> Self {
-        let mut cerveau = Self::vide(2, 2);
-        cerveau.relier(0, 1, POIDS_BRAITENBERG);
-        cerveau.relier(1, 0, POIDS_BRAITENBERG);
-        cerveau.biais = vec![BIAIS_BRAITENBERG; 2];
-        cerveau
+        let cable = |source: usize, sortie: usize| Cable {
+            source,
+            cible: 2 + sortie,
+            poids: POIDS_BRAITENBERG,
+            actif: true,
+        };
+        Self::nouveau(
+            2,
+            2,
+            0,
+            vec![cable(0, 1), cable(1, 0)],
+            vec![BIAIS_BRAITENBERG; 2],
+        )
+        .expect("le cerveau de Braitenberg est valide")
     }
 
-    /// Calcule les sorties à partir des entrées.
-    ///
-    /// `entrees` doit avoir `nombre_entrees` valeurs et `sorties`
-    /// `nombre_sorties` places.
-    pub fn evaluer(&self, entrees: &[f32], sorties: &mut [f32]) {
+    /// Calcule les sorties à partir des entrées. `valeurs` est un tampon de
+    /// travail (une valeur par neurone), réutilisé d'un appel à l'autre pour
+    /// éviter les allocations.
+    pub fn evaluer_avec(&self, entrees: &[f32], sorties: &mut [f32], valeurs: &mut Vec<f32>) {
         debug_assert_eq!(entrees.len(), self.nombre_entrees);
         debug_assert_eq!(sorties.len(), self.nombre_sorties);
-        sorties.copy_from_slice(&self.biais);
-        for cable in &self.cables {
-            // Pas de neurone caché à cette étape : une source est une
-            // entrée, une cible est une sortie.
-            if cable.source < self.nombre_entrees && cable.cible >= self.nombre_entrees {
-                sorties[cable.cible - self.nombre_entrees] += cable.poids * entrees[cable.source];
+        valeurs.clear();
+        valeurs.resize(self.nombre_neurones(), 0.0);
+        valeurs[..self.nombre_entrees].copy_from_slice(entrees);
+        let premiere_sortie = self.nombre_entrees;
+        let premier_cache = self.nombre_entrees + self.nombre_sorties;
+        for etape in &self.etapes {
+            let n = etape.neurone;
+            let mut somme = self.biais[n - premiere_sortie];
+            for &(source, poids) in &self.liens[etape.debut..etape.fin] {
+                somme += poids * valeurs[source];
+            }
+            valeurs[n] = if n >= premier_cache {
+                somme.tanh()
+            } else {
+                somme.clamp(0.0, 1.0)
+            };
+        }
+        sorties.copy_from_slice(&valeurs[premiere_sortie..premier_cache]);
+    }
+
+    /// Comme [`Cerveau::evaluer_avec`], avec un tampon temporaire.
+    pub fn evaluer(&self, entrees: &[f32], sorties: &mut [f32]) {
+        let mut valeurs = Vec::new();
+        self.evaluer_avec(entrees, sorties, &mut valeurs);
+    }
+
+    /// Valeurs de tous les neurones pour ces entrées (inspection, tests).
+    pub fn valeurs(&self, entrees: &[f32]) -> Vec<f32> {
+        let mut sorties = vec![0.0; self.nombre_sorties];
+        let mut valeurs = Vec::new();
+        self.evaluer_avec(entrees, &mut sorties, &mut valeurs);
+        valeurs
+    }
+
+    /// Nombre de câbles actifs.
+    pub fn nombre_cables_actifs(&self) -> usize {
+        self.cables.iter().filter(|c| c.actif).count()
+    }
+}
+
+/// Ordre topologique des neurones hors entrées (algorithme de Kahn, le plus
+/// petit numéro disponible d'abord : ordre déterministe). Tous les câbles,
+/// actifs ou non, comptent. `None` s'il y a un cycle.
+fn ordre_topologique(nombre_entrees: usize, total: usize, cables: &[Cable]) -> Option<Vec<usize>> {
+    let mut degre = vec![0usize; total];
+    for c in cables {
+        degre[c.cible] += 1;
+    }
+    let mut pret: std::collections::BTreeSet<usize> =
+        (0..total).filter(|&n| degre[n] == 0).collect();
+    let mut ordre = Vec::with_capacity(total - nombre_entrees);
+    let mut traites = 0;
+    while let Some(n) = pret.pop_first() {
+        traites += 1;
+        if n >= nombre_entrees {
+            ordre.push(n);
+        }
+        for c in cables.iter().filter(|c| c.source == n) {
+            degre[c.cible] -= 1;
+            if degre[c.cible] == 0 {
+                pret.insert(c.cible);
             }
         }
-        for sortie in sorties.iter_mut() {
-            *sortie = sortie.clamp(0.0, 1.0);
-        }
     }
+    (traites == total).then_some(ordre)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn cable(source: usize, cible: usize, poids: f32) -> Cable {
+        Cable {
+            source,
+            cible,
+            poids,
+            actif: true,
+        }
+    }
+
     #[test]
     fn evaluation_biais_plus_somme_ponderee_bornee() {
-        let mut c = Cerveau::vide(2, 2);
-        c.relier(0, 0, 0.5);
-        c.relier(1, 0, 0.25);
-        c.relier(1, 1, -2.0);
-        c.biais = vec![0.1, 0.5];
+        let c = Cerveau::nouveau(
+            2,
+            2,
+            0,
+            vec![cable(0, 2, 0.5), cable(1, 2, 0.25), cable(1, 3, -2.0)],
+            vec![0.1, 0.5],
+        )
+        .unwrap();
         let mut sorties = [0.0; 2];
         c.evaluer(&[0.4, 0.8], &mut sorties);
         assert!((sorties[0] - (0.1 + 0.2 + 0.2)).abs() < 1e-6);
@@ -140,5 +296,72 @@ mod tests {
         let mut sorties = [9.0; 2];
         Cerveau::vide(2, 2).evaluer(&[1.0, 1.0], &mut sorties);
         assert_eq!(sorties, [0.0, 0.0]);
+    }
+
+    #[test]
+    fn un_neurone_cache_applique_tanh() {
+        // Entrée 0 → caché 3 (poids 2, biais 0,1) → sortie 2 (poids 0,5, biais 0,2).
+        let c = Cerveau::nouveau(
+            1,
+            1,
+            1,
+            vec![cable(2, 1, 0.5), cable(0, 2, 2.0)],
+            vec![0.2, 0.1],
+        )
+        .unwrap();
+        let mut sorties = [0.0];
+        c.evaluer(&[0.3], &mut sorties);
+        let cache = (0.1f32 + 2.0 * 0.3).tanh();
+        assert_eq!(sorties[0], 0.2 + 0.5 * cache);
+        assert_eq!(c.valeurs(&[0.3])[2], cache);
+    }
+
+    #[test]
+    fn l_ordre_topologique_evalue_les_caches_avant_leurs_cibles() {
+        // Neurones : entrée 0, sortie 1, cachés 2 et 3. Chaîne entrée 0 →
+        // caché 3 → caché 2 → sortie 1, câbles donnés dans le désordre :
+        // l'ordre d'évaluation doit être 3, 2, puis 1.
+        let c = Cerveau::nouveau(
+            1,
+            1,
+            2,
+            vec![cable(2, 1, 1.0), cable(3, 2, 1.0), cable(0, 3, 1.0)],
+            vec![0.0, 0.0, 0.0],
+        )
+        .unwrap();
+        let ordre: Vec<usize> = c.etapes.iter().map(|e| e.neurone).collect();
+        let rang = |n| ordre.iter().position(|&x| x == n).unwrap();
+        assert!(rang(3) < rang(2) && rang(2) < rang(1), "ordre {ordre:?}");
+        let mut sorties = [0.0];
+        c.evaluer(&[0.5], &mut sorties);
+        assert_eq!(sorties[0], 0.5f32.tanh().tanh());
+    }
+
+    #[test]
+    fn un_cable_inactif_ne_compte_pas() {
+        let mut inactif = cable(0, 1, 5.0);
+        inactif.actif = false;
+        let c = Cerveau::nouveau(1, 1, 0, vec![inactif], vec![0.25]).unwrap();
+        let mut sorties = [0.0];
+        c.evaluer(&[1.0], &mut sorties);
+        assert_eq!(sorties[0], 0.25);
+        assert_eq!(c.nombre_cables_actifs(), 0);
+    }
+
+    #[test]
+    fn un_cycle_ou_un_cable_invalide_est_refuse() {
+        // Caché 2 ↔ caché 3.
+        let cycle = Cerveau::nouveau(
+            1,
+            1,
+            2,
+            vec![cable(2, 3, 1.0), cable(3, 2, 1.0)],
+            vec![0.0; 3],
+        );
+        assert!(cycle.unwrap_err().0.contains("cycle"));
+        // Une sortie ne peut pas émettre.
+        assert!(Cerveau::nouveau(1, 2, 0, vec![cable(1, 2, 1.0)], vec![0.0; 2]).is_err());
+        // Neurone inexistant.
+        assert!(Cerveau::nouveau(1, 1, 0, vec![cable(0, 7, 1.0)], vec![0.0]).is_err());
     }
 }
