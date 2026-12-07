@@ -877,6 +877,53 @@ mod tests {
         assert_eq!(empreinte(billes), "b91321a70187c2d4");
     }
 
+    fn chemin_evolution() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/evolution.toml")
+    }
+
+    #[test]
+    fn la_configuration_d_evolution_se_lit_et_active_l_evolution() {
+        let config = charger_config(&chemin_evolution()).unwrap();
+        config.valider().unwrap();
+        // [creatures] : valeurs de l'étape 3 ; [evolution] : valeurs par défaut.
+        assert_eq!(config.creatures, genofauna_core::ConfigCreatures::default());
+        assert_eq!(
+            config.evolution,
+            genofauna_core::ConfigEvolution {
+                actif: true,
+                ..Default::default()
+            }
+        );
+        let monde = Monde::nouveau(config).unwrap();
+        assert_eq!(monde.creatures().len(), 100, "population_initiale");
+    }
+
+    /// Etape-5a §8 : invariant exact du cycle fermé à chaque pas, sur
+    /// 100 000 pas d'évolution, naissances, morts et réensemencements
+    /// compris. Long en mode debug :
+    /// `cargo test -p genofauna-lab --release -- --ignored invariant_de_l_energie_tient_avec_l_evolution`.
+    #[test]
+    #[ignore]
+    fn l_invariant_de_l_energie_tient_avec_l_evolution() {
+        let config = charger_config(&chemin_evolution()).unwrap();
+        let max = genofauna_core::Energie::depuis_unites(config.energie_totale_max);
+        let mut monde = Monde::nouveau(config).unwrap();
+        for _ in 0..100_000 {
+            monde.pas();
+            assert_eq!(
+                monde.energie_totale_exacte(),
+                max,
+                "pas {}",
+                monde.nombre_de_pas()
+            );
+        }
+        let e = monde.statistiques_evolution();
+        assert!(e.naissances > 0, "aucune naissance");
+        assert!(e.reensemencements > 0, "aucun réensemencement");
+        assert!(monde.statistiques().morts > 0, "aucune mort");
+        assert!(!monde.creatures().is_empty(), "population éteinte");
+    }
+
     #[test]
     fn les_options_creatures_et_cerveau_remplacent_la_configuration() {
         let monde = preparer_monde(&OptionsSimulation {

@@ -105,16 +105,16 @@ impl Cerveau {
         let ordre = ordre_topologique(nombre_entrees, total, &cables)
             .ok_or_else(|| ErreurCerveau("le réseau contient un cycle".to_string()))?;
 
+        // Câbles entrants actifs de chaque neurone, dans l'ordre de la liste.
+        let mut entrants: Vec<Vec<(usize, f32)>> = vec![Vec::new(); total];
+        for c in cables.iter().filter(|c| c.actif) {
+            entrants[c.cible].push((c.source, c.poids));
+        }
         let mut etapes = Vec::with_capacity(ordre.len());
         let mut liens = Vec::new();
         for &neurone in &ordre {
             let debut = liens.len();
-            liens.extend(
-                cables
-                    .iter()
-                    .filter(|c| c.actif && c.cible == neurone)
-                    .map(|c| (c.source, c.poids)),
-            );
+            liens.extend_from_slice(&entrants[neurone]);
             etapes.push(Etape {
                 neurone,
                 debut,
@@ -226,9 +226,12 @@ impl Cerveau {
 /// petit numéro disponible d'abord : ordre déterministe). Tous les câbles,
 /// actifs ou non, comptent. `None` s'il y a un cycle.
 fn ordre_topologique(nombre_entrees: usize, total: usize, cables: &[Cable]) -> Option<Vec<usize>> {
+    // Degré entrant et cibles de chaque neurone.
     let mut degre = vec![0usize; total];
+    let mut sortants: Vec<Vec<usize>> = vec![Vec::new(); total];
     for c in cables {
         degre[c.cible] += 1;
+        sortants[c.source].push(c.cible);
     }
     let mut pret: std::collections::BTreeSet<usize> =
         (0..total).filter(|&n| degre[n] == 0).collect();
@@ -239,10 +242,10 @@ fn ordre_topologique(nombre_entrees: usize, total: usize, cables: &[Cable]) -> O
         if n >= nombre_entrees {
             ordre.push(n);
         }
-        for c in cables.iter().filter(|c| c.source == n) {
-            degre[c.cible] -= 1;
-            if degre[c.cible] == 0 {
-                pret.insert(c.cible);
+        for &cible in &sortants[n] {
+            degre[cible] -= 1;
+            if degre[cible] == 0 {
+                pret.insert(cible);
             }
         }
     }

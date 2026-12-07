@@ -15,6 +15,8 @@
 //! puis l'œil droit ; le déplaceur gauche puis le droit ; la bouche, à
 //! l'avant. Avec une paire d'yeux, c'est le corps fixe de l'étape 3.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::cerveau::{Cable, Cerveau};
@@ -236,6 +238,13 @@ impl Genome {
         }
     }
 
+    /// Réserve un identifiant neuf (paire d'organes ou neurone caché).
+    pub fn nouvel_identifiant(&mut self) -> u32 {
+        let id = self.prochain_id;
+        self.prochain_id += 1;
+        id
+    }
+
     /// Nombre d'yeux (deux par paire).
     pub fn nombre_yeux(&self) -> usize {
         2 * self.paires_yeux.len()
@@ -254,6 +263,16 @@ impl Genome {
     /// Numéro, dans le cerveau du phénotype, du neurone référencé (`None`
     /// s'il n'existe pas dans ce génome).
     pub fn numero(&self, r: RefNeurone) -> Option<usize> {
+        self.numero_avec(r, |id| self.neurones_caches.iter().position(|n| n.id == id))
+    }
+
+    /// Comme [`Genome::numero`], le rang d'un neurone caché étant donné par
+    /// `rang_cache` (recherche directe ou table).
+    fn numero_avec(
+        &self,
+        r: RefNeurone,
+        rang_cache: impl Fn(u32) -> Option<usize>,
+    ) -> Option<usize> {
         let entrees = self.nombre_entrees();
         match r {
             RefNeurone::Entree { paire, cote, canal } => {
@@ -262,11 +281,28 @@ impl Genome {
                     .then(|| numero_entree(2 * rang + cote.rang(), canal as usize))
             }
             RefNeurone::Sortie { cote } => Some(entrees + cote.rang()),
-            RefNeurone::Cache { id } => {
-                let rang = self.neurones_caches.iter().position(|n| n.id == id)?;
-                Some(entrees + 2 + rang)
-            }
+            RefNeurone::Cache { id } => Some(entrees + 2 + rang_cache(id)?),
         }
+    }
+
+    /// Les références des neurones cachés, dans l'ordre du génome.
+    pub fn caches(&self) -> Vec<RefNeurone> {
+        self.neurones_caches
+            .iter()
+            .map(|n| RefNeurone::Cache { id: n.id })
+            .collect()
+    }
+
+    /// Les références des deux neurones de sortie (déplaceur gauche, droit).
+    pub fn sorties() -> [RefNeurone; 2] {
+        Cote::TOUS.map(|cote| RefNeurone::Sortie { cote })
+    }
+
+    /// Prix du cerveau, par seconde : `cout_neurone` par neurone caché et
+    /// `cout_cable` par câble actif.
+    pub fn cout_cerveau(&self, cout_neurone: f32, cout_cable: f32) -> f32 {
+        cout_neurone * self.neurones_caches.len() as f32
+            + cout_cable * self.nombre_cables_actifs() as f32
     }
 
     /// Toutes les références de neurones d'entrée de ce génome.
@@ -288,9 +324,18 @@ impl Genome {
 
     /// Le cerveau décrit par le génome.
     pub fn cerveau(&self) -> Result<Cerveau, ErreurGenome> {
+        // Table identifiant → rang des neurones cachés (une recherche par
+        // câble resterait lente sur un gros cerveau).
+        let rangs: BTreeMap<u32, usize> = self
+            .neurones_caches
+            .iter()
+            .enumerate()
+            .map(|(rang, n)| (n.id, rang))
+            .collect();
+        let numero = |r| self.numero_avec(r, |id| rangs.get(&id).copied());
         let mut cables = Vec::with_capacity(self.cables.len());
         for c in &self.cables {
-            let (Some(source), Some(cible)) = (self.numero(c.source), self.numero(c.cible)) else {
+            let (Some(source), Some(cible)) = (numero(c.source), numero(c.cible)) else {
                 return Err(ErreurGenome(format!(
                     "câble {:?} → {:?} : neurone absent du génome",
                     c.source, c.cible

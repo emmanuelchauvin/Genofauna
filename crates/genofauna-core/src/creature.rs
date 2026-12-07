@@ -23,12 +23,34 @@ pub enum Pilote {
     Hasard,
 }
 
+/// D'où vient une créature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrigineCreature {
+    /// Née au démarrage du monde.
+    Depart,
+    /// Née d'un parent (évolution).
+    Reproduction,
+    /// Née pour ramener la population au plancher (évolution).
+    Reensemencement,
+}
+
 /// Une créature vivante.
 #[derive(Debug, Clone)]
 pub struct Creature {
     pub id: Identifiant,
     /// Le génome dont la créature est faite.
     pub genome: Genome,
+    pub origine: OrigineCreature,
+    /// Parent (`None` pour une créature née au démarrage ou par
+    /// réensemencement).
+    pub parent: Option<Identifiant>,
+    /// 0 pour un fondateur, celle du parent + 1 sinon.
+    pub generation: u32,
+    /// Fondateur de la lignée : l'ancêtre né au démarrage ou par
+    /// réensemencement (la créature elle-même si elle en est un).
+    pub fondateur: Identifiant,
+    /// Nombre de descendants directs (petits).
+    pub descendants: u32,
     pub corps: CorpsPhysique,
     pub plan: PlanCorps,
     pub pilote: Pilote,
@@ -43,6 +65,9 @@ pub struct Creature {
     /// Coût de tous les yeux, par seconde (selon leur portée et leur
     /// ouverture).
     pub cout_yeux: f32,
+    /// Prix du cerveau, par seconde (neurones cachés et câbles actifs) :
+    /// 0 si l'évolution est inactive, ce que fixe le monde.
+    pub cout_cerveau: f32,
     /// Âge, en pas.
     pub age: u64,
     pub granules_mangees: u64,
@@ -60,7 +85,9 @@ pub struct Creature {
 impl Creature {
     /// Crée une créature depuis son génome, avec `energie_initiale` en
     /// réserve. Avec `hasard`, les commandes sont tirées au hasard au lieu
-    /// d'être calculées par le cerveau (témoin de l'étape 3).
+    /// d'être calculées par le cerveau (témoin de l'étape 3). La créature
+    /// est un fondateur né au démarrage, sans prix de cerveau : le monde
+    /// complète ces champs au besoin.
     ///
     /// Refusé si le génome ne se traduit pas en cerveau valide.
     pub fn depuis_genome(
@@ -86,6 +113,11 @@ impl Creature {
         Ok(Self {
             id,
             genome,
+            origine: OrigineCreature::Depart,
+            parent: None,
+            generation: 0,
+            fondateur: id,
+            descendants: 0,
             corps,
             plan,
             pilote,
@@ -93,6 +125,7 @@ impl Creature {
             energie_corps: phenotype.energie_corps,
             cout_corps: phenotype.cout_corps,
             cout_yeux: phenotype.cout_yeux,
+            cout_cerveau: 0.0,
             age: 0,
             granules_mangees: 0,
             energie_mangee: Energie::ZERO,

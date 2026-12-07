@@ -48,6 +48,8 @@ pub struct ConfigMonde {
     pub billes_essai: u32,
     /// Créatures (section `[creatures]` du fichier TOML).
     pub creatures: ConfigCreatures,
+    /// Évolution (section `[evolution]`, étape 5a).
+    pub evolution: ConfigEvolution,
 }
 
 /// Cerveau des créatures créées au démarrage.
@@ -156,6 +158,103 @@ impl Default for ConfigCreatures {
     }
 }
 
+/// Paramètres de l'évolution (étape 5a, section `[evolution]`). Valeurs par
+/// défaut : celles d'Etape-5a.md (§3.3, §4 et §5).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ConfigEvolution {
+    /// Évolution active : créatures nées avec le génome de départ,
+    /// reproduction avec mutations, plancher, archive, prix du cerveau.
+    /// Inactive par défaut : les mondes des étapes 2 à 4 restent inchangés.
+    /// Quand elle est active, `creatures.nombre` et `creatures.cerveau` sont
+    /// ignorés.
+    pub actif: bool,
+
+    // --- Reproduction (§5.1) ---
+    /// Réserve d'énergie à atteindre pour se reproduire.
+    pub seuil_reproduction: f32,
+    /// Âge minimal pour se reproduire, en secondes simulées.
+    pub age_min_reproduction: f32,
+    /// Coût d'une naissance, versé par le parent au réservoir.
+    pub cout_reproduction: f32,
+
+    // --- Population (§5.2) ---
+    /// Créatures nées au démarrage, avec le génome de départ.
+    pub population_initiale: u32,
+    /// Plancher : sous ce nombre, de nouvelles créatures naissent
+    /// (réensemencement).
+    pub population_min: u32,
+    /// Au-delà de ce nombre, plus aucune créature ne se reproduit.
+    pub population_max: u32,
+
+    // --- Mutations (§4) ---
+    /// Perturber un poids : probabilité par câble.
+    pub proba_perturber_poids: f32,
+    /// Écart-type du bruit ajouté à un poids.
+    pub ecart_type_poids: f32,
+    /// Remplacer un poids : probabilité par câble.
+    pub proba_remplacer_poids: f32,
+    /// Un poids remplacé est tiré dans `[-poids_remplacement_max, +poids_remplacement_max]`.
+    pub poids_remplacement_max: f32,
+    /// Perturber un biais : probabilité par neurone (sorties et cachés).
+    pub proba_perturber_biais: f32,
+    /// Écart-type du bruit ajouté à un biais.
+    pub ecart_type_biais: f32,
+    /// Ajouter un câble : probabilité par génome.
+    pub proba_ajouter_cable: f32,
+    /// Le poids d'un nouveau câble est tiré dans `[-poids_nouveau_cable_max, +poids_nouveau_cable_max]`.
+    pub poids_nouveau_cable_max: f32,
+    /// Désactiver un câble : probabilité par génome.
+    pub proba_desactiver_cable: f32,
+    /// Insérer un neurone : probabilité par génome.
+    pub proba_inserer_neurone: f32,
+    /// Perturber un gène du corps : probabilité par gène.
+    pub proba_perturber_corps: f32,
+    /// Écart-type du bruit d'un gène du corps, en fraction de l'étendue de
+    /// ses bornes.
+    pub ecart_type_corps: f32,
+    /// Ajouter une paire d'yeux : probabilité par génome.
+    pub proba_ajouter_yeux: f32,
+    /// Retirer une paire d'yeux : probabilité par génome.
+    pub proba_retirer_yeux: f32,
+
+    // --- Prix du cerveau (§3.3), par seconde ---
+    /// Coût d'un neurone caché.
+    pub cout_neurone: f32,
+    /// Coût d'un câble actif.
+    pub cout_cable: f32,
+}
+
+impl Default for ConfigEvolution {
+    fn default() -> Self {
+        Self {
+            actif: false,
+            seuil_reproduction: 100.0,
+            age_min_reproduction: 5.0,
+            cout_reproduction: 10.0,
+            population_initiale: 100,
+            population_min: 20,
+            population_max: 400,
+            proba_perturber_poids: 0.1,
+            ecart_type_poids: 0.3,
+            proba_remplacer_poids: 0.01,
+            poids_remplacement_max: 2.0,
+            proba_perturber_biais: 0.1,
+            ecart_type_biais: 0.2,
+            proba_ajouter_cable: 0.15,
+            poids_nouveau_cable_max: 1.0,
+            proba_desactiver_cable: 0.03,
+            proba_inserer_neurone: 0.03,
+            proba_perturber_corps: 0.1,
+            ecart_type_corps: 0.05,
+            proba_ajouter_yeux: 0.02,
+            proba_retirer_yeux: 0.02,
+            cout_neurone: 0.01,
+            cout_cable: 0.005,
+        }
+    }
+}
+
 impl Default for ConfigMonde {
     fn default() -> Self {
         Self {
@@ -174,6 +273,7 @@ impl Default for ConfigMonde {
             taille_cellule_grille: 4.0,
             billes_essai: 0,
             creatures: ConfigCreatures::default(),
+            evolution: ConfigEvolution::default(),
         }
     }
 }
@@ -273,6 +373,8 @@ impl ConfigMonde {
             ));
         }
 
+        valider_evolution(&mut problemes, &self.evolution, c);
+
         if !(0.0..=1.0).contains(&self.restitution_murs) {
             problemes.push(format!(
                 "restitution_murs doit être comprise entre 0 et 1 (valeur actuelle : {})",
@@ -284,6 +386,9 @@ impl ConfigMonde {
         let mut plus_grand_rayon = self.rayon_granule.max(RAYON_BILLE);
         if c.nombre > 0 && c.rayon.is_finite() {
             plus_grand_rayon = plus_grand_rayon.max(c.rayon);
+        }
+        if self.evolution.actif {
+            plus_grand_rayon = plus_grand_rayon.max(crate::genome::RAYON_MAX);
         }
         let plus_grand_diametre = 2.0 * plus_grand_rayon;
         if self.largeur > 0.0
@@ -301,6 +406,88 @@ impl ConfigMonde {
             Ok(())
         } else {
             Err(ErreurConfig { problemes })
+        }
+    }
+}
+
+/// Vérifie la section `[evolution]`. Si l'évolution est active, le corps de
+/// `[creatures]` (celui du génome de départ) doit aussi respecter les
+/// bornes des gènes.
+fn valider_evolution(problemes: &mut Vec<String>, e: &ConfigEvolution, c: &ConfigCreatures) {
+    for (nom, valeur) in [
+        ("evolution.proba_perturber_poids", e.proba_perturber_poids),
+        ("evolution.proba_remplacer_poids", e.proba_remplacer_poids),
+        ("evolution.proba_perturber_biais", e.proba_perturber_biais),
+        ("evolution.proba_ajouter_cable", e.proba_ajouter_cable),
+        ("evolution.proba_desactiver_cable", e.proba_desactiver_cable),
+        ("evolution.proba_inserer_neurone", e.proba_inserer_neurone),
+        ("evolution.proba_perturber_corps", e.proba_perturber_corps),
+        ("evolution.proba_ajouter_yeux", e.proba_ajouter_yeux),
+        ("evolution.proba_retirer_yeux", e.proba_retirer_yeux),
+    ] {
+        if !(0.0..=1.0).contains(&valeur) {
+            problemes.push(format!(
+                "{nom} est une probabilité : elle doit être comprise entre 0 et 1 (valeur actuelle : {valeur})"
+            ));
+        }
+    }
+    for (nom, valeur) in [
+        ("evolution.seuil_reproduction", e.seuil_reproduction),
+        ("evolution.age_min_reproduction", e.age_min_reproduction),
+        ("evolution.cout_reproduction", e.cout_reproduction),
+        ("evolution.ecart_type_poids", e.ecart_type_poids),
+        ("evolution.poids_remplacement_max", e.poids_remplacement_max),
+        ("evolution.ecart_type_biais", e.ecart_type_biais),
+        (
+            "evolution.poids_nouveau_cable_max",
+            e.poids_nouveau_cable_max,
+        ),
+        ("evolution.ecart_type_corps", e.ecart_type_corps),
+        ("evolution.cout_neurone", e.cout_neurone),
+        ("evolution.cout_cable", e.cout_cable),
+    ] {
+        if !valeur.is_finite() || valeur < 0.0 {
+            problemes.push(format!(
+                "{nom} doit être un nombre positif ou nul (valeur actuelle : {valeur})"
+            ));
+        }
+    }
+    if e.population_min > e.population_max {
+        problemes.push(format!(
+            "evolution.population_min ({}) ne peut pas dépasser evolution.population_max ({})",
+            e.population_min, e.population_max
+        ));
+    }
+    if !e.actif {
+        return;
+    }
+    use crate::genome as g;
+    for (nom, valeur, min, max) in [
+        ("creatures.rayon", c.rayon, g::RAYON_MIN, g::RAYON_MAX),
+        (
+            "creatures.angle_oeil",
+            c.angle_oeil,
+            g::ANGLE_OEIL_MIN,
+            g::ANGLE_OEIL_MAX,
+        ),
+        (
+            "creatures.demi_angle_oeil",
+            c.demi_angle_oeil,
+            g::DEMI_ANGLE_MIN,
+            g::DEMI_ANGLE_MAX,
+        ),
+        (
+            "creatures.portee_oeil",
+            c.portee_oeil,
+            g::PORTEE_MIN,
+            g::PORTEE_MAX,
+        ),
+    ] {
+        if !(min..=max).contains(&valeur) {
+            problemes.push(format!(
+                "{nom} doit rester dans les bornes du génome quand l'évolution est active : \
+                 entre {min} et {max} (valeur actuelle : {valeur})"
+            ));
         }
     }
 }
@@ -352,6 +539,43 @@ mod tests {
     #[test]
     fn la_configuration_par_defaut_est_valide() {
         assert_eq!(ConfigMonde::default().valider(), Ok(()));
+    }
+
+    #[test]
+    fn l_evolution_est_inactive_par_defaut_et_ses_valeurs_sont_valides() {
+        let mut config = ConfigMonde::default();
+        assert!(!config.evolution.actif);
+        config.evolution.actif = true;
+        assert_eq!(config.valider(), Ok(()));
+    }
+
+    #[test]
+    fn une_evolution_invalide_est_refusee_avec_un_message_clair() {
+        let config = ConfigMonde {
+            creatures: ConfigCreatures {
+                portee_oeil: 30.0, // hors des bornes du génome (5 à 25)
+                ..ConfigCreatures::default()
+            },
+            evolution: ConfigEvolution {
+                actif: true,
+                proba_ajouter_cable: 1.5,
+                cout_cable: -1.0,
+                population_min: 500,
+                ..ConfigEvolution::default()
+            },
+            ..ConfigMonde::default()
+        };
+        let erreur = config.valider().unwrap_err();
+        assert_eq!(erreur.problemes.len(), 4, "{erreur}");
+        let texte = erreur.to_string();
+        for attendu in [
+            "evolution.proba_ajouter_cable",
+            "evolution.cout_cable",
+            "evolution.population_min",
+            "creatures.portee_oeil",
+        ] {
+            assert!(texte.contains(attendu), "{attendu} absent de : {texte}");
+        }
     }
 
     #[test]

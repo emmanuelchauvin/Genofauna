@@ -527,8 +527,11 @@ impl Ecrivain {
         let c = &d.cerveau;
         self.u16(c.nombre_entrees as u16);
         self.u16(c.nombre_sorties as u16);
-        self.u32(c.cables.len() as u32);
-        for cable in &c.cables {
+        // Format v1 : seuls les câbles actifs sont écrits (le format v2
+        // transmettra aussi les câbles inactifs).
+        let actifs: Vec<_> = c.cables.iter().filter(|cable| cable.actif).collect();
+        self.u32(actifs.len() as u32);
+        for cable in actifs {
             self.u16(cable.source as u16);
             self.u16(cable.cible as u16);
             self.f32(cable.poids);

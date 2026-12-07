@@ -17,6 +17,7 @@ pub mod genome;
 pub mod geometrie;
 pub mod grille;
 pub mod monde;
+pub mod mutation;
 pub mod organes;
 pub mod perception;
 pub mod physique;
@@ -24,11 +25,13 @@ pub mod rejeu;
 pub mod rng;
 pub mod version;
 
-pub use config::{ConfigCreatures, ConfigMonde, ErreurConfig, TypeCerveau};
+pub use config::{ConfigCreatures, ConfigEvolution, ConfigMonde, ErreurConfig, TypeCerveau};
 pub use creature::Creature;
 pub use energie::Energie;
 pub use entites::Identifiant;
 pub use genome::Genome;
 pub use geometrie::Vec2;
-pub use monde::{BilanCreatures, Monde, RapportDemarrage, Statistiques};
+pub use monde::{
+    BilanCreatures, EntreeArchive, Monde, RapportDemarrage, Statistiques, StatistiquesEvolution,
+};
 pub use version::version;

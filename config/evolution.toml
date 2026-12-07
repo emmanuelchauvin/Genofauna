@@ -6,7 +6,12 @@
 graine = 1
 largeur = 200.0
 hauteur = 200.0
-energie_totale_max = 20000.0   # énergie totale du monde
+# Énergie totale du monde. Etape-5a §6.1 proposait 20 000 : les créatures
+# de départ (sans câble) n'y trouvent jamais assez de nourriture pour se
+# reproduire, toute l'énergie finit en granules et le monde s'éteint en
+# moins de 10 minutes simulées. À 40 000, 7 répliques sur 8 s'éteignent ;
+# à 60 000, les 8 démarrent (voir docs/DECISIONS.md, 2026-12-07).
+energie_totale_max = 60000.0
 debit_nourriture = 5.0         # granules qui repoussent par seconde simulée
 granules_initiales = 500       # granules posées au démarrage
 

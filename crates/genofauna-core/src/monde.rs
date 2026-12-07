@@ -19,7 +19,9 @@
 //! 10. dépenses énergétiques ;
 //! 11. morts et carcasses ;
 //! 12. retraits groupés (compactage des `Vec`) ;
-//! 13. incrément du compteur de pas.
+//! 13. reproduction (évolution active) ;
+//! 14. plancher : réensemencement (évolution active) ;
+//! 15. incrément du compteur de pas.
 
 use std::f32::consts::TAU;
 
@@ -27,14 +29,15 @@ use rand::RngExt;
 
 use crate::collisions::resoudre_paire;
 use crate::config::{ConfigMonde, ErreurConfig, TypeCerveau};
-use crate::creature::{Creature, Pilote};
+use crate::creature::{Creature, OrigineCreature, Pilote};
 use crate::empreinte::Empreinte;
 use crate::energie::Energie;
 use crate::entites::{BilleEssai, FORCE_BILLES, Granule, Identifiant, MASSE_BILLE, RAYON_BILLE};
 use crate::evenements::{DescriptionCreature, Evenement, OrigineGranule};
-use crate::genome::Genome;
+use crate::genome::{Cote, Genome, RefNeurone};
 use crate::geometrie::Vec2;
 use crate::grille::GrilleSpatiale;
+use crate::mutation;
 use crate::organes::{TypeOrgane, produit_vectoriel};
 use crate::perception::{CANAUX, Canal, Oeil, numero_entree};
 use crate::physique::CorpsPhysique;
@@ -50,6 +53,41 @@ pub const MARGE_CAPTURE_BOUCHE: f32 = 0.3;
 /// Les granules d'une carcasse tombent dans un disque de rayon
 /// `RAYON_CARCASSE × rayon du corps`, centré sur le corps.
 pub const RAYON_CARCASSE: f32 = 3.0;
+
+/// Nombre de génomes gardés dans l'archive (évolution).
+pub const TAILLE_ARCHIVE: usize = 50;
+
+/// Un génome de l'archive (évolution) : celui d'une créature morte.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EntreeArchive {
+    pub id: Identifiant,
+    /// Descendants directs laissés par la créature.
+    pub descendants: u32,
+    pub generation: u32,
+    pub fondateur: Identifiant,
+    pub genome: Genome,
+}
+
+/// Statistiques de l'évolution (étape 5a). Les moyennes portent sur les
+/// créatures vivantes (0 s'il n'y en a aucune).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StatistiquesEvolution {
+    /// Créatures nées d'un parent depuis le début.
+    pub naissances: u64,
+    /// Créatures nées par réensemencement (plancher) depuis le début.
+    pub reensemencements: u64,
+    pub generation_moyenne: f64,
+    pub generation_max: u32,
+    pub cables_actifs_moyens: f64,
+    pub neurones_caches_moyens: f64,
+    pub paires_yeux_moyennes: f64,
+    pub rayon_moyen: f64,
+    /// Temps vécu par toutes les créatures depuis le début (âges des mortes
+    /// et des vivantes), en pas : la différence entre deux relevés donne le
+    /// temps de vie de la période, pour compter les granules mangées par
+    /// minute de vie.
+    pub pas_vecus: u64,
+}
 
 /// Statistiques instantanées du monde. Les énergies sont données en unités
 /// décimales (converties depuis les millièmes exacts).
@@ -134,7 +172,8 @@ impl RapportDemarrage {
 /// `comparer` de l'atelier).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct BilanCreatures {
-    /// Créatures nées (créées au démarrage).
+    /// Créatures nées : au démarrage, puis par reproduction ou par
+    /// réensemencement (évolution).
     pub nees: u64,
     /// Créatures encore vivantes.
     pub survivantes: u64,
@@ -154,6 +193,10 @@ struct Cumuls {
     somme_ages_morts: u64,
     granules_mangees: u64,
     granules_de_carcasse: u64,
+    /// Créatures nées d'un parent (évolution).
+    naissances: u64,
+    /// Créatures nées par réensemencement (évolution).
+    reensemencements: u64,
 }
 
 /// L'espace 2D simulé, fermé par des murs.
@@ -198,6 +241,10 @@ pub struct Monde {
     ordre_corps: Vec<(Identifiant, Place)>,
     /// Valeurs des neurones pendant l'évaluation d'un cerveau.
     tampon_neurones: Vec<f32>,
+    /// Archive (évolution) : les génomes des créatures mortes qui ont laissé
+    /// le plus de descendants directs, par descendants décroissants puis
+    /// identifiant croissant ; au plus `TAILLE_ARCHIVE`.
+    archive: Vec<EntreeArchive>,
     /// Journal des événements (fichier de rejeu) : `None` si le monde n'est
     /// pas journalisé. N'influence ni la simulation ni l'empreinte.
     journal: Option<Vec<Evenement>>,
@@ -262,20 +309,46 @@ impl Monde {
             tampon_voisins: Vec::new(),
             ordre_corps: Vec::new(),
             tampon_neurones: Vec::new(),
+            archive: Vec::new(),
             journal: journalise.then(Vec::new),
             config,
         };
 
-        // Créatures de l'étape 3 : toutes du même génome, selon le type de
-        // cerveau de la configuration.
-        let type_cerveau = monde.config.creatures.cerveau;
-        let genome = Genome::pour_type(type_cerveau, &monde.config.creatures);
-        let hasard = type_cerveau == TypeCerveau::Hasard;
-        for _ in 0..monde.config.creatures.nombre {
-            let position = monde.position_au_hasard(genome.rayon);
-            let orientation = monde.generateur.random::<f32>() * TAU;
-            if !monde.ajouter_creature(position, orientation, genome.clone(), hasard) {
-                break; // réservoir insuffisant
+        if monde.config.evolution.actif {
+            // Évolution : des fondateurs au génome de départ (sans câble ;
+            // biais tirés avec le générateur du monde).
+            for _ in 0..monde.config.evolution.population_initiale {
+                let genome = Genome::depart(&monde.config.creatures, &mut monde.generateur);
+                let position = monde.position_au_hasard(genome.rayon);
+                let orientation = monde.generateur.random::<f32>() * TAU;
+                if !monde.ajouter_creature(
+                    position,
+                    orientation,
+                    genome,
+                    false,
+                    OrigineCreature::Depart,
+                ) {
+                    break; // réservoir insuffisant
+                }
+            }
+        } else {
+            // Créatures de l'étape 3 : toutes du même génome, selon le type
+            // de cerveau de la configuration.
+            let type_cerveau = monde.config.creatures.cerveau;
+            let genome = Genome::pour_type(type_cerveau, &monde.config.creatures);
+            let hasard = type_cerveau == TypeCerveau::Hasard;
+            for _ in 0..monde.config.creatures.nombre {
+                let position = monde.position_au_hasard(genome.rayon);
+                let orientation = monde.generateur.random::<f32>() * TAU;
+                if !monde.ajouter_creature(
+                    position,
+                    orientation,
+                    genome.clone(),
+                    hasard,
+                    OrigineCreature::Depart,
+                ) {
+                    break; // réservoir insuffisant
+                }
             }
         }
         for _ in 0..monde.config.granules_initiales {
@@ -290,15 +363,20 @@ impl Monde {
 
         // Énergie nécessaire pour tout créer, comparée au budget.
         let c = &monde.config;
+        let creatures_demandees = if c.evolution.actif {
+            c.evolution.population_initiale
+        } else {
+            c.creatures.nombre
+        };
         let par_creature = Energie::depuis_unites(c.creatures.energie_initiale)
             + Energie::depuis_unites(c.creatures.energie_corps);
         let necessaire = Energie(
-            par_creature.milliemes() * i64::from(c.creatures.nombre)
+            par_creature.milliemes() * i64::from(creatures_demandees)
                 + monde.energie_par_granule.milliemes() * i64::from(c.granules_initiales),
         );
         let budget = Energie::depuis_unites(c.energie_totale_max);
         let rapport = RapportDemarrage {
-            creatures_demandees: c.creatures.nombre,
+            creatures_demandees,
             creatures_creees: monde.creatures.len() as u32,
             granules_demandees: c.granules_initiales,
             granules_creees: monde.granules.len() as u32,
@@ -325,7 +403,11 @@ impl Monde {
         self.depenses(dt); // 10
         self.morts(); // 11
         self.compacter(); // 12
-        self.nombre_de_pas += 1; // 13
+        if self.config.evolution.actif {
+            self.reproduction(); // 13
+            self.plancher(); // 14
+        }
+        self.nombre_de_pas += 1; // 15
     }
 
     /// Le monde tient-il un journal de ses événements ?
@@ -423,6 +505,39 @@ impl Monde {
         }
     }
 
+    /// Archive des génomes (évolution).
+    pub fn archive(&self) -> &[EntreeArchive] {
+        &self.archive
+    }
+
+    /// Statistiques de l'évolution.
+    pub fn statistiques_evolution(&self) -> StatistiquesEvolution {
+        let nombre = self.creatures.len();
+        let moyenne = |valeur: &dyn Fn(&Creature) -> f64| {
+            if nombre == 0 {
+                0.0
+            } else {
+                self.creatures.iter().map(valeur).sum::<f64>() / nombre as f64
+            }
+        };
+        StatistiquesEvolution {
+            naissances: self.cumuls.naissances,
+            reensemencements: self.cumuls.reensemencements,
+            generation_moyenne: moyenne(&|c| f64::from(c.generation)),
+            generation_max: self
+                .creatures
+                .iter()
+                .map(|c| c.generation)
+                .max()
+                .unwrap_or(0),
+            cables_actifs_moyens: moyenne(&|c| c.genome.nombre_cables_actifs() as f64),
+            neurones_caches_moyens: moyenne(&|c| c.genome.neurones_caches.len() as f64),
+            paires_yeux_moyennes: moyenne(&|c| c.genome.paires_yeux.len() as f64),
+            rayon_moyen: moyenne(&|c| f64::from(c.genome.rayon)),
+            pas_vecus: self.bilan_creatures().somme_des_ages,
+        }
+    }
+
     /// Statistiques instantanées.
     pub fn statistiques(&self) -> Statistiques {
         let dt = f64::from(self.config.pas_de_temps);
@@ -512,6 +627,25 @@ impl Monde {
             e.ecrire_u64(bille.id);
             ecrire_corps(&mut e, &bille.corps);
             e.ecrire_u128(bille.generateur.get_word_pos());
+        }
+
+        // Évolution : seulement si elle est active, pour que les mondes des
+        // étapes précédentes gardent leurs empreintes.
+        if self.config.evolution.actif {
+            e.ecrire_u64(self.cumuls.naissances);
+            e.ecrire_u64(self.cumuls.reensemencements);
+            for creature in &self.creatures {
+                e.ecrire_u64(creature.parent.unwrap_or(0));
+                e.ecrire_u64(u64::from(creature.generation));
+                e.ecrire_u64(creature.fondateur);
+                e.ecrire_u64(u64::from(creature.descendants));
+                ecrire_genome(&mut e, &creature.genome);
+            }
+            e.ecrire_u64(self.archive.len() as u64);
+            for entree in &self.archive {
+                e.ecrire_u64(entree.id);
+                e.ecrire_u64(u64::from(entree.descendants));
+            }
         }
         e.valeur()
     }
@@ -742,12 +876,13 @@ impl Monde {
     }
 
     /// 10. Dépenses :
-    ///     `(cout_corps + cout_deplaceur × Σ force × commande + cout_yeux) × dt`,
-    ///     prélevées au plus sur la réserve et versées au
-    ///     réservoir. `cout_corps` et `cout_yeux` sont propres à chaque
+    ///     `(cout_corps + cout_deplaceur × Σ force × commande + cout_yeux + cout_cerveau) × dt`,
+    ///     prélevées au plus sur la réserve et versées au réservoir.
+    ///     `cout_corps`, `cout_yeux` et `cout_cerveau` sont propres à chaque
     ///     créature (calculés depuis son génome) ; pour le corps fixe, ils
-    ///     valent `cout_base` et `2 × cout_oeil`. Une créature dont la
-    ///     réserve tombe à zéro meurt.
+    ///     valent `cout_base`, `2 × cout_oeil` et 0 (le prix du cerveau ne
+    ///     compte que si l'évolution est active ; ajouter 0 ne change pas le
+    ///     résultat). Une créature dont la réserve tombe à zéro meurt.
     fn depenses(&mut self, dt: f32) {
         let cout_deplaceur = self.config.creatures.cout_deplaceur;
         for creature in &mut self.creatures {
@@ -758,7 +893,11 @@ impl Monde {
                 .map(|(organe, &commande)| organe.force * commande)
                 .sum();
             let cout = Energie::depuis_unites(
-                (creature.cout_corps + cout_deplaceur * poussee + creature.cout_yeux) * dt,
+                (creature.cout_corps
+                    + cout_deplaceur * poussee
+                    + creature.cout_yeux
+                    + creature.cout_cerveau)
+                    * dt,
             );
             let preleve = cout.min(creature.energie);
             creature.energie -= preleve;
@@ -794,9 +933,19 @@ impl Monde {
                 age,
                 granules_mangees: creature.granules_mangees,
             };
+            let entree = self.config.evolution.actif.then(|| EntreeArchive {
+                id: creature.id,
+                descendants: creature.descendants,
+                generation: creature.generation,
+                fondateur: creature.fondateur,
+                genome: creature.genome.clone(),
+            });
             creature.energie = Energie::ZERO;
             creature.energie_corps = Energie::ZERO;
             self.noter(|| mort);
+            if let Some(entree) = entree {
+                self.archiver(entree);
+            }
 
             while reste >= self.energie_par_granule {
                 let Some(position) = self.place_dans_disque(centre, rayon_disque) else {
@@ -825,7 +974,151 @@ impl Monde {
         }
     }
 
+    /// 13. Reproduction (évolution active). Les créatures, par identifiant
+    ///     croissant, se reproduisent si leur réserve atteint
+    ///     `seuil_reproduction`, si leur âge atteint `age_min_reproduction` et
+    ///     si la population est sous `population_max`. Le génome du petit est
+    ///     celui du parent, muté avec le générateur du petit
+    ///     (`rng::deriver(graine, identifiant du petit)`). Le parent paie
+    ///     tout : l'énergie initiale et l'énergie du corps du petit lui sont
+    ///     prises et passent au petit, `cout_reproduction` va au réservoir.
+    ///     S'il ne peut pas tout payer en gardant de la réserve, il attend.
+    ///     Le petit naît juste derrière le parent, avec la même orientation,
+    ///     en fin de liste (les identifiants restent croissants) ; il ne se
+    ///     reproduit pas pendant ce pas.
+    fn reproduction(&mut self) {
+        let e = &self.config.evolution;
+        let seuil = Energie::depuis_unites(e.seuil_reproduction);
+        let cout_reproduction = Energie::depuis_unites(e.cout_reproduction);
+        let age_min =
+            (f64::from(e.age_min_reproduction) / f64::from(self.config.pas_de_temps)).ceil() as u64;
+        let population_max = e.population_max as usize;
+        let energie_initiale = Energie::depuis_unites(self.config.creatures.energie_initiale);
+        let nombre = self.creatures.len();
+        for i in 0..nombre {
+            if self.creatures.len() >= population_max {
+                break;
+            }
+            let parent = &self.creatures[i];
+            if parent.energie < seuil || parent.age < age_min {
+                continue;
+            }
+            // Le petit prendra le prochain identifiant ; son génome est muté
+            // avec son propre générateur.
+            let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
+            let mut genome = parent.genome.clone();
+            mutation::muter(&mut genome, &self.config.evolution, &mut generateur);
+            let prix =
+                energie_initiale + genome.energie_corps(&self.config.creatures) + cout_reproduction;
+            if parent.energie <= prix {
+                continue;
+            }
+            let position = self.derriere(parent, genome.rayon);
+            let orientation = parent.corps.orientation;
+            let (parent_id, generation, fondateur) =
+                (parent.id, parent.generation + 1, parent.fondateur);
+            let cout_cerveau = self.prix_cerveau(&genome);
+            let id = self.nouvel_identifiant();
+            let mut petit = Creature::depuis_genome(
+                id,
+                position,
+                orientation,
+                genome,
+                false,
+                &self.config.creatures,
+                generateur,
+            )
+            .expect("une mutation garde le génome valide");
+            petit.origine = OrigineCreature::Reproduction;
+            petit.parent = Some(parent_id);
+            petit.generation = generation;
+            petit.fondateur = fondateur;
+            petit.cout_cerveau = cout_cerveau;
+            let parent = &mut self.creatures[i];
+            parent.energie -= petit.energie_totale() + cout_reproduction;
+            parent.descendants += 1;
+            self.reservoir += cout_reproduction;
+            self.cumuls.naissances += 1;
+            self.inscrire(petit);
+        }
+    }
+
+    /// 14. Plancher (évolution active) : tant que la population est sous
+    ///     `population_min` et que le réservoir le permet, une créature naît
+    ///     par réensemencement, à une place tirée au hasard. Son génome est
+    ///     tiré dans l'archive (générateur du monde) s'il y en a une, sinon
+    ///     c'est le génome de départ ; il n'est pas muté. Chaque
+    ///     réensemencement est compté.
+    fn plancher(&mut self) {
+        let population_min = self.config.evolution.population_min as usize;
+        while self.creatures.len() < population_min {
+            let genome = if self.archive.is_empty() {
+                Genome::depart(&self.config.creatures, &mut self.generateur)
+            } else {
+                let rang = self.generateur.random_range(0..self.archive.len() as u32) as usize;
+                self.archive[rang].genome.clone()
+            };
+            let c = &self.config.creatures;
+            let cout = Energie::depuis_unites(c.energie_initiale) + genome.energie_corps(c);
+            if self.reservoir < cout {
+                break;
+            }
+            let position = self.position_au_hasard(genome.rayon);
+            let orientation = self.generateur.random::<f32>() * TAU;
+            let ajoutee = self.ajouter_creature(
+                position,
+                orientation,
+                genome,
+                false,
+                OrigineCreature::Reensemencement,
+            );
+            debug_assert!(ajoutee, "réservoir vérifié juste avant");
+            self.cumuls.reensemencements += 1;
+        }
+    }
+
     // --- Fonctions internes ------------------------------------------------
+
+    /// Range un génome dans l'archive, à sa place (descendants décroissants,
+    /// puis identifiant croissant), et ne garde que les `TAILLE_ARCHIVE`
+    /// premiers.
+    fn archiver(&mut self, entree: EntreeArchive) {
+        let cle = |a: &EntreeArchive| (std::cmp::Reverse(a.descendants), a.id);
+        let rang = self.archive.partition_point(|a| cle(a) < cle(&entree));
+        if rang < TAILLE_ARCHIVE {
+            self.archive.insert(rang, entree);
+            self.archive.truncate(TAILLE_ARCHIVE);
+        }
+    }
+
+    /// Prix du cerveau d'un génome, par seconde : 0 si l'évolution est
+    /// inactive.
+    fn prix_cerveau(&self, genome: &Genome) -> f32 {
+        let e = &self.config.evolution;
+        if e.actif {
+            genome.cout_cerveau(e.cout_neurone, e.cout_cable)
+        } else {
+            0.0
+        }
+    }
+
+    /// Place d'un petit de rayon `rayon` : juste derrière son parent (corps
+    /// contre corps), ramenée dans le monde.
+    fn derriere(&self, parent: &Creature, rayon: f32) -> Vec2 {
+        let recul = Vec2::depuis_angle(parent.corps.orientation) * (parent.corps.rayon + rayon);
+        let p = parent.corps.position - recul;
+        Vec2::new(
+            p.x.clamp(rayon, self.config.largeur - rayon),
+            p.y.clamp(rayon, self.config.hauteur - rayon),
+        )
+    }
+
+    /// Inscrit une créature qui vient de naître : journal, liste, cumuls.
+    fn inscrire(&mut self, creature: Creature) {
+        self.noter(|| Evenement::Naissance(DescriptionCreature::de(&creature)));
+        self.creatures.push(creature);
+        self.cumuls.nees += 1;
+    }
 
     /// Note un événement dans le journal, s'il est tenu. L'événement n'est
     /// construit que dans ce cas (fermeture), pour ne rien coûter sinon.
@@ -856,12 +1149,14 @@ impl Monde {
 
     /// Crée une créature depuis un génome valide, si le réservoir contient
     /// son énergie initiale et celle de son corps ; renvoie `false` sinon.
+    /// La créature est un fondateur (génération 0, sans parent).
     fn ajouter_creature(
         &mut self,
         position: Vec2,
         orientation: f32,
         genome: Genome,
         hasard: bool,
+        origine: OrigineCreature,
     ) -> bool {
         let c = &self.config.creatures;
         let cout = Energie::depuis_unites(c.energie_initiale) + genome.energie_corps(c);
@@ -869,7 +1164,8 @@ impl Monde {
             return false;
         }
         let id = self.nouvel_identifiant();
-        let creature = Creature::depuis_genome(
+        let cout_cerveau = self.prix_cerveau(&genome);
+        let mut creature = Creature::depuis_genome(
             id,
             position,
             orientation,
@@ -879,10 +1175,10 @@ impl Monde {
             rng::deriver(self.config.graine, id),
         )
         .expect("génome validé avant la création de la créature");
+        creature.origine = origine;
+        creature.cout_cerveau = cout_cerveau;
         self.reservoir -= creature.energie_totale();
-        self.noter(|| Evenement::Naissance(DescriptionCreature::de(&creature)));
-        self.creatures.push(creature);
-        self.cumuls.nees += 1;
+        self.inscrire(creature);
         true
     }
 
@@ -1061,6 +1357,60 @@ fn position_granule(granules: &[Granule], id: Identifiant) -> Option<Vec2> {
     let rang = granules.binary_search_by_key(&id, |g| g.id).ok()?;
     let granule = &granules[rang];
     (!granule.retiree).then_some(granule.position)
+}
+
+/// Ajoute à l'empreinte tous les gènes d'un génome.
+fn ecrire_genome(e: &mut Empreinte, g: &Genome) {
+    e.ecrire_f32(g.rayon);
+    e.ecrire_u64(g.paires_yeux.len() as u64);
+    for p in &g.paires_yeux {
+        e.ecrire_u64(u64::from(p.id));
+        e.ecrire_f32(p.angle);
+        e.ecrire_f32(p.demi_angle);
+        e.ecrire_f32(p.portee);
+    }
+    e.ecrire_u64(u64::from(g.paire_deplaceurs.id));
+    e.ecrire_f32(g.paire_deplaceurs.force);
+    for biais in g.biais_sorties {
+        e.ecrire_f32(biais);
+    }
+    e.ecrire_u64(g.neurones_caches.len() as u64);
+    for n in &g.neurones_caches {
+        e.ecrire_u64(u64::from(n.id));
+        e.ecrire_f32(n.biais);
+    }
+    e.ecrire_u64(g.cables.len() as u64);
+    for c in &g.cables {
+        ecrire_ref_neurone(e, c.source);
+        ecrire_ref_neurone(e, c.cible);
+        e.ecrire_f32(c.poids);
+        e.ecrire_u64(u64::from(c.actif));
+    }
+    e.ecrire_u64(u64::from(g.prochain_id));
+}
+
+/// Ajoute à l'empreinte une référence de neurone (sorte, puis champs).
+fn ecrire_ref_neurone(e: &mut Empreinte, r: RefNeurone) {
+    let cote = |c: Cote| u64::from(c == Cote::Droite);
+    match r {
+        RefNeurone::Entree {
+            paire,
+            cote: c,
+            canal,
+        } => {
+            for valeur in [0, u64::from(paire), cote(c), u64::from(canal)] {
+                e.ecrire_u64(valeur);
+            }
+        }
+        RefNeurone::Sortie { cote: c } => {
+            e.ecrire_u64(1);
+            e.ecrire_u64(cote(c));
+        }
+        RefNeurone::Cache { id } => {
+            e.ecrire_u64(2);
+            e.ecrire_u64(u64::from(id));
+        }
+    }
 }
 
 /// Ajoute à l'empreinte tous les champs d'un corps physique.
@@ -1384,7 +1734,8 @@ mod tests {
             position,
             orientation,
             genome,
-            cerveau == TypeCerveau::Hasard
+            cerveau == TypeCerveau::Hasard,
+            OrigineCreature::Depart
         ));
         m.creatures.last().unwrap().id
     }
@@ -1754,5 +2105,293 @@ mod tests {
             "{message}"
         );
         assert!(message.contains("67500.000"), "{message}");
+    }
+
+    // --- Étape 5a : évolution ----------------------------------------------
+
+    use crate::config::ConfigEvolution;
+    use crate::creature::OrigineCreature;
+
+    /// Petit monde d'évolution : 80 × 80, nourriture abondante.
+    fn config_evolution(population_initiale: u32) -> ConfigMonde {
+        ConfigMonde {
+            graine: 3,
+            largeur: 80.0,
+            hauteur: 80.0,
+            energie_totale_max: 6000.0,
+            debit_nourriture: 4.0,
+            granules_initiales: 200,
+            evolution: ConfigEvolution {
+                actif: true,
+                population_initiale,
+                population_min: 5,
+                population_max: 40,
+                ..ConfigEvolution::default()
+            },
+            ..ConfigMonde::default()
+        }
+    }
+
+    /// Donne à la créature `rang` assez de réserve (+70, pris dans le
+    /// réservoir) et d'âge pour se reproduire.
+    fn rendre_feconde(m: &mut Monde, rang: usize) {
+        let ajout = Energie::depuis_unites(70.0);
+        m.reservoir -= ajout;
+        let c = &mut m.creatures[rang];
+        c.energie += ajout;
+        c.age = 1000;
+    }
+
+    #[test]
+    fn avec_l_evolution_les_fondateurs_naissent_avec_le_genome_de_depart() {
+        let m = monde(ConfigMonde {
+            creatures: ConfigCreatures {
+                nombre: 3, // ignoré quand l'évolution est active
+                ..ConfigCreatures::default()
+            },
+            ..config_evolution(10)
+        });
+        assert_eq!(m.creatures().len(), 10);
+        for c in m.creatures() {
+            assert!(c.genome.cables.is_empty());
+            assert_eq!(c.genome.paires_yeux.len(), 1);
+            assert_eq!(c.origine, OrigineCreature::Depart);
+            assert_eq!((c.parent, c.generation, c.fondateur), (None, 0, c.id));
+            assert_eq!(c.cout_cerveau, 0.0, "ni câble ni neurone caché");
+        }
+        assert_ne!(
+            m.creatures[0].genome.biais_sorties,
+            m.creatures[1].genome.biais_sorties
+        );
+    }
+
+    #[test]
+    fn la_reproduction_deplace_l_energie_sans_en_creer() {
+        let mut m = monde(config_evolution(1));
+        rendre_feconde(&mut m, 0);
+        m.creatures[0].corps.position = Vec2::new(40.0, 40.0);
+        m.creatures[0].corps.orientation = 0.0;
+        let budget = m.energie_totale_exacte();
+        let parent_avant = m.creatures[0].energie;
+        let reservoir_avant = m.reservoir;
+        m.reproduction();
+
+        assert_eq!(m.creatures.len(), 2);
+        let (parent, petit) = (&m.creatures[0], &m.creatures[1]);
+        let cout = Energie::depuis_unites(m.config.evolution.cout_reproduction);
+        assert_eq!(
+            petit.energie,
+            Energie::depuis_unites(m.config.creatures.energie_initiale)
+        );
+        assert_eq!(
+            petit.energie_corps,
+            petit.genome.energie_corps(&m.config.creatures)
+        );
+        assert_eq!(
+            parent.energie,
+            parent_avant - (petit.energie_totale() + cout),
+            "le parent paie tout"
+        );
+        assert_eq!(
+            m.reservoir,
+            reservoir_avant + cout,
+            "le réservoir reçoit le coût"
+        );
+        assert_eq!(m.energie_totale_exacte(), budget);
+
+        // Parenté.
+        assert!(petit.id > parent.id);
+        assert_eq!(petit.parent, Some(parent.id));
+        assert_eq!(petit.generation, 1);
+        assert_eq!(petit.fondateur, parent.fondateur);
+        assert_eq!(petit.origine, OrigineCreature::Reproduction);
+        assert_eq!(parent.descendants, 1);
+        assert_eq!(m.statistiques_evolution().naissances, 1);
+
+        // Juste derrière le parent, même orientation.
+        assert_eq!(petit.corps.orientation, 0.0);
+        let attendue = Vec2::new(40.0 - (parent.corps.rayon + petit.corps.rayon), 40.0);
+        assert!((petit.corps.position - attendue).norme() < 1e-4);
+
+        // Le génome du petit : celui du parent, muté avec le générateur du
+        // petit.
+        let mut attendu = parent.genome.clone();
+        let mut generateur = rng::deriver(m.config.graine, petit.id);
+        mutation::muter(&mut attendu, &m.config.evolution, &mut generateur);
+        assert_eq!(petit.genome, attendu);
+    }
+
+    #[test]
+    fn pas_de_reproduction_trop_jeune_trop_pauvre_ou_population_pleine() {
+        // Trop jeune (moins de 5 s).
+        let mut m = monde(config_evolution(1));
+        rendre_feconde(&mut m, 0);
+        m.creatures[0].age = 10;
+        m.reproduction();
+        assert_eq!(m.creatures.len(), 1);
+
+        // Réserve (50) sous le seuil (100).
+        let mut m = monde(config_evolution(1));
+        m.creatures[0].age = 1000;
+        m.reproduction();
+        assert_eq!(m.creatures.len(), 1);
+
+        // Population au maximum.
+        let mut config = config_evolution(2);
+        config.evolution.population_min = 1;
+        config.evolution.population_max = 2;
+        let mut m = monde(config);
+        rendre_feconde(&mut m, 0);
+        rendre_feconde(&mut m, 1);
+        m.reproduction();
+        assert_eq!(m.creatures.len(), 2);
+    }
+
+    /// Met la créature `rang` à bout de réserve (1 millième) : elle meurt
+    /// pendant le prochain pas. Le reste de sa réserve va à `destination`.
+    fn epuiser(m: &mut Monde, rang: usize, vers_le_reservoir: bool) {
+        let reste = m.creatures[rang].energie - Energie(1);
+        m.creatures[rang].energie = Energie(1);
+        if vers_le_reservoir {
+            m.reservoir += reste;
+        } else {
+            m.creatures[0].energie += reste;
+        }
+    }
+
+    #[test]
+    fn sous_le_plancher_la_population_y_revient_au_pas_suivant() {
+        let mut m = monde(config_evolution(6)); // plancher : 5
+        let mortes = [m.creatures[1].id, m.creatures[3].id];
+        epuiser(&mut m, 1, true);
+        epuiser(&mut m, 3, true);
+        m.pas();
+        assert_eq!(m.creatures().len(), 5, "6 − 2 mortes + 1 réensemencement");
+        assert_eq!(m.statistiques_evolution().reensemencements, 1);
+        let nouvelle = m.creatures().last().unwrap();
+        assert_eq!(nouvelle.origine, OrigineCreature::Reensemencement);
+        assert_eq!(
+            (nouvelle.parent, nouvelle.generation, nouvelle.fondateur),
+            (None, 0, nouvelle.id)
+        );
+        // Les deux mortes sont dans l'archive ; le génome vient de là.
+        assert_eq!(m.archive().len(), 2);
+        assert!(m.archive().iter().all(|a| mortes.contains(&a.id)));
+        assert!(m.archive().iter().any(|a| a.genome == nouvelle.genome));
+        assert_eq!(m.energie_totale_exacte(), Energie::depuis_unites(6000.0));
+    }
+
+    #[test]
+    fn sans_reserve_dans_le_reservoir_pas_de_reensemencement() {
+        let mut m = monde(config_evolution(6));
+        // Tout le réservoir passe dans la réserve de la créature 0.
+        let reservoir = m.reservoir;
+        m.reservoir = Energie::ZERO;
+        m.creatures[0].energie += reservoir;
+        epuiser(&mut m, 1, false);
+        epuiser(&mut m, 3, false);
+        m.pas();
+        assert_eq!(m.creatures().len(), 4);
+        assert_eq!(m.statistiques_evolution().reensemencements, 0);
+        assert_eq!(m.energie_totale_exacte(), Energie::depuis_unites(6000.0));
+    }
+
+    #[test]
+    fn l_archive_garde_les_plus_feconds_dans_l_ordre() {
+        let mut m = monde(config_evolution(1));
+        let genome = m.creatures[0].genome.clone();
+        // 60 mortes, de 0 à 6 descendants (identifiant modulo 7).
+        for id in 1..=60u64 {
+            m.archiver(EntreeArchive {
+                id,
+                descendants: (id % 7) as u32,
+                generation: 0,
+                fondateur: id,
+                genome: genome.clone(),
+            });
+        }
+        let cles: Vec<(u32, u64)> = m.archive().iter().map(|a| (a.descendants, a.id)).collect();
+        assert_eq!(cles.len(), TAILLE_ARCHIVE);
+        // Descendants décroissants, puis identifiants croissants.
+        assert!(
+            cles.windows(2)
+                .all(|w| w[0].0 > w[1].0 || (w[0].0 == w[1].0 && w[0].1 < w[1].1))
+        );
+        assert_eq!(cles[0], (6, 6));
+        // 43 mortes ont de 2 à 6 descendants ; parmi les 9 qui en ont 1, les
+        // 7 plus petits identifiants entrent ; aucune sans descendant.
+        assert_eq!(*cles.last().unwrap(), (1, 43));
+        assert!(cles.iter().all(|&(d, _)| d > 0));
+    }
+
+    #[test]
+    fn le_prix_du_cerveau_ne_compte_qu_avec_l_evolution() {
+        // Sans évolution : Braitenberg garde les coûts de l'étape 3.
+        let m = monde(config_creatures(1, TypeCerveau::Braitenberg));
+        assert_eq!(m.creatures[0].cout_cerveau, 0.0);
+        // Avec : 2 câbles actifs, aucun neurone caché.
+        let mut m = monde(config_evolution(0));
+        let genome = Genome::braitenberg(&m.config.creatures);
+        assert!(m.ajouter_creature(
+            Vec2::new(40.0, 40.0),
+            0.0,
+            genome,
+            false,
+            OrigineCreature::Depart
+        ));
+        assert_eq!(
+            m.creatures[0].cout_cerveau,
+            2.0 * m.config.evolution.cout_cable
+        );
+    }
+
+    /// Monde d'évolution riche et bon marché, pour voir en peu de pas des
+    /// naissances, des morts et des réensemencements (plancher au-dessus de
+    /// la population de départ).
+    fn config_evolution_vivante() -> ConfigMonde {
+        let mut config = config_evolution(10);
+        config.energie_totale_max = 8000.0;
+        config.granules_initiales = 400;
+        config.debit_nourriture = 10.0;
+        config.creatures.cout_base = 0.1;
+        config.creatures.cout_deplaceur = 0.1;
+        config.evolution.population_min = 12;
+        config
+    }
+
+    #[test]
+    fn avec_l_evolution_l_invariant_tient_a_chaque_pas() {
+        // Version courte ; la version longue (100 000 pas sur
+        // config/evolution.toml) est un test ignoré de l'atelier.
+        let mut m = monde(config_evolution_vivante());
+        let max = Energie::depuis_unites(8000.0);
+        for _ in 0..6_000 {
+            m.pas();
+            assert_eq!(m.energie_totale_exacte(), max, "pas {}", m.nombre_de_pas());
+        }
+        let s = m.statistiques_evolution();
+        assert!(s.naissances > 0, "aucune naissance");
+        assert!(s.reensemencements > 0, "aucun réensemencement");
+        assert!(m.statistiques().morts > 0, "aucune mort");
+    }
+
+    #[test]
+    fn un_monde_avec_evolution_est_deterministe() {
+        let config = config_evolution_vivante();
+        let mut a = monde(config.clone());
+        let mut b = monde(config.clone());
+        let mut c = monde(ConfigMonde {
+            graine: 4,
+            ..config
+        });
+        for pas in 1..=2_000 {
+            a.pas();
+            b.pas();
+            c.pas();
+            if pas % 500 == 0 {
+                assert_eq!(a.empreinte(), b.empreinte(), "pas {pas}");
+                assert_ne!(a.empreinte(), c.empreinte(), "pas {pas}");
+            }
+        }
     }
 }
