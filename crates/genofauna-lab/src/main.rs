@@ -7,9 +7,14 @@
 //!   l'empreinte finale ;
 //! - `genofauna-lab determinisme --config <fichier> --pas <N> [options]` :
 //!   fait tourner deux fois le même monde et compare les empreintes ;
-//! - `genofauna-lab comparer --config <fichier> --pas <N> --graines <G>` :
-//!   compare les trois cerveaux (braitenberg, hasard, immobile) sur les
+//! - `genofauna-lab comparer --config <fichier> --pas <N> --graines <G>
+//!   [--genome <fichier.json>...]` : compare les trois cerveaux
+//!   (braitenberg, hasard, immobile), et des clones de génomes, sur les
 //!   graines 1 à G ;
+//! - `genofauna-lab evoluer --config <fichier> --duree <s> --repliques <N>
+//!   --sortie <dossier>` : fait évoluer N répliques (module `evolution`) ;
+//! - `genofauna-lab meilleur --dossier <réplique> --sortie <fichier.json>` :
+//!   garde le génome d'une réplique qui vit le plus longtemps ;
 //! - `genofauna-lab run ... --rejeu <fichier.gfrj> [--rejeu-pas k]
 //!   [--rejeu-debut P]` : enregistre aussi un fichier de rejeu, une image
 //!   tous les k pas, à partir du pas P (fenêtre de rejeu) ;
@@ -28,9 +33,11 @@ use genofauna_core::creature::OrigineCreature;
 use genofauna_core::evenements::{Evenement, OrigineGranule};
 use genofauna_core::rejeu::{self, Enregistreur, Rejeu};
 use genofauna_core::{
-    BilanCreatures, ConfigMonde, Monde, RapportDemarrage, Statistiques, TypeCerveau,
+    BilanCreatures, ConfigMonde, Genome, Monde, RapportDemarrage, Statistiques, TypeCerveau,
 };
 use rayon::prelude::*;
+
+mod evolution;
 
 #[derive(Parser)]
 #[command(name = "genofauna-lab", about = "Atelier d'évolution de Genofauna")]
@@ -77,6 +84,47 @@ enum Commande {
         /// Nombre de graines : chaque cerveau tourne avec les graines 1 à N.
         #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..))]
         graines: u64,
+        /// Ajoute au tableau des clones de ces génomes (fichiers JSON, par
+        /// exemple ceux écrits par `meilleur`).
+        #[arg(long = "genome", value_name = "FICHIER", num_args = 1..)]
+        genomes: Vec<PathBuf>,
+    },
+    /// Fait évoluer des répliques d'un monde (graines 1 à N, en parallèle).
+    Evoluer {
+        /// Fichier de configuration du monde (TOML), avec l'évolution active.
+        #[arg(long, default_value = "config/evolution.toml")]
+        config: PathBuf,
+        /// Temps simulé de chaque réplique, en secondes (36 000 = 10 h).
+        #[arg(long)]
+        duree: f64,
+        /// Nombre de répliques : graines 1 à N.
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u64).range(1..))]
+        repliques: u64,
+        /// Dossier de sortie : un sous-dossier `replique-<graine>` par réplique.
+        #[arg(long)]
+        sortie: PathBuf,
+        /// Écrire les fenêtres de rejeu : oui ou non.
+        #[arg(long, default_value = "oui", value_parser = ["oui", "non"])]
+        fenetres: String,
+    },
+    /// Juge les génomes d'une réplique (population finale et archive) avec
+    /// des clones, sans évolution, et écrit celui qui vit le plus longtemps.
+    Meilleur {
+        /// Dossier d'une réplique écrit par `evoluer`.
+        #[arg(long)]
+        dossier: PathBuf,
+        /// Monde où juger les génomes, sans évolution.
+        #[arg(long, default_value = "config/comparaison.toml")]
+        config: PathBuf,
+        /// Nombre de graines : chaque génome est jugé avec les graines 1 à N.
+        #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u64).range(1..))]
+        graines: u64,
+        /// Nombre de pas maximal de chaque simulation.
+        #[arg(long, default_value_t = 30_000)]
+        pas: u64,
+        /// Fichier où écrire le meilleur génome (JSON).
+        #[arg(long)]
+        sortie: PathBuf,
     },
     /// Décrit un fichier de rejeu (lignes « clé : valeur »).
     RejeuInfo {
@@ -751,10 +799,41 @@ fn verifier_determinisme(options: &OptionsSimulation) -> Result<bool, String> {
     }
 }
 
-/// Résultat d'un cerveau, toutes graines confondues.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Ce qui pilote les créatures d'une ligne de la comparaison.
+#[derive(Debug, Clone)]
+enum Candidat {
+    /// Un des trois cerveaux de l'étape 3.
+    Cerveau(TypeCerveau),
+    /// Des clones d'un génome, sans reproduction ni mutation.
+    Genome(Genome),
+}
+
+impl Candidat {
+    /// Le monde de ce candidat : la configuration donnée (graine comprise),
+    /// avec ce cerveau, ou peuplée de clones de ce génome.
+    fn monde(&self, mut config: ConfigMonde, chemin: &Path) -> Result<Monde, String> {
+        match self {
+            Candidat::Cerveau(cerveau) => {
+                config.creatures.cerveau = *cerveau;
+                creer_monde(config, chemin)
+            }
+            Candidat::Genome(genome) => Monde::nouveau_avec_genome(config, genome.clone())
+                .map(|(monde, _)| monde)
+                .map_err(|erreur| {
+                    format!(
+                        "impossible de peupler le monde « {} » de clones :\n{erreur}",
+                        chemin.display()
+                    )
+                }),
+        }
+    }
+}
+
+/// Résultat d'un candidat, toutes graines confondues.
+#[derive(Debug, Clone, PartialEq)]
 struct LigneComparaison {
-    cerveau: TypeCerveau,
+    /// Nom du candidat : le cerveau, ou le génome.
+    nom: String,
     /// Créatures nées, toutes graines confondues.
     nees: u64,
     /// Durée de vie moyenne, en secondes simulées (les vivantes comptent
@@ -767,33 +846,29 @@ struct LigneComparaison {
 }
 
 /// Fait tourner un monde jusqu'à `pas` pas, ou jusqu'à l'extinction.
-fn bilan_d_une_simulation(
-    config: ConfigMonde,
-    pas: u64,
-    chemin: &Path,
-) -> Result<BilanCreatures, String> {
-    let mut monde = creer_monde(config, chemin)?;
+fn bilan_d_une_simulation(mut monde: Monde, pas: u64) -> BilanCreatures {
     for _ in 0..pas {
         monde.pas();
         if extinction(&monde) {
             break;
         }
     }
-    Ok(monde.bilan_creatures())
+    monde.bilan_creatures()
 }
 
-/// Pour chaque cerveau et chaque graine de 1 à `graines`, fait tourner le
-/// même monde, puis fait les moyennes par cerveau.
+/// Pour chaque candidat (nommé) et chaque graine de 1 à `graines`, fait
+/// tourner le même monde, puis fait les moyennes par candidat.
 ///
 /// Les simulations sont indépendantes et chacune reste déterministe : elles
 /// tournent en parallèle (une simulation par fil, avec `rayon`), et les
 /// résultats sont rangés dans l'ordre des travaux, donc identiques d'une
 /// exécution à l'autre.
-fn comparer_cerveaux(
+fn comparer_candidats(
     config: &ConfigMonde,
     pas: u64,
     graines: u64,
     chemin: &Path,
+    candidats: &[(String, Candidat)],
 ) -> Result<Vec<LigneComparaison>, String> {
     if config.creatures.nombre == 0 {
         return Err(format!(
@@ -801,26 +876,25 @@ fn comparer_cerveaux(
             chemin.display()
         ));
     }
-    let travaux: Vec<(TypeCerveau, u64)> = TypeCerveau::TOUS
-        .iter()
-        .flat_map(|&cerveau| (1..=graines).map(move |graine| (cerveau, graine)))
+    let travaux: Vec<(usize, u64)> = (0..candidats.len())
+        .flat_map(|rang| (1..=graines).map(move |graine| (rang, graine)))
         .collect();
     let bilans: Vec<Result<BilanCreatures, String>> = travaux
         .par_iter()
-        .map(|&(cerveau, graine)| {
+        .map(|&(rang, graine)| {
             let mut c = config.clone();
             c.graine = graine;
-            c.creatures.cerveau = cerveau;
-            bilan_d_une_simulation(c, pas, chemin)
+            let monde = candidats[rang].1.monde(c, chemin)?;
+            Ok(bilan_d_une_simulation(monde, pas))
         })
         .collect();
 
     let dt = f64::from(config.pas_de_temps);
     let mut lignes = Vec::new();
-    for cerveau in TypeCerveau::TOUS {
+    for (rang, (nom, _)) in candidats.iter().enumerate() {
         let mut total = BilanCreatures::default();
-        for (&(c, _), bilan) in travaux.iter().zip(&bilans) {
-            if c == cerveau {
+        for (&(r, _), bilan) in travaux.iter().zip(&bilans) {
+            if r == rang {
                 let b = bilan.clone()?;
                 total.nees += b.nees;
                 total.survivantes += b.survivantes;
@@ -830,7 +904,7 @@ fn comparer_cerveaux(
         }
         let nees = total.nees.max(1) as f64;
         lignes.push(LigneComparaison {
-            cerveau,
+            nom: nom.clone(),
             nees: total.nees,
             duree_de_vie_moyenne: total.somme_des_ages as f64 * dt / nees,
             granules_par_creature: total.granules_mangees as f64 / nees,
@@ -840,19 +914,40 @@ fn comparer_cerveaux(
     Ok(lignes)
 }
 
-/// Rapport des durées de vie moyennes braitenberg / hasard.
-fn rapport_braitenberg_hasard(lignes: &[LigneComparaison]) -> f64 {
-    let duree = |cerveau| {
-        lignes
-            .iter()
-            .find(|l| l.cerveau == cerveau)
-            .map_or(0.0, |l| l.duree_de_vie_moyenne)
-    };
-    duree(TypeCerveau::Braitenberg) / duree(TypeCerveau::Hasard)
+/// Les trois cerveaux de l'étape 3, nommés.
+fn les_trois_cerveaux() -> Vec<(String, Candidat)> {
+    TypeCerveau::TOUS
+        .iter()
+        .map(|&cerveau| (cerveau.nom().to_string(), Candidat::Cerveau(cerveau)))
+        .collect()
 }
 
-fn lancer_comparaison(chemin: &Path, pas: u64, graines: u64) -> Result<bool, String> {
+/// Durée de vie moyenne du candidat `nom` (0 s'il est absent).
+fn duree_de_vie(lignes: &[LigneComparaison], nom: &str) -> f64 {
+    lignes
+        .iter()
+        .find(|l| l.nom == nom)
+        .map_or(0.0, |l| l.duree_de_vie_moyenne)
+}
+
+/// Rapport des durées de vie moyennes braitenberg / hasard.
+fn rapport_braitenberg_hasard(lignes: &[LigneComparaison]) -> f64 {
+    duree_de_vie(lignes, TypeCerveau::Braitenberg.nom())
+        / duree_de_vie(lignes, TypeCerveau::Hasard.nom())
+}
+
+fn lancer_comparaison(
+    chemin: &Path,
+    pas: u64,
+    graines: u64,
+    fichiers_genomes: &[PathBuf],
+) -> Result<bool, String> {
     let config = charger_config(chemin)?;
+    let mut candidats = les_trois_cerveaux();
+    for (numero, fichier) in fichiers_genomes.iter().enumerate() {
+        let genome = evolution::lire_genome(fichier)?;
+        candidats.push((format!("génome {}", numero + 1), Candidat::Genome(genome)));
+    }
     println!(
         "Comparaison des cerveaux : {} créatures, graines 1 à {graines}, {pas} pas au plus ({:.0} s simulées), {} fils",
         config.creatures.nombre,
@@ -865,22 +960,34 @@ fn lancer_comparaison(chemin: &Path, pas: u64, graines: u64) -> Result<bool, Str
         avertir_si_incomplet(&rapport);
     }
     let debut = Instant::now();
-    let lignes = comparer_cerveaux(&config, pas, graines, chemin)?;
+    let lignes = comparer_candidats(&config, pas, graines, chemin, &candidats)?;
     let duree = debut.elapsed().as_secs_f64();
 
     println!();
     println!(
-        "{:<13} {:>22} {:>28} {:>21}",
-        "cerveau", "durée de vie moy. (s)", "granules mangées / créature", "survivantes à la fin"
+        "{:<13} {:>22} {:>28} {:>21} {:>14}",
+        "cerveau",
+        "durée de vie moy. (s)",
+        "granules mangées / créature",
+        "survivantes à la fin",
+        "÷ braitenberg"
     );
+    let reference = duree_de_vie(&lignes, TypeCerveau::Braitenberg.nom());
     for l in &lignes {
         println!(
-            "{:<13} {:>22.1} {:>28.2} {:>21}",
-            l.cerveau.nom(),
+            "{:<13} {:>22.1} {:>28.2} {:>21} {:>12.0} %",
+            l.nom,
             l.duree_de_vie_moyenne,
             l.granules_par_creature,
-            format!("{} / {}", l.survivantes, l.nees)
+            format!("{} / {}", l.survivantes, l.nees),
+            100.0 * l.duree_de_vie_moyenne / reference
         );
+    }
+    if !fichiers_genomes.is_empty() {
+        println!();
+        for (numero, fichier) in fichiers_genomes.iter().enumerate() {
+            println!("génome {} : {}", numero + 1, fichier.display());
+        }
     }
     let rapport = rapport_braitenberg_hasard(&lignes);
     println!();
@@ -922,7 +1029,22 @@ fn main() -> ExitCode {
             config,
             pas,
             graines,
-        } => lancer_comparaison(&config, pas, graines),
+            genomes,
+        } => lancer_comparaison(&config, pas, graines, &genomes),
+        Commande::Evoluer {
+            config,
+            duree,
+            repliques,
+            sortie,
+            fenetres,
+        } => evolution::lancer_evolution(&config, duree, repliques, &sortie, fenetres == "oui"),
+        Commande::Meilleur {
+            dossier,
+            config,
+            graines,
+            pas,
+            sortie,
+        } => evolution::lancer_meilleur(&dossier, &config, graines, pas, &sortie),
         Commande::RejeuInfo { fichier } => lancer_rejeu_info(&fichier),
         Commande::RejeuVerifier { fichier } => lancer_rejeu_verifier(&fichier),
     };
@@ -1109,9 +1231,11 @@ mod tests {
     #[test]
     fn comparer_cerveaux_donne_une_ligne_par_cerveau() {
         let config = charger_config(&chemin_comparaison()).unwrap();
-        let lignes = comparer_cerveaux(&config, 300, 2, &chemin_comparaison()).unwrap();
-        let cerveaux: Vec<_> = lignes.iter().map(|l| l.cerveau).collect();
-        assert_eq!(cerveaux, TypeCerveau::TOUS);
+        let candidats = les_trois_cerveaux();
+        let lignes =
+            comparer_candidats(&config, 300, 2, &chemin_comparaison(), &candidats).unwrap();
+        let noms: Vec<&str> = lignes.iter().map(|l| l.nom.as_str()).collect();
+        assert_eq!(noms, ["braitenberg", "hasard", "immobile"]);
         for l in &lignes {
             assert_eq!(l.nees, 40, "20 créatures × 2 graines");
             assert!(l.duree_de_vie_moyenne > 0.0);
@@ -1119,14 +1243,34 @@ mod tests {
         // Le parallélisme ne change pas le résultat.
         assert_eq!(
             lignes,
-            comparer_cerveaux(&config, 300, 2, &chemin_comparaison()).unwrap()
+            comparer_candidats(&config, 300, 2, &chemin_comparaison(), &candidats).unwrap()
+        );
+    }
+
+    #[test]
+    fn des_clones_du_genome_de_braitenberg_donnent_la_ligne_de_braitenberg() {
+        let config = charger_config(&chemin_comparaison()).unwrap();
+        let mut candidats = les_trois_cerveaux();
+        let genome = Genome::braitenberg(&config.creatures);
+        candidats.push(("génome 1".to_string(), Candidat::Genome(genome)));
+        let lignes =
+            comparer_candidats(&config, 2000, 2, &chemin_comparaison(), &candidats).unwrap();
+        assert_eq!(lignes.len(), 4);
+        assert_eq!(lignes[3].nom, "génome 1");
+        assert_eq!(
+            LigneComparaison {
+                nom: "braitenberg".to_string(),
+                ..lignes[3].clone()
+            },
+            lignes[0]
         );
     }
 
     #[test]
     fn comparer_refuse_un_monde_sans_creature() {
         let config = ConfigMonde::default();
-        let erreur = comparer_cerveaux(&config, 10, 1, Path::new("x.toml")).unwrap_err();
+        let erreur = comparer_candidats(&config, 10, 1, Path::new("x.toml"), &les_trois_cerveaux())
+            .unwrap_err();
         assert!(erreur.contains("aucune créature"));
     }
 
@@ -1138,7 +1282,14 @@ mod tests {
     #[ignore]
     fn braitenberg_vit_au_moins_deux_fois_plus_longtemps_que_hasard() {
         let config = charger_config(&chemin_comparaison()).unwrap();
-        let lignes = comparer_cerveaux(&config, 30_000, 10, &chemin_comparaison()).unwrap();
+        let lignes = comparer_candidats(
+            &config,
+            30_000,
+            10,
+            &chemin_comparaison(),
+            &les_trois_cerveaux(),
+        )
+        .unwrap();
         let rapport = rapport_braitenberg_hasard(&lignes);
         assert!(rapport >= 2.0, "rapport {rapport:.2} : {lignes:?}");
     }

@@ -11,7 +11,7 @@ Vision et feuille de route : [docs/Fiche-projet-Genofauna.md](docs/Fiche-projet-
 | `crates/genofauna-core` | Le cœur : génome, cerveau, règles du monde (bibliothèque sans entrées-sorties) |
 | `crates/genofauna-lab` | L'atelier : exécutable en ligne de commande qui lance les simulations |
 | `crates/genofauna-ffi` | Le pont vers Unity : bibliothèque native à interface C (en-tête dans `include/genofauna.h`) |
-| `config/` | Paramètres du monde (TOML) : `monde-defaut.toml`, `comparaison.toml` (démo des étapes 3 et 4), `rejeu-test.toml` (rejeu des tests Unity), `perf-visionneuse.toml` (mesure de fluidité de la visionneuse) |
+| `config/` | Paramètres du monde (TOML) : `monde-defaut.toml`, `comparaison.toml` (démo des étapes 3 et 4), `evolution.toml` (évolution de l'étape 5a), `rejeu-test.toml` (rejeu des tests Unity), `perf-visionneuse.toml` (mesure de fluidité de la visionneuse) |
 | `docs/` | Spécifications, glossaire, journal des décisions |
 | `scripts/` | Scripts utilitaires (compilation du plugin Unity, rejeu de test de la visionneuse) |
 | `unity/GenofaunaViewer` | Projet Unity (visionneuse) |
@@ -39,7 +39,13 @@ cargo run -p genofauna-lab --release -- run --config config/comparaison.toml --p
 cargo run -p genofauna-lab --release -- rejeu-info target/demo.gfrj
 cargo run -p genofauna-lab --release -- rejeu-verifier target/demo.gfrj
 
-# Test long de la démo de l'étape 3 (ignoré par défaut)
+# L'évolution (étape 5a)
+cargo run -p genofauna-lab --release -- evoluer --config config/evolution.toml --duree 36000 --repliques 8 --sortie target/evo1
+cargo run -p genofauna-lab --release -- meilleur --dossier target/evo1/replique-1 --sortie target/evo1/replique-1/meilleur.json
+cargo run -p genofauna-lab --release -- comparer --pas 30000 --graines 10 --genome target/evo1/replique-1/meilleur.json
+
+# Tests longs, ignorés par défaut (démo de l'étape 3, empreintes de
+# référence, invariant de l'énergie et sanité de l'évolution)
 cargo test --release -p genofauna-lab -- --ignored
 ```
 
@@ -83,6 +89,54 @@ Pour chaque graine de 1 à N, fait tourner le même monde avec chacun des trois 
 | `--config <fichier>` | Configuration du monde, avec une section `[creatures]` (défaut : `config/comparaison.toml`) |
 | `--pas <N>` | Nombre de pas maximal de chaque simulation (défaut : 30 000) |
 | `--graines <N>` | Graines 1 à N (défaut : 10) |
+| `--genome <fichier.json>…` | Ajoute au tableau des clones de ces génomes (par exemple ceux écrits par `meilleur`) : lignes « génome 1 », « génome 2 »…, avec la liste des fichiers sous le tableau |
+
+La dernière colonne donne la durée de vie rapportée à celle de `braitenberg`. Un génome est jugé avec `creatures.nombre` clones, sans reproduction ni mutation (la configuration doit avoir l'évolution inactive) ; comme Braitenberg, les clones ne paient pas les coûts du cerveau (`cout_neurone`, `cout_cable`), qui ne s'appliquent qu'avec l'évolution active.
+
+Sous PowerShell, les jokers (`*`) ne sont pas développés pour un programme : pour comparer les génomes de toutes les répliques, écrire
+
+```
+cargo run -p genofauna-lab --release -- comparer --pas 30000 --graines 10 --genome (Resolve-Path -Relative target/evo1/replique-*/meilleur.json)
+```
+
+### `genofauna-lab evoluer`
+
+Fait évoluer N **répliques** du même monde (graines 1 à N), en parallèle (une par fil). Chaque réplique reste mono-fil et déterministe : elle donne les mêmes fichiers qu'on lance 1 ou 8 répliques. La configuration doit avoir l'évolution active (section `[evolution]`, `actif = true`).
+
+| Option | Rôle |
+| --- | --- |
+| `--config <fichier>` | Configuration du monde (défaut : `config/evolution.toml`) |
+| `--duree <s>` | Temps simulé de chaque réplique, en secondes (36 000 = 10 h) |
+| `--repliques <N>` | Graines 1 à N (défaut : 1) |
+| `--sortie <dossier>` | Dossier de sortie, un sous-dossier `replique-<graine>` par réplique. Un sous-dossier déjà rempli est refusé, pour ne pas mélanger deux évolutions |
+| `--fenetres oui\|non` | Écrire les fenêtres de rejeu (défaut : `oui`) |
+
+Chaque réplique écrit, dans `<sortie>/replique-<graine>/` :
+- `stats.csv` : une ligne au départ, puis toutes les 60 s simulées, et une à la fin. Colonnes :
+  - temps, pas, population ;
+  - naissances, morts et réensemencements, cumulés depuis le début ;
+  - génération moyenne et maximale ; câbles actifs, neurones cachés, paires d'yeux et rayon moyens ;
+  - sur la période écoulée depuis la ligne précédente : granules mangées (`granules_mangees_periode`), minutes vécues par l'ensemble des créatures (`minutes_vecues_periode`) et leur rapport, les granules mangées par minute de vie (`granules_par_minute_de_vie`) ;
+  - l'énergie des granules, des créatures et du réservoir ;
+- `archive-final.json` : l'archive à la fin, les génomes des créatures mortes qui ont laissé le plus de descendants ;
+- `population-final.json` : les génomes des créatures vivantes à la fin ;
+- des **fenêtres de rejeu**, à ouvrir dans la visionneuse : `fenetre-<heure>.gfrj` (les 2 premières minutes de chaque heure simulée) et `fenetre-fin.gfrj` (les 5 dernières minutes), une image tous les 3 pas. Une fenêtre de 2 min avec une centaine de créatures pèse environ 3,5 Mo.
+
+Une ligne de progression s'affiche à chaque heure simulée de chaque réplique, puis un résumé dans l'ordre des graines. Si la population d'une réplique s'éteint (le réservoir ne permet plus de réensemencer), la réplique s'arrête et le résumé l'indique.
+
+### `genofauna-lab meilleur`
+
+Juge chaque génome distinct d'une réplique (population finale, puis archive) comme `comparer --genome` : des clones, sans reproduction ni mutation, sur les graines 1 à N. Écrit en JSON le génome dont la durée de vie moyenne est la plus longue (le premier lu en cas d'égalité) et affiche les cinq premiers.
+
+| Option | Rôle |
+| --- | --- |
+| `--dossier <dossier>` | Dossier d'une réplique écrit par `evoluer` |
+| `--config <fichier>` | Monde de jugement, avec l'évolution inactive (défaut : `config/comparaison.toml`, 20 clones) |
+| `--graines <N>` | Graines 1 à N (défaut : 3) |
+| `--pas <N>` | Nombre de pas maximal de chaque simulation (défaut : 30 000) |
+| `--sortie <fichier.json>` | Fichier où écrire le meilleur génome |
+
+Un génome est un fichier JSON versionné (champ `version`) : un génome d'une autre version, ou hors des bornes, est refusé avec un message clair.
 
 ### `genofauna-lab rejeu-info <fichier.gfrj>`
 

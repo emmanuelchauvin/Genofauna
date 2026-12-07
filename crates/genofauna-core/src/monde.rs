@@ -26,6 +26,7 @@
 use std::f32::consts::TAU;
 
 use rand::RngExt;
+use serde::{Deserialize, Serialize};
 
 use crate::collisions::resoudre_paire;
 use crate::config::{ConfigMonde, ErreurConfig, TypeCerveau};
@@ -57,8 +58,9 @@ pub const RAYON_CARCASSE: f32 = 3.0;
 /// Nombre de génomes gardés dans l'archive (évolution).
 pub const TAILLE_ARCHIVE: usize = 50;
 
-/// Un génome de l'archive (évolution) : celui d'une créature morte.
-#[derive(Debug, Clone, PartialEq)]
+/// Un génome de l'archive (évolution) : celui d'une créature morte. L'atelier
+/// écrit aussi la population finale dans ce format (créatures vivantes).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EntreeArchive {
     pub id: Identifiant,
     /// Descendants directs laissés par la créature.
@@ -267,6 +269,45 @@ impl Monde {
     pub fn nouveau_avec_rapport(
         config: ConfigMonde,
     ) -> Result<(Self, RapportDemarrage), ErreurConfig> {
+        Self::construire(config, None)
+    }
+
+    /// Crée un monde dont toutes les créatures sont des **clones** du
+    /// génome donné, sans mutation : `creatures.nombre` créatures, placées
+    /// comme celles de l'étape 3, mais faites de ce génome au lieu de celui
+    /// du type de cerveau de la configuration. Sert à juger un génome
+    /// évolué (`meilleur`, `comparer --genome`) : avec le génome de
+    /// Braitenberg, c'est exactement le monde de l'étape 3.
+    ///
+    /// Refusé si le génome est invalide (version inconnue, bornes, cerveau)
+    /// ou si la configuration active l'évolution (pas de reproduction ici).
+    pub fn nouveau_avec_genome(
+        config: ConfigMonde,
+        genome: Genome,
+    ) -> Result<(Self, RapportDemarrage), ErreurConfig> {
+        let mut problemes = Vec::new();
+        if config.evolution.actif {
+            problemes.push(
+                "un monde de clones demande l'évolution inactive (section [evolution], actif = false)"
+                    .to_string(),
+            );
+        }
+        if let Err(erreur) = genome.valider() {
+            problemes.push(format!("génome refusé : {erreur}"));
+        }
+        if !problemes.is_empty() {
+            return Err(ErreurConfig { problemes });
+        }
+        Self::construire(config, Some(genome))
+    }
+
+    /// Construit le monde ; `clone` : le génome de toutes les créatures
+    /// (sinon, celui du type de cerveau de la configuration, ou le génome de
+    /// départ si l'évolution est active).
+    fn construire(
+        config: ConfigMonde,
+        clone: Option<Genome>,
+    ) -> Result<(Self, RapportDemarrage), ErreurConfig> {
         config.valider()?;
         let grille_granules =
             GrilleSpatiale::new(config.largeur, config.hauteur, config.taille_cellule_grille);
@@ -314,11 +355,12 @@ impl Monde {
                 }
             }
         } else {
-            // Créatures de l'étape 3 : toutes du même génome, selon le type
-            // de cerveau de la configuration.
+            // Créatures de l'étape 3 : toutes du même génome, celui du type
+            // de cerveau de la configuration, ou le génome des clones.
             let type_cerveau = monde.config.creatures.cerveau;
-            let genome = Genome::pour_type(type_cerveau, &monde.config.creatures);
-            let hasard = type_cerveau == TypeCerveau::Hasard;
+            let hasard = clone.is_none() && type_cerveau == TypeCerveau::Hasard;
+            let genome =
+                clone.unwrap_or_else(|| Genome::pour_type(type_cerveau, &monde.config.creatures));
             for _ in 0..monde.config.creatures.nombre {
                 let position = monde.position_au_hasard(genome.rayon);
                 let orientation = monde.generateur.random::<f32>() * TAU;
@@ -350,8 +392,14 @@ impl Monde {
         } else {
             c.creatures.nombre
         };
-        let par_creature = Energie::depuis_unites(c.creatures.energie_initiale)
-            + Energie::depuis_unites(c.creatures.energie_corps);
+        // Énergie du corps : celle de la première créature (toutes ont le
+        // même génome hors évolution ; avec l'évolution, le génome de départ
+        // a le corps de référence).
+        let energie_corps = monde.creatures.first().map_or(
+            Energie::depuis_unites(c.creatures.energie_corps),
+            |creature| creature.energie_corps,
+        );
+        let par_creature = Energie::depuis_unites(c.creatures.energie_initiale) + energie_corps;
         let necessaire = Energie(
             par_creature.milliemes() * i64::from(creatures_demandees)
                 + monde.energie_par_granule.milliemes() * i64::from(c.granules_initiales),
@@ -2389,5 +2437,61 @@ mod tests {
                 assert_ne!(a.empreinte(), c.empreinte(), "pas {pas}");
             }
         }
+    }
+
+    #[test]
+    fn un_monde_de_clones_de_braitenberg_est_le_monde_de_l_etape_3() {
+        let config = config_creatures(20, TypeCerveau::Braitenberg);
+        let genome = Genome::braitenberg(&config.creatures);
+        let (mut clones, rapport) = Monde::nouveau_avec_genome(config.clone(), genome).unwrap();
+        let mut reference = monde(config);
+        assert_eq!(rapport.creatures_creees, 20);
+        assert_eq!(clones.empreinte(), reference.empreinte());
+        for _ in 0..500 {
+            clones.pas();
+            reference.pas();
+        }
+        assert_eq!(clones.empreinte(), reference.empreinte());
+    }
+
+    #[test]
+    fn les_clones_ont_tous_le_genome_donne_et_aucun_prix_de_cerveau() {
+        // Le cerveau `hasard` de la configuration est ignoré : le génome pilote.
+        let config = config_creatures(5, TypeCerveau::Hasard);
+        let mut genome = Genome::braitenberg(&config.creatures);
+        genome.rayon = 2.0;
+        genome.paires_yeux[0].portee = 20.0;
+        let (m, rapport) = Monde::nouveau_avec_genome(config, genome.clone()).unwrap();
+        assert_eq!(m.creatures().len(), 5);
+        assert_eq!(rapport.energie_manquante, Energie::ZERO);
+        for c in m.creatures() {
+            assert_eq!(c.genome, genome);
+            assert!(matches!(c.pilote, Pilote::Cerveau(_)));
+            assert_eq!(c.cout_cerveau, 0.0, "pas de prix du cerveau sans évolution");
+            assert_eq!(c.origine, OrigineCreature::Depart);
+        }
+    }
+
+    #[test]
+    fn un_monde_de_clones_refuse_un_genome_invalide_ou_l_evolution() {
+        let config = config_creatures(5, TypeCerveau::Braitenberg);
+        let mut genome = Genome::braitenberg(&config.creatures);
+        genome.version = 99;
+        let erreur = Monde::nouveau_avec_genome(config.clone(), genome).unwrap_err();
+        assert!(erreur.to_string().contains("version 99"), "{erreur}");
+
+        let mut genome = Genome::braitenberg(&config.creatures);
+        genome.rayon = 9.0;
+        let erreur = Monde::nouveau_avec_genome(config.clone(), genome).unwrap_err();
+        assert!(erreur.to_string().contains("rayon"), "{erreur}");
+
+        let mut avec_evolution = config.clone();
+        avec_evolution.evolution.actif = true;
+        let genome = Genome::braitenberg(&config.creatures);
+        let erreur = Monde::nouveau_avec_genome(avec_evolution, genome).unwrap_err();
+        assert!(
+            erreur.to_string().contains("évolution inactive"),
+            "{erreur}"
+        );
     }
 }
