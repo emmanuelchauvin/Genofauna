@@ -455,7 +455,9 @@ namespace Genofauna.Visionneuse
             float hauteurSchema = HauteurSchema(d, profondeurs);
 
             // Hauteur du panneau : elle suit le nombre d'entrées et la taille du schéma.
+            string detailCerveau = DetailCerveau(d);
             float hauteurPanneau = 6 + 20 + 3 * 18 + 6 + 22 + hauteurSchema + 6 + 20 + 8;
+            if (detailCerveau != null) hauteurPanneau += 18;
             hauteurPanneau += rang < 0 ? 40 : 68 + 20 + 19 * d.NombreEntrees + 4 + 20 + 19 * d.NombreSorties + 6;
             var rect = new Rect(gauche, haut, largeurPanneau, hauteurPanneau);
             Zone(rect);
@@ -517,6 +519,12 @@ namespace Genofauna.Visionneuse
 
             GUI.Label(new Rect(x, y, l, 20), TexteCerveau(d), styleTitre);
             y += 22;
+            if (detailCerveau != null)
+            {
+                // Deuxième ligne, pour que le titre tienne dans la largeur du panneau.
+                GUI.Label(new Rect(x, y - 2, l, 20), detailCerveau);
+                y += 18;
+            }
             SchemaCerveau(new Rect(x, y, l, hauteurSchema), d, profondeurs, rang >= 0 ? image : null, rang);
             y += hauteurSchema + 6;
 
@@ -627,17 +635,31 @@ namespace Genofauna.Visionneuse
             return Reseau.Valeurs(d, entrees, sorties, profondeurs);
         }
 
-        /// <summary>Titre du schéma : sorte de cerveau, câbles et neurones cachés.</summary>
+        /// <summary>Titre du schéma : sorte de cerveau et câbles actifs.</summary>
         private static string TexteCerveau(DescriptionCreature d)
         {
             if (d.Hasard) return "Cerveau : hasard (commandes tirées au hasard)";
             int actifs = 0;
             foreach (CableRejeu cable in d.Cables) if (cable.Actif) actifs++;
-            int inactifs = d.Cables.Length - actifs;
-            string texte = $"Cerveau : {actifs} câbles actifs";
-            if (inactifs > 0) texte += $", {inactifs} inactifs";
-            if (d.NombreCaches > 0) texte += $", {d.NombreCaches} cachés";
-            return texte;
+            return $"Cerveau : {actifs} câble{Pluriel(actifs)} actif{Pluriel(actifs)}";
+        }
+
+        /// <summary>Câbles inactifs et neurones cachés, sur une seconde ligne
+        /// (null s'il n'y en a pas).</summary>
+        private static string DetailCerveau(DescriptionCreature d)
+        {
+            if (d.Hasard) return null;
+            int inactifs = 0;
+            foreach (CableRejeu cable in d.Cables) if (!cable.Actif) inactifs++;
+            var morceaux = new List<string>();
+            if (inactifs > 0) morceaux.Add($"{inactifs} inactif{Pluriel(inactifs)} (pointillés)");
+            if (d.NombreCaches > 0) morceaux.Add($"{d.NombreCaches} neurone{Pluriel(d.NombreCaches)} caché{Pluriel(d.NombreCaches)}");
+            return morceaux.Count > 0 ? string.Join(", ", morceaux) : null;
+        }
+
+        private static string Pluriel(int n)
+        {
+            return n > 1 ? "s" : "";
         }
 
         /// <summary>Comment la créature est née.</summary>

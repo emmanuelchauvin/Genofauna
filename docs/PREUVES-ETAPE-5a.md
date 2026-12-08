@@ -14,7 +14,7 @@ Ce rapport de vérification est destiné à une relecture indépendante. Il se r
 | 2 | L'invariant du cycle fermé tient exactement avec naissances et réensemencements | ✅ | §2.2 |
 | 3 | `evoluer` est déterministe, quel que soit le nombre de répliques en parallèle | ✅ | §2.3 |
 | 4 | Démo du §9 faite, résultat rapporté | ✅ **critère atteint, 8 répliques sur 8** | §2.4 |
-| 5 | La visionneuse affiche des créatures évoluées (corps variables, neurones cachés, couleur par lignée) | ⏳ captures en attente | §2.7 |
+| 5 | La visionneuse affiche des créatures évoluées (corps variables, neurones cachés, couleur par lignée) | ✅ corps, neurones cachés, câbles inactifs ; ⏳ capture de la couleur par lignée dans le monde | §2.7 |
 | 6 | Performances notées dans `DECISIONS.md` | ✅ | §2.8 |
 | 7 | Documents mis à jour | ✅ | §3.2 |
 | 8 | Rapport avec courbes, tableau de `comparer` et captures | ✅ | ce document |
@@ -164,7 +164,19 @@ biais : gauche 0,78, droite 0,70
 
 **Dans la visionneuse.**
 
-Captures à ajouter (vérification à l'écran par le porteur du projet en cours).
+Créature n° 184555 de la réplique 7 (`target/evo1/replique-7/fenetre-fin.gfrj`, vers 9 h 56 simulées), sélectionnée par le porteur du projet :
+
+![Créature évoluée : 3 paires d'yeux, un neurone caché](preuves-etape-5a/creature-evoluee-six-yeux.png)
+
+On y voit :
+
+- un **corps évolué** : rayon 1,0 (masse 0,4), **3 paires d'yeux** numérotées « œil G 1 » à « œil D 3 », avec leurs cônes de vision de portées différentes ;
+- la **lignée** : génération 123, son parent, son fondateur (n° 45) et le petit carré à la couleur de sa lignée ;
+- le **schéma du cerveau** : 11 câbles actifs, un **neurone caché** (cercle bleu) dans la colonne du milieu, et les 3 câbles inactifs **en pointillé**. Les gros câbles verts sont croisés (œil gauche → déplaceur droit, œil droit → déplaceur gauche), comme chez Braitenberg.
+
+Défaut corrigé après cette capture : le titre du cerveau (« 11 câbles actifs, 3 inactifs, 1 caché ») était coupé par la largeur du panneau ; les câbles inactifs et les neurones cachés sont maintenant sur une seconde ligne.
+
+La couleur par lignée dans le monde (bouton « Lignée ») reste à capturer.
 
 ### 2.8 Performances et taille
 
