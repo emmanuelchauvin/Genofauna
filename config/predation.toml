@@ -1,0 +1,43 @@
+# Monde d'évolution avec prédation (étape 5b) : celui de l'étape 5a
+# (config/evolution.toml) avec la section [predation] active.
+#   Protocole spontané :
+#     genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8 --sortie target/pred-spontane
+#   Protocole amorcé :
+#     genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8 #       --population-depart genomes/proies-5a.json:90 --population-depart genomes/predateur-amorce.json:10 #       --sortie target/pred-amorce
+# Les champs absents prennent les valeurs par défaut (config/monde-defaut.toml).
+# Tout ajustement de ces valeurs est noté, avec sa raison, dans docs/DECISIONS.md.
+
+graine = 1
+largeur = 200.0
+hauteur = 200.0
+# Énergie totale du monde. Etape-5a §6.1 proposait 20 000 : les créatures
+# de départ (sans câble) n'y trouvent jamais assez de nourriture pour se
+# reproduire, toute l'énergie finit en granules et le monde s'éteint en
+# moins de 10 minutes simulées. À 40 000, 7 répliques sur 8 s'éteignent ;
+# à 60 000, les 8 démarrent (voir docs/DECISIONS.md, 2026-12-07).
+energie_totale_max = 60000.0
+debit_nourriture = 5.0         # granules qui repoussent par seconde simulée
+granules_initiales = 500       # granules posées au démarrage
+
+# Créatures : valeurs de l'étape 3 (références des coûts du corps).
+[creatures]
+rayon = 1.5
+masse = 1.0
+energie_initiale = 50.0
+energie_max = 150.0
+energie_corps = 20.0
+cout_base = 0.5
+cout_deplaceur = 0.5
+cout_oeil = 0.05
+force_deplaceur = 3.0
+portee_oeil = 15.0
+demi_angle_oeil = 0.8
+angle_oeil = 0.5
+
+# Évolution : valeurs par défaut d'Etape-5a.md (§4 et §5).
+[evolution]
+actif = true
+
+# Prédation : valeurs par défaut d'Etape-5b.md (§3 à §5.1).
+[predation]
+actif = true

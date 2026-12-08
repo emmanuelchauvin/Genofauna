@@ -44,6 +44,11 @@ cargo run -p genofauna-lab --release -- evoluer --config config/evolution.toml -
 cargo run -p genofauna-lab --release -- meilleur --dossier target/evo1/replique-1 --sortie target/evo1/replique-1/meilleur.json
 cargo run -p genofauna-lab --release -- comparer --pas 30000 --graines 10 --genome target/evo1/replique-1/meilleur.json
 
+# La prédation (étape 5b)
+cargo run -p genofauna-lab --release -- evoluer --config config/predation.toml --duree 72000 --repliques 8 --population-depart genomes/proies-5a.json:90 --population-depart genomes/predateur-amorce.json:10 --sortie target/pred-amorce
+cargo run -p genofauna-lab --release -- fuite --proie genomes/proies-5a.json --predateur genomes/predateur-amorce.json --graines 10 --duree 1800
+cargo run -p genofauna-lab --release -- tournoi --dossier target/pred-amorce/replique-1
+
 # Tests longs, ignorés par défaut (démo de l'étape 3, empreintes de
 # référence, invariant de l'énergie et sanité de l'évolution)
 cargo test --release -p genofauna-lab -- --ignored
@@ -117,6 +122,7 @@ Fait évoluer N **répliques** du même monde (graines 1 à N), en parallèle (u
 | `--repliques <N>` | Graines 1 à N (défaut : 1) |
 | `--sortie <dossier>` | Dossier de sortie, un sous-dossier `replique-<graine>` par réplique. Un sous-dossier déjà rempli est refusé, pour ne pas mélanger deux évolutions |
 | `--fenetres oui\|non` | Écrire les fenêtres de rejeu (défaut : `oui`) |
+| `--population-depart <fichier.json:N>` | Répétable. La population de départ est faite de N clones de chaque génome, dans l'ordre, au lieu des fondateurs au génome de départ (protocole amorcé de l'étape 5b). Les omnivores et carnivores ne sont alors réensemencés par le plancher que pendant la première heure simulée (`evolution.plancher_predateurs_jusqu_a` = 3 600, si la configuration le laisse à 0) |
 
 Chaque réplique écrit, dans `<sortie>/replique-<graine>/` :
 - `stats.csv` : une ligne au départ, puis toutes les 60 s simulées, et une à la fin. Colonnes :
@@ -126,12 +132,15 @@ Chaque réplique écrit, dans `<sortie>/replique-<graine>/` :
   - sur la période écoulée depuis la ligne précédente : granules mangées (`granules_mangees_periode`), minutes vécues par l'ensemble des créatures (`minutes_vecues_periode`) et leur rapport, les granules mangées par minute de vie (`granules_par_minute_de_vie`) ;
   - l'énergie des granules, des créatures et du réservoir ;
   - les réensemencements par classe du génome (`reensemencements_herbivores`, `_omnivores`, `_carnivores`), cumulés depuis le début (étape 5b) ;
+  - pour chaque classe (étape 5b) : population, rayon moyen et taille moyenne de mâchoire, 0 comptant pour une créature sans mâchoire (`population_herbivores`, `rayon_moyen_herbivores`, `machoire_moyenne_herbivores`, et de même pour `_omnivores` et `_carnivores`) ;
+  - le régime moyen (`regime_moyen`) et le nombre de créatures par tranche de régime : `regime_0` de 0 à 0,1, … `regime_9` de 0,9 à 1 ;
+  - cumulés depuis le début : `morsures`, `morts_famine`, `morts_tuees`, et `energie_predation`, l'énergie assimilée par les mordeurs. Sans prédation, ces colonnes restent à 0 ;
 - `archive-final.json` : l'archive à la fin, les génomes des créatures mortes qui ont laissé le plus de descendants ;
 - `population-final.json` : les génomes des créatures vivantes à la fin ;
 - `population-<heure>.json` : les génomes des créatures vivantes à la fin de chaque heure simulée (`population-1.json`, `population-2.json`…) ;
 - des **fenêtres de rejeu**, à ouvrir dans la visionneuse : `fenetre-<heure>.gfrj` (les 2 premières minutes de chaque heure simulée) et `fenetre-fin.gfrj` (les 5 dernières minutes), une image tous les 3 pas. Une fenêtre de 2 min avec une centaine de créatures pèse environ 3,5 Mo.
 
-Une ligne de progression s'affiche à chaque heure simulée de chaque réplique, puis un résumé dans l'ordre des graines. Si la population d'une réplique s'éteint (le réservoir ne permet plus de réensemencer), la réplique s'arrête et le résumé l'indique.
+Une ligne de progression s'affiche à chaque heure simulée de chaque réplique (avec la prédation, la population par classe), puis un résumé dans l'ordre des graines. Si la population d'une réplique s'éteint (le réservoir ne permet plus de réensemencer), la réplique s'arrête et le résumé l'indique.
 
 ### `genofauna-lab meilleur`
 
@@ -146,6 +155,44 @@ Juge chaque génome distinct d'une réplique (population finale, puis archive) c
 | `--sortie <fichier.json>` | Fichier où écrire le meilleur génome |
 
 Un génome est un fichier JSON versionné (champ `version`) : un génome d'une autre version, ou hors des bornes, est refusé avec un message clair.
+
+### `genofauna-lab fuite`
+
+Mesure la capacité d'une proie à échapper à un prédateur **figé** : 20 clones de la proie et 3 clones du prédateur, sans reproduction ni mutation, sur les graines 1 à N. Le monde est celui de la configuration, avec l'évolution inactive et la prédation **active** (réglages de sa section `[predation]`, ou ceux par défaut). Une fuite s'arrête à la durée donnée, ou quand toutes les proies sont mortes. Affiche la durée de vie moyenne des proies (les vivantes comptent avec leur âge à la fin), et la part des proies tuées par les prédateurs, mortes de faim et vivantes à la fin.
+
+| Option | Rôle |
+| --- | --- |
+| `--config <fichier>` | Monde de la mesure (défaut : `config/comparaison-dure.toml`) |
+| `--proie <fichier.json>` | Génome de la proie |
+| `--predateur <fichier.json>` | Génome du prédateur (défaut : `genomes/predateur-amorce.json`, le prédateur de référence) |
+| `--graines <N>` | Graines 1 à N (défaut : 10) |
+| `--duree <s>` | Durée maximale de chaque fuite, en secondes simulées (défaut : 1 800) |
+
+### `genofauna-lab tournoi`
+
+Course aux armements dans une réplique d'`evoluer` (protocole amorcé). Pour chaque époque (fin des heures 4, 8, 12, 16 et 20, lues dans `population-<heure>.json`) :
+- la **meilleure proie** est l'herbivore qui vit le plus longtemps face au prédateur de référence ;
+- le **meilleur prédateur** est le carnivore qui tue la plus grande part des proies de référence (`genomes/proies-5a.json`).
+
+Seuls les génomes les plus fréquents de chaque classe sont jugés (`--candidats`, 10 par défaut), avec `fuite` sur 3 graines. Les génomes retenus sont écrits dans `<dossier>/tournoi/` (`proie-<heure>.json`, `predateur-<heure>.json`). Ensuite, chaque proie affronte chaque prédateur avec `fuite`. La proie de référence est en première ligne et le prédateur de référence en première colonne. Une matrice affiche, dans chaque case, la part des proies tuées.
+
+Le tournoi affiche enfin la durée de vie de chaque proie face au prédateur de référence, comparée à celle de la proie de l'étape 5a : c'est le critère 2 de l'étape 5b. Avec `--heures 20`, le tournoi ne garde que la fin.
+
+| Option | Rôle |
+| --- | --- |
+| `--dossier <dossier>` | Dossier d'une réplique écrit par `evoluer` |
+| `--config <fichier>` | Monde des fuites (défaut : `config/comparaison-dure.toml`) |
+| `--heures <liste>` | Époques, par exemple `4,8,12,16,20` (défaut) ; une heure sans fichier est ignorée |
+| `--graines <N>` | Graines de chaque case de la matrice (défaut : 10) |
+| `--duree <s>` | Durée maximale de chaque fuite (défaut : 1 800) |
+| `--candidats <N>` | Génomes jugés par époque et par classe (défaut : 10) |
+| `--graines-selection <N>` | Graines de chaque fuite de la sélection (défaut : 3) |
+| `--proie-reference`, `--predateur-reference` | Génomes de référence (défauts : `genomes/proies-5a.json`, `genomes/predateur-amorce.json`) |
+
+### Génomes de l'étape 5b
+
+- `genomes/proies-5a.json` : le meilleur génome de la réplique 4 de l'étape 5a, converti au format en version 2 (sans mâchoire, régime 0, nouveaux canaux non câblés).
+- `genomes/predateur-amorce.json` : le prédateur écrit à la main. Il a un rayon de 1,5 (plus gros que les proies évoluées, de rayon 1), une mâchoire de taille 0,6 et un régime de 0,9. Son câblage est croisé, à la Braitenberg, sur le canal petite créature (poids 1, biais 0,3) : il fonce sur les créatures plus petites que lui.
 
 ### Courbes d'évolution
 

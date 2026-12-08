@@ -326,15 +326,61 @@ impl Monde {
         if !problemes.is_empty() {
             return Err(ErreurConfig { problemes });
         }
-        Self::construire(config, Some(genome))
+        let nombre = config.creatures.nombre;
+        Self::construire(config, Some(vec![(genome, nombre)]))
     }
 
-    /// Construit le monde ; `clone` : le génome de toutes les créatures
-    /// (sinon, celui du type de cerveau de la configuration, ou le génome de
-    /// départ si l'évolution est active).
+    /// Crée un monde dont la population de départ est faite de **clones**
+    /// de plusieurs génomes, sans mutation : `nombre` clones de chaque
+    /// génome, dans l'ordre de la liste (les identifiants suivent cet
+    /// ordre : les clones du premier génome d'abord). Les positions et
+    /// orientations sont tirées comme celles des autres créatures de départ.
+    ///
+    /// - Avec l'évolution active : remplace les `population_initiale`
+    ///   fondateurs au génome de départ (protocole amorcé, Etape-5b §5.3) ;
+    ///   chaque clone est son propre fondateur, puis l'évolution suit son
+    ///   cours.
+    /// - Sans évolution : remplace les `creatures.nombre` créatures de la
+    ///   configuration (commande `fuite`, Etape-5b §5.5).
+    ///
+    /// Refusé si la liste est vide, si elle ne demande aucune créature, ou
+    /// si un génome est invalide ou câble un canal que ce monde n'a pas.
+    pub fn nouveau_avec_population(
+        config: ConfigMonde,
+        population: Vec<(Genome, u32)>,
+    ) -> Result<(Self, RapportDemarrage), ErreurConfig> {
+        let mut problemes = Vec::new();
+        if population
+            .iter()
+            .map(|(_, nombre)| u64::from(*nombre))
+            .sum::<u64>()
+            == 0
+        {
+            problemes.push("la population de départ ne demande aucune créature".to_string());
+        }
+        for (rang, (genome, _)) in population.iter().enumerate() {
+            if let Err(erreur) = genome.valider() {
+                problemes.push(format!("génome {} refusé : {erreur}", rang + 1));
+            } else if let Err(erreur) = genome.cerveau(config.predation.nombre_canaux()) {
+                problemes.push(format!(
+                    "génome {} refusé dans un monde sans prédation (section [predation], actif = false) : {erreur}",
+                    rang + 1
+                ));
+            }
+        }
+        if !problemes.is_empty() {
+            return Err(ErreurConfig { problemes });
+        }
+        Self::construire(config, Some(population))
+    }
+
+    /// Construit le monde ; `population` : les génomes des créatures de
+    /// départ et le nombre de clones de chacun (sinon, celui du type de
+    /// cerveau de la configuration, ou le génome de départ si l'évolution
+    /// est active).
     fn construire(
         config: ConfigMonde,
-        clone: Option<Genome>,
+        population: Option<Vec<(Genome, u32)>>,
     ) -> Result<(Self, RapportDemarrage), ErreurConfig> {
         config.valider()?;
         let grille_granules =
@@ -366,7 +412,10 @@ impl Monde {
             config,
         };
 
-        if monde.config.evolution.actif {
+        if let Some(population) = &population {
+            // Population donnée : des clones de chaque génome, dans l'ordre.
+            monde.placer_clones(population, false);
+        } else if monde.config.evolution.actif {
             // Évolution : des fondateurs au génome de départ (sans câble ;
             // biais tirés avec le générateur du monde).
             for _ in 0..monde.config.evolution.population_initiale {
@@ -385,24 +434,11 @@ impl Monde {
             }
         } else {
             // Créatures de l'étape 3 : toutes du même génome, celui du type
-            // de cerveau de la configuration, ou le génome des clones.
+            // de cerveau de la configuration.
             let type_cerveau = monde.config.creatures.cerveau;
-            let hasard = clone.is_none() && type_cerveau == TypeCerveau::Hasard;
-            let genome =
-                clone.unwrap_or_else(|| Genome::pour_type(type_cerveau, &monde.config.creatures));
-            for _ in 0..monde.config.creatures.nombre {
-                let position = monde.position_au_hasard(genome.rayon);
-                let orientation = monde.generateur.random::<f32>() * TAU;
-                if !monde.ajouter_creature(
-                    position,
-                    orientation,
-                    genome.clone(),
-                    hasard,
-                    OrigineCreature::Depart,
-                ) {
-                    break; // réservoir insuffisant
-                }
-            }
+            let genome = Genome::pour_type(type_cerveau, &monde.config.creatures);
+            let nombre = monde.config.creatures.nombre;
+            monde.placer_clones(&[(genome, nombre)], type_cerveau == TypeCerveau::Hasard);
         }
         for _ in 0..monde.config.granules_initiales {
             if !monde.reservoir_permet_une_granule() {
@@ -416,21 +452,37 @@ impl Monde {
 
         // Énergie nécessaire pour tout créer, comparée au budget.
         let c = &monde.config;
-        let creatures_demandees = if c.evolution.actif {
-            c.evolution.population_initiale
-        } else {
-            c.creatures.nombre
+        let energie_initiale = Energie::depuis_unites(c.creatures.energie_initiale);
+        let (creatures_demandees, energie_creatures) = match &population {
+            // Population donnée : chaque génome avec son propre corps.
+            Some(population) => population
+                .iter()
+                .fold((0u32, 0i64), |(n, e), (genome, nombre)| {
+                    let par_creature = energie_initiale + genome.energie_corps(&c.creatures);
+                    (
+                        n.saturating_add(*nombre),
+                        e + par_creature.milliemes() * i64::from(*nombre),
+                    )
+                }),
+            None => {
+                let demandees = if c.evolution.actif {
+                    c.evolution.population_initiale
+                } else {
+                    c.creatures.nombre
+                };
+                // Énergie du corps : celle de la première créature (toutes
+                // ont le même génome hors évolution ; avec l'évolution, le
+                // génome de départ a le corps de référence).
+                let energie_corps = monde.creatures.first().map_or(
+                    Energie::depuis_unites(c.creatures.energie_corps),
+                    |creature| creature.energie_corps,
+                );
+                let par_creature = energie_initiale + energie_corps;
+                (demandees, par_creature.milliemes() * i64::from(demandees))
+            }
         };
-        // Énergie du corps : celle de la première créature (toutes ont le
-        // même génome hors évolution ; avec l'évolution, le génome de départ
-        // a le corps de référence).
-        let energie_corps = monde.creatures.first().map_or(
-            Energie::depuis_unites(c.creatures.energie_corps),
-            |creature| creature.energie_corps,
-        );
-        let par_creature = Energie::depuis_unites(c.creatures.energie_initiale) + energie_corps;
         let necessaire = Energie(
-            par_creature.milliemes() * i64::from(creatures_demandees)
+            energie_creatures
                 + monde.energie_par_granule.milliemes() * i64::from(c.granules_initiales),
         );
         let budget = Energie::depuis_unites(c.energie_totale_max);
@@ -1436,6 +1488,27 @@ impl Monde {
     /// Crée une créature depuis un génome valide, si le réservoir contient
     /// son énergie initiale et celle de son corps ; renvoie `false` sinon.
     /// La créature est un fondateur (génération 0, sans parent).
+    /// Place les créatures de départ : `nombre` clones de chaque génome,
+    /// dans l'ordre, à des positions et orientations tirées au hasard.
+    /// S'arrête dès que le réservoir ne suffit plus.
+    fn placer_clones(&mut self, population: &[(Genome, u32)], hasard: bool) {
+        for (genome, nombre) in population {
+            for _ in 0..*nombre {
+                let position = self.position_au_hasard(genome.rayon);
+                let orientation = self.generateur.random::<f32>() * TAU;
+                if !self.ajouter_creature(
+                    position,
+                    orientation,
+                    genome.clone(),
+                    hasard,
+                    OrigineCreature::Depart,
+                ) {
+                    return; // réservoir insuffisant
+                }
+            }
+        }
+    }
+
     fn ajouter_creature(
         &mut self,
         position: Vec2,
@@ -3208,6 +3281,98 @@ mod tests {
         assert!(
             erreur.to_string().contains("évolution inactive"),
             "{erreur}"
+        );
+    }
+
+    /// Un prédateur pour les tests : rayon 1,5, mâchoire 0,6, régime 0,9,
+    /// câblage croisé sur le canal petite créature (canal 1).
+    fn predateur_de_test(c: &ConfigCreatures) -> Genome {
+        let mut g = Genome::braitenberg(c);
+        for cable in &mut g.cables {
+            if let RefNeurone::Entree { canal, .. } = &mut cable.source {
+                *canal = 1;
+            }
+        }
+        g.machoire = Some(crate::genome::Machoire { taille: 0.6 });
+        g.regime = 0.9;
+        g
+    }
+
+    #[test]
+    fn une_population_de_depart_place_les_clones_de_chaque_genome_dans_l_ordre() {
+        let mut config = config_creatures(99, TypeCerveau::Hasard);
+        config.predation.actif = true;
+        let proie = Genome::braitenberg(&config.creatures);
+        let predateur = predateur_de_test(&config.creatures);
+        let (m, rapport) = Monde::nouveau_avec_population(
+            config,
+            vec![(proie.clone(), 4), (predateur.clone(), 2)],
+        )
+        .unwrap();
+        // `creatures.nombre` (99) est ignoré : 4 proies puis 2 prédateurs.
+        assert_eq!(rapport.creatures_demandees, 6);
+        assert_eq!(rapport.creatures_creees, 6);
+        assert_eq!(rapport.energie_manquante, Energie::ZERO);
+        let genomes: Vec<&Genome> = m.creatures().iter().map(|c| &c.genome).collect();
+        assert_eq!(
+            genomes,
+            [&proie, &proie, &proie, &proie, &predateur, &predateur]
+        );
+        for (rang, c) in m.creatures().iter().enumerate() {
+            assert_eq!(c.id, rang as Identifiant + 1, "identifiants dans l'ordre");
+            assert!(
+                matches!(c.pilote, Pilote::Cerveau(_)),
+                "pas de pilote hasard"
+            );
+        }
+    }
+
+    #[test]
+    fn une_population_de_depart_refuse_un_canal_absent_ou_une_liste_vide() {
+        let config = config_creatures(5, TypeCerveau::Braitenberg);
+        let proie = Genome::braitenberg(&config.creatures);
+        let predateur = predateur_de_test(&config.creatures);
+        // Sans prédation, le canal petite créature n'existe pas.
+        let erreur = Monde::nouveau_avec_population(
+            config.clone(),
+            vec![(proie.clone(), 3), (predateur, 1)],
+        )
+        .unwrap_err();
+        assert!(erreur.to_string().contains("génome 2"), "{erreur}");
+        let erreur = Monde::nouveau_avec_population(config.clone(), vec![]).unwrap_err();
+        assert!(erreur.to_string().contains("aucune créature"), "{erreur}");
+        let erreur = Monde::nouveau_avec_population(config, vec![(proie, 0)]).unwrap_err();
+        assert!(erreur.to_string().contains("aucune créature"), "{erreur}");
+    }
+
+    #[test]
+    fn avec_l_evolution_la_population_de_depart_remplace_les_fondateurs() {
+        let mut config = config_evolution_vivante();
+        config.predation.actif = true;
+        let proie = Genome::braitenberg(&config.creatures);
+        let predateur = predateur_de_test(&config.creatures);
+        let population = vec![(proie.clone(), 9), (predateur.clone(), 3)];
+        let (mut a, _) =
+            Monde::nouveau_avec_population(config.clone(), population.clone()).unwrap();
+        let (mut b, _) = Monde::nouveau_avec_population(config.clone(), population).unwrap();
+        assert_eq!(a.creatures().len(), 12, "et non population_initiale (10)");
+        for c in a.creatures() {
+            assert_eq!(c.fondateur, c.id, "chaque clone est son propre fondateur");
+            assert_eq!(c.generation, 0);
+        }
+        assert_eq!(a.creatures()[0].genome, proie);
+        assert_eq!(a.creatures()[11].genome, predateur);
+        // L'évolution suit son cours, déterministe, cycle fermé.
+        let max = Energie::depuis_unites(config.energie_totale_max);
+        for _ in 0..3000 {
+            a.pas();
+            b.pas();
+            assert_eq!(a.energie_totale_exacte(), max);
+        }
+        assert_eq!(a.empreinte(), b.empreinte());
+        assert!(
+            a.statistiques_evolution().naissances > 0,
+            "aucune naissance"
         );
     }
 }

@@ -14,6 +14,11 @@
 //!   - des **fenêtres de rejeu** : `fenetre-<heure>.gfrj`, les 2 premières
 //!     minutes de chaque heure simulée, et `fenetre-fin.gfrj`, les 5
 //!     dernières minutes.
+//!
+//!   Avec `--population-depart fichier.json:N` (répétable), la population de
+//!   départ est faite de N clones de chaque génome (protocole amorcé de
+//!   l'étape 5b) ; les prédateurs ne sont alors réensemencés que pendant la
+//!   première heure simulée.
 //! - `meilleur` juge chaque génome distinct d'une réplique avec des clones,
 //!   sans évolution, dans un monde de comparaison, et écrit celui dont la
 //!   durée de vie moyenne est la plus longue.
@@ -23,8 +28,8 @@ use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use genofauna_core::genome::VERSIONS_GENOME_LISIBLES;
-use genofauna_core::{ConfigMonde, EntreeArchive, Genome, Monde};
+use genofauna_core::genome::{Classe, VERSIONS_GENOME_LISIBLES};
+use genofauna_core::{ConfigMonde, EntreeArchive, Genome, Monde, RapportDemarrage};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -50,9 +55,14 @@ const FICHIER_STATS: &str = "stats.csv";
 const FICHIER_ARCHIVE: &str = "archive-final.json";
 const FICHIER_POPULATION: &str = "population-final.json";
 
+/// Protocole amorcé (Etape-5b §5.3) : les prédateurs peuvent être
+/// réensemencés par le plancher pendant la première heure simulée, plus
+/// ensuite.
+const PLANCHER_PREDATEURS_AMORCE: f32 = 3600.0;
+
 /// Fichier de la population à la fin de l'heure simulée `heure` (1 : la
 /// première).
-fn fichier_population_heure(heure: u64) -> String {
+pub(crate) fn fichier_population_heure(heure: u64) -> String {
     format!("population-{heure}.json")
 }
 
@@ -62,10 +72,64 @@ fn fichier_population_heure(heure: u64) -> String {
 /// créature et par minute de vie). Naissances, morts et réensemencements
 /// sont cumulés depuis le début ; les moyennes portent sur les créatures
 /// vivantes.
+///
+/// Étape 5b (§5.4), pour chaque classe (herbivore, omnivore, carnivore) :
+/// population, rayon moyen et taille moyenne de mâchoire (0 pour une
+/// créature sans mâchoire) ; pour tout le monde : régime moyen, nombre de
+/// créatures par tranche de régime (`regime_0` : de 0 à 0,1 ; …
+/// `regime_9` : de 0,9 à 1), puis, cumulés : morsures, morts de faim,
+/// morts tuées et énergie assimilée par les mordeurs. Sans prédation, ces
+/// colonnes restent à 0 (tout le monde est herbivore au régime 0).
 const ENTETE_STATS: &str = "temps_s,pas,population,naissances,morts,reensemencements,\
 generation_moyenne,generation_max,cables_actifs_moyens,neurones_caches_moyens,\
 paires_yeux_moyennes,rayon_moyen,granules_mangees_periode,minutes_vecues_periode,\
-granules_par_minute_de_vie,energie_granules,energie_creatures,reservoir,reensemencements_herbivores,reensemencements_omnivores,reensemencements_carnivores";
+granules_par_minute_de_vie,energie_granules,energie_creatures,reservoir,reensemencements_herbivores,reensemencements_omnivores,reensemencements_carnivores,\
+population_herbivores,rayon_moyen_herbivores,machoire_moyenne_herbivores,\
+population_omnivores,rayon_moyen_omnivores,machoire_moyenne_omnivores,\
+population_carnivores,rayon_moyen_carnivores,machoire_moyenne_carnivores,\
+regime_moyen,regime_0,regime_1,regime_2,regime_3,regime_4,regime_5,regime_6,regime_7,regime_8,regime_9,\
+morsures,morts_famine,morts_tuees,energie_predation";
+
+/// Les colonnes de l'étape 5b d'une ligne de `stats.csv` (classes, régime,
+/// prédation), virgule de tête comprise.
+fn colonnes_predation(monde: &Monde) -> String {
+    let mut nombre = [0u64; 3];
+    let mut rayons = [0f64; 3];
+    let mut machoires = [0f64; 3];
+    let mut tranches = [0u64; 10];
+    let mut regimes = 0f64;
+    for c in monde.creatures() {
+        let g = &c.genome;
+        let k = g.classe().rang();
+        nombre[k] += 1;
+        rayons[k] += f64::from(g.rayon);
+        machoires[k] += g.machoire.map_or(0.0, |m| f64::from(m.taille));
+        regimes += f64::from(g.regime);
+        // Régime 1 : dans la dernière tranche.
+        tranches[((g.regime * 10.0) as usize).min(9)] += 1;
+    }
+    let moyenne = |somme: f64, n: u64| if n > 0 { somme / n as f64 } else { 0.0 };
+    let mut ligne = String::new();
+    for classe in Classe::TOUTES {
+        let k = classe.rang();
+        ligne += &format!(
+            ",{},{:.4},{:.4}",
+            nombre[k],
+            moyenne(rayons[k], nombre[k]),
+            moyenne(machoires[k], nombre[k])
+        );
+    }
+    ligne += &format!(",{:.4}", moyenne(regimes, monde.creatures().len() as u64));
+    for t in tranches {
+        ligne += &format!(",{t}");
+    }
+    let p = monde.statistiques_predation();
+    ligne += &format!(
+        ",{},{},{},{:.3}",
+        p.morsures, p.morts_famine, p.morts_tuees, p.energie_predation
+    );
+    ligne
+}
 
 // ---------------------------------------------------------------------------
 // Génomes en JSON
@@ -135,7 +199,7 @@ pub fn lire_genome(chemin: &Path) -> Result<Genome, String> {
 /// Lit une liste d'entrées (`archive-final.json` ou `population-final.json`) :
 /// les versions des génomes d'abord, puis les entrées, dont les génomes
 /// doivent être valides.
-fn lire_entrees(chemin: &Path) -> Result<Vec<EntreeArchive>, String> {
+pub(crate) fn lire_entrees(chemin: &Path) -> Result<Vec<EntreeArchive>, String> {
     let texte = lire_texte(chemin)?;
     let versions: Vec<EntreeVersionSeule> =
         serde_json::from_str(&texte).map_err(|erreur| illisible(chemin, erreur))?;
@@ -158,7 +222,7 @@ fn lire_entrees(chemin: &Path) -> Result<Vec<EntreeArchive>, String> {
 }
 
 /// Écrit une valeur en JSON indenté (lisible dans un éditeur de texte).
-fn ecrire_json<T: Serialize + ?Sized>(chemin: &Path, valeur: &T) -> Result<(), String> {
+pub(crate) fn ecrire_json<T: Serialize + ?Sized>(chemin: &Path, valeur: &T) -> Result<(), String> {
     let mut texte = serde_json::to_string_pretty(valeur)
         .map_err(|erreur| format!("impossible d'écrire « {} » : {erreur}", chemin.display()))?;
     texte.push('\n');
@@ -317,7 +381,7 @@ impl Releve {
             e.reensemencements_par_classe[0],
             e.reensemencements_par_classe[1],
             e.reensemencements_par_classe[2]
-        )
+        ) + &colonnes_predation(monde)
     }
 }
 
@@ -417,8 +481,21 @@ struct ResumeReplique {
 /// Affiche une ligne de progression (une par heure simulée et par réplique).
 fn afficher_progression(graine: u64, heures: u64, monde: &Monde, temps_reel: f64) {
     let e = monde.statistiques_evolution();
+    // Avec la prédation : la population par classe.
+    let classes = if monde.config().predation.actif {
+        let mut n = [0usize; 3];
+        for c in monde.creatures() {
+            n[c.genome.classe().rang()] += 1;
+        }
+        format!(
+            " ({} herbivores, {} omnivores, {} carnivores)",
+            n[0], n[1], n[2]
+        )
+    } else {
+        String::new()
+    };
     println!(
-        "réplique {graine} : {heures} h simulée{} — {} créatures, génération max {}, \
+        "réplique {graine} : {heures} h simulée{} — {} créatures{classes}, génération max {}, \
          {:.2} câbles actifs et {:.2} neurones cachés en moyenne ({temps_reel:.0} s de temps réel)",
         if heures > 1 { "s" } else { "" },
         monde.creatures().len(),
@@ -426,6 +503,24 @@ fn afficher_progression(graine: u64, heures: u64, monde: &Monde, temps_reel: f64
         e.cables_actifs_moyens,
         e.neurones_caches_moyens
     );
+}
+
+/// Crée le monde d'une réplique : avec la population de départ donnée
+/// (clones), ou avec les fondateurs au génome de départ si elle est vide.
+fn creer_monde_d_evolution(
+    config: ConfigMonde,
+    chemin_config: &Path,
+    population: &[(Genome, u32)],
+) -> Result<(Monde, RapportDemarrage), String> {
+    if population.is_empty() {
+        return creer_monde_avec_rapport(config, chemin_config);
+    }
+    Monde::nouveau_avec_population(config, population.to_vec()).map_err(|erreur| {
+        format!(
+            "la population de départ n'est pas utilisable dans le monde « {} » :\n{erreur}",
+            chemin_config.display()
+        )
+    })
 }
 
 /// Fait évoluer une réplique : le monde `config` avec la graine `graine`,
@@ -438,6 +533,7 @@ fn afficher_progression(graine: u64, heures: u64, monde: &Monde, temps_reel: f64
 fn faire_evoluer(
     config: &ConfigMonde,
     chemin_config: &Path,
+    population: &[(Genome, u32)],
     graine: u64,
     calendrier: &Calendrier,
     dossier: &Path,
@@ -451,7 +547,7 @@ fn faire_evoluer(
     })?;
     let mut config = config.clone();
     config.graine = graine;
-    let (mut monde, _) = creer_monde_avec_rapport(config, chemin_config)?;
+    let (mut monde, _) = creer_monde_d_evolution(config, chemin_config, population)?;
 
     let chemin_stats = dossier.join(FICHIER_STATS);
     let erreur_stats = |erreur: io::Error| {
@@ -534,19 +630,29 @@ pub fn lancer_evolution(
     repliques: u64,
     sortie: &Path,
     avec_fenetres: bool,
+    population_depart: &[(PathBuf, u32)],
 ) -> Result<bool, String> {
-    let config = charger_config(chemin_config)?;
+    let mut config = charger_config(chemin_config)?;
     if !config.evolution.actif {
         return Err(format!(
             "la configuration « {} » n'a pas l'évolution active (section [evolution], actif = true)",
             chemin_config.display()
         ));
     }
+    let mut population = Vec::new();
+    for (fichier, nombre) in population_depart {
+        population.push((lire_genome(fichier)?, *nombre));
+    }
+    // Protocole amorcé : réensemencement des prédateurs pendant la
+    // première heure seulement (sauf si la configuration en dit plus).
+    if !population.is_empty() && config.evolution.plancher_predateurs_jusqu_a == 0.0 {
+        config.evolution.plancher_predateurs_jusqu_a = PLANCHER_PREDATEURS_AMORCE;
+    }
     // Configuration validée (et réservoir contrôlé) avant tout : le
     // réservoir ne dépend pas de la graine, un seul contrôle suffit.
     let mut premiere = config.clone();
     premiere.graine = 1;
-    let (_, rapport) = creer_monde_avec_rapport(premiere, chemin_config)?;
+    let (_, rapport) = creer_monde_d_evolution(premiere, chemin_config, &population)?;
     let dt = config.pas_de_temps;
     if !(duree.is_finite() && duree > 0.0) {
         return Err(format!(
@@ -580,14 +686,35 @@ pub fn lancer_evolution(
         rayon::current_num_threads()
     );
     println!(
-        "Monde : {}, {} × {}, population initiale {}, plancher {}, maximum {}",
+        "Monde : {}, {} × {}, population initiale {}, plancher {}, maximum {}{}",
         chemin_config.display(),
         config.largeur,
         config.hauteur,
-        e.population_initiale,
+        if population.is_empty() {
+            e.population_initiale.to_string()
+        } else {
+            population.iter().map(|(_, n)| n).sum::<u32>().to_string()
+        },
         e.population_min,
-        e.population_max
+        e.population_max,
+        if config.predation.actif {
+            ", prédation active"
+        } else {
+            ""
+        }
     );
+    for (fichier, nombre) in population_depart {
+        println!(
+            "Population de départ : {nombre} clones de {}",
+            fichier.display()
+        );
+    }
+    if e.plancher_predateurs_jusqu_a > 0.0 {
+        println!(
+            "Plancher : omnivores et carnivores réensemencés jusqu'à {} s simulées, herbivores seulement ensuite",
+            e.plancher_predateurs_jusqu_a
+        );
+    }
     if avec_fenetres {
         println!(
             "Fenêtres de rejeu : {} par réplique ({DUREE_FENETRE_HEURE} s au début de chaque heure, \
@@ -608,6 +735,7 @@ pub fn lancer_evolution(
             faire_evoluer(
                 &config,
                 chemin_config,
+                &population,
                 graine,
                 &calendrier,
                 &dossier_replique(sortie, graine),
@@ -861,7 +989,7 @@ mod tests {
         DOSSIER.get_or_init(|| {
             let sortie = dossier_vide("evolution-1");
             let config = chemin_config("rejeu-test.toml");
-            assert!(lancer_evolution(&config, DUREE_TEST, 1, &sortie, true).unwrap());
+            assert!(lancer_evolution(&config, DUREE_TEST, 1, &sortie, true, &[]).unwrap());
             sortie.join("replique-1")
         })
     }
@@ -934,7 +1062,7 @@ mod tests {
         let une = replique_de_test();
         let sortie = dossier_vide("evolution-3");
         let config = chemin_config("rejeu-test.toml");
-        assert!(lancer_evolution(&config, DUREE_TEST, 3, &sortie, true).unwrap());
+        assert!(lancer_evolution(&config, DUREE_TEST, 3, &sortie, true, &[]).unwrap());
         let lire = |dossier: &Path, nom: &str| std::fs::read(dossier.join(nom)).unwrap();
         let fichiers = [
             FICHIER_STATS,
@@ -957,6 +1085,91 @@ mod tests {
             lire(&sortie.join("replique-1"), FICHIER_STATS),
             lire(&sortie.join("replique-2"), FICHIER_STATS)
         );
+    }
+
+    fn chemin_genome(nom: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../genomes")
+            .join(nom)
+    }
+
+    /// Etape-5b §7 : `evoluer` avec la prédation (et une population de
+    /// départ amorcée) donne les mêmes fichiers avec 1 ou 8 répliques.
+    #[test]
+    fn evoluer_avec_une_population_de_depart_donne_les_memes_fichiers_avec_une_ou_huit_repliques() {
+        let config = chemin_config("rejeu-test.toml");
+        let population = [
+            (chemin_genome("proies-5a.json"), 6),
+            (chemin_genome("predateur-amorce.json"), 2),
+        ];
+        let une = dossier_vide("amorce-1");
+        let huit = dossier_vide("amorce-8");
+        assert!(lancer_evolution(&config, DUREE_TEST, 1, &une, false, &population).unwrap());
+        assert!(lancer_evolution(&config, DUREE_TEST, 8, &huit, false, &population).unwrap());
+        let lire = |dossier: &Path, nom: &str| std::fs::read(dossier.join(nom)).unwrap();
+        for nom in [FICHIER_STATS, FICHIER_ARCHIVE, FICHIER_POPULATION] {
+            assert_eq!(
+                lire(&une.join("replique-1"), nom),
+                lire(&huit.join("replique-1"), nom),
+                "{nom}"
+            );
+        }
+        // Au départ : 6 herbivores et 2 carnivores, régime 0 ou 0,9.
+        let texte = std::fs::read_to_string(une.join("replique-1").join(FICHIER_STATS)).unwrap();
+        let entete: Vec<&str> = ENTETE_STATS.split(',').collect();
+        let depart: Vec<&str> = texte.lines().nth(1).unwrap().split(',').collect();
+        let colonne = |nom: &str| depart[entete.iter().position(|c| *c == nom).unwrap()];
+        assert_eq!(colonne("population"), "8");
+        assert_eq!(colonne("population_herbivores"), "6");
+        assert_eq!(colonne("population_carnivores"), "2");
+        assert_eq!(colonne("machoire_moyenne_carnivores"), "0.6000");
+        assert_eq!(colonne("regime_0"), "6");
+        assert_eq!(colonne("regime_9"), "2");
+        // Un fichier absent est refusé avant de commencer.
+        let absent = [(chemin_genome("absent.json"), 3)];
+        let erreur = lancer_evolution(
+            &config,
+            DUREE_TEST,
+            1,
+            &dossier_vide("amorce-absent"),
+            false,
+            &absent,
+        )
+        .unwrap_err();
+        assert!(erreur.contains("absent.json"), "{erreur}");
+    }
+
+    #[test]
+    fn une_ligne_de_stats_range_chaque_creature_dans_une_classe_et_une_tranche_de_regime() {
+        let config = charger_config(&chemin_config("rejeu-test.toml")).unwrap();
+        let mut monde = Monde::nouveau(config).unwrap();
+        let entete: Vec<&str> = ENTETE_STATS.split(',').collect();
+        let mut releve = Releve::default();
+        for _ in 0..4 {
+            for _ in 0..600 {
+                monde.pas();
+            }
+            let ligne = releve.ligne(&monde);
+            let valeurs: Vec<&str> = ligne.split(',').collect();
+            assert_eq!(valeurs.len(), entete.len());
+            let entier = |nom: &str| -> u64 {
+                valeurs[entete.iter().position(|c| *c == nom).unwrap()]
+                    .parse()
+                    .unwrap()
+            };
+            let population = entier("population");
+            let classes: u64 = ["herbivores", "omnivores", "carnivores"]
+                .iter()
+                .map(|c| entier(&format!("population_{c}")))
+                .sum();
+            let tranches: u64 = (0..10).map(|t| entier(&format!("regime_{t}"))).sum();
+            assert_eq!(classes, population);
+            assert_eq!(tranches, population);
+            let p = monde.statistiques_predation();
+            assert_eq!(entier("morsures"), p.morsures);
+            assert_eq!(entier("morts_tuees"), p.morts_tuees);
+            assert_eq!(entier("morts_famine"), p.morts_famine);
+        }
     }
 
     #[test]
@@ -1090,7 +1303,7 @@ mod tests {
             ],
         };
         let dossier = dossier_vide("fenetres-adjacentes");
-        let resume = faire_evoluer(&config, &chemin, 5, &calendrier, &dossier).unwrap();
+        let resume = faire_evoluer(&config, &chemin, &[], 5, &calendrier, &dossier).unwrap();
         assert!(!resume.eteinte);
         assert_eq!(resume.pas, 400);
         assert_eq!(resume.fenetres, 2);
@@ -1246,16 +1459,16 @@ actif = true
     fn evoluer_refuse_un_monde_sans_evolution_une_duree_invalide_ou_un_dossier_utilise() {
         let sortie = dossier_vide("evolution-refusee");
         let comparaison = chemin_config("comparaison.toml");
-        let erreur = lancer_evolution(&comparaison, 60.0, 1, &sortie, false).unwrap_err();
+        let erreur = lancer_evolution(&comparaison, 60.0, 1, &sortie, false, &[]).unwrap_err();
         assert!(erreur.contains("évolution active"), "{erreur}");
         let test = chemin_config("rejeu-test.toml");
         for duree in [0.0, -5.0, f64::NAN, 0.001] {
-            let erreur = lancer_evolution(&test, duree, 1, &sortie, false).unwrap_err();
+            let erreur = lancer_evolution(&test, duree, 1, &sortie, false, &[]).unwrap_err();
             assert!(erreur.contains("--duree"), "{duree} : {erreur}");
         }
         assert!(!sortie.exists(), "rien n'est écrit");
         let utilise = replique_de_test().parent().unwrap();
-        let erreur = lancer_evolution(&test, 60.0, 1, utilise, false).unwrap_err();
+        let erreur = lancer_evolution(&test, 60.0, 1, utilise, false, &[]).unwrap_err();
         assert!(erreur.contains("existe déjà"), "{erreur}");
     }
 
@@ -1326,7 +1539,7 @@ actif = true
     fn sanite_de_l_evolution() {
         let sortie = dossier_vide("evolution-sanite");
         let chemin = chemin_config("evolution.toml");
-        assert!(lancer_evolution(&chemin, 7200.0, 3, &sortie, false).unwrap());
+        assert!(lancer_evolution(&chemin, 7200.0, 3, &sortie, false, &[]).unwrap());
         let dt = charger_config(&chemin).unwrap().pas_de_temps;
         let (mut cables, mut premiere, mut derniere) = (0.0, 0.0, 0.0);
         let (mut vie_premiere, mut vie_derniere) = (0.0, 0.0);

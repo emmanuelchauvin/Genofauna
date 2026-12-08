@@ -15,6 +15,10 @@
 //!   --sortie <dossier>` : fait évoluer N répliques (module `evolution`) ;
 //! - `genofauna-lab meilleur --dossier <réplique> --sortie <fichier.json>` :
 //!   garde le génome d'une réplique qui vit le plus longtemps ;
+//! - `genofauna-lab fuite --proie <fichier.json> --predateur <fichier.json>` :
+//!   20 proies contre 3 prédateurs figés (module `predation`) ;
+//! - `genofauna-lab tournoi --dossier <réplique>` : meilleures proies et
+//!   meilleurs prédateurs de plusieurs époques, qui s'affrontent ;
 //! - `genofauna-lab run ... --rejeu <fichier.gfrj> [--rejeu-pas k]
 //!   [--rejeu-debut P]` : enregistre aussi un fichier de rejeu, une image
 //!   tous les k pas, à partir du pas P (fenêtre de rejeu) ;
@@ -38,6 +42,7 @@ use genofauna_core::{
 use rayon::prelude::*;
 
 mod evolution;
+mod predation;
 
 #[derive(Parser)]
 #[command(name = "genofauna-lab", about = "Atelier d'évolution de Genofauna")]
@@ -110,6 +115,11 @@ enum Commande {
         /// Écrire les fenêtres de rejeu : oui ou non.
         #[arg(long, default_value = "oui", value_parser = ["oui", "non"])]
         fenetres: String,
+        /// Population de départ : N clones du génome du fichier
+        /// (`fichier.json:N`), à la place des fondateurs au génome de
+        /// départ. Répétable : les clones de chaque fichier, dans l'ordre.
+        #[arg(long = "population-depart", value_name = "FICHIER:N", value_parser = lire_population_depart)]
+        population_depart: Vec<(PathBuf, u32)>,
     },
     /// Juge les génomes d'une réplique (population finale et archive) avec
     /// des clones, sans évolution, et écrit celui qui vit le plus longtemps.
@@ -130,6 +140,57 @@ enum Commande {
         #[arg(long)]
         sortie: PathBuf,
     },
+    /// Mesure la fuite d'une proie face à un prédateur figé : 20 clones de
+    /// la proie, 3 du prédateur, sans reproduction, prédation active.
+    Fuite {
+        /// Monde de la mesure (l'évolution y est inactive, la prédation active).
+        #[arg(long, default_value = "config/comparaison-dure.toml")]
+        config: PathBuf,
+        /// Génome de la proie (JSON).
+        #[arg(long)]
+        proie: PathBuf,
+        /// Génome du prédateur (JSON).
+        #[arg(long, default_value = "genomes/predateur-amorce.json")]
+        predateur: PathBuf,
+        /// Nombre de graines : graines 1 à N.
+        #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..))]
+        graines: u64,
+        /// Durée maximale de chaque fuite, en secondes simulées.
+        #[arg(long, default_value_t = 1800.0)]
+        duree: f64,
+    },
+    /// Course aux armements : meilleure proie et meilleur prédateur de
+    /// plusieurs époques d'une réplique, qui s'affrontent avec `fuite`.
+    Tournoi {
+        /// Dossier d'une réplique écrit par `evoluer`.
+        #[arg(long)]
+        dossier: PathBuf,
+        /// Monde des fuites (l'évolution y est inactive, la prédation active).
+        #[arg(long, default_value = "config/comparaison-dure.toml")]
+        config: PathBuf,
+        /// Époques : fin de ces heures simulées (fichiers population-<heure>.json).
+        #[arg(long, value_delimiter = ',', default_value = "4,8,12,16,20")]
+        heures: Vec<u64>,
+        /// Graines de chaque fuite de la matrice : 1 à N.
+        #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..))]
+        graines: u64,
+        /// Durée maximale de chaque fuite, en secondes simulées.
+        #[arg(long, default_value_t = 1800.0)]
+        duree: f64,
+        /// Par époque et par classe, nombre de génomes (les plus fréquents)
+        /// jugés pour choisir la meilleure proie et le meilleur prédateur.
+        #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..))]
+        candidats: u64,
+        /// Graines de chaque fuite de la sélection : 1 à N.
+        #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u64).range(1..))]
+        graines_selection: u64,
+        /// Proie de référence : celle qui juge les prédateurs, et première ligne.
+        #[arg(long, default_value = "genomes/proies-5a.json")]
+        proie_reference: PathBuf,
+        /// Prédateur de référence : celui qui juge les proies, et première colonne.
+        #[arg(long, default_value = "genomes/predateur-amorce.json")]
+        predateur_reference: PathBuf,
+    },
     /// Décrit un fichier de rejeu (lignes « clé : valeur »).
     RejeuInfo {
         /// Fichier de rejeu (.gfrj).
@@ -140,6 +201,24 @@ enum Commande {
         /// Fichier de rejeu (.gfrj).
         fichier: PathBuf,
     },
+}
+
+/// Lit une valeur de `--population-depart` : `fichier.json:N`, N ≥ 1. Le
+/// nombre est après le **dernier** deux-points (un chemin Windows comme
+/// `C:\genomes\proie.json:90` en contient un autre).
+fn lire_population_depart(texte: &str) -> Result<(PathBuf, u32), String> {
+    let (fichier, nombre) = texte.rsplit_once(':').ok_or_else(|| {
+        format!("« {texte} » : attendu fichier.json:N (par exemple genomes/proies-5a.json:90)")
+    })?;
+    let nombre: u32 = nombre
+        .parse()
+        .map_err(|_| format!("« {texte} » : « {nombre} » n'est pas un nombre de clones"))?;
+    if fichier.is_empty() || nombre == 0 {
+        return Err(format!(
+            "« {texte} » : attendu un fichier et au moins un clone (fichier.json:N, N ≥ 1)"
+        ));
+    }
+    Ok((PathBuf::from(fichier), nombre))
 }
 
 /// Où et comment enregistrer un rejeu.
@@ -1070,7 +1149,15 @@ fn main() -> ExitCode {
             repliques,
             sortie,
             fenetres,
-        } => evolution::lancer_evolution(&config, duree, repliques, &sortie, fenetres == "oui"),
+            population_depart,
+        } => evolution::lancer_evolution(
+            &config,
+            duree,
+            repliques,
+            &sortie,
+            fenetres == "oui",
+            &population_depart,
+        ),
         Commande::Meilleur {
             dossier,
             config,
@@ -1078,6 +1165,34 @@ fn main() -> ExitCode {
             pas,
             sortie,
         } => evolution::lancer_meilleur(&dossier, &config, graines, pas, &sortie),
+        Commande::Fuite {
+            config,
+            proie,
+            predateur,
+            graines,
+            duree,
+        } => predation::lancer_fuite(&config, &proie, &predateur, graines, duree),
+        Commande::Tournoi {
+            dossier,
+            config,
+            heures,
+            graines,
+            duree,
+            candidats,
+            graines_selection,
+            proie_reference,
+            predateur_reference,
+        } => predation::lancer_tournoi(&predation::OptionsTournoi {
+            dossier: &dossier,
+            chemin_config: &config,
+            heures: &heures,
+            graines,
+            duree,
+            candidats: candidats as usize,
+            graines_selection,
+            proie_reference: &proie_reference,
+            predateur_reference: &predateur_reference,
+        }),
         Commande::RejeuInfo { fichier } => lancer_rejeu_info(&fichier),
         Commande::RejeuVerifier { fichier } => lancer_rejeu_verifier(&fichier),
     };
@@ -1174,6 +1289,105 @@ force_morsure = 20.0
 machoire = 1",
         );
         assert!(erreur.is_err(), "champ inconnu refusé");
+    }
+
+    #[test]
+    fn population_depart_se_lit_fichier_deux_points_nombre() {
+        assert_eq!(
+            lire_population_depart("genomes/proies-5a.json:90"),
+            Ok((PathBuf::from("genomes/proies-5a.json"), 90))
+        );
+        // Chemin Windows : le nombre est après le dernier deux-points.
+        assert_eq!(
+            lire_population_depart(r"C:\genomes\proie.json:3"),
+            Ok((PathBuf::from(r"C:\genomes\proie.json"), 3))
+        );
+        for faux in [
+            "proie.json",
+            "proie.json:0",
+            "proie.json:dix",
+            ":4",
+            "proie.json:-2",
+        ] {
+            assert!(lire_population_depart(faux).is_err(), "{faux}");
+        }
+        // Répétable.
+        let cli = Cli::try_parse_from([
+            "genofauna-lab",
+            "evoluer",
+            "--duree",
+            "60",
+            "--sortie",
+            "x",
+            "--population-depart",
+            "a.json:9",
+            "--population-depart",
+            "b.json:1",
+        ])
+        .unwrap();
+        match cli.commande {
+            Commande::Evoluer {
+                population_depart, ..
+            } => assert_eq!(
+                population_depart,
+                [(PathBuf::from("a.json"), 9), (PathBuf::from("b.json"), 1)]
+            ),
+            _ => panic!("commande evoluer attendue"),
+        }
+    }
+
+    /// Etape-5b §7 : invariant exact du cycle fermé à chaque pas, sur
+    /// 100 000 pas de `predation.toml` avec la population amorcée :
+    /// morsures, morts tuées, carcasses et naissances compris. Long en mode
+    /// debug :
+    /// `cargo test -p genofauna-lab --release -- --ignored invariant_de_l_energie_tient_avec_la_predation`.
+    #[test]
+    #[ignore]
+    fn l_invariant_de_l_energie_tient_avec_la_predation() {
+        let racine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let config = charger_config(&racine.join("config/predation.toml")).unwrap();
+        let genome = |nom: &str| evolution::lire_genome(&racine.join("genomes").join(nom)).unwrap();
+        let max = genofauna_core::Energie::depuis_unites(config.energie_totale_max);
+        let (mut monde, _) = Monde::nouveau_avec_population(
+            config,
+            vec![
+                (genome("proies-5a.json"), 90),
+                (genome("predateur-amorce.json"), 10),
+            ],
+        )
+        .unwrap();
+        let mut carcasses = 0;
+        monde.activer_journal();
+        for _ in 0..100_000 {
+            monde.pas();
+            assert_eq!(
+                monde.energie_totale_exacte(),
+                max,
+                "pas {}",
+                monde.nombre_de_pas()
+            );
+            carcasses += monde
+                .prendre_evenements()
+                .iter()
+                .filter(|e| {
+                    matches!(
+                        e,
+                        Evenement::ApparitionGranule {
+                            origine: OrigineGranule::Carcasse,
+                            ..
+                        }
+                    )
+                })
+                .count();
+        }
+        let p = monde.statistiques_predation();
+        assert!(p.morsures > 0, "aucune morsure");
+        assert!(p.morts_tuees > 0, "aucune mort tuée");
+        assert!(carcasses > 0, "aucune carcasse");
+        assert!(
+            monde.statistiques_evolution().naissances > 0,
+            "aucune naissance"
+        );
     }
 
     #[test]
