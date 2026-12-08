@@ -15,8 +15,8 @@
 //! 6. collisions avec les murs ;
 //! 7. reconstruction de la grille des corps mobiles ;
 //! 8. collisions entre corps ;
-//! 9. repas (avec la prédation, selon le régime) ;
-//! 9 bis. morsures (prédation active) ;
+//! 9. repas (avec la prédation, selon le régime), puis morsures
+//!    (prédation active, étape « 9 bis ») ;
 //! 10. dépenses énergétiques ;
 //! 11. morts et carcasses ;
 //! 12. retraits groupés (compactage des `Vec`) ;
