@@ -317,7 +317,10 @@ impl Default for ConfigPredation {
             // 0,7 à l'origine ; 0,9 depuis le choix C du 2026-12-08 (les
             // prédateurs dépensaient plus qu'ils ne prenaient).
             rendement_predation: 0.9,
-            force_morsure: 40.0,
+            // 40 à l'origine ; 300 depuis le choix G du 2026-12-08 : à 40,
+            // il fallait environ 2 s de contact pour tuer une proie, et les
+            // collisions l'écartaient avant.
+            force_morsure: 300.0,
             portee_machoire: 0.3,
             // 1 à l'origine ; 0,8 depuis le choix A du 2026-12-08 : une
             // créature de même taille n'est ni mordue ni vue comme proie.

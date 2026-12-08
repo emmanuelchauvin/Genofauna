@@ -8,14 +8,16 @@
 # Tout ajustement de ces valeurs est noté, avec sa raison, dans docs/DECISIONS.md.
 
 graine = 1
-largeur = 200.0
-hauteur = 200.0
-# Énergie totale du monde. Etape-5a §6.1 proposait 20 000 : les créatures
-# de départ (sans câble) n'y trouvent jamais assez de nourriture pour se
-# reproduire, toute l'énergie finit en granules et le monde s'éteint en
-# moins de 10 minutes simulées. À 40 000, 7 répliques sur 8 s'éteignent ;
-# à 60 000, les 8 démarrent (voir docs/DECISIONS.md, 2026-12-07).
-energie_totale_max = 60000.0
+# Monde dense (choix H du 2026-12-08) : 100 × 100 au lieu de 200 × 200,
+# même débit de nourriture (la population dépend du débit, pas de
+# l'énergie totale), donc quatre fois plus de créatures par unité de
+# surface : prédateurs et proies se rencontrent. 30 000 d'énergie suffisent
+# (à 60 000, mêmes résultats : l'énergie ne limite pas).
+largeur = 100.0
+hauteur = 100.0
+# Énergie totale : 60 000 dans config/evolution.toml (voir son commentaire) ;
+# 30 000 ici, le monde dense n'en utilise pas plus.
+energie_totale_max = 30000.0
 debit_nourriture = 5.0         # granules qui repoussent par seconde simulée
 granules_initiales = 500       # granules posées au démarrage
 

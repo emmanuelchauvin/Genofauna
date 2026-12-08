@@ -267,7 +267,7 @@ Au repas, une granule d'énergie `E` donne `E × (1 − regime)` à la créature
 
 Par identifiant croissant, chaque créature vivante qui a une mâchoire mord. Le point de la mâchoire est à l'avant du corps (à un rayon du centre). Une victime est une autre créature vivante dont le disque touche le disque de portée (`distance ≤ rayon_victime + portee_machoire`) et qui n'est pas plus grosse que `rayon_mordeur × rapport_taille_max`. Chaque victime, par identifiant croissant :
 
-- perd `force_morsure × taille × dt` (au plus sa réserve) ;
+- perd `force_morsure × taille × dt` (au plus sa réserve ; `force_morsure` = 300 par défaut depuis le 2026-12-08) ;
 - le mordeur en assimile la part `regime × rendement_predation` (rendement 0,9 par défaut depuis le 2026-12-08), sans dépasser `energie_max` ; le reste va au réservoir ;
 - si la réserve de la victime tombe à 0, elle est **tuée** : la part `regime × rendement_predation` de l'énergie de son corps va au mordeur (dans la limite d'`energie_max`), le reste de cette part reste dans le corps et devient une carcasse, le non-assimilable va au réservoir. La cause de la mort est notée (`tuee_par`) et le mordeur compte une proie tuée.
 
@@ -287,7 +287,8 @@ Le plancher ne réensemence que des herbivores de l'archive, sauf avant `evoluti
 
 - `config/predation.toml` : le monde d'évolution de l'étape 5a avec `[predation] actif = true`.
 - `evoluer --population-depart fichier.json:N` (répétable) : la population de départ est faite de clones (protocole amorcé). `stats.csv` ajoute les colonnes par classe, le régime et sa répartition, morsures, morts de faim et tuées, énergie de la prédation.
-- `fuite` : 20 clones d'une proie contre 3 clones d'un prédateur figé, sans reproduction, prédation active ; durée de vie moyenne et part tuée.
+- `config/predation.toml` est un monde dense : 100 × 100, même débit de nourriture que l'étape 5a, 30 000 d'énergie.
+- `fuite` : 20 clones d'une proie contre 3 clones d'un prédateur figé, sans reproduction, prédation active, dans `config/fuite.toml` (le monde dur en 100 × 100) ; durée de vie moyenne et part tuée.
 - `tournoi` : meilleure proie et meilleur prédateur de chaque époque de 4 h d'une réplique, puis matrice des `fuite` croisées.
 - `comparer --duree` et `config/comparaison-dure.toml` : la mesure de l'étape 5a dans un monde moins riche, qui ne sature plus.
 

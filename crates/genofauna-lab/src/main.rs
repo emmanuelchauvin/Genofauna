@@ -144,7 +144,7 @@ enum Commande {
     /// la proie, 3 du prédateur, sans reproduction, prédation active.
     Fuite {
         /// Monde de la mesure (l'évolution y est inactive, la prédation active).
-        #[arg(long, default_value = "config/comparaison-dure.toml")]
+        #[arg(long, default_value = "config/fuite.toml")]
         config: PathBuf,
         /// Génome de la proie (JSON).
         #[arg(long)]
@@ -166,7 +166,7 @@ enum Commande {
         #[arg(long)]
         dossier: PathBuf,
         /// Monde des fuites (l'évolution y est inactive, la prédation active).
-        #[arg(long, default_value = "config/comparaison-dure.toml")]
+        #[arg(long, default_value = "config/fuite.toml")]
         config: PathBuf,
         /// Époques : fin de ces heures simulées (fichiers population-<heure>.json).
         #[arg(long, value_delimiter = ',', default_value = "4,8,12,16,20")]

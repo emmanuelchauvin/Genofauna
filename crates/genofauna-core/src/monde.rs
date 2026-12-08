@@ -2403,7 +2403,7 @@ mod tests {
         let total = m.energie_totale_exacte();
         let (avant_m, avant_v) = (creature(&m, mordeur).energie, creature(&m, victime).energie);
         m.morsures(dt);
-        let prise = Energie::depuis_unites(40.0 * 0.5 * dt);
+        let prise = Energie::depuis_unites(m.config.predation.force_morsure * 0.5 * dt);
         assert_eq!(avant_v - creature(&m, victime).energie, prise);
         assert_eq!(
             creature(&m, mordeur).energie - avant_m,

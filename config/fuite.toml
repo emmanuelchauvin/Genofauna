@@ -1,0 +1,18 @@
+# Monde des commandes `fuite` et `tournoi` (étape 5b, choix E du
+# 2026-12-08) : celui de config/comparaison-dure.toml (même énergie, même
+# nourriture), en 100 × 100 au lieu de 200 × 200, pour que proies et
+# prédateurs se rencontrent. Dans le grand monde, ils se croisaient trop
+# rarement : la mesure ne voyait que la faim.
+#   genofauna-lab fuite --config config/fuite.toml --proie genomes/proies-5a.json --graines 10 --duree 1800
+# Les champs absents prennent les valeurs par défaut (config/monde-defaut.toml).
+# La prédation y est activée par `fuite` elle-même (réglages par défaut).
+
+graine = 42
+largeur = 100.0
+hauteur = 100.0
+energie_totale_max = 3000.0   # énergie totale du monde (comme comparaison.toml)
+debit_nourriture = 1.0        # granules qui repoussent par seconde simulée (3 ÷ 3)
+granules_initiales = 150      # granules posées au démarrage
+
+[creatures]
+nombre = 20

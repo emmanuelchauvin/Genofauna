@@ -11,7 +11,7 @@ Vision et feuille de route : [docs/Fiche-projet-Genofauna.md](docs/Fiche-projet-
 | `crates/genofauna-core` | Le cœur : génome, cerveau, règles du monde (bibliothèque sans entrées-sorties) |
 | `crates/genofauna-lab` | L'atelier : exécutable en ligne de commande qui lance les simulations |
 | `crates/genofauna-ffi` | Le pont vers Unity : bibliothèque native à interface C (en-tête dans `include/genofauna.h`) |
-| `config/` | Paramètres du monde (TOML) : `monde-defaut.toml`, `comparaison.toml` (démo des étapes 3 et 4), `comparaison-dure.toml` (comparaison avec une nourriture plus rare, étape 5b), `evolution.toml` (évolution de l'étape 5a), `rejeu-test.toml` (rejeu des tests Unity), `perf-visionneuse.toml` (mesure de fluidité de la visionneuse) |
+| `config/` | Paramètres du monde (TOML) : `monde-defaut.toml`, `comparaison.toml` (démo des étapes 3 et 4), `comparaison-dure.toml` (comparaison avec une nourriture plus rare, étape 5b), `evolution.toml` (évolution de l'étape 5a), `predation.toml` (évolution avec la prédation, monde dense de 100 × 100, étape 5b), `fuite.toml` (monde de `fuite` et `tournoi`, étape 5b), `rejeu-test.toml` (rejeu des tests Unity), `perf-visionneuse.toml` (mesure de fluidité de la visionneuse) |
 | `docs/` | Spécifications, glossaire, journal des décisions |
 | `scripts/` | Scripts utilitaires (compilation du plugin Unity, rejeu de test de la visionneuse) |
 | `unity/GenofaunaViewer` | Projet Unity (visionneuse) |
@@ -162,7 +162,7 @@ Mesure la capacité d'une proie à échapper à un prédateur **figé** : 20 clo
 
 | Option | Rôle |
 | --- | --- |
-| `--config <fichier>` | Monde de la mesure (défaut : `config/comparaison-dure.toml`) |
+| `--config <fichier>` | Monde de la mesure (défaut : `config/fuite.toml`, le monde dur en 100 × 100) |
 | `--proie <fichier.json>` | Génome de la proie |
 | `--predateur <fichier.json>` | Génome du prédateur (défaut : `genomes/predateur-amorce.json`, le prédateur de référence) |
 | `--graines <N>` | Graines 1 à N (défaut : 10) |
@@ -181,7 +181,7 @@ Le tournoi affiche enfin la durée de vie de chaque proie face au prédateur de 
 | Option | Rôle |
 | --- | --- |
 | `--dossier <dossier>` | Dossier d'une réplique écrit par `evoluer` |
-| `--config <fichier>` | Monde des fuites (défaut : `config/comparaison-dure.toml`) |
+| `--config <fichier>` | Monde des fuites (défaut : `config/fuite.toml`) |
 | `--heures <liste>` | Époques, par exemple `4,8,12,16,20` (défaut) ; une heure sans fichier est ignorée |
 | `--graines <N>` | Graines de chaque case de la matrice (défaut : 10) |
 | `--duree <s>` | Durée maximale de chaque fuite (défaut : 1 800) |

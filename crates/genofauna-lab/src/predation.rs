@@ -498,7 +498,7 @@ mod tests {
     }
 
     fn config_dure() -> (ConfigMonde, PathBuf) {
-        let chemin = chemin("config", "comparaison-dure.toml");
+        let chemin = chemin("config", "fuite.toml");
         (config_de_fuite(charger_config(&chemin).unwrap()), chemin)
     }
 
@@ -605,7 +605,7 @@ mod tests {
         ecrire_json(&dossier.join(fichier_population_heure(4)), &population).unwrap();
         let o = OptionsTournoi {
             dossier: &dossier,
-            chemin_config: &chemin("config", "comparaison-dure.toml"),
+            chemin_config: &chemin("config", "fuite.toml"),
             heures: &[4, 8],
             graines: 1,
             duree: 30.0,

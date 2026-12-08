@@ -52,7 +52,7 @@ Un herbivore pur ne gagne rien à mordre ; un carnivore pur ne gagne rien aux gr
 
 - La morsure est **automatique**, comme le repas : si une créature munie d'une mâchoire touche une autre créature **par l'avant**, elle mord. « Par l'avant » : le point de la mâchoire (à l'avant du corps, comme la bouche) est à moins de `rayon_cible + portee_machoire` du centre de la cible (`portee_machoire` défaut 0,3).
 - **On ne mord pas plus gros que soi** : la morsure n'a lieu que si `rayon_cible ≤ rayon_mordeur × rapport_taille_max` (défaut 1,0 à l'origine, **0,8** depuis la décision du porteur du projet du 2026-12-08, voir `DECISIONS.md`). Être gros protège.
-- Une morsure retire à la victime `force_morsure × taille × dt` de son énergie disponible (défaut `force_morsure = 40` par seconde). Le mordeur en assimile une part selon §3.2 ; le reste va au réservoir.
+- Une morsure retire à la victime `force_morsure × taille × dt` de son énergie disponible (défaut `force_morsure = 40` par seconde à l'origine, **300** depuis la décision du porteur du projet du 2026-12-08, voir `DECISIONS.md`). Le mordeur en assimile une part selon §3.2 ; le reste va au réservoir.
 - Si l'énergie disponible de la victime tombe à zéro, elle meurt **tuée**. Son énergie du corps est alors mangée par le mordeur (même rendement) ; ce que le mordeur ne peut pas absorber (au-delà d'`energie_max`) devient une carcasse de granules, comme une mort naturelle.
 - Plusieurs mordeurs peuvent mordre la même victime dans le même pas : ordre déterministe par identifiant croissant des mordeurs.
 - Le cannibalisme est permis : aucune reconnaissance de parenté à cette étape.
@@ -130,7 +130,7 @@ Ajouter à `stats.csv`, par classe : population, rayon moyen, taille moyenne de 
 Mesure la capacité d'une proie à échapper à un prédateur **figé** :
 
 ```
-genofauna-lab fuite --config config/comparaison-dure.toml --proie proie.json --predateur predateur.json --graines 10 --duree 1800
+genofauna-lab fuite --config config/fuite.toml --proie proie.json --predateur predateur.json --graines 10 --duree 1800
 ```
 
 20 clones de la proie et 3 clones du prédateur, sans reproduction ni mutation. Affiche la durée de vie moyenne des proies et la part tuée par le prédateur. Le prédateur de référence est `genomes/predateur-amorce.json`.
