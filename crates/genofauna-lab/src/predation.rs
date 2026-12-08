@@ -518,8 +518,9 @@ mod tests {
         assert_eq!(proie.regime, 0.0);
         let predateur = predateur();
         assert_eq!(predateur.classe(), Classe::Carnivore);
-        // Rayon 1,3 depuis le choix L du 2026-12-08 (1,5 à l'origine).
-        assert_eq!(predateur.rayon, 1.3);
+        // Rayon 1,5 (1,3 après le choix L, de nouveau 1,5 depuis le choix N
+        // du 2026-12-08).
+        assert_eq!(predateur.rayon, 1.5);
         assert_eq!(predateur.machoire.map(|m| m.taille), Some(0.6));
         assert_eq!(predateur.regime, 0.7);
         assert!(predateur.rayon > proie.rayon, "plus gros que la proie");

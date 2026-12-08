@@ -103,7 +103,7 @@ genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8
 
 ### 5.3 Protocole amorcé
 
-Écrire à la main un **génome de prédateur** `genomes/predateur-amorce.json` : mâchoire de taille 0,6, `regime = 0,9` (**0,7** depuis la décision du porteur du projet du 2026-12-08), rayon 1,5 (**1,3** depuis la décision du porteur du projet du 2026-12-08 ; plus gros que les proies évoluées de l'étape 5a), câblage croisé de Braitenberg sur le canal `petite_creature` (il fonce sur les créatures plus petites que lui).
+Écrire à la main un **génome de prédateur** `genomes/predateur-amorce.json` : mâchoire de taille 0,6, `regime = 0,9` (**0,7** depuis la décision du porteur du projet du 2026-12-08), rayon 1,5 (1,3 un temps, puis de nouveau 1,5 sur décision du porteur du projet du 2026-12-08 ; plus gros que les proies évoluées de l'étape 5a), câblage croisé de Braitenberg sur le canal `petite_creature` (il fonce sur les créatures plus petites que lui).
 
 ```
 genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8 \
