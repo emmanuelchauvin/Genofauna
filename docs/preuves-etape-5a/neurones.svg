@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" font-family="sans-serif" font-size="12">
+<rect width="640" height="300" fill="white"/>
+<text x="56" y="22" font-size="14" font-weight="bold">Neurones cachés (moyenne de la population)</text>
+<line x1="56" x2="530" y1="260.0" y2="260.0" stroke="#e5e5e5"/>
+<text x="50" y="264.0" text-anchor="end" fill="#555">0</text>
+<line x1="56" x2="530" y1="204.0" y2="204.0" stroke="#e5e5e5"/>
+<text x="50" y="208.0" text-anchor="end" fill="#555">0.574</text>
+<line x1="56" x2="530" y1="148.0" y2="148.0" stroke="#e5e5e5"/>
+<text x="50" y="152.0" text-anchor="end" fill="#555">1.15</text>
+<line x1="56" x2="530" y1="92.0" y2="92.0" stroke="#e5e5e5"/>
+<text x="50" y="96.0" text-anchor="end" fill="#555">1.72</text>
+<line x1="56" x2="530" y1="36.0" y2="36.0" stroke="#e5e5e5"/>
+<text x="50" y="40.0" text-anchor="end" fill="#555">2.3</text>
+<text x="56.0" y="276" text-anchor="middle" fill="#555">1</text>
+<text x="108.7" y="276" text-anchor="middle" fill="#555">2</text>
+<text x="161.3" y="276" text-anchor="middle" fill="#555">3</text>
+<text x="214.0" y="276" text-anchor="middle" fill="#555">4</text>
+<text x="266.7" y="276" text-anchor="middle" fill="#555">5</text>
+<text x="319.3" y="276" text-anchor="middle" fill="#555">6</text>
+<text x="372.0" y="276" text-anchor="middle" fill="#555">7</text>
+<text x="424.7" y="276" text-anchor="middle" fill="#555">8</text>
+<text x="477.3" y="276" text-anchor="middle" fill="#555">9</text>
+<text x="530.0" y="276" text-anchor="middle" fill="#555">10</text>
+<text x="293.0" y="294" text-anchor="middle" fill="#555">heure simulée</text>
+<polyline points="56.0,257.1 108.7,253.0 161.3,241.4 214.0,251.6 266.7,248.1 319.3,256.1 372.0,256.4 424.7,241.5 477.3,230.9 530.0,240.2" fill="none" stroke="#4e79a7" stroke-width="2"/>
+<line x1="542" x2="560" y1="42" y2="42" stroke="#4e79a7" stroke-width="3"/>
+<text x="566" y="46">réplique 1</text>
+<polyline points="56.0,251.8 108.7,249.7 161.3,251.4 214.0,242.7 266.7,223.3 319.3,226.6 372.0,253.7 424.7,237.4 477.3,245.3 530.0,226.4" fill="none" stroke="#f28e2b" stroke-width="2"/>
+<line x1="542" x2="560" y1="60" y2="60" stroke="#f28e2b" stroke-width="3"/>
+<text x="566" y="64">réplique 2</text>
+<polyline points="56.0,244.7 108.7,149.4 161.3,149.5 214.0,94.5 266.7,70.8 319.3,74.1 372.0,105.5 424.7,143.4 477.3,150.1 530.0,152.3" fill="none" stroke="#e15759" stroke-width="2"/>
+<line x1="542" x2="560" y1="78" y2="78" stroke="#e15759" stroke-width="3"/>
+<text x="566" y="82">réplique 3</text>
+<polyline points="56.0,240.7 108.7,251.0 161.3,251.1 214.0,233.5 266.7,188.9 319.3,147.9 372.0,140.6 424.7,142.5 477.3,47.1 530.0,36.0" fill="none" stroke="#76b7b2" stroke-width="2"/>
+<line x1="542" x2="560" y1="96" y2="96" stroke="#76b7b2" stroke-width="3"/>
+<text x="566" y="100">réplique 4</text>
+<polyline points="56.0,251.7 108.7,256.1 161.3,256.2 214.0,257.3 266.7,250.0 319.3,236.9 372.0,208.0 424.7,197.9 477.3,199.2 530.0,181.7" fill="none" stroke="#59a14f" stroke-width="2"/>
+<line x1="542" x2="560" y1="114" y2="114" stroke="#59a14f" stroke-width="3"/>
+<text x="566" y="118">réplique 5</text>
+<polyline points="56.0,252.9 108.7,209.6 161.3,157.9 214.0,142.0 266.7,123.2 319.3,133.0 372.0,156.5 424.7,159.5 477.3,151.1 530.0,156.3" fill="none" stroke="#edc948" stroke-width="2"/>
+<line x1="542" x2="560" y1="132" y2="132" stroke="#edc948" stroke-width="3"/>
+<text x="566" y="136">réplique 6</text>
+<polyline points="56.0,256.0 108.7,247.1 161.3,252.8 214.0,252.4 266.7,251.6 319.3,248.7 372.0,254.0 424.7,241.9 477.3,254.5 530.0,252.6" fill="none" stroke="#b07aa1" stroke-width="2"/>
+<line x1="542" x2="560" y1="150" y2="150" stroke="#b07aa1" stroke-width="3"/>
+<text x="566" y="154">réplique 7</text>
+<polyline points="56.0,245.9 108.7,247.2 161.3,253.0 214.0,254.4 266.7,249.7 319.3,250.4 372.0,255.3 424.7,252.4 477.3,250.6 530.0,251.7" fill="none" stroke="#9c755f" stroke-width="2"/>
+<line x1="542" x2="560" y1="168" y2="168" stroke="#9c755f" stroke-width="3"/>
+<text x="566" y="172">réplique 8</text>
+</svg>

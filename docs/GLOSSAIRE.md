@@ -10,11 +10,11 @@ Vocabulaire du projet. Ces termes sont utilisés tels quels, en français, dans 
 | **Créature** | Entité vivante dotée d'un corps, d'un cerveau et d'une énergie. | `Creature` |
 | **Granule** | Unité de nourriture contenant de l'énergie. | `Granule` (étape 2) |
 | **Énergie** | Ressource limitée du monde. Bouger, percevoir et se reproduire en coûtent ; manger en rapporte. Une créature meurt quand son énergie tombe à zéro. | `energie` |
-| **Génome** | La recette d'une créature : corps, cerveau et paramètres d'apprentissage. | `Genome` (étape 5) |
+| **Génome** | La recette d'une créature : son corps (rayon, paires d'yeux, déplaceurs) et son cerveau (biais, neurones cachés, câbles). Une donnée versionnée, sans logique de simulation, transmise avec mutations à la reproduction ; écrite en JSON par l'atelier. | `Genome` |
 | **Organe** | Partie du corps ayant une fonction. Cinq types : collecteur (bouche), générateur (reproduction), déplaceur (propulsion), tueur (attaque), capteur (perception, l'œil). Le corps est décrit par une liste d'organes placés dans le repère de la créature (le plan du corps). | `Organe`, `PlanCorps` |
 | **Cerveau** | Réseau de neurones (capteurs, cachés, actions) reliés par des câbles pondérés. | `Cerveau` |
 | **Câble** | Connexion pondérée entre deux neurones. | `Cable` |
-| **Mutation** | Modification aléatoire du génome lors de la reproduction. | `Mutation` |
+| **Mutation** | Modification aléatoire du génome d'un petit à sa naissance : perturbation des gènes du corps, des poids et des biais, ajout ou désactivation d'un câble, insertion d'un neurone, ajout ou retrait d'une paire d'yeux. Tirée avec le générateur du petit, donc déterministe. | `muter` (module `mutation`) |
 | **Espèce** | Groupe de créatures aux génomes proches. | `Espece` |
 | **Atelier** | Le simulateur sans rendu où se fait l'évolution (`genofauna-lab`). | `genofauna-lab` |
 | **Graine** | Nombre qui initialise le générateur aléatoire et rend une simulation reproductible. | `graine` |
@@ -40,3 +40,12 @@ Vocabulaire du projet. Ces termes sont utilisés tels quels, en français, dans 
 | **Instantané** | Copie de l'ensemble des granules à une image, gardée par la visionneuse (toutes les 10 s simulées) pour se déplacer vite dans le temps. | `Rejeu.Instantane` |
 
 Les noms de types n'ont pas d'accents (`Creature`, `Espece`, `Cable`) ; les commentaires et la documentation, si.
+| **Génération** | Nombre d'ancêtres d'une créature jusqu'à son fondateur : 0 pour une créature née au démarrage ou par réensemencement, celle du parent + 1 sinon. | `Creature::generation` |
+| **Parent** | La créature qui a donné naissance à une autre (et payé sa naissance). Aucun pour une créature née au démarrage ou par réensemencement. | `Creature::parent` |
+| **Fondateur** | L'ancêtre le plus ancien d'une créature : celle née au démarrage ou par réensemencement dont elle descend. | `Creature::fondateur` |
+| **Lignée** | Toutes les créatures qui ont le même fondateur. La visionneuse peut leur donner une même couleur. | — |
+| **Archive** | Les génomes des 50 créatures mortes ayant laissé le plus de descendants directs ; le plancher y puise ses génomes. | `Monde::archive()` |
+| **Réensemencement** | Naissance d'une créature sans parent, quand la population passe sous le plancher (`population_min`) ; son génome vient de l'archive. Chaque réensemencement est compté. | `OrigineCreature::Reensemencement` |
+| **Réplique** | Une évolution complète lancée avec sa propre graine ; `evoluer` en lance plusieurs en parallèle, chacune dans son dossier `replique-<graine>`. | `--repliques` |
+| **Fenêtre de rejeu** | Rejeu d'un morceau d'une longue simulation (2 min au début de chaque heure, 5 min à la fin), qui commence au pas `pas_debut` avec les créatures déjà vivantes. | `fenetre-<heure>.gfrj` |
+| **Neurone caché** | Neurone du cerveau qui n'est ni une entrée ni une sortie, créé par la mutation « insérer un neurone » ; activation `tanh`, un biais. | `NeuroneCache` |

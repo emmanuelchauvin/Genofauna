@@ -139,6 +139,20 @@ Juge chaque génome distinct d'une réplique (population finale, puis archive) c
 
 Un génome est un fichier JSON versionné (champ `version`) : un génome d'une autre version, ou hors des bornes, est refusé avec un message clair.
 
+### Courbes d'évolution
+
+`python scripts/courbes-evolution.py target/evo1 docs/preuves-etape-5a` trace en SVG, à partir des `stats.csv` de chaque réplique, une courbe par réplique et par grandeur (moyenne de chaque heure simulée) : câbles actifs, neurones cachés, granules mangées par minute de vie, population, rayon. Il suffit de Python 3, sans bibliothèque à installer.
+
+### Démo de l'étape 5a
+
+```
+genofauna-lab evoluer --config config/evolution.toml --duree 36000 --repliques 8 --sortie target/evo1
+genofauna-lab meilleur --dossier target/evo1/replique-1 --sortie target/evo1/replique-1/meilleur.json   # et de même pour 2 à 8
+genofauna-lab comparer --config config/comparaison.toml --pas 30000 --graines 10 --genome target/evo1/replique-*/meilleur.json
+```
+
+Sous PowerShell, remplacer le joker par `(Resolve-Path -Relative target/evo1/replique-*/meilleur.json)`. Résultats : `docs/PREUVES-ETAPE-5a.md`.
+
 ### `genofauna-lab rejeu-info <fichier.gfrj>`
 
 Décrit un fichier de rejeu, en lignes `clé : valeur` :

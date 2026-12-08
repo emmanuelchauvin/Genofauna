@@ -186,6 +186,58 @@ La visionneuse ne simule rien : elle rejoue un **fichier de rejeu** (`.gfrj`) é
 - **Créatures.** Elle précalcule aussi, pour chaque créature, son pas de naissance, son pas de mort et les pas de ses repas, d'où son âge et ses granules mangées à tout instant. Entre deux images, positions et orientations sont interpolées (affichage seulement).
 - **Rendu.** Tout le monde est dessiné dans un seul maillage coloré par sommet, reconstruit à chaque image affichée (pas un objet Unity par entité). Une créature morte s'efface en 0,5 s simulée.
 
-## Étape 5 — Évolution et prédateur
+## Étape 5a — Évolution
+
+Le détail des bornes, des probabilités et des valeurs par défaut est dans `docs/Etape-5a.md` (§3 à §6) ; ce qui suit décrit les règles telles qu'elles sont codées.
+
+### Génome
+
+- Le **génome** (`Genome`, module `genome`) est une donnée sérialisable et versionnée (version 1, JSON dans l'atelier) : rayon, 1 à 3 **paires** d'yeux (`angle`, `demi_angle`, `portee`), une paire de déplaceurs (`force`), biais des deux sorties, neurones cachés (identifiant stable, biais), câbles `(source, cible, poids, actif)`, prochain identifiant libre. Symétrie bilatérale : chaque paire donne un organe gauche et un organe droit.
+- `Genome::valider()` vérifie les bornes, l'absence de cycle et la cohérence des références ; un génome invalide n'est jamais construit.
+- Traduction en créature : ordre des organes (pour chaque paire d'yeux, œil gauche puis droit ; déplaceur gauche, déplaceur droit ; bouche). Entrées du cerveau dans l'ordre des yeux ; sorties dans l'ordre des déplaceurs ; cachés ensuite.
+- Génomes fournis : `braitenberg` et `immobile` (corps de l'étape 3, paramètres de `[creatures]`) et le **génome de départ** (corps de l'étape 3, aucun câble, biais des sorties tirés dans `[0 ; 0,5]`).
+- Une créature de l'étape 3 est construite depuis le génome `braitenberg` (ou `immobile`) : les empreintes des étapes 3 et 4 sont inchangées.
+
+### Prix du corps et du cerveau
+
+Avec `f = (rayon / rayon_ref)²` (`rayon_ref`, `masse_ref`, `energie_corps` : valeurs de `[creatures]`) :
+
+- masse `masse_ref × f`, énergie du corps `energie_corps × f`, métabolisme `cout_base × f` ;
+- œil : `cout_oeil × (portee / portee_oeil) × (demi_angle / demi_angle_oeil)` ;
+- déplaceur : `cout_deplaceur × force × commande` ;
+- cerveau : `cout_neurone` par neurone caché et `cout_cable` par câble actif, par seconde, **seulement quand l'évolution est active** (sinon le câblage de Braitenberg coûterait plus qu'à l'étape 3). Les comparaisons (`comparer`, `meilleur`) jugent donc les génomes sans prix du cerveau, comme Braitenberg.
+
+Dépense par pas : `(cout_corps + cout_deplaceur × Σ force × commande + cout_yeux + cout_cerveau) × dt`, en millièmes, comme à l'étape 3.
+
+### Cerveau
+
+Le cerveau généralisé évalue, dans un ordre topologique calculé à la construction, chaque neurone hors entrées : `biais + Σ poids × valeur` (câbles actifs entrants, dans l'ordre de la liste), puis `tanh` pour un caché et bornage `[0, 1]` pour une sortie. Sans caché, c'est exactement le calcul de l'étape 3.
+
+### Mutations
+
+À chaque naissance par reproduction, le génome du parent est copié puis muté avec le générateur du **petit** (`rng::deriver(graine, identifiant du petit)`), dans cet ordre fixe : (1) gènes du corps (rayon, puis angle, demi-angle et portée de chaque paire d'yeux, force des déplaceurs), perturbés puis bornés ; (2) pour chaque câble, perturber puis remplacer son poids ; (3) biais des sorties puis des cachés ; (4) ajouter une paire d'yeux, sans câble ; (5) retirer une paire d'yeux, avec ses entrées et ses câbles ; (6) ajouter un câble (jusqu'à 20 essais de paires non reliées, sans cycle) ; (7) désactiver un câble ; (8) insérer un neurone (`a → n` poids 1, `n → b` poids `w`, ancien câble désactivé). Les valeurs d'abord, la structure ensuite. Le bruit gaussien vient du module `rng` (méthode de Box-Muller).
+
+### Reproduction, plancher, archive
+
+Quand `[evolution] actif = true`, `population_initiale` créatures naissent avec le génome de départ (`creatures.nombre` et `creatures.cerveau` sont ignorés), et deux étapes s'ajoutent à la fin du pas (avant l'incrément du compteur) :
+
+13. **Reproduction** : par identifiant croissant, une créature dont la réserve atteint `seuil_reproduction`, dont l'âge atteint `age_min_reproduction`, alors que la population est sous `population_max`, donne naissance à un petit. Le parent paie tout : l'énergie initiale et l'énergie du corps du petit passent au petit, `cout_reproduction` va au réservoir ; s'il ne peut pas payer, il attend. Le petit naît derrière le parent (borné aux murs), même orientation, nouvel identifiant, `parent`, `generation + 1`, même `fondateur` ; il ne se reproduit pas pendant ce pas.
+14. **Plancher** : tant que la population est sous `population_min` et que le réservoir le permet, une créature naît par **réensemencement**, à une place tirée au hasard, avec un génome tiré dans l'archive (sinon le génome de départ), non muté ; elle est son propre fondateur. Chaque réensemencement est compté.
+
+**Archive** : à chaque mort, le génome entre dans l'archive s'il fait partie des 50 meilleurs selon (descendants directs décroissants, identifiant croissant).
+
+Le cycle fermé de l'énergie tient exactement, naissances et réensemencements compris.
+
+### Atelier
+
+- `evoluer` : N répliques (graines 1 à N) en parallèle, chacune dans `replique-<graine>/` : `stats.csv` (une ligne toutes les 60 s simulées), `population-<heure>.json`, `archive-final.json`, `population-final.json`, et des **fenêtres de rejeu** (2 min au début de chaque heure, 5 min à la fin). Les fichiers d'une réplique ne dépendent pas du nombre de répliques lancées.
+- `meilleur` : juge chaque génome distinct de la population finale et de l'archive en 20 clones sans reproduction, dans le monde de comparaison, sur plusieurs graines, et garde celui qui vit le plus longtemps en moyenne.
+- `comparer --genome` : ajoute une ligne par génome (20 clones, monde de comparaison) au tableau des cerveaux.
+
+### Rejeu
+
+Format version 2 (`docs/FORMAT-REJEU.md`) : paramètres de chaque organe, neurones cachés et câbles inactifs, lignée (parent, génération, fondateur, descendants), en-tête avec `pas_debut` pour les fenêtres. La visionneuse range les cachés par profondeur, dessine les câbles inactifs en pointillé, colore les créatures par énergie ou par lignée et recalcule, pour l'affichage seulement, la valeur des neurones cachés.
+
+## Étape 5b — Prédateur
 
 À préciser.
