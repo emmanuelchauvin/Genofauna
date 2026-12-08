@@ -29,8 +29,13 @@ use crate::rng::Generateur;
 
 use rand::RngExt;
 
-/// Version du format du génome.
-pub const VERSION_GENOME: u32 = 1;
+/// Version du format du génome. La version 2 (étape 5b) ajoute la
+/// mâchoire et le régime ; un génome en version 1 se lit encore (voir
+/// `Genome::mettre_a_jour`).
+pub const VERSION_GENOME: u32 = 2;
+
+/// Versions du format que l'on sait lire.
+pub const VERSIONS_GENOME_LISIBLES: std::ops::RangeInclusive<u32> = 1..=VERSION_GENOME;
 
 /// Bornes des gènes du corps (Etape-5a §3.2).
 pub const RAYON_MIN: f32 = 1.0;
@@ -44,6 +49,12 @@ pub const PORTEE_MIN: f32 = 5.0;
 pub const PORTEE_MAX: f32 = 25.0;
 pub const FORCE_MIN: f32 = 0.5;
 pub const FORCE_MAX: f32 = 1.5;
+
+/// Bornes des gènes de la prédation (Etape-5b §3.1).
+pub const TAILLE_MACHOIRE_MIN: f32 = 0.2;
+pub const TAILLE_MACHOIRE_MAX: f32 = 1.0;
+pub const REGIME_MIN: f32 = 0.0;
+pub const REGIME_MAX: f32 = 1.0;
 
 /// Biais des sorties du génome de départ : tirés dans `[0, BIAIS_DEPART_MAX]`.
 pub const BIAIS_DEPART_MAX: f32 = 0.5;
@@ -96,6 +107,47 @@ pub struct PaireDeplaceurs {
     pub force: f32,
 }
 
+/// La mâchoire (étape 5b), à l'avant du corps, à côté de la bouche.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Machoire {
+    /// Taille, dans `[TAILLE_MACHOIRE_MIN, TAILLE_MACHOIRE_MAX]`.
+    pub taille: f32,
+}
+
+/// Classe d'une créature, **pour les statistiques seulement** : la
+/// simulation n'en tient aucun compte (Etape-5b §5.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Classe {
+    /// Pas de mâchoire, ou `regime < 0,3`.
+    Herbivore,
+    /// Mâchoire et `0,3 ≤ regime < 0,7`.
+    Omnivore,
+    /// Mâchoire et `regime ≥ 0,7`.
+    Carnivore,
+}
+
+impl Classe {
+    pub const TOUTES: [Classe; 3] = [Classe::Herbivore, Classe::Omnivore, Classe::Carnivore];
+
+    /// Rang de la classe (0, 1, 2), pour ranger des compteurs.
+    pub fn rang(self) -> usize {
+        match self {
+            Classe::Herbivore => 0,
+            Classe::Omnivore => 1,
+            Classe::Carnivore => 2,
+        }
+    }
+
+    /// Nom en français, en minuscules.
+    pub fn nom(self) -> &'static str {
+        match self {
+            Classe::Herbivore => "herbivore",
+            Classe::Omnivore => "omnivore",
+            Classe::Carnivore => "carnivore",
+        }
+    }
+}
+
 /// Un neurone caché (activation `tanh`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct NeuroneCache {
@@ -139,6 +191,14 @@ pub struct Genome {
     pub cables: Vec<CableGene>,
     /// Prochain identifiant libre (paires, neurones cachés).
     pub prochain_id: u32,
+    /// Mâchoire (étape 5b) : absente par défaut, et dans un génome en
+    /// version 1.
+    #[serde(default)]
+    pub machoire: Option<Machoire>,
+    /// Régime (étape 5b) : 0 = herbivore pur, 1 = carnivore pur. 0 par
+    /// défaut, et dans un génome en version 1.
+    #[serde(default)]
+    pub regime: f32,
 }
 
 /// Ce que donne un génome : le corps, le cerveau, et les grandeurs qui en
@@ -189,6 +249,8 @@ impl Genome {
             neurones_caches: Vec::new(),
             cables: Vec::new(),
             prochain_id: 3,
+            machoire: None,
+            regime: 0.0,
         }
     }
 
@@ -422,6 +484,26 @@ impl Genome {
         })
     }
 
+    /// Classe du génome (statistiques seulement).
+    pub fn classe(&self) -> Classe {
+        match self.machoire {
+            Some(_) if self.regime >= 0.7 => Classe::Carnivore,
+            Some(_) if self.regime >= 0.3 => Classe::Omnivore,
+            _ => Classe::Herbivore,
+        }
+    }
+
+    /// Met à la version courante un génome lu dans une version plus
+    /// ancienne. Version 1 → 2 : la mâchoire (absente) et le régime (0)
+    /// ont déjà reçu leurs valeurs par défaut à la lecture ; seul le numéro
+    /// change. Une version inconnue est laissée telle quelle (et refusée
+    /// par `valider`).
+    pub fn mettre_a_jour(&mut self) {
+        if VERSIONS_GENOME_LISIBLES.contains(&self.version) {
+            self.version = VERSION_GENOME;
+        }
+    }
+
     /// Vérifie la version du format.
     pub fn verifier_version(&self) -> Result<(), ErreurGenome> {
         if self.version == VERSION_GENOME {
@@ -452,6 +534,15 @@ impl Genome {
             dans("portee", p.portee, PORTEE_MIN, PORTEE_MAX);
         }
         dans("force", self.paire_deplaceurs.force, FORCE_MIN, FORCE_MAX);
+        if let Some(m) = self.machoire {
+            dans(
+                "taille de la mâchoire",
+                m.taille,
+                TAILLE_MACHOIRE_MIN,
+                TAILLE_MACHOIRE_MAX,
+            );
+        }
+        dans("regime", self.regime, REGIME_MIN, REGIME_MAX);
         if self.paires_yeux.is_empty() || self.paires_yeux.len() > PAIRES_YEUX_MAX {
             problemes.push(format!(
                 "{} paires d'yeux (de 1 à {PAIRES_YEUX_MAX})",
@@ -507,6 +598,34 @@ mod tests {
     use super::*;
     use crate::organes::TypeOrgane;
     use crate::rng;
+
+    #[test]
+    fn la_classe_depend_de_la_machoire_et_du_regime() {
+        let mut g = Genome::braitenberg(&ConfigCreatures::default());
+        assert_eq!(g.classe(), Classe::Herbivore);
+        // Sans mâchoire, même un régime carnivore reste herbivore.
+        g.regime = 1.0;
+        assert_eq!(g.classe(), Classe::Herbivore);
+        g.machoire = Some(Machoire { taille: 0.5 });
+        for (regime, classe) in [
+            (0.0, Classe::Herbivore),
+            (0.29, Classe::Herbivore),
+            (0.3, Classe::Omnivore),
+            (0.69, Classe::Omnivore),
+            (0.7, Classe::Carnivore),
+            (1.0, Classe::Carnivore),
+        ] {
+            g.regime = regime;
+            assert_eq!(g.classe(), classe, "régime {regime}");
+            g.valider().unwrap();
+        }
+        // Bornes des nouveaux gènes.
+        g.machoire = Some(Machoire { taille: 1.5 });
+        assert!(g.valider().unwrap_err().0.contains("mâchoire"));
+        g.machoire = None;
+        g.regime = -0.1;
+        assert!(g.valider().unwrap_err().0.contains("regime"));
+    }
 
     #[test]
     fn le_genome_braitenberg_donne_le_corps_et_le_cerveau_de_l_etape_3() {
@@ -626,7 +745,7 @@ mod tests {
         assert!(g.valider().is_err(), "neurone absent");
 
         let mut g = Genome::immobile(&c);
-        g.version = 2;
-        assert!(g.valider().unwrap_err().0.contains("version 2"));
+        g.version = 9;
+        assert!(g.valider().unwrap_err().0.contains("version 9"));
     }
 }

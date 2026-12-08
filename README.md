@@ -11,7 +11,7 @@ Vision et feuille de route : [docs/Fiche-projet-Genofauna.md](docs/Fiche-projet-
 | `crates/genofauna-core` | Le cœur : génome, cerveau, règles du monde (bibliothèque sans entrées-sorties) |
 | `crates/genofauna-lab` | L'atelier : exécutable en ligne de commande qui lance les simulations |
 | `crates/genofauna-ffi` | Le pont vers Unity : bibliothèque native à interface C (en-tête dans `include/genofauna.h`) |
-| `config/` | Paramètres du monde (TOML) : `monde-defaut.toml`, `comparaison.toml` (démo des étapes 3 et 4), `evolution.toml` (évolution de l'étape 5a), `rejeu-test.toml` (rejeu des tests Unity), `perf-visionneuse.toml` (mesure de fluidité de la visionneuse) |
+| `config/` | Paramètres du monde (TOML) : `monde-defaut.toml`, `comparaison.toml` (démo des étapes 3 et 4), `comparaison-dure.toml` (comparaison avec une nourriture plus rare, étape 5b), `evolution.toml` (évolution de l'étape 5a), `rejeu-test.toml` (rejeu des tests Unity), `perf-visionneuse.toml` (mesure de fluidité de la visionneuse) |
 | `docs/` | Spécifications, glossaire, journal des décisions |
 | `scripts/` | Scripts utilitaires (compilation du plugin Unity, rejeu de test de la visionneuse) |
 | `unity/GenofaunaViewer` | Projet Unity (visionneuse) |
@@ -88,6 +88,7 @@ Pour chaque graine de 1 à N, fait tourner le même monde avec chacun des trois 
 | --- | --- |
 | `--config <fichier>` | Configuration du monde, avec une section `[creatures]` (défaut : `config/comparaison.toml`) |
 | `--pas <N>` | Nombre de pas maximal de chaque simulation (défaut : 30 000) |
+| `--duree <s>` | Durée maximale de chaque simulation en secondes simulées, à la place de `--pas` (par exemple 3 600) |
 | `--graines <N>` | Graines 1 à N (défaut : 10) |
 | `--genome <fichier.json>…` | Ajoute au tableau des clones de ces génomes (par exemple ceux écrits par `meilleur`) : lignes « génome 1 », « génome 2 »…, avec la liste des fichiers sous le tableau |
 
@@ -97,6 +98,12 @@ Sous PowerShell, les jokers (`*`) ne sont pas développés pour un programme : p
 
 ```
 cargo run -p genofauna-lab --release -- comparer --pas 30000 --graines 10 --genome (Resolve-Path -Relative target/evo1/replique-*/meilleur.json)
+```
+
+Depuis l'étape 5b, la comparaison de référence des génomes évolués se fait dans un monde où la nourriture est plus rare, sur une heure simulée (les génomes de l'étape 5a, en version 1, se lisent toujours) :
+
+```
+cargo run -p genofauna-lab --release -- comparer --config config/comparaison-dure.toml --duree 3600 --graines 10 --genome (Resolve-Path -Relative target/evo1/replique-*/meilleur.json)
 ```
 
 ### `genofauna-lab evoluer`
@@ -118,6 +125,7 @@ Chaque réplique écrit, dans `<sortie>/replique-<graine>/` :
   - génération moyenne et maximale ; câbles actifs, neurones cachés, paires d'yeux et rayon moyens ;
   - sur la période écoulée depuis la ligne précédente : granules mangées (`granules_mangees_periode`), minutes vécues par l'ensemble des créatures (`minutes_vecues_periode`) et leur rapport, les granules mangées par minute de vie (`granules_par_minute_de_vie`) ;
   - l'énergie des granules, des créatures et du réservoir ;
+  - les réensemencements par classe du génome (`reensemencements_herbivores`, `_omnivores`, `_carnivores`), cumulés depuis le début (étape 5b) ;
 - `archive-final.json` : l'archive à la fin, les génomes des créatures mortes qui ont laissé le plus de descendants ;
 - `population-final.json` : les génomes des créatures vivantes à la fin ;
 - `population-<heure>.json` : les génomes des créatures vivantes à la fin de chaque heure simulée (`population-1.json`, `population-2.json`…) ;

@@ -23,7 +23,7 @@ use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use genofauna_core::genome::VERSION_GENOME;
+use genofauna_core::genome::VERSIONS_GENOME_LISIBLES;
 use genofauna_core::{ConfigMonde, EntreeArchive, Genome, Monde};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -65,7 +65,7 @@ fn fichier_population_heure(heure: u64) -> String {
 const ENTETE_STATS: &str = "temps_s,pas,population,naissances,morts,reensemencements,\
 generation_moyenne,generation_max,cables_actifs_moyens,neurones_caches_moyens,\
 paires_yeux_moyennes,rayon_moyen,granules_mangees_periode,minutes_vecues_periode,\
-granules_par_minute_de_vie,energie_granules,energie_creatures,reservoir";
+granules_par_minute_de_vie,energie_granules,energie_creatures,reservoir,reensemencements_herbivores,reensemencements_omnivores,reensemencements_carnivores";
 
 // ---------------------------------------------------------------------------
 // Génomes en JSON
@@ -92,12 +92,14 @@ fn lire_texte(chemin: &Path) -> Result<String, String> {
 
 /// Refuse une version de génome que cet atelier ne sait pas lire.
 fn verifier_version(version: u32, chemin: &Path) -> Result<(), String> {
-    if version == VERSION_GENOME {
+    if VERSIONS_GENOME_LISIBLES.contains(&version) {
         Ok(())
     } else {
         Err(format!(
-            "« {} » contient un génome en version {version} : cet atelier ne lit que la version {VERSION_GENOME}",
-            chemin.display()
+            "« {} » contient un génome en version {version} : cet atelier ne lit que les versions {} à {}",
+            chemin.display(),
+            VERSIONS_GENOME_LISIBLES.start(),
+            VERSIONS_GENOME_LISIBLES.end()
         ))
     }
 }
@@ -113,7 +115,9 @@ fn genome_depuis_json(texte: &str, chemin: &Path) -> Result<Genome, String> {
     let VersionSeule { version } =
         serde_json::from_str(texte).map_err(|erreur| illisible(chemin, erreur))?;
     verifier_version(version, chemin)?;
-    let genome: Genome = serde_json::from_str(texte).map_err(|erreur| illisible(chemin, erreur))?;
+    let mut genome: Genome =
+        serde_json::from_str(texte).map_err(|erreur| illisible(chemin, erreur))?;
+    genome.mettre_a_jour();
     genome.valider().map_err(|erreur| {
         format!(
             "« {} » contient un génome invalide : {erreur}",
@@ -138,9 +142,10 @@ fn lire_entrees(chemin: &Path) -> Result<Vec<EntreeArchive>, String> {
     for entree in &versions {
         verifier_version(entree.genome.version, chemin)?;
     }
-    let entrees: Vec<EntreeArchive> =
+    let mut entrees: Vec<EntreeArchive> =
         serde_json::from_str(&texte).map_err(|erreur| illisible(chemin, erreur))?;
-    for entree in &entrees {
+    for entree in &mut entrees {
+        entree.genome.mettre_a_jour();
         entree.genome.valider().map_err(|erreur| {
             format!(
                 "« {} » : le génome de la créature {} est invalide : {erreur}",
@@ -290,7 +295,7 @@ impl Releve {
         self.granules_mangees = s.granules_mangees;
         self.pas_vecus = e.pas_vecus;
         format!(
-            "{:.2},{},{},{},{},{},{:.4},{},{:.4},{:.4},{:.4},{:.4},{},{:.4},{:.4},{},{},{}",
+            "{:.2},{},{},{},{},{},{:.4},{},{:.4},{:.4},{:.4},{:.4},{},{:.4},{:.4},{},{},{},{},{},{}",
             s.temps_simule,
             s.pas,
             s.nombre_creatures,
@@ -308,7 +313,10 @@ impl Releve {
             par_minute,
             s.energie_granules,
             s.energie_creatures,
-            s.reservoir
+            s.reservoir,
+            e.reensemencements_par_classe[0],
+            e.reensemencements_par_classe[1],
+            e.reensemencements_par_classe[2]
         )
     }
 }
@@ -1170,17 +1178,34 @@ mod tests {
     }
 
     #[test]
+    fn un_genome_de_l_etape_5a_en_version_1_se_lit_sans_machoire_et_herbivore() {
+        // Un génome écrit à l'étape 5a : version 1, sans mâchoire ni régime.
+        let attendu = Genome::braitenberg(&ConfigCreatures::default());
+        let mut valeur = serde_json::to_value(&attendu).unwrap();
+        let objet = valeur.as_object_mut().unwrap();
+        objet.remove("machoire");
+        objet.remove("regime");
+        objet.insert("version".to_string(), serde_json::json!(1));
+        let lu = genome_depuis_json(&valeur.to_string(), Path::new("g.json")).unwrap();
+        // Il est mis à la version courante, et sinon identique.
+        assert_eq!(lu, attendu);
+        assert_eq!(lu.machoire, None);
+        assert_eq!(lu.regime, 0.0);
+        assert_eq!(lu.classe(), genofauna_core::genome::Classe::Herbivore);
+    }
+
+    #[test]
     fn un_genome_d_une_autre_version_ou_invalide_est_refuse_avec_un_message_clair() {
         let chemin = Path::new("g.json");
         // Une autre version est refusée avant de lire le reste, même si les
         // champs ont changé.
         let erreur =
-            genome_depuis_json(r#"{"version": 2, "forme": "inconnue"}"#, chemin).unwrap_err();
-        assert!(erreur.contains("version 2"), "{erreur}");
+            genome_depuis_json(r#"{"version": 9, "forme": "inconnue"}"#, chemin).unwrap_err();
+        assert!(erreur.contains("version 9"), "{erreur}");
         let braitenberg = Genome::braitenberg(&ConfigCreatures::default());
         let texte = serde_json::to_string(&braitenberg)
             .unwrap()
-            .replace("\"version\":1", "\"version\":3");
+            .replace("\"version\":2", "\"version\":3");
         let erreur = genome_depuis_json(&texte, chemin).unwrap_err();
         assert!(erreur.contains("version 3"), "{erreur}");
         // Un génome hors bornes.

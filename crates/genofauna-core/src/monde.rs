@@ -35,7 +35,7 @@ use crate::empreinte::Empreinte;
 use crate::energie::Energie;
 use crate::entites::{BilleEssai, FORCE_BILLES, Granule, Identifiant, MASSE_BILLE, RAYON_BILLE};
 use crate::evenements::{DescriptionCreature, Evenement, OrigineGranule};
-use crate::genome::{Cote, Genome, RefNeurone};
+use crate::genome::{Classe, Cote, Genome, RefNeurone};
 use crate::geometrie::Vec2;
 use crate::grille::GrilleSpatiale;
 use crate::mutation;
@@ -78,6 +78,8 @@ pub struct StatistiquesEvolution {
     pub naissances: u64,
     /// Créatures nées par réensemencement (plancher) depuis le début.
     pub reensemencements: u64,
+    /// Les mêmes, par classe de leur génome (rang de `Classe`).
+    pub reensemencements_par_classe: [u64; 3],
     pub generation_moyenne: f64,
     pub generation_max: u32,
     pub cables_actifs_moyens: f64,
@@ -199,6 +201,8 @@ struct Cumuls {
     naissances: u64,
     /// Créatures nées par réensemencement (évolution).
     reensemencements: u64,
+    /// Les mêmes, par classe (rang de `Classe`).
+    reensemencements_par_classe: [u64; 3],
 }
 
 /// L'espace 2D simulé, fermé par des murs.
@@ -566,6 +570,7 @@ impl Monde {
         StatistiquesEvolution {
             naissances: self.cumuls.naissances,
             reensemencements: self.cumuls.reensemencements,
+            reensemencements_par_classe: self.cumuls.reensemencements_par_classe,
             generation_moyenne: moyenne(&|c| f64::from(c.generation)),
             generation_max: self
                 .creatures
@@ -1089,18 +1094,33 @@ impl Monde {
     /// 14. Plancher (évolution active) : tant que la population est sous
     ///     `population_min` et que le réservoir le permet, une créature naît
     ///     par réensemencement, à une place tirée au hasard. Son génome est
-    ///     tiré dans l'archive (générateur du monde) s'il y en a une, sinon
-    ///     c'est le génome de départ ; il n'est pas muté. Chaque
-    ///     réensemencement est compté.
+    ///     tiré dans l'archive (générateur du monde) parmi les génomes
+    ///     permis, sinon c'est le génome de départ ; il n'est pas muté.
+    ///     Génomes permis (Etape-5b §2.2) : les herbivores, et les autres
+    ///     classes seulement avant `plancher_predateurs_jusqu_a` ; le
+    ///     plancher ne fabrique donc pas de prédateurs. Chaque
+    ///     réensemencement est compté, avec sa classe.
     fn plancher(&mut self) {
         let population_min = self.config.evolution.population_min as usize;
+        if self.creatures.len() >= population_min {
+            return;
+        }
+        let temps = self.nombre_de_pas as f64 * f64::from(self.config.pas_de_temps);
+        let predateurs_permis =
+            temps < f64::from(self.config.evolution.plancher_predateurs_jusqu_a);
+        // Rangs des génomes permis de l'archive (elle ne change pas pendant
+        // le plancher : personne ne meurt).
+        let permis: Vec<usize> = (0..self.archive.len())
+            .filter(|&i| predateurs_permis || self.archive[i].genome.classe() == Classe::Herbivore)
+            .collect();
         while self.creatures.len() < population_min {
-            let genome = if self.archive.is_empty() {
+            let genome = if permis.is_empty() {
                 Genome::depart(&self.config.creatures, &mut self.generateur)
             } else {
-                let rang = self.generateur.random_range(0..self.archive.len() as u32) as usize;
-                self.archive[rang].genome.clone()
+                let rang = self.generateur.random_range(0..permis.len() as u32) as usize;
+                self.archive[permis[rang]].genome.clone()
             };
+            let classe = genome.classe();
             let c = &self.config.creatures;
             let cout = Energie::depuis_unites(c.energie_initiale) + genome.energie_corps(c);
             if self.reservoir < cout {
@@ -1117,6 +1137,7 @@ impl Monde {
             );
             debug_assert!(ajoutee, "réservoir vérifié juste avant");
             self.cumuls.reensemencements += 1;
+            self.cumuls.reensemencements_par_classe[classe.rang()] += 1;
         }
     }
 
@@ -2322,6 +2343,65 @@ mod tests {
         assert_eq!(m.archive().len(), 2);
         assert!(m.archive().iter().all(|a| mortes.contains(&a.id)));
         assert!(m.archive().iter().any(|a| a.genome == nouvelle.genome));
+        assert_eq!(m.energie_totale_exacte(), Energie::depuis_unites(6000.0));
+    }
+
+    /// Donne une mâchoire et un régime carnivore au génome de la créature
+    /// `rang` (seulement pour la classer : rien d'autre ne change à cette
+    /// étape).
+    fn rendre_carnivore(m: &mut Monde, rang: usize) {
+        m.creatures[rang].genome.machoire = Some(crate::genome::Machoire { taille: 0.6 });
+        m.creatures[rang].genome.regime = 0.9;
+    }
+
+    #[test]
+    fn le_plancher_ne_reensemence_que_des_herbivores_par_defaut() {
+        // Une carnivore et une herbivore meurent : le plancher (5) ne peut
+        // reprendre que l'herbivore.
+        let mut m = monde(config_evolution(6));
+        rendre_carnivore(&mut m, 1);
+        let herbivore = m.creatures[3].genome.clone();
+        epuiser(&mut m, 1, true);
+        epuiser(&mut m, 3, true);
+        m.pas();
+        assert_eq!(m.archive().len(), 2);
+        let s = m.statistiques_evolution();
+        assert_eq!(s.reensemencements_par_classe, [1, 0, 0]);
+        assert_eq!(m.creatures().last().unwrap().genome, herbivore);
+
+        // Deux carnivores meurent : l'archive n'a aucun génome permis, le
+        // plancher prend le génome de départ (herbivore).
+        let mut m = monde(config_evolution(6));
+        rendre_carnivore(&mut m, 1);
+        rendre_carnivore(&mut m, 3);
+        epuiser(&mut m, 1, true);
+        epuiser(&mut m, 3, true);
+        m.pas();
+        let nouvelle = m.creatures().last().unwrap();
+        assert_eq!(nouvelle.genome.classe(), Classe::Herbivore);
+        assert_eq!(nouvelle.genome.machoire, None);
+        assert_eq!(
+            m.statistiques_evolution().reensemencements_par_classe,
+            [1, 0, 0]
+        );
+    }
+
+    #[test]
+    fn avant_plancher_predateurs_jusqu_a_le_plancher_peut_reprendre_un_carnivore() {
+        let mut config = config_evolution(6);
+        config.evolution.plancher_predateurs_jusqu_a = 3600.0;
+        let mut m = monde(config);
+        rendre_carnivore(&mut m, 1);
+        rendre_carnivore(&mut m, 3);
+        epuiser(&mut m, 1, true);
+        epuiser(&mut m, 3, true);
+        m.pas();
+        let nouvelle = m.creatures().last().unwrap();
+        assert_eq!(nouvelle.genome.classe(), Classe::Carnivore);
+        assert_eq!(
+            m.statistiques_evolution().reensemencements_par_classe,
+            [0, 0, 1]
+        );
         assert_eq!(m.energie_totale_exacte(), Energie::depuis_unites(6000.0));
     }
 

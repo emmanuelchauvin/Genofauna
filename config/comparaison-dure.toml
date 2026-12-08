@@ -1,0 +1,17 @@
+# Monde de comparaison « dur » (étape 5b, §2.1) : celui de
+# config/comparaison.toml avec moins de nourriture, pour que la mesure ne
+# sature plus (à l'étape 5a, les génomes évolués survivaient presque tous
+# jusqu'au bout des 1 000 s).
+#   genofauna-lab comparer --config config/comparaison-dure.toml --duree 3600 --graines 10 --genome ...
+# Les champs absents prennent les valeurs par défaut (config/monde-defaut.toml).
+# Valeurs retenues et raison : voir docs/DECISIONS.md.
+
+graine = 42
+largeur = 200.0
+hauteur = 200.0
+energie_totale_max = 3000.0   # énergie totale du monde (comme comparaison.toml)
+debit_nourriture = 1.0        # granules qui repoussent par seconde simulée (3 ÷ 3)
+granules_initiales = 150      # granules posées au démarrage
+
+[creatures]
+nombre = 20

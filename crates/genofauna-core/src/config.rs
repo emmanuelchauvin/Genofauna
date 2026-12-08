@@ -223,6 +223,13 @@ pub struct ConfigEvolution {
     pub cout_neurone: f32,
     /// Coût d'un câble actif.
     pub cout_cable: f32,
+
+    // --- Plancher par classe (Etape-5b §2.2 et §5.3) ---
+    /// Jusqu'à ce temps simulé (s), le plancher peut réensemencer des
+    /// génomes à mâchoire (omnivores, carnivores) pris dans l'archive ;
+    /// ensuite, il ne prend que des herbivores. 0 (défaut) : jamais, comme
+    /// le veut le protocole spontané. Le protocole amorcé met 3 600 (1 h).
+    pub plancher_predateurs_jusqu_a: f32,
 }
 
 impl Default for ConfigEvolution {
@@ -251,6 +258,7 @@ impl Default for ConfigEvolution {
             proba_retirer_yeux: 0.02,
             cout_neurone: 0.01,
             cout_cable: 0.005,
+            plancher_predateurs_jusqu_a: 0.0,
         }
     }
 }
@@ -445,6 +453,10 @@ fn valider_evolution(problemes: &mut Vec<String>, e: &ConfigEvolution, c: &Confi
         ("evolution.ecart_type_corps", e.ecart_type_corps),
         ("evolution.cout_neurone", e.cout_neurone),
         ("evolution.cout_cable", e.cout_cable),
+        (
+            "evolution.plancher_predateurs_jusqu_a",
+            e.plancher_predateurs_jusqu_a,
+        ),
     ] {
         if !valeur.is_finite() || valeur < 0.0 {
             problemes.push(format!(

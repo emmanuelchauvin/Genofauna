@@ -81,6 +81,10 @@ enum Commande {
         /// Nombre de pas maximal de chaque simulation.
         #[arg(long, default_value_t = 30_000)]
         pas: u64,
+        /// Durée maximale de chaque simulation, en secondes simulées (par
+        /// exemple 3600) ; remplace `--pas`.
+        #[arg(long, conflicts_with = "pas")]
+        duree: Option<f64>,
         /// Nombre de graines : chaque cerveau tourne avec les graines 1 à N.
         #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..))]
         graines: u64,
@@ -936,13 +940,29 @@ fn rapport_braitenberg_hasard(lignes: &[LigneComparaison]) -> f64 {
         / duree_de_vie(lignes, TypeCerveau::Hasard.nom())
 }
 
+/// Nombre de pas qui couvre `duree` secondes simulées avec des pas de `dt`
+/// secondes (arrondi au pas le plus proche).
+fn pas_pour_duree(duree: f64, dt: f32) -> Result<u64, String> {
+    if !duree.is_finite() || duree <= 0.0 {
+        return Err(format!(
+            "--duree doit être un nombre de secondes strictement positif (valeur : {duree})"
+        ));
+    }
+    Ok(((duree / f64::from(dt)).round() as u64).max(1))
+}
+
 fn lancer_comparaison(
     chemin: &Path,
     pas: u64,
+    duree: Option<f64>,
     graines: u64,
     fichiers_genomes: &[PathBuf],
 ) -> Result<bool, String> {
     let config = charger_config(chemin)?;
+    let pas = match duree {
+        Some(duree) => pas_pour_duree(duree, config.pas_de_temps)?,
+        None => pas,
+    };
     let mut candidats = les_trois_cerveaux();
     for (numero, fichier) in fichiers_genomes.iter().enumerate() {
         let genome = evolution::lire_genome(fichier)?;
@@ -1028,9 +1048,10 @@ fn main() -> ExitCode {
         Commande::Comparer {
             config,
             pas,
+            duree,
             graines,
             genomes,
-        } => lancer_comparaison(&config, pas, graines, &genomes),
+        } => lancer_comparaison(&config, pas, duree, graines, &genomes),
         Commande::Evoluer {
             config,
             duree,
@@ -1110,6 +1131,26 @@ mod tests {
             ..options(100_000)
         };
         assert_eq!(empreinte(billes), "b91321a70187c2d4");
+        // Étape 5a : monde avec évolution (relevée avant l'étape 5b, qui ne
+        // doit pas la changer tant que la prédation est inactive).
+        let evolution = OptionsSimulation {
+            config: chemin_evolution(),
+            ..options(20_000)
+        };
+        assert_eq!(empreinte(evolution), "84359cb714fda8e8");
+    }
+
+    #[test]
+    fn duree_en_secondes_convertie_en_pas() {
+        // 3 600 s avec des pas de 1/30 s : 108 000 pas.
+        assert_eq!(pas_pour_duree(3600.0, 0.0333333), Ok(108_000));
+        assert_eq!(pas_pour_duree(1000.0, 0.0333333), Ok(30_000));
+        assert!(pas_pour_duree(0.0, 0.0333333).is_err());
+        assert!(pas_pour_duree(f64::NAN, 0.0333333).is_err());
+        // --duree et --pas ne vont pas ensemble.
+        let erreur =
+            Cli::try_parse_from(["genofauna-lab", "comparer", "--pas", "10", "--duree", "5"]);
+        assert!(erreur.is_err());
     }
 
     fn chemin_evolution() -> PathBuf {
