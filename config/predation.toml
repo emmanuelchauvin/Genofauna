@@ -18,12 +18,12 @@ graine = 1
 # (à 60 000, mêmes résultats : l'énergie ne limite pas).
 largeur = 100.0
 hauteur = 100.0
-# Plus de nourriture, donc plus de proies (choix S du 2026-12-08) : débit
-# doublé (5 auparavant), pour que les prédateurs croisent plus de proies.
-# Énergie totale doublée aussi (30 000 auparavant), pour qu'elle ne limite
-# pas la population.
-energie_totale_max = 60000.0
-debit_nourriture = 10.0        # granules qui repoussent par seconde simulée
+# Plus de nourriture, donc plus de proies (choix S puis T du 2026-12-08) :
+# débit de 5, puis 10, puis 20, pour que les prédateurs croisent plus de
+# proies. Énergie totale augmentée de même (30 000, puis 60 000, puis
+# 120 000), pour qu'elle ne limite pas la population.
+energie_totale_max = 120000.0
+debit_nourriture = 20.0        # granules qui repoussent par seconde simulée
 granules_initiales = 500       # granules posées au démarrage
 
 # Créatures : valeurs de l'étape 3 (références des coûts du corps).
@@ -44,9 +44,9 @@ angle_oeil = 0.5
 # Évolution : valeurs par défaut d'Etape-5a.md (§4 et §5).
 [evolution]
 actif = true
-# Protocole amorcé (choix B, 2026-12-08) : pendant les 4 premières heures
-# (plancher_predateurs_jusqu_a, mis à 14 400 par --population-depart ; 1 h
-# à l'origine, 4 h depuis le choix K du 2026-12-08), au
+# Protocole amorcé (choix B, 2026-12-08) : pendant les 8 premières heures
+# (plancher_predateurs_jusqu_a, mis à 28 800 par --population-depart ; 1 h
+# à l'origine, puis 4 h (choix K), puis 8 h (choix U du 2026-12-08)), au
 # moins 5 carnivores vivants. Sans effet dans le protocole spontané.
 carnivores_min = 5
 

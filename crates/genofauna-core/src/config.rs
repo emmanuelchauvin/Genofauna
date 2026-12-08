@@ -230,8 +230,8 @@ pub struct ConfigEvolution {
     /// Jusqu'à ce temps simulé (s), le plancher peut réensemencer des
     /// génomes à mâchoire (omnivores, carnivores) pris dans l'archive ;
     /// ensuite, il ne prend que des herbivores. 0 (défaut) : jamais, comme
-    /// le veut le protocole spontané. Le protocole amorcé met 14 400 (4 h ;
-    /// 1 h à l'origine).
+    /// le veut le protocole spontané. Le protocole amorcé met 28 800 (8 h ;
+    /// 1 h à l'origine, puis 4 h).
     pub plancher_predateurs_jusqu_a: f32,
     /// Plancher des carnivores (choix B du 2026-12-08) : tant que le temps
     /// simulé est sous `plancher_predateurs_jusqu_a`, s'il y a moins de
