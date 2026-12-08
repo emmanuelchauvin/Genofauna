@@ -1268,11 +1268,13 @@ mod tests {
 
     /// Etape-5a §8 : sanité de l'évolution. Sur 3 répliques de 2 h
     /// simulées de `evolution.toml`, le nombre moyen de câbles actifs est
-    /// supérieur à 0 et les granules mangées par minute de vie augmentent
-    /// entre la première et la dernière heure (moyennes des répliques).
-    /// Décision du porteur du projet (docs/DECISIONS.md, 2026-12-07) :
-    /// l'efficacité se mesure dans un monde fixe (`efficacite_en_clones`),
-    /// pas dans la réplique, où elle dépend de l'abondance de nourriture.
+    /// supérieur à 0 et, dans un monde fixe (`efficacite_en_clones`), la
+    /// durée de vie des clones augmente entre la première et la dernière
+    /// heure (moyennes des répliques). Décisions du porteur du projet
+    /// (docs/DECISIONS.md, 2026-12-07 et 2026-12-08) : la spécification
+    /// demandait que les granules mangées par minute de vie augmentent ;
+    /// elles baissent, car les créatures deviennent plus petites et plus
+    /// économes. Elles restent affichées.
     /// Long : `cargo test -p genofauna-lab --release -- --ignored sanite_de_l_evolution`.
     #[test]
     #[ignore]
@@ -1282,6 +1284,7 @@ mod tests {
         assert!(lancer_evolution(&chemin, 7200.0, 3, &sortie, false).unwrap());
         let dt = charger_config(&chemin).unwrap().pas_de_temps;
         let (mut cables, mut premiere, mut derniere) = (0.0, 0.0, 0.0);
+        let (mut vie_premiere, mut vie_derniere) = (0.0, 0.0);
         for graine in 1..=3 {
             let table = TableStats::lire(&dossier_replique(&sortie, graine).join(FICHIER_STATS));
             let pas = table.colonne("pas");
@@ -1299,14 +1302,16 @@ mod tests {
             );
             premiere += efficacite_1 / 3.0;
             derniere += efficacite_2 / 3.0;
+            vie_premiere += vie_1 / 3.0;
+            vie_derniere += vie_2 / 3.0;
         }
         println!(
-            "câbles actifs à la fin : {cables:.2} ; granules par minute de vie : {premiere:.3} puis {derniere:.3}"
+            "câbles actifs à la fin : {cables:.2} ; clones : {vie_premiere:.0} puis {vie_derniere:.0} s de vie, {premiere:.3} puis {derniere:.3} granules par minute de vie"
         );
         assert!(cables > 0.0, "aucun câble actif");
         assert!(
-            derniere > premiere,
-            "granules mangées par minute de vie : {premiere:.3} la première heure, {derniere:.3} la dernière"
+            vie_derniere > vie_premiere,
+            "durée de vie des clones : {vie_premiere:.0} s la première heure, {vie_derniere:.0} s la dernière"
         );
     }
 }
