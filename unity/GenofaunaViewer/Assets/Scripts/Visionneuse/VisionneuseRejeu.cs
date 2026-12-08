@@ -393,7 +393,7 @@ namespace Genofauna.Visionneuse
                 GUI.Label(new Rect(x, y, l, 20),
                     $"Herbivores {classes[0][numero]} · omnivores {classes[1][numero]} · carnivores {classes[2][numero]}");
                 y += 18;
-                GUI.Label(new Rect(x, y, l, 20), "Population par classe (vert, jaune, rouge)");
+                GUI.Label(new Rect(x, y, l, 20), "Population par classe (vert-bleu, jaune, rouge)");
                 y += 18;
                 Courbe(new Rect(x, y, 300, 50), courbeClasses);
                 y += 60;
@@ -605,9 +605,10 @@ namespace Genofauna.Visionneuse
         {
             switch (canal)
             {
-                case 1: return new Color(0.45f, 0.85f, 0.45f);
-                case 2: return new Color(0.95f, 0.35f, 0.3f);
-                default: return new Color(0.95f, 0.85f, 0.3f);
+                // Teintes assez sombres pour que le texte blanc reste lisible.
+                case 1: return new Color(0.22f, 0.58f, 0.30f);
+                case 2: return new Color(0.75f, 0.22f, 0.20f);
+                default: return new Color(0.68f, 0.56f, 0.12f);
             }
         }
 

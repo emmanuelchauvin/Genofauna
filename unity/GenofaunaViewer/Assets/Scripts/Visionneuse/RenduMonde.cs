@@ -188,20 +188,26 @@ namespace Genofauna.Visionneuse
             bool detaille = r / taillePixel >= 3f;
             Vector2 avant = Tourner(Vector2.right, orientation);
             tampon.Disque(position, r, AvecAlpha(corps, alpha), detaille ? 20 : 10);
-            // Mâchoire : deux crocs clairs de part et d'autre de la bouche, qui
-            // partent du bord du corps et dépassent devant, d'autant plus
-            // qu'elle est grande. Dessinés par-dessus le corps, même de loin.
+            // Mâchoire : deux crocs clairs cernés de sombre, de part et d'autre
+            // de la bouche, qui partent du bord du corps et dépassent devant,
+            // d'autant plus qu'elle est grande. Dessinés par-dessus le corps,
+            // même de loin ; le contour les détache du sol et des cônes de vision.
             if (d.Machoire > 0f)
             {
                 Vector2 cote = new Vector2(-avant.y, avant.x);
-                float longueur = r * (0.3f + 0.7f * d.Machoire);
+                float longueur = r * (0.45f + 0.8f * d.Machoire);
                 var couleurCroc = AvecAlpha(new Color(0.97f, 0.95f, 0.88f), alpha);
+                var couleurContour = AvecAlpha(new Color(0.12f, 0.10f, 0.10f), alpha);
                 for (int i = 0; i < 2; i++)
                 {
                     float signe = i == 0 ? 1f : -1f;
-                    Vector2 exterieur = position + avant * (0.70f * r) + cote * (signe * 0.72f * r);
-                    Vector2 interieur = position + avant * (0.93f * r) + cote * (signe * 0.36f * r);
-                    Vector2 pointe = position + avant * (r + longueur) + cote * (signe * 0.30f * r);
+                    Vector2 exterieur = position + avant * (0.62f * r) + cote * (signe * 0.80f * r);
+                    Vector2 interieur = position + avant * (0.95f * r) + cote * (signe * 0.30f * r);
+                    Vector2 pointe = position + avant * (r + longueur) + cote * (signe * 0.32f * r);
+                    Vector2 centre = (exterieur + interieur + pointe) / 3f;
+                    // Contour : le même triangle agrandi autour de son centre.
+                    tampon.Triangle(centre + (exterieur - centre) * 1.35f, centre + (interieur - centre) * 1.35f,
+                        centre + (pointe - centre) * 1.25f, couleurContour);
                     tampon.Triangle(exterieur, interieur, pointe, couleurCroc);
                 }
             }

@@ -177,7 +177,7 @@ namespace Genofauna.Visionneuse
 
         public static readonly string[] NomsClasses = { "herbivore", "omnivore", "carnivore" };
 
-        /// <summary>Couleur d'une classe : vert, jaune, rouge.</summary>
+        /// <summary>Couleur d'une classe : vert-bleu, jaune, rouge.</summary>
         public static readonly Color[] CouleursClasses =
         {
             // Vert tirant sur le bleu : distinct du vert des granules.
