@@ -11,10 +11,19 @@
 //! 5. retirer une paire d'yeux (s'il y en a plus d'une) ;
 //! 6. ajouter un câble ;
 //! 7. désactiver un câble ;
-//! 8. insérer un neurone.
+//! 8. insérer un neurone ;
 //!
-//! Les valeurs d'abord, la structure ensuite : un câble ou un neurone qui
-//! vient d'apparaître garde exactement ses valeurs de départ.
+//! puis, seulement avec la prédation (Etape-5b §3.5) — sans elle, les
+//! tirages sont exactement ceux de l'étape 5a :
+//! 9. perturber la taille de la mâchoire (si elle existe) ;
+//! 10. perturber le régime ;
+//! 11. ajouter une mâchoire (s'il n'y en a pas) ;
+//! 12. retirer la mâchoire (s'il y en a une).
+//!
+//! Les valeurs d'abord, la structure ensuite : un câble, un neurone ou une
+//! mâchoire qui vient d'apparaître garde exactement ses valeurs de départ.
+//! Avec la prédation, un nouveau câble peut partir de n'importe lequel des
+//! trois canaux de chaque œil.
 //!
 //! Tous les tirages passent par le générateur donné : celui du petit,
 //! `rng::deriver(graine, identifiant_du_petit)`. Le petit hérite donc d'un
@@ -25,11 +34,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rand::RngExt;
 
-use crate::config::ConfigEvolution;
+use crate::config::{ConfigEvolution, ConfigPredation};
 use crate::genome::{
     ANGLE_OEIL_MAX, ANGLE_OEIL_MIN, CableGene, DEMI_ANGLE_MAX, DEMI_ANGLE_MIN, FORCE_MAX,
-    FORCE_MIN, Genome, NeuroneCache, PAIRES_YEUX_MAX, PORTEE_MAX, PORTEE_MIN, PaireYeux, RAYON_MAX,
-    RAYON_MIN, RefNeurone,
+    FORCE_MIN, Genome, Machoire, NeuroneCache, PAIRES_YEUX_MAX, PORTEE_MAX, PORTEE_MIN, PaireYeux,
+    RAYON_MAX, RAYON_MIN, REGIME_MAX, REGIME_MIN, RefNeurone, TAILLE_MACHOIRE_MAX,
+    TAILLE_MACHOIRE_MIN,
 };
 use crate::rng::{Generateur, gaussienne, tirer, uniforme};
 
@@ -39,7 +49,7 @@ pub const ESSAIS_AJOUT_CABLE: u32 = 20;
 
 /// Applique les mutations au génome, dans l'ordre fixe décrit en tête du
 /// module.
-pub fn muter(genome: &mut Genome, e: &ConfigEvolution, g: &mut Generateur) {
+pub fn muter(genome: &mut Genome, e: &ConfigEvolution, p: &ConfigPredation, g: &mut Generateur) {
     perturber_corps(genome, e, g);
     perturber_poids(genome, e, g);
     perturber_biais(genome, e, g);
@@ -52,13 +62,39 @@ pub fn muter(genome: &mut Genome, e: &ConfigEvolution, g: &mut Generateur) {
         retirer_paire_yeux(genome, id);
     }
     if tirer(g, e.proba_ajouter_cable) {
-        ajouter_cable(genome, e.poids_nouveau_cable_max, g);
+        ajouter_cable(genome, e.poids_nouveau_cable_max, p.nombre_canaux(), g);
     }
     if tirer(g, e.proba_desactiver_cable) {
         desactiver_cable(genome, g);
     }
     if tirer(g, e.proba_inserer_neurone) {
         inserer_neurone(genome, g);
+    }
+    if p.actif {
+        muter_predation(genome, p, g);
+    }
+}
+
+/// 9 à 12. Mutations de la mâchoire et du régime (prédation active).
+/// Bruit gaussien borné : `ecart_type_machoire × (max − min)` pour la
+/// taille, `ecart_type_regime` pour le régime.
+fn muter_predation(genome: &mut Genome, p: &ConfigPredation, g: &mut Generateur) {
+    if let Some(machoire) = &mut genome.machoire
+        && tirer(g, p.proba_perturber_machoire)
+    {
+        let etendue = TAILLE_MACHOIRE_MAX - TAILLE_MACHOIRE_MIN;
+        let bruit = gaussienne(g, p.ecart_type_machoire * etendue);
+        machoire.taille = (machoire.taille + bruit).clamp(TAILLE_MACHOIRE_MIN, TAILLE_MACHOIRE_MAX);
+    }
+    if tirer(g, p.proba_perturber_regime) {
+        let bruit = gaussienne(g, p.ecart_type_regime);
+        genome.regime = (genome.regime + bruit).clamp(REGIME_MIN, REGIME_MAX);
+    }
+    if genome.machoire.is_none() && tirer(g, p.proba_ajouter_machoire) {
+        let taille = uniforme(g, TAILLE_MACHOIRE_MIN, TAILLE_MACHOIRE_MAX);
+        genome.machoire = Some(Machoire { taille });
+    } else if genome.machoire.is_some() && tirer(g, p.proba_retirer_machoire) {
+        genome.machoire = None;
     }
 }
 
@@ -145,9 +181,14 @@ pub fn retirer_paire_yeux(genome: &mut Genome, id: u32) {
 ///    les cachés et les sorties, poids uniforme dans
 ///    `[-poids_max, +poids_max]`. Jusqu'à `ESSAIS_AJOUT_CABLE` paires sont
 ///    tirées ; renvoie `false` si aucune ne convient.
-pub fn ajouter_cable(genome: &mut Genome, poids_max: f32, g: &mut Generateur) -> bool {
+pub fn ajouter_cable(
+    genome: &mut Genome,
+    poids_max: f32,
+    nombre_canaux: usize,
+    g: &mut Generateur,
+) -> bool {
     let caches = genome.caches();
-    let mut sources = genome.entrees();
+    let mut sources = genome.entrees(nombre_canaux);
     sources.extend(&caches);
     let mut cibles = caches;
     cibles.extend(Genome::sorties());
@@ -258,7 +299,6 @@ mod tests {
     use crate::config::ConfigCreatures;
     use crate::genome::Cote;
     use crate::organes::TypeOrgane;
-    use crate::perception::CANAUX;
     use crate::rng;
 
     /// Applique `nombre` mutations successives au génome de départ (graine
@@ -266,21 +306,25 @@ mod tests {
     /// références, cerveau sans cycle, entrées et sorties cohérentes avec
     /// le corps, cerveau évaluable. Renvoie le génome final et les nombres
     /// de paires d'yeux rencontrés.
-    fn mutations_successives(graine: u64, nombre: u32) -> (Genome, BTreeSet<usize>) {
+    fn mutations_successives(
+        graine: u64,
+        nombre: u32,
+        predation: &ConfigPredation,
+    ) -> (Genome, BTreeSet<usize>) {
         let c = ConfigCreatures::default();
         let e = ConfigEvolution::default();
         let mut g = rng::creer(graine);
         let mut genome = Genome::depart(&c, &mut g);
         let mut paires_vues = BTreeSet::new();
         for i in 0..nombre {
-            muter(&mut genome, &e, &mut g);
+            muter(&mut genome, &e, predation, &mut g);
             genome
                 .valider()
                 .unwrap_or_else(|erreur| panic!("après la mutation {i} : {erreur}"));
             paires_vues.insert(genome.paires_yeux.len());
             if i % 100 == 0 {
-                let p = genome.phenotype(&c).unwrap();
-                let entrees = p.plan.nombre(TypeOrgane::Oeil) * CANAUX.len();
+                let p = genome.phenotype(&c, predation).unwrap();
+                let entrees = p.plan.nombre(TypeOrgane::Oeil) * predation.nombre_canaux();
                 assert_eq!(p.cerveau.nombre_entrees, entrees);
                 assert_eq!(
                     p.cerveau.nombre_sorties,
@@ -303,7 +347,7 @@ mod tests {
         let mut paires_vues = BTreeSet::new();
         let (mut caches, mut inactifs) = (0, 0);
         for graine in 1..=10 {
-            let (genome, paires) = mutations_successives(graine, 1000);
+            let (genome, paires) = mutations_successives(graine, 1000, &ConfigPredation::default());
             paires_vues.extend(paires);
             caches += genome.neurones_caches.len();
             inactifs += genome.cables.iter().filter(|c| !c.actif).count();
@@ -323,9 +367,104 @@ mod tests {
     #[test]
     #[ignore]
     fn dix_mille_mutations_successives_sur_une_lignee() {
-        let (genome, paires_vues) = mutations_successives(11, 10_000);
+        let (genome, paires_vues) = mutations_successives(11, 10_000, &ConfigPredation::default());
         assert!(!genome.neurones_caches.is_empty());
         assert_eq!(paires_vues.len(), 3);
+    }
+
+    /// Avec la prédation : 10 lignées de 1 000 mutations restent valides,
+    /// et les mâchoires apparaissent, disparaissent, et les câbles partent
+    /// aussi des canaux « petite créature » et « danger ».
+    #[test]
+    fn avec_la_predation_dix_mille_mutations_gardent_le_genome_valide() {
+        let predation = ConfigPredation {
+            actif: true,
+            // Plus fréquent qu'en vrai, pour voir chaque mutation souvent.
+            proba_ajouter_machoire: 0.1,
+            proba_retirer_machoire: 0.1,
+            ..Default::default()
+        };
+        let (mut avec_machoire, mut sans_machoire, mut regimes) = (0, 0, 0);
+        let mut canaux_vus = BTreeSet::new();
+        for graine in 1..=10 {
+            let (genome, _) = mutations_successives(graine, 1000, &predation);
+            if genome.machoire.is_some() {
+                avec_machoire += 1;
+            } else {
+                sans_machoire += 1;
+            }
+            if genome.regime > 0.0 {
+                regimes += 1;
+            }
+            for cable in &genome.cables {
+                if let RefNeurone::Entree { canal, .. } = cable.source {
+                    canaux_vus.insert(canal);
+                }
+            }
+        }
+        assert!(avec_machoire > 0 && sans_machoire > 0);
+        assert!(regimes > 0, "le régime n'a jamais muté");
+        assert_eq!(canaux_vus.len(), 3, "canaux vus : {canaux_vus:?}");
+    }
+
+    #[test]
+    fn ajouter_puis_retirer_la_machoire_garde_le_genome_valide() {
+        let c = ConfigCreatures::default();
+        let e = ConfigEvolution {
+            // Seules les mutations de la mâchoire.
+            proba_perturber_corps: 0.0,
+            proba_perturber_poids: 0.0,
+            proba_remplacer_poids: 0.0,
+            proba_perturber_biais: 0.0,
+            proba_ajouter_yeux: 0.0,
+            proba_retirer_yeux: 0.0,
+            proba_ajouter_cable: 0.0,
+            proba_desactiver_cable: 0.0,
+            proba_inserer_neurone: 0.0,
+            ..Default::default()
+        };
+        let mut p = ConfigPredation {
+            actif: true,
+            proba_ajouter_machoire: 1.0,
+            proba_retirer_machoire: 0.0,
+            ..Default::default()
+        };
+        let mut g = rng::creer(5);
+        let mut genome = Genome::braitenberg(&c);
+        muter(&mut genome, &e, &p, &mut g);
+        let taille = genome.machoire.expect("mâchoire ajoutée").taille;
+        assert!((TAILLE_MACHOIRE_MIN..=TAILLE_MACHOIRE_MAX).contains(&taille));
+        genome.valider().unwrap();
+        // Les mêmes probabilités, mâchoire présente : on ne l'ajoute pas
+        // une seconde fois ; puis on la retire.
+        p.proba_retirer_machoire = 1.0;
+        p.proba_perturber_machoire = 0.0;
+        p.proba_perturber_regime = 0.0;
+        muter(&mut genome, &e, &p, &mut g);
+        assert_eq!(genome.machoire, None);
+        genome.valider().unwrap();
+        // Le reste du génome n'a pas bougé.
+        let mut attendu = Genome::braitenberg(&c);
+        attendu.regime = genome.regime;
+        assert_eq!(genome, attendu);
+    }
+
+    #[test]
+    fn sans_predation_la_machoire_et_le_regime_ne_mutent_jamais() {
+        let c = ConfigCreatures::default();
+        let e = ConfigEvolution::default();
+        let p = ConfigPredation {
+            actif: false,
+            proba_ajouter_machoire: 1.0,
+            proba_perturber_regime: 1.0,
+            ..Default::default()
+        };
+        let mut g = rng::creer(9);
+        let mut genome = Genome::depart(&c, &mut g);
+        for _ in 0..200 {
+            muter(&mut genome, &e, &p, &mut g);
+        }
+        assert_eq!((genome.machoire, genome.regime), (None, 0.0));
     }
 
     #[test]
@@ -336,7 +475,12 @@ mod tests {
             let mut g = rng::deriver(graine, 7);
             let mut genome = Genome::braitenberg(&c);
             for _ in 0..200 {
-                muter(&mut genome, &e, &mut g);
+                muter(
+                    &mut genome,
+                    &e,
+                    &crate::config::ConfigPredation::default(),
+                    &mut g,
+                );
             }
             genome
         };
@@ -354,14 +498,19 @@ mod tests {
             // Un cerveau varié : Braitenberg, puis quelques mutations.
             let mut genome = Genome::braitenberg(&c);
             for _ in 0..30 {
-                muter(&mut genome, &e, &mut g);
+                muter(
+                    &mut genome,
+                    &e,
+                    &crate::config::ConfigPredation::default(),
+                    &mut g,
+                );
             }
-            let avant = genome.cerveau().unwrap();
+            let avant = genome.cerveau(1).unwrap();
             if !inserer_neurone(&mut genome, &mut g) {
                 continue; // plus aucun câble actif : rien à couper
             }
             genome.valider().unwrap();
-            let apres = genome.cerveau().unwrap();
+            let apres = genome.cerveau(1).unwrap();
             for _ in 0..10 {
                 let entrees: Vec<f32> = (0..avant.nombre_entrees).map(|_| g.random()).collect();
                 let (mut s_avant, mut s_apres) = ([0.0; 2], [0.0; 2]);
@@ -407,7 +556,10 @@ mod tests {
         );
         // Le signal passe par tanh : 0,3 + 0,7 × tanh(0,5).
         let mut sorties = [0.0; 2];
-        genome.cerveau().unwrap().evaluer(&[0.5, 0.0], &mut sorties);
+        genome
+            .cerveau(1)
+            .unwrap()
+            .evaluer(&[0.5, 0.0], &mut sorties);
         assert_eq!(sorties[1], 0.3 + 0.7 * 0.5f32.tanh());
     }
 
@@ -428,11 +580,11 @@ mod tests {
             actif: true,
         });
         genome.valider().unwrap();
-        assert_eq!(genome.nombre_entrees(), 4);
+        assert_eq!(genome.nombre_entrees(1), 4);
 
         retirer_paire_yeux(&mut genome, 1);
         genome.valider().unwrap();
-        assert_eq!(genome.nombre_entrees(), 2);
+        assert_eq!(genome.nombre_entrees(1), 2);
         assert_eq!(
             genome.cables.len(),
             1,
@@ -440,7 +592,7 @@ mod tests {
         );
         // Le câble restant part maintenant de l'entrée 0 (œil gauche de la
         // seule paire) ; le cerveau reste évaluable.
-        let cerveau = genome.cerveau().unwrap();
+        let cerveau = genome.cerveau(1).unwrap();
         assert_eq!(cerveau.cables[0].source, 0);
         let mut sorties = [0.0; 2];
         cerveau.evaluer(&[1.0, 0.0], &mut sorties);
@@ -455,14 +607,14 @@ mod tests {
         // Sans neurone caché : 2 entrées × 2 sorties = 4 câbles possibles.
         let mut appels = 0;
         while genome.cables.len() < 4 {
-            ajouter_cable(&mut genome, 1.0, &mut g);
+            ajouter_cable(&mut genome, 1.0, 1, &mut g);
             appels += 1;
             assert!(appels < 20, "les 4 paires libres devraient être trouvées");
         }
         genome.valider().unwrap();
         assert!(genome.cables.iter().all(|c| c.poids.abs() <= 1.0));
         assert!(
-            !ajouter_cable(&mut genome, 1.0, &mut g),
+            !ajouter_cable(&mut genome, 1.0, 1, &mut g),
             "plus aucune paire libre"
         );
     }
@@ -493,7 +645,12 @@ mod tests {
         let mut genome = Genome::depart(&c, &mut g);
         let mut extremes = BTreeSet::new();
         for _ in 0..200 {
-            muter(&mut genome, &e, &mut g);
+            muter(
+                &mut genome,
+                &e,
+                &crate::config::ConfigPredation::default(),
+                &mut g,
+            );
             genome.valider().unwrap();
             if genome.rayon == RAYON_MIN || genome.rayon == RAYON_MAX {
                 extremes.insert(genome.rayon.to_bits());

@@ -50,6 +50,8 @@ pub struct ConfigMonde {
     pub creatures: ConfigCreatures,
     /// Évolution (section `[evolution]`, étape 5a).
     pub evolution: ConfigEvolution,
+    /// Prédation (section `[predation]`, étape 5b).
+    pub predation: ConfigPredation,
 }
 
 /// Cerveau des créatures créées au démarrage.
@@ -263,6 +265,76 @@ impl Default for ConfigEvolution {
     }
 }
 
+/// Paramètres de la prédation (étape 5b, section `[predation]`). Valeurs
+/// par défaut : celles d'Etape-5b.md (§3 et §4).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ConfigPredation {
+    /// Prédation active : trois canaux par œil, mâchoire et régime qui
+    /// mutent et comptent. Inactive par défaut : les mondes des étapes 2 à
+    /// 5a restent inchangés (un seul canal, le canal nourriture).
+    pub actif: bool,
+    /// Part de l'énergie d'une proie qu'un carnivore pur assimile (§3.2).
+    pub rendement_predation: f32,
+    /// Énergie retirée par seconde par une mâchoire de taille 1 (§3.3).
+    pub force_morsure: f32,
+    /// Distance de morsure au-delà du bord de la cible (§3.3).
+    pub portee_machoire: f32,
+    /// On ne mord (et on ne voit comme « petite » ou « danger ») que si
+    /// `rayon_cible ≤ rayon_mordeur × rapport_taille_max` (§3.3).
+    pub rapport_taille_max: f32,
+    /// Métabolisme de la mâchoire, par seconde et par unité de taille (§3.4).
+    pub cout_machoire: f32,
+    /// Supplément du coût d'un œil par canal au-delà du premier (§4).
+    pub cout_canal: f32,
+
+    // --- Mutations (§3.5) ---
+    /// Ajouter une mâchoire : probabilité par génome.
+    pub proba_ajouter_machoire: f32,
+    /// Retirer la mâchoire : probabilité par génome.
+    pub proba_retirer_machoire: f32,
+    /// Perturber la taille de la mâchoire : probabilité.
+    pub proba_perturber_machoire: f32,
+    /// Écart-type de ce bruit, en part de l'étendue des tailles.
+    pub ecart_type_machoire: f32,
+    /// Perturber le régime : probabilité.
+    pub proba_perturber_regime: f32,
+    /// Écart-type de ce bruit (le régime va de 0 à 1).
+    pub ecart_type_regime: f32,
+}
+
+impl Default for ConfigPredation {
+    fn default() -> Self {
+        Self {
+            actif: false,
+            rendement_predation: 0.7,
+            force_morsure: 40.0,
+            portee_machoire: 0.3,
+            rapport_taille_max: 1.0,
+            cout_machoire: 0.3,
+            cout_canal: 0.2,
+            proba_ajouter_machoire: 0.01,
+            proba_retirer_machoire: 0.01,
+            proba_perturber_machoire: 0.1,
+            ecart_type_machoire: 0.05,
+            proba_perturber_regime: 0.1,
+            ecart_type_regime: 0.05,
+        }
+    }
+}
+
+impl ConfigPredation {
+    /// Nombre de canaux de chaque œil : 3 avec la prédation (nourriture,
+    /// petite créature, danger), 1 sans (nourriture).
+    pub fn nombre_canaux(&self) -> usize {
+        if self.actif {
+            crate::perception::CANAUX.len()
+        } else {
+            1
+        }
+    }
+}
+
 impl Default for ConfigMonde {
     fn default() -> Self {
         Self {
@@ -282,6 +354,7 @@ impl Default for ConfigMonde {
             billes_essai: 0,
             creatures: ConfigCreatures::default(),
             evolution: ConfigEvolution::default(),
+            predation: ConfigPredation::default(),
         }
     }
 }
@@ -410,11 +483,52 @@ impl ConfigMonde {
             ));
         }
 
+        valider_predation(&mut problemes, &self.predation);
+
         if problemes.is_empty() {
             Ok(())
         } else {
             Err(ErreurConfig { problemes })
         }
+    }
+}
+
+fn valider_predation(problemes: &mut Vec<String>, p: &ConfigPredation) {
+    for (nom, valeur) in [
+        ("predation.proba_ajouter_machoire", p.proba_ajouter_machoire),
+        ("predation.proba_retirer_machoire", p.proba_retirer_machoire),
+        (
+            "predation.proba_perturber_machoire",
+            p.proba_perturber_machoire,
+        ),
+        ("predation.proba_perturber_regime", p.proba_perturber_regime),
+        ("predation.rendement_predation", p.rendement_predation),
+    ] {
+        if !(0.0..=1.0).contains(&valeur) {
+            problemes.push(format!(
+                "{nom} doit être entre 0 et 1 (valeur actuelle : {valeur})"
+            ));
+        }
+    }
+    for (nom, valeur) in [
+        ("predation.force_morsure", p.force_morsure),
+        ("predation.portee_machoire", p.portee_machoire),
+        ("predation.cout_machoire", p.cout_machoire),
+        ("predation.cout_canal", p.cout_canal),
+        ("predation.ecart_type_machoire", p.ecart_type_machoire),
+        ("predation.ecart_type_regime", p.ecart_type_regime),
+    ] {
+        if !valeur.is_finite() || valeur < 0.0 {
+            problemes.push(format!(
+                "{nom} doit être un nombre positif ou nul (valeur actuelle : {valeur})"
+            ));
+        }
+    }
+    if !p.rapport_taille_max.is_finite() || p.rapport_taille_max <= 0.0 {
+        problemes.push(format!(
+            "predation.rapport_taille_max doit être strictement positif (valeur actuelle : {})",
+            p.rapport_taille_max
+        ));
     }
 }
 
@@ -559,6 +673,35 @@ mod tests {
         assert!(!config.evolution.actif);
         config.evolution.actif = true;
         assert_eq!(config.valider(), Ok(()));
+    }
+
+    #[test]
+    fn la_predation_est_inactive_par_defaut_et_se_valide() {
+        let config = ConfigMonde::default();
+        assert!(!config.predation.actif);
+        assert_eq!(config.predation.nombre_canaux(), 1);
+        let mut actif = config.clone();
+        actif.predation.actif = true;
+        assert_eq!(actif.predation.nombre_canaux(), 3);
+        assert_eq!(actif.valider(), Ok(()));
+
+        let config = ConfigMonde {
+            predation: ConfigPredation {
+                rendement_predation: 1.5,
+                cout_machoire: -1.0,
+                rapport_taille_max: 0.0,
+                ..ConfigPredation::default()
+            },
+            ..ConfigMonde::default()
+        };
+        let texte = config.valider().unwrap_err().to_string();
+        for attendu in [
+            "predation.rendement_predation",
+            "predation.cout_machoire",
+            "predation.rapport_taille_max",
+        ] {
+            assert!(texte.contains(attendu), "{attendu} absent de : {texte}");
+        }
     }
 
     #[test]

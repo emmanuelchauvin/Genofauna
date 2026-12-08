@@ -1141,6 +1141,30 @@ mod tests {
     }
 
     #[test]
+    fn la_section_predation_se_lit_avec_ses_valeurs_par_defaut() {
+        let config: ConfigMonde = toml::from_str(
+            "[predation]
+actif = true
+force_morsure = 20.0
+",
+        )
+        .unwrap();
+        assert!(config.predation.actif);
+        assert_eq!(config.predation.nombre_canaux(), 3);
+        assert_eq!(config.predation.force_morsure, 20.0);
+        assert_eq!(config.predation.rendement_predation, 0.7);
+        assert_eq!(config.valider(), Ok(()));
+        // Une configuration sans [predation] (étapes 3 à 5a) : inactive.
+        let config: ConfigMonde = toml::from_str("graine = 1").unwrap();
+        assert!(!config.predation.actif);
+        let erreur: Result<ConfigMonde, _> = toml::from_str(
+            "[predation]
+machoire = 1",
+        );
+        assert!(erreur.is_err(), "champ inconnu refusé");
+    }
+
+    #[test]
     fn duree_en_secondes_convertie_en_pas() {
         // 3 600 s avec des pas de 1/30 s : 108 000 pas.
         assert_eq!(pas_pour_duree(3600.0, 0.0333333), Ok(108_000));

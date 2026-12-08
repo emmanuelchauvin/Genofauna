@@ -1365,7 +1365,7 @@ mod tests {
         assert!(mutation::inserer_neurone(&mut genome, &mut g));
         mutation::ajouter_paire_yeux(&mut genome, &mut g);
         genome.paire_deplaceurs.force = 1.4;
-        let cerveau = genome.cerveau().unwrap();
+        let cerveau = genome.cerveau(1).unwrap();
         assert_eq!(cerveau.nombre_caches, 1);
         assert!(cerveau.cables.iter().any(|c| !c.actif));
         let Evenement::Naissance(d) = &mut rejeu.images[0].evenements[0] else {

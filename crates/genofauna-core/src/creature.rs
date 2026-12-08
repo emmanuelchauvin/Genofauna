@@ -3,13 +3,12 @@
 //! l'énergie.
 
 use crate::cerveau::Cerveau;
-use crate::config::{ConfigCreatures, TypeCerveau};
+use crate::config::{ConfigCreatures, ConfigPredation, TypeCerveau};
 use crate::energie::Energie;
 use crate::entites::Identifiant;
 use crate::genome::{ErreurGenome, Genome};
 use crate::geometrie::Vec2;
 use crate::organes::{PlanCorps, TypeOrgane};
-use crate::perception::CANAUX;
 use crate::physique::CorpsPhysique;
 use crate::rng::Generateur;
 
@@ -65,6 +64,9 @@ pub struct Creature {
     /// Coût de tous les yeux, par seconde (selon leur portée et leur
     /// ouverture).
     pub cout_yeux: f32,
+    /// Métabolisme de la mâchoire, par seconde : 0 sans mâchoire ou sans
+    /// prédation.
+    pub cout_machoire: f32,
     /// Prix du cerveau, par seconde (neurones cachés et câbles actifs) :
     /// 0 si l'évolution est inactive, ce que fixe le monde.
     pub cout_cerveau: f32,
@@ -89,7 +91,10 @@ impl Creature {
     /// est un fondateur né au démarrage, sans prix de cerveau : le monde
     /// complète ces champs au besoin.
     ///
-    /// Refusé si le génome ne se traduit pas en cerveau valide.
+    /// Refusé si le génome ne se traduit pas en cerveau valide dans ce
+    /// monde (par exemple un câble qui part du canal « danger » dans un
+    /// monde sans prédation).
+    #[allow(clippy::too_many_arguments)]
     pub fn depuis_genome(
         id: Identifiant,
         position: Vec2,
@@ -97,13 +102,14 @@ impl Creature {
         genome: Genome,
         hasard: bool,
         config: &ConfigCreatures,
+        predation: &ConfigPredation,
         generateur: Generateur,
     ) -> Result<Self, ErreurGenome> {
-        let phenotype = genome.phenotype(config)?;
+        let phenotype = genome.phenotype(config, predation)?;
         let plan = phenotype.plan;
         let mut corps = CorpsPhysique::new(position, phenotype.masse, phenotype.rayon);
         corps.orientation = orientation;
-        let entrees = vec![0.0; plan.nombre(TypeOrgane::Oeil) * CANAUX.len()];
+        let entrees = vec![0.0; plan.nombre(TypeOrgane::Oeil) * predation.nombre_canaux()];
         let commandes = vec![0.0; plan.nombre(TypeOrgane::Deplaceur)];
         let pilote = if hasard {
             Pilote::Hasard
@@ -125,6 +131,7 @@ impl Creature {
             energie_corps: phenotype.energie_corps,
             cout_corps: phenotype.cout_corps,
             cout_yeux: phenotype.cout_yeux,
+            cout_machoire: phenotype.cout_machoire,
             cout_cerveau: 0.0,
             age: 0,
             granules_mangees: 0,
@@ -137,7 +144,8 @@ impl Creature {
     }
 
     /// Crée une créature de l'étape 3, au corps fixe, selon le type de
-    /// cerveau (`braitenberg`, `hasard` ou `immobile`).
+    /// cerveau (`braitenberg`, `hasard` ou `immobile`), dans un monde sans
+    /// prédation.
     pub fn depuis_type(
         id: Identifiant,
         position: Vec2,
@@ -153,6 +161,7 @@ impl Creature {
             Genome::pour_type(type_cerveau, config),
             type_cerveau == TypeCerveau::Hasard,
             config,
+            &ConfigPredation::default(),
             generateur,
         )
         .expect("les génomes de l'étape 3 sont valides")

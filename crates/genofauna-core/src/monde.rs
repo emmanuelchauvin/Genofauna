@@ -244,6 +244,8 @@ pub struct Monde {
     grille_corps: GrilleSpatiale,
     /// Mémoires réutilisées d'un pas à l'autre (évitent des allocations).
     tampon_voisins: Vec<Identifiant>,
+    /// Tampon des autres créatures vues (perception, prédation).
+    tampon_apercus: Vec<Apercu>,
     ordre_corps: Vec<(Identifiant, Place)>,
     /// Valeurs des neurones pendant l'évaluation d'un cerveau.
     tampon_neurones: Vec<f32>,
@@ -298,6 +300,11 @@ impl Monde {
         }
         if let Err(erreur) = genome.valider() {
             problemes.push(format!("génome refusé : {erreur}"));
+        } else if let Err(erreur) = genome.cerveau(config.predation.nombre_canaux()) {
+            // Valide, mais un câble part d'un canal que ce monde n'a pas.
+            problemes.push(format!(
+                "génome refusé dans un monde sans prédation (section [predation], actif = false) : {erreur}"
+            ));
         }
         if !problemes.is_empty() {
             return Err(ErreurConfig { problemes });
@@ -334,6 +341,7 @@ impl Monde {
             grille_granules,
             grille_corps,
             tampon_voisins: Vec::new(),
+            tampon_apercus: Vec::new(),
             ordre_corps: Vec::new(),
             tampon_neurones: Vec::new(),
             archive: Vec::new(),
@@ -695,6 +703,14 @@ impl Monde {
                 e.ecrire_u64(u64::from(entree.descendants));
             }
         }
+        // Prédation : seulement si elle est active (étape 5b).
+        if self.config.predation.actif {
+            for creature in &self.creatures {
+                let taille = creature.genome.machoire.map_or(-1.0, |m| m.taille);
+                e.ecrire_f32(taille);
+                e.ecrire_f32(creature.genome.regime);
+            }
+        }
         e.valeur()
     }
 
@@ -718,10 +734,27 @@ impl Monde {
     }
 
     /// 2. Perception : chaque œil, avec sa propre portée et sa propre
-    ///    ouverture, remplit ses entrées du cerveau, canal par canal.
+    ///    ouverture, remplit ses entrées du cerveau, canal par canal (un
+    ///    seul canal sans prédation). Avec la prédation, les créatures sont
+    ///    vues par leur centre ; la grille des corps est d'abord refaite,
+    ///    car des créatures sont mortes ou nées depuis le pas précédent.
     fn percevoir(&mut self) {
         let mut voisins = std::mem::take(&mut self.tampon_voisins);
+        let nombre_canaux = self.config.predation.nombre_canaux();
+        let rapport = self.config.predation.rapport_taille_max;
+        let mut apercus = std::mem::take(&mut self.tampon_apercus);
+        apercus.clear();
+        if self.config.predation.actif {
+            self.reconstruire_grille_corps();
+            apercus.extend(self.creatures.iter().map(|c| Apercu {
+                id: c.id,
+                position: c.corps.position,
+                rayon: c.corps.rayon,
+                arme: c.genome.machoire.is_some(),
+            }));
+        }
         for creature in &mut self.creatures {
+            let mon_rayon = creature.corps.rayon;
             for (numero_oeil, organe) in creature.plan.organes_de_type(TypeOrgane::Oeil).enumerate()
             {
                 let oeil = Oeil {
@@ -731,7 +764,7 @@ impl Monde {
                     portee: organe.portee,
                     demi_angle: organe.demi_angle,
                 };
-                for (numero_canal, canal) in CANAUX.iter().enumerate() {
+                for (numero_canal, canal) in CANAUX[..nombre_canaux].iter().enumerate() {
                     let intensite = match canal {
                         Canal::Nourriture => {
                             self.grille_granules.voisins_dans(
@@ -746,12 +779,42 @@ impl Monde {
                                     .filter_map(|&id| position_granule(granules, id)),
                             )
                         }
+                        Canal::PetiteCreature | Canal::Danger => {
+                            self.grille_corps.voisins_dans(
+                                oeil.position,
+                                oeil.portee,
+                                &mut voisins,
+                            );
+                            let danger = *canal == Canal::Danger;
+                            let moi = creature.id;
+                            oeil.intensite(
+                                voisins
+                                    .iter()
+                                    .filter_map(|&id| {
+                                        // Les billes ne sont pas des créatures.
+                                        let rang =
+                                            apercus.binary_search_by_key(&id, |a| a.id).ok()?;
+                                        Some(&apercus[rang])
+                                    })
+                                    .filter(|a| {
+                                        a.id != moi
+                                            && if danger {
+                                                a.arme && mon_rayon <= a.rayon * rapport
+                                            } else {
+                                                a.rayon <= mon_rayon * rapport
+                                            }
+                                    })
+                                    .map(|a| a.position),
+                            )
+                        }
                     };
-                    creature.entrees[numero_entree(numero_oeil, numero_canal)] = intensite;
+                    creature.entrees[numero_entree(numero_oeil, numero_canal, nombre_canaux)] =
+                        intensite;
                 }
             }
         }
         self.tampon_voisins = voisins;
+        self.tampon_apercus = apercus;
     }
 
     /// 3. Évaluation des cerveaux : commandes des déplaceurs, dans `[0, 1]`.
@@ -944,7 +1007,9 @@ impl Monde {
                 (creature.cout_corps
                     + cout_deplaceur * poussee
                     + creature.cout_yeux
-                    + creature.cout_cerveau)
+                    + creature.cout_cerveau
+                    // 0 sans prédation : `x + 0` vaut exactement `x`.
+                    + creature.cout_machoire)
                     * dt,
             );
             let preleve = cout.min(creature.energie);
@@ -1055,7 +1120,12 @@ impl Monde {
             // avec son propre générateur.
             let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
             let mut genome = parent.genome.clone();
-            mutation::muter(&mut genome, &self.config.evolution, &mut generateur);
+            mutation::muter(
+                &mut genome,
+                &self.config.evolution,
+                &self.config.predation,
+                &mut generateur,
+            );
             let prix =
                 energie_initiale + genome.energie_corps(&self.config.creatures) + cout_reproduction;
             if parent.energie <= prix {
@@ -1074,6 +1144,7 @@ impl Monde {
                 genome,
                 false,
                 &self.config.creatures,
+                &self.config.predation,
                 generateur,
             )
             .expect("une mutation garde le génome valide");
@@ -1236,6 +1307,7 @@ impl Monde {
             genome,
             hasard,
             &self.config.creatures,
+            &self.config.predation,
             rng::deriver(self.config.graine, id),
         )
         .expect("génome validé avant la création de la créature");
@@ -1422,6 +1494,17 @@ fn position_granule(granules: &[Granule], id: Identifiant) -> Option<Vec2> {
     let rang = granules.binary_search_by_key(&id, |g| g.id).ok()?;
     let granule = &granules[rang];
     (!granule.retiree).then_some(granule.position)
+}
+
+/// Ce qu'un œil sait d'une autre créature (prédation) : copie prise au
+/// début de la perception, triée par identifiant.
+#[derive(Debug, Clone, Copy)]
+struct Apercu {
+    id: Identifiant,
+    position: Vec2,
+    rayon: f32,
+    /// Munie d'une mâchoire.
+    arme: bool,
 }
 
 /// Ajoute à l'empreinte tous les gènes d'un génome.
@@ -1776,7 +1859,7 @@ mod tests {
     // --- Étape 3 : créatures ---------------------------------------------
 
     use crate::cerveau::Cerveau;
-    use crate::config::ConfigCreatures;
+    use crate::config::{ConfigCreatures, ConfigPredation};
     use std::f32::consts::PI;
 
     /// Monde sans nourriture ni repousse, pour poser les choses à la main.
@@ -1901,6 +1984,116 @@ mod tests {
         poser_granule(&mut m, Vec2::new(95.0, 100.0));
         m.percevoir();
         assert_eq!(creature(&m, id).entrees, vec![0.0, 0.0]);
+    }
+
+    /// Monde vide avec la prédation active (trois canaux par œil).
+    fn monde_vide_predation() -> Monde {
+        monde(ConfigMonde {
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            predation: ConfigPredation {
+                actif: true,
+                ..ConfigPredation::default()
+            },
+            ..ConfigMonde::default()
+        })
+    }
+
+    /// Pose une créature immobile de rayon `rayon`, avec ou sans mâchoire.
+    fn poser_corps(m: &mut Monde, position: Vec2, rayon: f32, arme: bool) -> Identifiant {
+        let mut genome = Genome::immobile(&m.config.creatures);
+        genome.rayon = rayon;
+        genome.machoire = arme.then_some(crate::genome::Machoire { taille: 0.6 });
+        assert!(m.ajouter_creature(position, 0.0, genome, false, OrigineCreature::Depart));
+        m.creatures.last().unwrap().id
+    }
+
+    #[test]
+    fn le_canal_danger_voit_une_creature_armee_plus_grosse_et_petite_creature_l_inverse() {
+        // Entrées de l'observateur (rayon 1,5, regarde vers +x), pour une
+        // autre créature posée droit devant : par œil, nourriture, petite
+        // créature, danger.
+        let vu = |rayon: f32, arme: bool| {
+            let mut m = monde_vide_predation();
+            let moi = poser_corps(&mut m, Vec2::new(100.0, 100.0), 1.5, false);
+            poser_corps(&mut m, Vec2::new(108.0, 100.0), rayon, arme);
+            m.percevoir();
+            let e = &creature(&m, moi).entrees;
+            assert_eq!(e.len(), 6, "2 yeux × 3 canaux");
+            assert_eq!(e[0..3], e[3..6], "symétrique : droit devant");
+            assert_eq!(e[0], 0.0, "aucune granule");
+            (e[1] > 0.0, e[2] > 0.0)
+        };
+        // (petite créature, danger)
+        assert_eq!(vu(2.0, true), (false, true), "armée et plus grosse");
+        assert_eq!(vu(2.0, false), (false, false), "plus grosse, sans arme");
+        assert_eq!(vu(1.0, true), (true, false), "armée mais plus petite");
+        assert_eq!(vu(1.0, false), (true, false), "plus petite");
+        // Même taille : rayon ≤ rayon × 1 dans les deux sens.
+        assert_eq!(vu(1.5, true), (true, true), "armée, même taille");
+    }
+
+    #[test]
+    fn une_creature_ne_se_voit_pas_et_derriere_on_ne_voit_rien() {
+        let mut m = monde_vide_predation();
+        let moi = poser_corps(&mut m, Vec2::new(100.0, 100.0), 1.5, true);
+        poser_corps(&mut m, Vec2::new(94.0, 100.0), 1.0, true); // derrière
+        m.percevoir();
+        assert_eq!(creature(&m, moi).entrees, vec![0.0; 6]);
+    }
+
+    #[test]
+    fn avec_la_predation_les_yeux_et_la_machoire_coutent() {
+        let c = ConfigCreatures::default();
+        let mut genome = Genome::braitenberg(&c);
+        genome.machoire = Some(crate::genome::Machoire { taille: 0.5 });
+        let mut p = ConfigPredation::default();
+        // Sans prédation : coûts de l'étape 5a, mâchoire gratuite.
+        let sans = genome.phenotype(&c, &p).unwrap();
+        assert_eq!(sans.cout_yeux, 2.0 * c.cout_oeil);
+        assert_eq!(sans.cout_machoire, 0.0);
+        assert_eq!(sans.cerveau.nombre_entrees, 2);
+        // Avec : chaque œil coûte 1 + 0,2 × 2 = 1,4 fois plus ; la mâchoire
+        // coûte cout_machoire × taille.
+        p.actif = true;
+        let avec = genome.phenotype(&c, &p).unwrap();
+        assert!((avec.cout_yeux - 2.0 * c.cout_oeil * 1.4).abs() < 1e-7);
+        assert!((avec.cout_machoire - 0.3 * 0.5).abs() < 1e-7);
+        assert_eq!(avec.cerveau.nombre_entrees, 6);
+    }
+
+    #[test]
+    fn un_genome_qui_utilise_le_canal_danger_est_refuse_sans_predation() {
+        let c = ConfigCreatures::default();
+        let mut genome = Genome::immobile(&c);
+        genome.cables.push(crate::genome::CableGene {
+            source: RefNeurone::Entree {
+                paire: genome.paires_yeux[0].id,
+                cote: Cote::Gauche,
+                canal: 2,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 1.0,
+            actif: true,
+        });
+        genome.valider().unwrap();
+        let config = ConfigMonde {
+            creatures: ConfigCreatures {
+                nombre: 3,
+                ..c.clone()
+            },
+            ..ConfigMonde::default()
+        };
+        let erreur = Monde::nouveau_avec_genome(config.clone(), genome.clone()).unwrap_err();
+        assert!(erreur.to_string().contains("sans prédation"), "{erreur}");
+        let avec = ConfigMonde {
+            predation: ConfigPredation {
+                actif: true,
+                ..ConfigPredation::default()
+            },
+            ..config
+        };
+        assert!(Monde::nouveau_avec_genome(avec, genome).is_ok());
     }
 
     #[test]
@@ -2282,7 +2475,12 @@ mod tests {
         // petit.
         let mut attendu = parent.genome.clone();
         let mut generateur = rng::deriver(m.config.graine, petit.id);
-        mutation::muter(&mut attendu, &m.config.evolution, &mut generateur);
+        mutation::muter(
+            &mut attendu,
+            &m.config.evolution,
+            &m.config.predation,
+            &mut generateur,
+        );
         assert_eq!(petit.genome, attendu);
     }
 
@@ -2481,6 +2679,35 @@ mod tests {
         config.creatures.cout_deplaceur = 0.1;
         config.evolution.population_min = 12;
         config
+    }
+
+    #[test]
+    fn avec_la_predation_le_monde_reste_deterministe_et_ferme() {
+        let mut config = config_evolution_vivante();
+        config.predation = ConfigPredation {
+            actif: true,
+            // Mâchoires fréquentes, pour qu'elles apparaissent vite.
+            proba_ajouter_machoire: 0.5,
+            ..ConfigPredation::default()
+        };
+        let max = Energie::depuis_unites(8000.0);
+        let mut a = monde(config.clone());
+        let mut b = monde(config);
+        for _ in 0..3_000 {
+            a.pas();
+            b.pas();
+            assert_eq!(a.energie_totale_exacte(), max, "pas {}", a.nombre_de_pas());
+        }
+        assert_eq!(a.empreinte(), b.empreinte());
+        assert!(
+            a.statistiques_evolution().naissances > 0,
+            "aucune naissance"
+        );
+        assert!(
+            a.creatures().iter().any(|c| c.genome.machoire.is_some()),
+            "aucune mâchoire"
+        );
+        assert!(a.creatures().iter().all(|c| c.entrees.len() % 3 == 0));
     }
 
     #[test]

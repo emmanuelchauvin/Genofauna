@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::cerveau::{Cable, Cerveau};
-use crate::config::{ConfigCreatures, TypeCerveau};
+use crate::config::{ConfigCreatures, ConfigPredation, TypeCerveau};
 use crate::energie::Energie;
 use crate::geometrie::Vec2;
 use crate::organes::{Organe, PlanCorps};
@@ -215,8 +215,12 @@ pub struct Phenotype {
     /// Métabolisme, par seconde : `cout_base × (rayon / rayon_ref)²`.
     pub cout_corps: f32,
     /// Somme sur les yeux, par seconde :
-    /// `cout_oeil × (portee / portee_ref) × (demi_angle / demi_angle_ref)`.
+    /// `cout_oeil × (portee / portee_ref) × (demi_angle / demi_angle_ref)`,
+    /// multiplié, avec la prédation, par `1 + cout_canal × (canaux − 1)`.
     pub cout_yeux: f32,
+    /// Métabolisme de la mâchoire, par seconde : `cout_machoire × taille`
+    /// avec la prédation ; 0 sans mâchoire ou sans prédation.
+    pub cout_machoire: f32,
 }
 
 /// Génome refusé (bornes, références, cycle, version).
@@ -312,9 +316,10 @@ impl Genome {
         2 * self.paires_yeux.len()
     }
 
-    /// Nombre de neurones d'entrée (un par œil et par canal).
-    pub fn nombre_entrees(&self) -> usize {
-        self.nombre_yeux() * CANAUX.len()
+    /// Nombre de neurones d'entrée dans un monde à `nombre_canaux` canaux
+    /// (un par œil et par canal).
+    pub fn nombre_entrees(&self, nombre_canaux: usize) -> usize {
+        self.nombre_yeux() * nombre_canaux
     }
 
     /// Nombre de câbles actifs.
@@ -322,10 +327,12 @@ impl Genome {
         self.cables.iter().filter(|c| c.actif).count()
     }
 
-    /// Numéro, dans le cerveau du phénotype, du neurone référencé (`None`
-    /// s'il n'existe pas dans ce génome).
-    pub fn numero(&self, r: RefNeurone) -> Option<usize> {
-        self.numero_avec(r, |id| self.neurones_caches.iter().position(|n| n.id == id))
+    /// Numéro, dans le cerveau du phénotype (monde à `nombre_canaux`
+    /// canaux), du neurone référencé (`None` s'il n'existe pas).
+    pub fn numero(&self, r: RefNeurone, nombre_canaux: usize) -> Option<usize> {
+        self.numero_avec(r, nombre_canaux, |id| {
+            self.neurones_caches.iter().position(|n| n.id == id)
+        })
     }
 
     /// Comme [`Genome::numero`], le rang d'un neurone caché étant donné par
@@ -333,14 +340,15 @@ impl Genome {
     fn numero_avec(
         &self,
         r: RefNeurone,
+        nombre_canaux: usize,
         rang_cache: impl Fn(u32) -> Option<usize>,
     ) -> Option<usize> {
-        let entrees = self.nombre_entrees();
+        let entrees = self.nombre_entrees(nombre_canaux);
         match r {
             RefNeurone::Entree { paire, cote, canal } => {
                 let rang = self.paires_yeux.iter().position(|p| p.id == paire)?;
-                ((canal as usize) < CANAUX.len())
-                    .then(|| numero_entree(2 * rang + cote.rang(), canal as usize))
+                ((canal as usize) < nombre_canaux)
+                    .then(|| numero_entree(2 * rang + cote.rang(), canal as usize, nombre_canaux))
             }
             RefNeurone::Sortie { cote } => Some(entrees + cote.rang()),
             RefNeurone::Cache { id } => Some(entrees + 2 + rang_cache(id)?),
@@ -367,12 +375,13 @@ impl Genome {
             + cout_cable * self.nombre_cables_actifs() as f32
     }
 
-    /// Toutes les références de neurones d'entrée de ce génome.
-    pub fn entrees(&self) -> Vec<RefNeurone> {
-        let mut refs = Vec::with_capacity(self.nombre_entrees());
+    /// Toutes les références de neurones d'entrée de ce génome, dans un
+    /// monde à `nombre_canaux` canaux.
+    pub fn entrees(&self, nombre_canaux: usize) -> Vec<RefNeurone> {
+        let mut refs = Vec::with_capacity(self.nombre_entrees(nombre_canaux));
         for paire in &self.paires_yeux {
             for cote in Cote::TOUS {
-                for canal in 0..CANAUX.len() {
+                for canal in 0..nombre_canaux {
                     refs.push(RefNeurone::Entree {
                         paire: paire.id,
                         cote,
@@ -384,8 +393,9 @@ impl Genome {
         refs
     }
 
-    /// Le cerveau décrit par le génome.
-    pub fn cerveau(&self) -> Result<Cerveau, ErreurGenome> {
+    /// Le cerveau décrit par le génome, dans un monde à `nombre_canaux`
+    /// canaux. Refusé si un câble part d'un canal que ce monde n'a pas.
+    pub fn cerveau(&self, nombre_canaux: usize) -> Result<Cerveau, ErreurGenome> {
         // Table identifiant → rang des neurones cachés (une recherche par
         // câble resterait lente sur un gros cerveau).
         let rangs: BTreeMap<u32, usize> = self
@@ -394,7 +404,7 @@ impl Genome {
             .enumerate()
             .map(|(rang, n)| (n.id, rang))
             .collect();
-        let numero = |r| self.numero_avec(r, |id| rangs.get(&id).copied());
+        let numero = |r| self.numero_avec(r, nombre_canaux, |id| rangs.get(&id).copied());
         let mut cables = Vec::with_capacity(self.cables.len());
         for c in &self.cables {
             let (Some(source), Some(cible)) = (numero(c.source), numero(c.cible)) else {
@@ -413,7 +423,7 @@ impl Genome {
         let mut biais = self.biais_sorties.to_vec();
         biais.extend(self.neurones_caches.iter().map(|n| n.biais));
         Cerveau::nouveau(
-            self.nombre_entrees(),
+            self.nombre_entrees(nombre_canaux),
             2,
             self.neurones_caches.len(),
             cables,
@@ -463,16 +473,39 @@ impl Genome {
 
     /// Le phénotype complet. Les références des coûts (rayon, masse, énergie
     /// du corps, portée et demi-angle des yeux) sont celles de `[creatures]` :
-    /// la créature de l'étape 3 garde exactement ses coûts.
-    pub fn phenotype(&self, c: &ConfigCreatures) -> Result<Phenotype, ErreurGenome> {
-        let cerveau = self.cerveau()?;
+    /// la créature de l'étape 3 garde exactement ses coûts. Sans prédation
+    /// (`predation.actif = false`), les yeux n'ont qu'un canal et la
+    /// mâchoire ne coûte rien : les coûts sont ceux de l'étape 5a.
+    pub fn phenotype(
+        &self,
+        c: &ConfigCreatures,
+        predation: &ConfigPredation,
+    ) -> Result<Phenotype, ErreurGenome> {
+        let nombre_canaux = predation.nombre_canaux();
+        let cerveau = self.cerveau(nombre_canaux)?;
         let facteur = self.facteur_taille(c);
+        // Supplément des canaux, appliqué seulement avec la prédation (un
+        // facteur 1 exact sinon : aucun calcul en plus).
+        let supplement_canaux = 1.0 + predation.cout_canal * (nombre_canaux - 1) as f32;
+        let cout_oeil = |p: &PaireYeux| {
+            let cout =
+                c.cout_oeil * (p.portee / c.portee_oeil) * (p.demi_angle / c.demi_angle_oeil);
+            if predation.actif {
+                cout * supplement_canaux
+            } else {
+                cout
+            }
+        };
         let cout_yeux = self
             .paires_yeux
             .iter()
             .flat_map(|p| [p, p])
-            .map(|p| c.cout_oeil * (p.portee / c.portee_oeil) * (p.demi_angle / c.demi_angle_oeil))
+            .map(cout_oeil)
             .fold(0.0, |somme, cout| somme + cout);
+        let cout_machoire = match self.machoire {
+            Some(m) if predation.actif => predation.cout_machoire * m.taille,
+            _ => 0.0,
+        };
         Ok(Phenotype {
             plan: self.plan(),
             cerveau,
@@ -481,6 +514,7 @@ impl Genome {
             energie_corps: self.energie_corps(c),
             cout_corps: c.cout_base * facteur,
             cout_yeux,
+            cout_machoire,
         })
     }
 
@@ -579,7 +613,10 @@ impl Genome {
         if paires.windows(2).any(|w| w[0] == w[1]) {
             problemes.push("deux câbles relient les mêmes neurones".to_string());
         }
-        if let Err(e) = self.cerveau() {
+        // Le cerveau doit être valide dans un monde à trois canaux (le plus
+        // grand) ; dans un monde sans prédation, un câble qui part d'un
+        // canal absent est refusé à la construction de la créature.
+        if let Err(e) = self.cerveau(CANAUX.len()) {
             problemes.push(e.0);
         }
         if problemes.is_empty() {
@@ -630,7 +667,9 @@ mod tests {
     #[test]
     fn le_genome_braitenberg_donne_le_corps_et_le_cerveau_de_l_etape_3() {
         let c = ConfigCreatures::default();
-        let p = Genome::braitenberg(&c).phenotype(&c).unwrap();
+        let p = Genome::braitenberg(&c)
+            .phenotype(&c, &crate::config::ConfigPredation::default())
+            .unwrap();
         assert_eq!(
             p.plan,
             PlanCorps::fixe(c.rayon, c.angle_oeil, c.portee_oeil, c.demi_angle_oeil)
@@ -648,9 +687,15 @@ mod tests {
     fn un_oeil_deux_fois_plus_portant_coute_deux_fois_plus() {
         let c = ConfigCreatures::default();
         let mut g = Genome::immobile(&c);
-        let avant = g.phenotype(&c).unwrap().cout_yeux;
+        let avant = g
+            .phenotype(&c, &crate::config::ConfigPredation::default())
+            .unwrap()
+            .cout_yeux;
         g.paires_yeux[0].portee *= 2.0;
-        let apres = g.phenotype(&c).unwrap().cout_yeux;
+        let apres = g
+            .phenotype(&c, &crate::config::ConfigPredation::default())
+            .unwrap()
+            .cout_yeux;
         assert!((apres - 2.0 * avant).abs() < 1e-7, "{avant} → {apres}");
     }
 
@@ -659,7 +704,9 @@ mod tests {
         let c = ConfigCreatures::default();
         let mut g = Genome::immobile(&c);
         g.rayon = 2.0 * c.rayon;
-        let p = g.phenotype(&c).unwrap();
+        let p = g
+            .phenotype(&c, &crate::config::ConfigPredation::default())
+            .unwrap();
         assert_eq!(p.masse, 4.0 * c.masse);
         assert_eq!(p.cout_corps, 4.0 * c.cout_base);
         assert_eq!(
@@ -717,7 +764,9 @@ mod tests {
             actif: true,
         });
         g.valider().unwrap();
-        let p = g.phenotype(&c).unwrap();
+        let p = g
+            .phenotype(&c, &crate::config::ConfigPredation::default())
+            .unwrap();
         assert_eq!(p.plan.nombre(TypeOrgane::Oeil), 4);
         assert_eq!(p.cerveau.nombre_entrees, 4);
         // Paire 3, œil droit = 4e œil = entrée 3 ; sortie gauche = neurone 4.

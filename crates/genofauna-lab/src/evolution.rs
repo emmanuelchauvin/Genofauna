@@ -1165,7 +1165,12 @@ mod tests {
         };
         let mut generateur = rng::creer(3);
         for _ in 0..50 {
-            muter(&mut genome, &evolution, &mut generateur);
+            muter(
+                &mut genome,
+                &evolution,
+                &genofauna_core::config::ConfigPredation::default(),
+                &mut generateur,
+            );
         }
         assert!(!genome.neurones_caches.is_empty());
         assert!(genome.cables.iter().any(|c| !c.actif));

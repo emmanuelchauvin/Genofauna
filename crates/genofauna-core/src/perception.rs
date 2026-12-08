@@ -1,13 +1,14 @@
 //! Perception : ce que voient les yeux d'une créature.
 //!
 //! Chaque œil renvoie une intensité dans `[0, 1]` pour chaque **canal de
-//! perception**. À l'étape 3, il n'existe qu'un canal, la nourriture ;
-//! d'autres canaux (proie, prédateur, mur, humain) s'ajouteront à la liste
-//! `CANAUX` sans changer le reste.
+//! perception**. Sans prédation, un seul canal existe, la nourriture ;
+//! avec la prédation (étape 5b), les trois canaux de `CANAUX` : nourriture,
+//! petite créature, danger. Le nombre de canaux est donc une grandeur du
+//! monde (`ConfigPredation::nombre_canaux`).
 //!
 //! Les entrées du cerveau sont rangées œil par œil, puis canal par canal :
-//! l'entrée de l'œil `o` pour le canal `c` porte le numéro
-//! `o × CANAUX.len() + c`.
+//! avec `n` canaux, l'entrée de l'œil `o` pour le canal `c` porte le numéro
+//! `o × n + c`. Avec un seul canal, c'est la numérotation de l'étape 3.
 
 use std::f32::consts::{PI, TAU};
 
@@ -16,15 +17,24 @@ use crate::geometrie::Vec2;
 /// Un canal de perception : une sorte de chose qu'un œil sait voir.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Canal {
+    /// Les granules.
     Nourriture,
+    /// Les créatures que je pourrais mordre si j'avais une mâchoire :
+    /// `rayon ≤ mon rayon × rapport_taille_max`.
+    PetiteCreature,
+    /// Les créatures munies d'une mâchoire qui pourraient me mordre :
+    /// `mon rayon ≤ leur rayon × rapport_taille_max`.
+    Danger,
 }
 
-/// Les canaux de perception existants, dans l'ordre des entrées du cerveau.
-pub const CANAUX: [Canal; 1] = [Canal::Nourriture];
+/// Tous les canaux de perception, dans l'ordre des entrées du cerveau. Un
+/// monde sans prédation n'utilise que le premier.
+pub const CANAUX: [Canal; 3] = [Canal::Nourriture, Canal::PetiteCreature, Canal::Danger];
 
-/// Numéro de l'entrée du cerveau pour l'œil `oeil` et le canal `canal`.
-pub fn numero_entree(oeil: usize, canal: usize) -> usize {
-    oeil * CANAUX.len() + canal
+/// Numéro de l'entrée du cerveau pour l'œil `oeil` et le canal `canal`,
+/// dans un monde à `nombre_canaux` canaux.
+pub fn numero_entree(oeil: usize, canal: usize, nombre_canaux: usize) -> usize {
+    oeil * nombre_canaux + canal
 }
 
 /// Géométrie d'un œil dans le monde.
@@ -154,7 +164,12 @@ mod tests {
 
     #[test]
     fn numerotation_des_entrees() {
-        assert_eq!(numero_entree(0, 0), 0);
-        assert_eq!(numero_entree(1, 0), 1);
+        // Un canal : numérotation de l'étape 3.
+        assert_eq!(numero_entree(0, 0, 1), 0);
+        assert_eq!(numero_entree(1, 0, 1), 1);
+        // Trois canaux : œil par œil, puis canal par canal.
+        assert_eq!(numero_entree(0, 2, 3), 2);
+        assert_eq!(numero_entree(1, 0, 3), 3);
+        assert_eq!(numero_entree(1, 2, 3), 5);
     }
 }
