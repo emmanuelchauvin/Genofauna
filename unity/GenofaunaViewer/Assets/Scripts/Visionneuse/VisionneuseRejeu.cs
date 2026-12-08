@@ -1,4 +1,4 @@
-// Visionneuse de rejeu (étape 4) : ouvre un fichier .gfrj écrit par l'atelier
+// Visionneuse de rejeu (étapes 4 et 5a) : ouvre un fichier .gfrj écrit par l'atelier
 // et le rejoue, sans exécuter aucune règle du monde.
 //
 // Contrôles :
@@ -6,6 +6,8 @@
 // - vitesses de ×0,25 à ×32 ; barre de temps cliquable ;
 // - clic gauche sur une créature : la sélectionner (clic dans le vide ou
 //   Échap : désélectionner) ;
+// - « Couleur » : par énergie (rouge → bleu) ou par lignée (une teinte par
+//   fondateur) ;
 // - molette, glisser (bouton droit ou du milieu), F : voir CameraVisionneuse.
 //
 // Le fichier s'ouvre par le champ « Fichier » et le bouton « Ouvrir », par
@@ -308,12 +310,12 @@ namespace Genofauna.Visionneuse
             GUI.matrix = Matrix4x4.Scale(new Vector3(echelle, echelle, 1f));
             float largeur = Screen.width / echelle, hauteur = Screen.height / echelle;
 
-            PanneauFichier(new Rect(10, 10, 340, 132));
+            PanneauFichier(new Rect(10, 10, 340, 152));
             if (rejeu != null)
             {
-                PanneauEnsemble(new Rect(10, 150, 340, 280));
+                PanneauEnsemble(new Rect(10, 170, 340, 290));
                 BarreDeLecture(new Rect(10, hauteur - 74, largeur - 20, 64));
-                if (selection != 0) PanneauCreature(new Rect(largeur - 330, 10, 320, 490));
+                if (selection != 0) PanneauCreature(largeur - 330, 10, 320);
             }
             else
             {
@@ -383,6 +385,14 @@ namespace Genofauna.Visionneuse
             GUI.Label(new Rect(x, y, l, 20), "Énergie : granules (vert), créatures (bleu), réservoir (gris)");
             y += 18;
             Courbe(new Rect(x, y, 300, 50), courbeEnergie);
+            y += 56;
+
+            // Couleur des créatures : par énergie ou par lignée.
+            GUI.Label(new Rect(x, y, 60, 20), "Couleur");
+            bool lignee = rendu.CouleurParLignee;
+            if (GUI.Toggle(new Rect(x + 60, y, 90, 20), !lignee, "Énergie", GUI.skin.button)) lignee = false;
+            if (GUI.Toggle(new Rect(x + 154, y, 90, 20), lignee, "Lignée", GUI.skin.button)) lignee = true;
+            rendu.CouleurParLignee = lignee;
         }
 
         /// <summary>Courbe avec le curseur du temps ; un clic s'y déplace.</summary>
@@ -428,24 +438,42 @@ namespace Genofauna.Visionneuse
             GUILayout.EndArea();
         }
 
-        private void PanneauCreature(Rect rect)
+        private void PanneauCreature(float gauche, float haut, float largeurPanneau)
         {
             if (!rejeu.Vies.TryGetValue(selection, out VieCreature vie))
             {
                 selection = 0;
                 return;
             }
-            Zone(rect);
             DescriptionCreature d = vie.Description;
             rejeu.Situer(pas, out int numero, out _);
             ImageRejeu image = rejeu.Images[numero];
             int rang = image.RangCreature(selection);
             ulong pasEntier = (ulong)Math.Floor(pas);
             float dt = rejeu.Entete.PasDeTemps;
+            int[] profondeurs = Reseau.Profondeurs(d);
+            float hauteurSchema = HauteurSchema(d, profondeurs);
+
+            // Hauteur du panneau : elle suit le nombre d'entrées et la taille du schéma.
+            float hauteurPanneau = 6 + 20 + 3 * 18 + 6 + 22 + hauteurSchema + 6 + 20 + 8;
+            hauteurPanneau += rang < 0 ? 40 : 68 + 20 + 19 * d.NombreEntrees + 4 + 20 + 19 * d.NombreSorties + 6;
+            var rect = new Rect(gauche, haut, largeurPanneau, hauteurPanneau);
+            Zone(rect);
             float x = rect.x + 10, y = rect.y + 6, l = rect.width - 20;
 
             GUI.Label(new Rect(x, y, l, 20), $"Créature n° {d.Id}", styleTitre);
             y += 20;
+
+            // Lignée : génération, parent, fondateur, descendants directs.
+            GUI.Label(new Rect(x, y, l, 20), $"Génération {d.Generation} · {TexteOrigine(d)}");
+            y += 18;
+            GUI.Label(new Rect(x, y, l, 20), d.Parent != 0 ? $"Parent : n° {d.Parent}" : "Parent : aucun");
+            y += 18;
+            DessinInterface.Rectangle(new Rect(x, y + 4, 12, 12), Reseau.CouleurLignee(d.Fondateur));
+            GUI.Label(new Rect(x + 18, y, l - 18, 20),
+                $"Fondateur n° {d.Fondateur} · descendants directs : {vie.DescendantsA(pasEntier)}");
+            y += 18 + 6;
+
             if (rang < 0)
             {
                 string etat = vie.PasMort.HasValue && vie.PasMort.Value <= pasEntier
@@ -472,7 +500,7 @@ namespace Genofauna.Visionneuse
                 for (int k = 0; k < c.NombreEntrees; k++)
                 {
                     float v = image.ValeursCerveau[c.DebutEntrees + k];
-                    DessinInterface.Barre(new Rect(x, y, l, 16), v, new Color(0.95f, 0.85f, 0.3f), $"{NomEntree(d, k)} : {v:0.00}");
+                    DessinInterface.Barre(new Rect(x, y, l, 16), v, new Color(0.95f, 0.85f, 0.3f), $"{Reseau.NomEntree(d, k)} : {v:0.00}");
                     y += 19;
                 }
                 y += 4;
@@ -481,18 +509,16 @@ namespace Genofauna.Visionneuse
                 for (int k = 0; k < c.NombreSorties; k++)
                 {
                     float v = image.ValeursCerveau[c.DebutSorties + k];
-                    DessinInterface.Barre(new Rect(x, y, l, 16), v, new Color(1f, 0.6f, 0.2f), $"{NomSortie(d, k)} : {v:0.00}");
+                    DessinInterface.Barre(new Rect(x, y, l, 16), v, new Color(1f, 0.6f, 0.2f), $"{Reseau.NomSortie(d, k)} : {v:0.00}");
                     y += 19;
                 }
                 y += 6;
             }
 
-            GUI.Label(new Rect(x, y, l, 20),
-                d.Hasard ? "Cerveau : hasard (commandes tirées au hasard)" : $"Cerveau : réseau, {CablesActifs(d)} câbles actifs",
-                styleTitre);
+            GUI.Label(new Rect(x, y, l, 20), TexteCerveau(d), styleTitre);
             y += 22;
-            SchemaCerveau(new Rect(x, y, l, 190), d, rang >= 0 ? image : null, rang);
-            y += 196;
+            SchemaCerveau(new Rect(x, y, l, hauteurSchema), d, profondeurs, rang >= 0 ? image : null, rang);
+            y += hauteurSchema + 6;
 
             if (rang >= 0)
             {
@@ -505,33 +531,48 @@ namespace Genofauna.Visionneuse
             }
         }
 
-        /// <summary>Schéma du cerveau : entrées à gauche, sorties à droite ;
-        /// câbles d'épaisseur proportionnelle au poids, verts si positifs,
-        /// rouges si négatifs ; neurones colorés selon leur valeur.</summary>
-        private void SchemaCerveau(Rect rect, DescriptionCreature d, ImageRejeu image, int rang)
+        /// <summary>Hauteur du schéma : assez pour la colonne la plus remplie.</summary>
+        private static float HauteurSchema(DescriptionCreature d, int[] profondeurs)
+        {
+            int colonnes = 0;
+            foreach (int p in profondeurs) colonnes = Math.Max(colonnes, p + 1);
+            var parColonne = new int[colonnes];
+            foreach (int p in profondeurs) parColonne[p]++;
+            int plusRemplie = 0;
+            foreach (int n in parColonne) plusRemplie = Math.Max(plusRemplie, n);
+            return Mathf.Max(190f, 30f + 26f * plusRemplie);
+        }
+
+        /// <summary>Schéma du cerveau : entrées à gauche, sorties à droite,
+        /// neurones cachés entre les deux, en colonnes selon leur profondeur.
+        /// Câbles d'épaisseur proportionnelle au poids, verts si positifs,
+        /// rouges si négatifs ; câbles inactifs en pointillé gris. Neurones
+        /// colorés selon leur valeur (pour les cachés, recalculée : voir Reseau).</summary>
+        private void SchemaCerveau(Rect rect, DescriptionCreature d, int[] profondeurs, ImageRejeu image, int rang)
         {
             DessinInterface.Rectangle(rect, new Color(0f, 0f, 0f, 0.35f));
             int entrees = d.NombreEntrees, sorties = d.NombreSorties;
-            if (entrees + sorties == 0) return;
+            int total = entrees + sorties + d.NombreCaches;
+            if (total == 0) return;
 
-            Vector2 Neurone(int n)
+            // Position de chaque neurone : colonne = profondeur, rang dans la colonne.
+            // Les sorties sont dans la dernière colonne (la plus profonde).
+            int colonneSorties = 1;
+            foreach (int p in profondeurs) colonneSorties = Math.Max(colonneSorties, p);
+            var parColonne = new int[colonneSorties + 1];
+            var rangDansColonne = new int[total];
+            for (int n = 0; n < total; n++) rangDansColonne[n] = parColonne[profondeurs[n]]++;
+            var positions = new Vector2[total];
+            float xEntrees = rect.x + 70, xSorties = rect.xMax - 70;
+            for (int n = 0; n < total; n++)
             {
-                bool entree = n < entrees;
-                int rangNeurone = entree ? n : n - entrees;
-                int nombre = entree ? entrees : sorties;
-                float px = entree ? rect.x + 70 : rect.xMax - 70;
-                float py = rect.y + rect.height * (rangNeurone + 1f) / (nombre + 1f);
-                return new Vector2(px, py);
+                int colonne = profondeurs[n];
+                float px = Mathf.Lerp(xEntrees, xSorties, colonne / (float)colonneSorties);
+                float py = rect.y + rect.height * (rangDansColonne[n] + 1f) / (parColonne[colonne] + 1f);
+                positions[n] = new Vector2(px, py);
             }
 
-            float Valeur(int n)
-            {
-                if (image == null) return 0f;
-                EtatCreature c = image.Creatures[rang];
-                if (n < entrees) return n < c.NombreEntrees ? image.ValeursCerveau[c.DebutEntrees + n] : 0f;
-                int k = n - entrees;
-                return k < c.NombreSorties ? image.ValeursCerveau[c.DebutSorties + k] : 0f;
-            }
+            float[] valeurs = ValeursNeurones(d, profondeurs, image, rang);
 
             if (Event.current.type == EventType.Repaint)
             {
@@ -539,73 +580,75 @@ namespace Genofauna.Visionneuse
                 foreach (CableRejeu cable in d.Cables) poidsMax = Mathf.Max(poidsMax, Mathf.Abs(cable.Poids));
                 foreach (CableRejeu cable in d.Cables)
                 {
-                    // Pas encore dessinés : les câbles inactifs et ceux des neurones cachés.
-                    if (!cable.Actif || cable.Source >= entrees + sorties || cable.Cible >= entrees + sorties) continue;
+                    if (cable.Source < 0 || cable.Source >= total || cable.Cible < 0 || cable.Cible >= total) continue;
+                    Vector2 a = positions[cable.Source], b = positions[cable.Cible];
+                    if (!cable.Actif)
+                    {
+                        DessinInterface.Pointilles(a, b, 1f, new Color(0.6f, 0.6f, 0.6f, 0.7f));
+                        continue;
+                    }
                     float epaisseur = 1f + 5f * Mathf.Abs(cable.Poids) / poidsMax;
                     Color couleur = cable.Poids >= 0 ? new Color(0.3f, 0.85f, 0.4f, 0.9f) : new Color(0.95f, 0.3f, 0.3f, 0.9f);
-                    DessinInterface.Trait(Neurone(cable.Source), Neurone(cable.Cible), epaisseur, couleur);
+                    DessinInterface.Trait(a, b, epaisseur, couleur);
                 }
-                for (int n = 0; n < entrees + sorties; n++)
+                for (int n = 0; n < total; n++)
                 {
-                    Vector2 p = Neurone(n);
-                    DessinInterface.Rond(p, 11f, new Color(0.85f, 0.85f, 0.85f));
-                    DessinInterface.Rond(p, 9f, Color.Lerp(new Color(0.15f, 0.15f, 0.18f), new Color(1f, 0.85f, 0.2f), Valeur(n)));
+                    bool cache = n >= entrees + sorties;
+                    float rayon = cache ? 8f : 11f;
+                    DessinInterface.Rond(positions[n], rayon, cache ? new Color(0.65f, 0.75f, 0.95f) : new Color(0.85f, 0.85f, 0.85f));
+                    // Un caché va de -1 à 1 (tanh) : on montre sa valeur absolue.
+                    float v = Mathf.Clamp01(Mathf.Abs(valeurs[n]));
+                    DessinInterface.Rond(positions[n], rayon - 2f, Color.Lerp(new Color(0.15f, 0.15f, 0.18f), new Color(1f, 0.85f, 0.2f), v));
                 }
             }
             for (int n = 0; n < entrees; n++)
             {
-                Vector2 p = Neurone(n);
-                GUI.Label(new Rect(rect.x + 4, p.y - 10, 56, 20), NomEntree(d, n));
+                GUI.Label(new Rect(rect.x + 4, positions[n].y - 10, 60, 20), Reseau.NomEntree(d, n));
             }
             for (int k = 0; k < sorties; k++)
             {
-                Vector2 p = Neurone(entrees + k);
+                Vector2 p = positions[entrees + k];
                 float biais = k < d.Biais.Length ? d.Biais[k] : 0f;
-                GUI.Label(new Rect(p.x + 14, p.y - 18, 60, 20), NomSortie(d, k));
+                GUI.Label(new Rect(p.x + 14, p.y - 18, 60, 20), Reseau.NomSortie(d, k));
                 GUI.Label(new Rect(p.x + 14, p.y - 2, 60, 20), $"b {biais:0.00}");
             }
         }
 
-        /// <summary>Nom de l'entrée k : l'œil qui l'alimente (gauche ou droit
-        /// d'après son orientation), et le canal s'il y en a plusieurs.</summary>
-        private static string NomEntree(DescriptionCreature d, int k)
+        /// <summary>Valeurs des neurones à l'image affichée (toutes à 0 si la
+        /// créature n'y est pas).</summary>
+        private static float[] ValeursNeurones(DescriptionCreature d, int[] profondeurs, ImageRejeu image, int rang)
         {
-            int yeux = 0;
-            foreach (OrganeRejeu o in d.Organes) if (o.Type == TypeOrgane.Oeil) yeux++;
-            if (yeux == 0) return $"entrée {k}";
-            int canaux = Math.Max(1, d.NombreEntrees / yeux);
-            int numeroOeil = k / canaux;
-            OrganeRejeu? oeil = NiemeOrgane(d, TypeOrgane.Oeil, numeroOeil);
-            string nom = !oeil.HasValue ? $"œil {numeroOeil}"
-                : oeil.Value.Orientation > 0 ? "œil G" : oeil.Value.Orientation < 0 ? "œil D" : $"œil {numeroOeil}";
-            return canaux > 1 ? $"{nom} c{k % canaux}" : nom;
+            if (image == null || rang < 0) return Reseau.Valeurs(d, null, null, profondeurs);
+            EtatCreature c = image.Creatures[rang];
+            var entrees = new float[c.NombreEntrees];
+            Array.Copy(image.ValeursCerveau, c.DebutEntrees, entrees, 0, c.NombreEntrees);
+            var sorties = new float[c.NombreSorties];
+            Array.Copy(image.ValeursCerveau, c.DebutSorties, sorties, 0, c.NombreSorties);
+            return Reseau.Valeurs(d, entrees, sorties, profondeurs);
         }
 
-        /// <summary>Nom de la sortie k : le déplaceur qu'elle commande (gauche ou droit d'après sa position).</summary>
-        private static string NomSortie(DescriptionCreature d, int k)
+        /// <summary>Titre du schéma : sorte de cerveau, câbles et neurones cachés.</summary>
+        private static string TexteCerveau(DescriptionCreature d)
         {
-            OrganeRejeu? deplaceur = NiemeOrgane(d, TypeOrgane.Deplaceur, k);
-            if (!deplaceur.HasValue) return $"sortie {k}";
-            float cote = deplaceur.Value.Position.y;
-            return cote > 0 ? "dépl. G" : cote < 0 ? "dépl. D" : $"dépl. {k}";
+            if (d.Hasard) return "Cerveau : hasard (commandes tirées au hasard)";
+            int actifs = 0;
+            foreach (CableRejeu cable in d.Cables) if (cable.Actif) actifs++;
+            int inactifs = d.Cables.Length - actifs;
+            string texte = $"Cerveau : {actifs} câbles actifs";
+            if (inactifs > 0) texte += $", {inactifs} inactifs";
+            if (d.NombreCaches > 0) texte += $", {d.NombreCaches} cachés";
+            return texte;
         }
 
-        private static OrganeRejeu? NiemeOrgane(DescriptionCreature d, TypeOrgane type, int n)
+        /// <summary>Comment la créature est née.</summary>
+        private static string TexteOrigine(DescriptionCreature d)
         {
-            foreach (OrganeRejeu o in d.Organes)
+            switch (d.Origine)
             {
-                if (o.Type != type) continue;
-                if (n == 0) return o;
-                n--;
+                case OrigineCreature.Reproduction: return "née d'un parent";
+                case OrigineCreature.Reensemencement: return "réensemencement";
+                default: return "née au départ";
             }
-            return null;
-        }
-
-        private static int CablesActifs(DescriptionCreature d)
-        {
-            int n = 0;
-            foreach (CableRejeu cable in d.Cables) if (cable.Actif) n++;
-            return n;
         }
 
         /// <summary>Énergie en millièmes → texte en unités (« 12,3 »).</summary>

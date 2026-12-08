@@ -58,6 +58,19 @@ namespace Genofauna.Visionneuse
             GUI.color = ancienne;
         }
 
+        /// <summary>Trait en pointillé de a à b : tirets de 4 pixels séparés de 4.</summary>
+        public static void Pointilles(Vector2 a, Vector2 b, float epaisseur, Color couleur)
+        {
+            const float Tiret = 4f, Pas = 8f;
+            float longueur = Vector2.Distance(a, b);
+            if (longueur < 1e-2f) return;
+            Vector2 direction = (b - a) / longueur;
+            for (float t = 0f; t < longueur; t += Pas)
+            {
+                Trait(a + direction * t, a + direction * Mathf.Min(t + Tiret, longueur), epaisseur, couleur);
+            }
+        }
+
         public static void Rond(Vector2 centre, float rayon, Color couleur)
         {
             Color ancienne = GUI.color;

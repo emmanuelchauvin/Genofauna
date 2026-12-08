@@ -1,6 +1,7 @@
 // Dessin du monde rejoué, vu de dessus : fond et murs, granules (vertes, brunes
 // pour les carcasses), billes (grises), créatures (couleur du rouge au bleu
-// selon l'énergie, organes d'après le plan du corps), fondu de 0,5 s à la mort ;
+// selon l'énergie, ou couleur de leur lignée ; organes d'après le plan du
+// corps), fondu de 0,5 s à la mort ;
 // pour la créature sélectionnée : cônes de vision, trace des 10 dernières
 // secondes et anneau de sélection.
 //
@@ -18,6 +19,10 @@ namespace Genofauna.Visionneuse
         public const float DureeFondu = 0.5f;
         /// <summary>Durée de la trace de la créature sélectionnée, en secondes simulées.</summary>
         public const float DureeTrace = 10f;
+
+        /// <summary>Vrai : chaque créature prend la couleur de sa lignée (tirée
+        /// de son fondateur) ; faux : du rouge au bleu selon son énergie.</summary>
+        public bool CouleurParLignee;
 
         private static readonly Color32 CouleurFond = new Color32(30, 35, 42, 255);
         private static readonly Color32 CouleurMur = new Color32(150, 160, 170, 255);
@@ -157,7 +162,9 @@ namespace Genofauna.Visionneuse
             float[] valeurs, int debutSorties, int nombreSorties, float alpha, float taillePixel, EnteteRejeu e)
         {
             float r = d.Rayon;
-            Color corps = Color.Lerp(CouleurFaible, CouleurForte, ratioEnergie);
+            Color corps = CouleurParLignee
+                ? Reseau.CouleurLignee(d.Fondateur)
+                : Color.Lerp(CouleurFaible, CouleurForte, ratioEnergie);
             bool detaille = r / taillePixel >= 3f;
             tampon.Disque(position, r, AvecAlpha(corps, alpha), detaille ? 20 : 10);
             if (!detaille) return;

@@ -35,6 +35,8 @@ namespace Genofauna.Visionneuse
         public EtatCreature? DernierEtat;
         /// <summary>Pas de chaque repas (pas de l'image où il est noté), croissants.</summary>
         public readonly List<ulong> PasRepas = new List<ulong>();
+        /// <summary>Pas de la naissance de chaque petit vu dans le rejeu, croissants.</summary>
+        public readonly List<ulong> PasNaissancesPetits = new List<ulong>();
 
         /// <summary>Âge en pas au pas donné (avec l'âge déjà atteint au début
         /// d'une fenêtre de rejeu).</summary>
@@ -48,14 +50,26 @@ namespace Genofauna.Visionneuse
         /// mangées avant le début d'une fenêtre de rejeu.</summary>
         public int GranulesMangeesA(ulong pas)
         {
-            // Recherche du premier repas après `pas`.
-            int bas = 0, haut = PasRepas.Count;
+            return (int)Description.GranulesMangees + CompterJusquA(PasRepas, pas);
+        }
+
+        /// <summary>Descendants directs au pas donné (compris) : ceux comptés
+        /// au début d'une fenêtre de rejeu, plus les naissances vues depuis.</summary>
+        public long DescendantsA(ulong pas)
+        {
+            return Description.Descendants + CompterJusquA(PasNaissancesPetits, pas);
+        }
+
+        /// <summary>Nombre de valeurs ≤ pas dans une liste croissante.</summary>
+        private static int CompterJusquA(List<ulong> liste, ulong pas)
+        {
+            int bas = 0, haut = liste.Count;
             while (bas < haut)
             {
                 int milieu = (bas + haut) / 2;
-                if (PasRepas[milieu] <= pas) bas = milieu + 1; else haut = milieu;
+                if (liste[milieu] <= pas) bas = milieu + 1; else haut = milieu;
             }
-            return (int)Description.GranulesMangees + bas;
+            return bas;
         }
     }
 
@@ -120,6 +134,12 @@ namespace Genofauna.Visionneuse
                             break;
                         case TypeEvenement.Naissance:
                             Vies[e.Id] = new VieCreature { Description = e.Description, PasNaissance = image.Pas };
+                            // Une vraie naissance (pas le début d'une fenêtre) compte pour le parent.
+                            if (!e.Description.DebutFenetre && e.Description.Parent != 0 &&
+                                Vies.TryGetValue(e.Description.Parent, out VieCreature parent))
+                            {
+                                parent.PasNaissancesPetits.Add(image.Pas);
+                            }
                             break;
                         case TypeEvenement.Repas:
                             repas++;

@@ -197,11 +197,12 @@ Dans Unity :
 | Bouton droit ou du milieu, glisser | Déplacer la vue |
 | F | Recadrer sur tout le monde |
 | « Suivre » | Garder la créature sélectionnée au centre |
+| « Couleur » : Énergie / Lignée | Colorer les créatures selon leur réserve, ou selon leur lignée (une teinte par fondateur) |
 | + et - | Agrandir ou réduire l'interface (réglage mémorisé) |
 
-Créature sélectionnée : âge, granules mangées, réserve, énergie du corps, entrées (yeux) et sorties (déplaceurs) du cerveau, schéma du cerveau. Dans le monde : ses cônes de vision (plus lumineux quand l'œil voit de la nourriture) et sa trace des 10 dernières secondes.
+Créature sélectionnée : génération, parent, fondateur (avec la couleur de sa lignée) et descendants directs ; âge, granules mangées, réserve, énergie du corps ; entrées (yeux, numérotés par paire quand il y en a plusieurs) et sorties (déplaceurs) du cerveau ; schéma du cerveau, avec les neurones cachés en colonnes selon leur profondeur (plus long chemin depuis les entrées) et les câbles inactifs en pointillé. La valeur d'un neurone caché n'est pas dans le rejeu : la visionneuse la recalcule à partir des entrées enregistrées, pour l'affichage seulement. Dans le monde : ses cônes de vision (plus lumineux quand l'œil voit de la nourriture) et sa trace des 10 dernières secondes.
 
-Couleurs : granules vertes, granules de carcasse brunes, billes grises, créatures du rouge (réserve vide) au bleu (réserve pleine), flammes orange des déplaceurs proportionnelles à leur commande.
+Couleurs : granules vertes, granules de carcasse brunes, billes grises, créatures du rouge (réserve vide) au bleu (réserve pleine) ou couleur de leur lignée, flammes orange des déplaceurs proportionnelles à leur commande.
 
 ### Tests de la visionneuse
 
