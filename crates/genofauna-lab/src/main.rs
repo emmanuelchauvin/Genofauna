@@ -1336,6 +1336,30 @@ machoire = 1",
         }
     }
 
+    /// Choix W (2026-12-08) : `predation-grand.toml` est `predation.toml`
+    /// en 4 fois plus grand, avec la même densité.
+    #[test]
+    fn le_grand_monde_de_predation_a_la_meme_densite() {
+        let racine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let petit = charger_config(&racine.join("config/predation.toml")).unwrap();
+        let grand = charger_config(&racine.join("config/predation-grand.toml")).unwrap();
+        assert_eq!(
+            grand.largeur * grand.hauteur,
+            4.0 * petit.largeur * petit.hauteur
+        );
+        assert_eq!(grand.debit_nourriture, 4.0 * petit.debit_nourriture);
+        assert_eq!(grand.energie_totale_max, 4.0 * petit.energie_totale_max);
+        assert_eq!(grand.granules_initiales, 4 * petit.granules_initiales);
+        let (e, f) = (&grand.evolution, &petit.evolution);
+        assert_eq!(e.population_initiale, 4 * f.population_initiale);
+        assert_eq!(e.population_min, 4 * f.population_min);
+        assert_eq!(e.population_max, 4 * f.population_max);
+        assert_eq!(e.carnivores_min, 4 * f.carnivores_min);
+        // Le reste est identique : créatures et prédation.
+        assert_eq!(grand.creatures, petit.creatures);
+        assert_eq!(grand.predation, petit.predation);
+    }
+
     /// Etape-5b §7 : invariant exact du cycle fermé à chaque pas, sur
     /// 100 000 pas de `predation.toml` avec la population amorcée :
     /// morsures, morts tuées, carcasses et naissances compris. Long en mode

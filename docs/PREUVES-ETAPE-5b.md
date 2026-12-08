@@ -1,11 +1,11 @@
-# Genofauna — Preuves de l'étape 5b (La mâchoire), neuvième passage
+# Genofauna — Preuves de l'étape 5b (La mâchoire), dixième passage
 
-Ce rapport se réfère à `docs/Etape-5b.md` (§8 « Démo et critères », §10 « Définition de terminé »). Le code est complet et vérifié. Au dernier passage (§3.11), le critère de fuite est atteint, mais pas celui de coexistence. Après un premier passage (§3.4), le porteur du projet a retenu deux changements (choix A et B, `DECISIONS.md` du 2026-12-08) :
+Ce rapport se réfère à `docs/Etape-5b.md` (§8 « Démo et critères », §10 « Définition de terminé »). Le code est complet et vérifié. Au dernier passage (§3.12), le critère de fuite est atteint, mais pas celui de coexistence. Après un premier passage (§3.4), le porteur du projet a retenu deux changements (choix A et B, `DECISIONS.md` du 2026-12-08) :
 
 - **A.** `rapport_taille_max` = 0,8 : une créature de même taille n'est plus mordue ni vue comme proie ;
 - **B.** plancher des carnivores : au moins 5 carnivores vivants pendant la première heure du protocole amorcé.
 
-Le §3 rend compte de ce deuxième passage. Le porteur du projet a ensuite retenu les choix C et D (rendement de prédation 0,9 ; prédateur amorcé au régime 0,7) : le troisième passage est au §3.5. Puis il a retenu G, E et H (morsure de 300, `fuite` en 100 × 100, monde d'évolution dense en 100 × 100) : le quatrième passage est au §3.6. Enfin il a retenu I et J (5 prédateurs parmi 95 proies au départ ; `cout_machoire` 0,3 → 0,1) : le cinquième passage est au §3.7. Puis il a retenu L et K (prédateur amorcé au rayon 1,3 ; plancher des prédateurs prolongé à 4 h, ce qui change le critère de coexistence) : le sixième passage est au §3.8. Enfin il a retenu N (prédateur amorcé de nouveau au rayon 1,5, plancher de 4 h gardé) : le septième passage est au §3.9. Puis il a retenu S et O (débit de nourriture doublé dans le monde de prédation ; nouvelle règle des charognes) : le huitième passage est au §3.10. Puis il a retenu T et U (débit de nourriture doublé encore ; plancher des prédateurs de 8 h, ce qui change de nouveau le critère) : le neuvième passage, le plus récent, est au §3.11. Aucune autre règle n'a été changée ; les hypothèses et les choix restants sont au §4, la décision revient au porteur du projet.
+Le §3 rend compte de ce deuxième passage. Le porteur du projet a ensuite retenu les choix C et D (rendement de prédation 0,9 ; prédateur amorcé au régime 0,7) : le troisième passage est au §3.5. Puis il a retenu G, E et H (morsure de 300, `fuite` en 100 × 100, monde d'évolution dense en 100 × 100) : le quatrième passage est au §3.6. Enfin il a retenu I et J (5 prédateurs parmi 95 proies au départ ; `cout_machoire` 0,3 → 0,1) : le cinquième passage est au §3.7. Puis il a retenu L et K (prédateur amorcé au rayon 1,3 ; plancher des prédateurs prolongé à 4 h, ce qui change le critère de coexistence) : le sixième passage est au §3.8. Enfin il a retenu N (prédateur amorcé de nouveau au rayon 1,5, plancher de 4 h gardé) : le septième passage est au §3.9. Puis il a retenu S et O (débit de nourriture doublé dans le monde de prédation ; nouvelle règle des charognes) : le huitième passage est au §3.10. Puis il a retenu T et U (débit de nourriture doublé encore ; plancher des prédateurs de 8 h, ce qui change de nouveau le critère) : le neuvième passage est au §3.11. Enfin il a retenu W (monde 4 fois plus grand, `config/predation-grand.toml`) : le dixième passage, le plus récent, est au §3.12. Aucune autre règle n'a été changée ; les hypothèses et les choix restants sont au §4, la décision revient au porteur du projet.
 
 - **Date** : 8 décembre 2026, sur le PC de développement (Windows 11, 22 fils).
 - **Dépôt** : branche `main`, commits du §5.
@@ -18,7 +18,7 @@ Le §3 rend compte de ce deuxième passage. Le porteur du projet a ensuite reten
 | 2 | `fmt`, `clippy`, tests en local et en CI ; tests Unity verts | ✅ | §2.1 |
 | 3 | Empreintes des étapes précédentes inchangées sans prédation | ✅ | §2.2 |
 | 4 | Invariant du cycle fermé exact avec la prédation | ✅ | §2.2 |
-| 5 | Protocole amorcé : résultat rapporté | ✅ rapporté : fuite **atteint** (8/8), coexistence **NON atteinte** (0/8) | §3.11 |
+| 5 | Protocole amorcé : résultat rapporté | ✅ rapporté : fuite **atteint** (8/8), coexistence **NON atteinte** (0/8) | §3.12 |
 | 6 | Protocole spontané : résultat rapporté, réplique par réplique | ✅ rapporté, **la prédation n'émerge pas** | §3.2 |
 | 7 | Visionneuse : mâchoires, couleur par régime, morsures, classes | ✅ vérifiée à l'écran par le porteur du projet | §2.3 |
 | 8 | Documents mis à jour | ✅ | §5 |
@@ -348,6 +348,44 @@ Matrices de `tournoi` (part des proies tuées par le prédateur de référence, 
 
 **Protocole spontané :** toujours aucune prédation (aucun régime ≥ 0,3) ; quelques morsures (0 à 460) ; population finale 317 à 384, près du maximum de 400.
 
+### 3.12 Dixième passage (choix W)
+
+```
+genofauna-lab evoluer --config config/predation-grand.toml --duree 72000 --repliques 8     --population-depart genomes/proies-5a.json:380 --population-depart genomes/predateur-amorce.json:20     --sortie target/pred-grand                                                   # 5 150 s de temps réel
+genofauna-lab tournoi --dossier target/pred-grand/replique-<n> --heures 20       # n = 1 à 8
+genofauna-lab tournoi --dossier target/pred-grand/replique-1                     # et replique-3
+python scripts/courbes-evolution.py target/pred-grand docs/preuves-etape-5b/grand
+```
+
+Le monde du neuvième passage en 200 × 200, avec la même densité : 80 granules par seconde, 480 000 d'énergie, 2 000 granules initiales, populations 400 / 80 / 1 600, au moins 20 carnivores pendant le plancher de 8 h, et 380 proies et 20 prédateurs au départ. Seul le protocole amorcé a été relancé. Courbes : `docs/preuves-etape-5b/grand`.
+
+| Réplique | Carnivores au maximum | Carnivores : dernier relevé non nul | Survie sans plancher | Carnivores réensemencés (8 h) | Morts tuées | Population finale (H/O/C) | Proie 20 h ÷ proie 5a | Proies 20 h tuées |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 214 | 33 240 s | 74 min | 343 | 55 199 | 815 / 0 / 0 | **1,88** | 20 % |
+| 2 | 201 | 42 900 s | **3 h 55** | 300 | 77 453 | 748 / 0 / 0 | **1,69** | 22 % |
+| 3 | 188 | 33 360 s | 76 min | 313 | 55 750 | 895 / 0 / 0 | **1,80** | 11 % |
+| 4 | 209 | 31 020 s | 37 min | 620 | 52 954 | 876 / 0 / 0 | **1,75** | 30 % |
+| 5 | 188 | 30 180 s | 23 min | 398 | 45 708 | 866 / 0 / 0 | **1,99** | 12 % |
+| 6 | 194 | 33 180 s | 73 min | 679 | 47 256 | 915 / 0 / 0 | **1,88** | 21 % |
+| 7 | 185 | 34 260 s | 91 min | 1 275 | 44 199 | 1 060 / 0 / 0 | **1,75** | 18 % |
+| 8 | 198 | 32 700 s | 65 min | 317 | 56 205 | 768 / 0 / 0 | **1,89** | 22 % |
+
+- **Critère 1, coexistence : 0 réplique sur 8.** Les prédateurs tiennent plus longtemps seuls qu'au neuvième passage (23 min à 3 h 55, environ 1 h 15 en médiane, contre 5 à 62 min), mais s'éteignent toujours. Par unité de surface, le plancher en réensemence autant qu'au neuvième passage.
+- **Critère 2, fuite : 8 répliques sur 8** (1,69 à 1,99).
+- **Les prédateurs évolués sont redoutables** : le meilleur prédateur de la 8e heure tue 60 % (réplique 1) et 74 % (réplique 3) des proies 5a, contre 27 % pour le prédateur de référence.
+- **Les proies grossissent pendant le plancher** (rayon moyen jusqu'à 1,09 à 1,30) : les meilleures proies de la 8e heure ne sont jamais tuées (0 %), puis le rayon redescend.
+
+Matrices de `tournoi` (part des proies tuées par le prédateur de référence, puis par les meilleurs prédateurs des heures 4 et 8 ; durée de vie face au prédateur de référence) :
+
+| Proie | Réplique 1 : tuées (réf. / 4 h / 8 h) | Réplique 1 : ÷ 5a | Réplique 3 : tuées (réf. / 4 h / 8 h) | Réplique 3 : ÷ 5a |
+| --- | --- | --- | --- | --- |
+| proie 5a | 27 / 52 / 60 % | 1,00 | 27 / 25 / 74 % | 1,00 |
+| proie 4 h | 4 / 12 / 18 % | 0,65 | 20 / 14 / 64 % | 1,40 |
+| proie 8 h | 3 / 0 / 0 % | 0,94 | 20 / 0 / 0 % | 1,48 |
+| proie 12 h | 18 / 47 / 66 % | 1,96 | 21 / 45 / 68 % | 1,67 |
+| proie 16 h | 18 / 52 / 73 % | 1,99 | 20 / 34 / 63 % | 1,85 |
+| proie 20 h | 20 / 44 / 64 % | 1,88 | 11 / 7 / 58 % | 1,80 |
+
 ### 3.4 Premier passage (avant les choix A et B)
 
 Mêmes commandes, `rapport_taille_max` = 1 et sans plancher des carnivores :
@@ -358,16 +396,15 @@ Mêmes commandes, `rapport_taille_max` = 1 et sans plancher des carnivores :
 
 ## 4. Hypothèses et choix soumis au porteur du projet
 
-Avec S, O, T et U, la prédation fonctionne : prédateurs évolués, oscillations proies-prédateurs, jusqu'à une heure sans aide. Mais les prédateurs finissent toujours par s'éteindre. Hypothèses :
+Dix passages (choix A à W). Le critère 2 est atteint. La prédation fonctionne : prédateurs évolués, oscillations, course aux armements (proies qui fuient et grossissent, prédateurs qui deviennent plus efficaces). Mais dans un monde ouvert et homogène, les prédateurs finissent toujours par s'éteindre, même par centaines (jusqu'à 214) et même s'ils tiennent jusqu'à 4 h seuls. Hypothèses :
 
-1. **Extinction dans les creux** : les oscillations font tomber les prédateurs à quelques individus, et le hasard finit par les éteindre. C'est la faiblesse connue des petites populations dans le modèle de Lotka-Volterra : plus les populations sont grandes, plus les creux restent loin de zéro.
-2. **Un plancher plus long ne suffirait pas** : l'extinction suit la fin du plancher, qu'il dure 1, 4 ou 8 h.
-3. **Spontané : le chemin vers la prédation reste fermé**, même avec plus de 300 créatures.
+1. **Un monde homogène est instable** : c'est le résultat classique de Gause (années 1930) et de Huffaker (1958). Sans refuge ni zones séparées, les prédateurs vident les proies d'une région puis s'effondrent ; la taille du monde retarde l'extinction sans l'empêcher.
+2. **Spontané : le chemin vers la prédation reste fermé** (§3.11).
 
-Choix restants, à décider (aucun n'est appliqué) :
+Choix restants, à décider :
 
-- **W.** Monde 4 fois plus grand (200 × 200, 80 granules par seconde, même densité), population maximale portée à 1 600 : environ 4 fois plus de prédateurs, des creux plus loin de zéro. Calcul environ 4 fois plus long : environ 1 h 20 pour le protocole amorcé seul (le protocole spontané resterait celui du §3.11, ou environ 2 h 15 de plus).
-- **F.** Arrêter là l'étape 5b : critère 2 atteint, coexistence non atteinte, mais prédation, prédateurs évolués et oscillations documentés.
+- **5c.** Clore la 5b et ouvrir une étape « Refuges » : obstacles fixes avec des passages assez étroits pour les proies mais pas pour les prédateurs (plus gros), éventuellement des zones de nourriture inégales. Document d'étape et plan à écrire d'abord.
+- **F.** Clore la 5b sans suite immédiate sur la coexistence.
 
 ## 5. Commits et documents
 
@@ -386,6 +423,7 @@ Choix restants, à décider (aucun n'est appliqué) :
 | `4782a2a` | Choix L et K, sixième passage de la démo |
 | `1b2dc9b` | Choix N, septième passage de la démo |
 | `302b359` | Choix S et O (charognes), huitième passage de la démo |
-| ce commit | Choix T et U, neuvième passage de la démo |
+| `f995194` | Choix T et U, neuvième passage de la démo |
+| ce commit | Choix W (`config/predation-grand.toml`), dixième passage de la démo |
 
 Documents mis à jour : `docs/SPEC.md` (section « Étape 5b »), `docs/GLOSSAIRE.md` (10 termes), `docs/FORMAT-REJEU.md` (version 3), `docs/DECISIONS.md`, `README.md`, `scripts/courbes-evolution.py` (courbes par classe et répartition du régime).

@@ -1,0 +1,48 @@
+# Monde de prédation 4 fois plus grand (choix W du 2026-12-08) : celui de
+# config/predation.toml (100 × 100, 20 granules par seconde) en 200 × 200,
+# avec la même densité : débit, énergie, granules initiales, populations et
+# plancher des carnivores multipliés par 4. Des populations plus grandes
+# devraient garder les creux des oscillations proies-prédateurs plus loin
+# de zéro.
+#   Protocole amorcé (380 proies et 20 prédateurs, même proportion que
+#   95 et 5) :
+#     genofauna-lab evoluer --config config/predation-grand.toml --duree 72000 --repliques 8 #       --population-depart genomes/proies-5a.json:380 --population-depart genomes/predateur-amorce.json:20 #       --sortie target/pred-grand
+# Tout ajustement de ces valeurs est noté, avec sa raison, dans docs/DECISIONS.md.
+
+graine = 1
+largeur = 200.0
+hauteur = 200.0
+energie_totale_max = 480000.0
+debit_nourriture = 80.0        # granules qui repoussent par seconde simulée
+granules_initiales = 2000      # granules posées au démarrage
+
+# Créatures : valeurs de l'étape 3 (références des coûts du corps).
+[creatures]
+rayon = 1.5
+masse = 1.0
+energie_initiale = 50.0
+energie_max = 150.0
+energie_corps = 20.0
+cout_base = 0.5
+cout_deplaceur = 0.5
+cout_oeil = 0.05
+force_deplaceur = 3.0
+portee_oeil = 15.0
+demi_angle_oeil = 0.8
+angle_oeil = 0.5
+
+# Évolution : valeurs par défaut d'Etape-5a.md (§4 et §5).
+[evolution]
+actif = true
+# Protocole amorcé (choix B, 2026-12-08) : pendant les 8 premières heures
+# (plancher_predateurs_jusqu_a, mis à 28 800 par --population-depart ; 1 h
+# à l'origine, puis 4 h (choix K), puis 8 h (choix U du 2026-12-08)), au
+# moins 20 carnivores vivants (5 × 4). Sans effet dans le protocole spontané.
+population_initiale = 400
+population_min = 80
+population_max = 1600
+carnivores_min = 20
+
+# Prédation : valeurs par défaut d'Etape-5b.md (§3 à §5.1).
+[predation]
+actif = true
