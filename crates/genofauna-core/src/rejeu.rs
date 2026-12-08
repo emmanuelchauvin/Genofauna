@@ -38,7 +38,7 @@ use crate::organes::{Organe, TypeOrgane};
 /// Les quatre premiers octets d'un fichier de rejeu.
 pub const SIGNATURE: [u8; 4] = *b"GFRJ";
 /// Version du format écrite par cet encodeur, la seule que lit le décodeur.
-pub const VERSION_FORMAT: u16 = 2;
+pub const VERSION_FORMAT: u16 = 3;
 /// Une empreinte de contrôle toutes les `IMAGES_PAR_CONTROLE` images.
 pub const IMAGES_PAR_CONTROLE: u64 = 300;
 
@@ -51,6 +51,7 @@ const EVT_RETRAIT_GRANULE: u8 = 2;
 const EVT_NAISSANCE: u8 = 3;
 const EVT_REPAS: u8 = 4;
 const EVT_MORT: u8 = 5;
+const EVT_MORSURE: u8 = 6;
 
 // --- Données --------------------------------------------------------------
 
@@ -81,6 +82,11 @@ pub struct EnteteRejeu {
     pub rayon_bille: f32,
     /// Évolution active (reproduction, mutations, plancher).
     pub evolution: bool,
+    /// Prédation active (mâchoires, morsures ; étape 5b).
+    pub predation: bool,
+    /// Canaux de chaque œil : 1 sans prédation, 3 avec (nourriture, petite
+    /// créature, danger).
+    pub nombre_canaux: u8,
 }
 
 impl EnteteRejeu {
@@ -103,6 +109,8 @@ impl EnteteRejeu {
             rayon_granule: c.rayon_granule,
             rayon_bille: RAYON_BILLE,
             evolution: c.evolution.actif,
+            predation: c.predation.actif,
+            nombre_canaux: c.predation.nombre_canaux() as u8,
         }
     }
 }
@@ -386,6 +394,8 @@ pub fn encoder_entete(entete: &EnteteRejeu) -> Vec<u8> {
     contenu.f32(entete.rayon_granule);
     contenu.f32(entete.rayon_bille);
     contenu.u8(u8::from(entete.evolution));
+    contenu.u8(u8::from(entete.predation));
+    contenu.u8(entete.nombre_canaux);
 
     let mut sortie = Ecrivain::default();
     sortie.octets.extend_from_slice(&SIGNATURE);
@@ -545,15 +555,27 @@ impl Ecrivain {
                 self.u64(*granule);
                 self.energie(*energie);
             }
+            Evenement::Morsure {
+                mordeur,
+                victime,
+                energie,
+            } => {
+                self.u8(EVT_MORSURE);
+                self.u64(*mordeur);
+                self.u64(*victime);
+                self.energie(*energie);
+            }
             Evenement::Mort {
                 id,
                 age,
                 granules_mangees,
+                tuee_par,
             } => {
                 self.u8(EVT_MORT);
                 self.u64(*id);
                 self.u64(*age);
                 self.u64(*granules_mangees);
+                self.u64(tuee_par.unwrap_or(0));
             }
         }
     }
@@ -605,6 +627,9 @@ impl Ecrivain {
         self.u64(d.age);
         self.u64(d.granules_mangees);
         self.u32(d.descendants);
+        self.f32(d.machoire);
+        self.f32(d.regime);
+        self.u32(d.proies_tuees);
     }
 }
 
@@ -796,6 +821,8 @@ fn lire_entete(l: &mut Lecteur) -> Lu<EnteteRejeu> {
         rayon_granule: l.f32()?,
         rayon_bille: l.f32()?,
         evolution: l.booleen()?,
+        predation: l.booleen()?,
+        nombre_canaux: l.u8()?,
     })
 }
 
@@ -861,10 +888,19 @@ fn lire_evenement(l: &mut Lecteur) -> Lu<Evenement> {
             granule: l.u64()?,
             energie: l.energie()?,
         },
+        EVT_MORSURE => Evenement::Morsure {
+            mordeur: l.u64()?,
+            victime: l.u64()?,
+            energie: l.energie()?,
+        },
         EVT_MORT => Evenement::Mort {
             id: l.u64()?,
             age: l.u64()?,
             granules_mangees: l.u64()?,
+            tuee_par: match l.u64()? {
+                0 => None,
+                id => Some(id),
+            },
         },
         _ => return Err(FinDesOctets),
     })
@@ -941,6 +977,9 @@ fn lire_description(l: &mut Lecteur) -> Lu<DescriptionCreature> {
         age: l.u64()?,
         granules_mangees: l.u64()?,
         descendants: l.u32()?,
+        machoire: l.f32()?,
+        regime: l.f32()?,
+        proies_tuees: l.u32()?,
     })
 }
 
@@ -1085,7 +1124,7 @@ mod tests {
                     }
                     Evenement::Naissance(d) => vivantes.push(d.id),
                     Evenement::Mort { id, .. } => vivantes.retain(|v| v != id),
-                    Evenement::Repas { .. } => {}
+                    Evenement::Repas { .. } | Evenement::Morsure { .. } => {}
                 }
             }
             assert_eq!(granules.len() as u32, image.resume.nombre_granules);
@@ -1296,6 +1335,7 @@ mod tests {
                         id,
                         age,
                         granules_mangees,
+                        ..
                     } => {
                         let (pas_description, d) = descriptions[id];
                         assert_eq!(*age, d.age + (image.pas - pas_description), "créature {id}");
@@ -1438,8 +1478,9 @@ mod tests {
     #[test]
     fn une_version_inconnue_est_refusee_clairement() {
         let (mut octets, _) = enregistrer(config_test(), 10, 1);
-        // L'ancienne version 1 comme une version future sont refusées.
-        for version in [1u16, 3] {
+        // Les anciennes versions 1 et 2 comme une version future sont
+        // refusées.
+        for version in [1u16, 2, 4] {
             octets[4..6].copy_from_slice(&version.to_le_bytes());
             let erreur = decoder(&octets).unwrap_err();
             assert!(erreur.0.contains(&format!("version {version}")), "{erreur}");

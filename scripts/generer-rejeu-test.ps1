@@ -1,5 +1,5 @@
 ﻿# Régénère le rejeu de test de la visionneuse et sa description :
-#   unity/GenofaunaViewer/Assets/Tests/Donnees/petit.gfrj (fenêtre de 40 s à 60 s)
+#   unity/GenofaunaViewer/Assets/Tests/Donnees/petit.gfrj (fenêtre de 30 s à 50 s, avec des morsures)
 #   unity/GenofaunaViewer/Assets/Tests/Donnees/petit.info.txt
 #   unity/GenofaunaViewer/Assets/Tests/Donnees/corps-varies.gfrj (corps modifiés à la main)
 # À relancer quand le format de rejeu ou les règles du monde changent.
@@ -18,7 +18,7 @@ Push-Location $racine
 try {
     # cargo écrit sa progression sur la sortie d'erreur : on se fie à son code de retour.
     $ErrorActionPreference = 'Continue'
-    cargo run -q -p genofauna-lab --release -- run --config config/rejeu-test.toml --pas 1800 --rapport 1800 --rejeu $rejeu --rejeu-debut 1200
+    cargo run -q -p genofauna-lab --release -- run --config config/rejeu-test.toml --pas 1500 --rapport 1500 --rejeu $rejeu --rejeu-debut 900
     if ($LASTEXITCODE -ne 0) { throw "L'enregistrement du rejeu a échoué (code $LASTEXITCODE)." }
     $lignes = cargo run -q -p genofauna-lab --release -- rejeu-info $rejeu
     if ($LASTEXITCODE -ne 0) { throw "rejeu-info a échoué (code $LASTEXITCODE)." }

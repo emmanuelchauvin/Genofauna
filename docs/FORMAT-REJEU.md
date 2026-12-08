@@ -1,16 +1,22 @@
-# Format du fichier de rejeu (`.gfrj`), version 2
+# Format du fichier de rejeu (`.gfrj`), version 3
 
 Le fichier de rejeu enregistre une simulation : l'atelier l'écrit (`run --rejeu`), la visionneuse Unity le relit et l'affiche sans exécuter aucune règle du monde.
 
 Un rejeu peut commencer en cours de simulation : c'est une **fenêtre de rejeu** (`run --rejeu-debut P`). Sa première image décrit alors l'état du monde au pas P.
 
-La version 2 (étape 5a) ajoute à la version 1 :
+La version 3 (étape 5b, prédation) ajoute à la version 2 :
+- dans l'en-tête, l'indicateur de prédation et le nombre de canaux de chaque œil ;
+- dans la description d'une créature, sa mâchoire, son régime et ses proies tuées ;
+- l'événement **morsure** ;
+- dans l'événement **mort**, la créature qui l'a tuée.
+
+La version 2 (étape 5a) ajoutait à la version 1 :
 - le pas de début et l'indicateur d'évolution dans l'en-tête ;
 - la portée et l'ouverture de chaque œil, la force de chaque déplaceur ;
 - les neurones cachés et les câbles inactifs ;
 - la lignée de chaque créature (parent, génération, fondateur, descendants) et son état au début d'une fenêtre.
 
-Un fichier de version 1 est refusé : il faut refaire le rejeu.
+Un fichier de version 1 ou 2 est refusé : il faut refaire le rejeu.
 
 - Encodeur et décodeur de référence : `crates/genofauna-core/src/rejeu.rs`.
 - Lecteur C# : `unity/GenofaunaViewer/Assets/Scripts/Visionneuse/LecteurRejeu.cs`.
@@ -31,7 +37,7 @@ Un fichier de version 1 est refusé : il faut refaire le rejeu.
 
 ```
 "GFRJ"            4 octets (signature)
-version           u16 (= 2)
+version           u16 (= 3)
 longueur_entete   u32
 entete            longueur_entete octets
 bloc*             suite de blocs
@@ -70,6 +76,8 @@ Un lecteur **saute** un bloc de type inconnu grâce à sa longueur.
 | `rayon_granule` | f32 | rayon d'une granule (u) |
 | `rayon_bille` | f32 | rayon d'une bille d'essai (u) |
 | `evolution` | u8 | 1 si l'évolution est active (reproduction, mutations, plancher), 0 sinon |
+| `predation` | u8 | 1 si la prédation est active (mâchoires, morsures), 0 sinon |
+| `nombre_canaux` | u8 | canaux de chaque œil : 1 (nourriture), ou 3 avec la prédation (nourriture, petite créature, danger) |
 
 Les champs après `pas_debut` répètent des valeurs de la configuration : la visionneuse n'a pas besoin de lire le TOML.
 
@@ -120,11 +128,14 @@ Chaque événement commence par un `u8` qui donne son type.
 | 2 | Retrait de granule | `id` |
 | 3 | Naissance | description de la créature (ci-dessous) |
 | 4 | Repas | `creature` id, `granule` id, `energie` |
-| 5 | Mort | `id`, `age` u64 (en pas), `granules_mangees` u64 |
+| 5 | Mort | `id`, `age` u64 (en pas), `granules_mangees` u64, `tuee_par` id (0 : morte de faim) |
+| 6 | Morsure | `mordeur` id, `victime` id, `energie` (ce que perd la victime) |
 
 Un **repas** est toujours suivi du **retrait** de la granule mangée. Pour savoir quelles granules sont présentes, un lecteur n'a donc qu'une règle à appliquer : ajouter à chaque apparition, enlever à chaque retrait.
 
 Une **mort** est suivie des apparitions des granules de sa carcasse (origine 2).
+
+Une **morsure** est notée à chaque pas où une mâchoire touche une victime. Si la victime en meurt, sa mort (avec `tuee_par`) vient après les morsures du même pas.
 
 ### Description d'une créature (événement Naissance)
 
@@ -160,11 +171,14 @@ debut_fenetre       u8   (1 : la créature vivait déjà au début de la fenêtr
 age                 u64  (âge en pas au moment de l'événement)
 granules_mangees    u64  (au moment de l'événement)
 descendants         u32  (descendants directs au moment de l'événement)
+machoire            f32  (taille de la mâchoire ; 0 sans mâchoire)
+regime              f32  (0 herbivore pur … 1 carnivore pur)
+proies_tuees        u32  (créatures tuées au moment de l'événement)
 ```
 
 - Une vraie naissance a `debut_fenetre` = 0 et `age`, `granules_mangees`, `descendants` à 0.
-- Une créature décrite au début d'une fenêtre (`debut_fenetre` = 1) garde son origine réelle ; ses trois derniers champs sont ceux du début de la fenêtre. Son âge au pas p de la fenêtre vaut `age + (p − pas_debut)`.
-- Le k-ième œil (dans l'ordre des organes) alimente l'entrée k × (nombre de canaux) + canal. Il n'y a pour l'instant qu'un canal (nourriture). La k-ième sortie commande le k-ième déplaceur.
+- Une créature décrite au début d'une fenêtre (`debut_fenetre` = 1) garde son origine réelle ; `age`, `granules_mangees`, `descendants` et `proies_tuees` sont ceux du début de la fenêtre. Son âge au pas p de la fenêtre vaut `age + (p − pas_debut)`.
+- Le k-ième œil (dans l'ordre des organes) alimente l'entrée k × `nombre_canaux` + canal. Les canaux sont, dans l'ordre : 0 nourriture, 1 petite créature, 2 danger ; sans prédation, il n'y a que le canal 0. La k-ième sortie commande le k-ième déplaceur.
 - Le cerveau ne contient pas de cycle. Les valeurs des neurones cachés ne sont pas enregistrées dans les images.
 
 ## Bloc empreinte de contrôle (`0x02`)
@@ -201,4 +215,4 @@ Les cas suivants sont des **erreurs** :
 ## Taille
 
 - Rejeu de `config/comparaison.toml` (graine 42, 20 créatures, k = 1) : 19 245 images jusqu'à l'extinction au pas 19 244, soit **6,2 Mo**. La version 2 n'ajoute que quelques dizaines d'octets par naissance.
-- Fenêtre de test de la visionneuse (`config/rejeu-test.toml`, pas 1 200 à 1 800, au plus 20 créatures, k = 1) : 601 images, **295 Ko**.
+- Fenêtre de test de la visionneuse (`config/rejeu-test.toml`, avec la prédation, pas 900 à 1 500, au plus 20 créatures, k = 1) : 601 images, **305 Ko**.

@@ -219,12 +219,14 @@ Dans Unity :
 | Bouton droit ou du milieu, glisser | Déplacer la vue |
 | F | Recadrer sur tout le monde |
 | « Suivre » | Garder la créature sélectionnée au centre |
-| « Couleur » : Énergie / Lignée | Colorer les créatures selon leur réserve, ou selon leur lignée (une teinte par fondateur) |
+| « Couleur » : Énergie / Lignée / Régime | Colorer les créatures selon leur réserve, selon leur lignée (une teinte par fondateur), ou selon leur classe (vert herbivore, jaune omnivore, rouge carnivore) |
 | + et - | Agrandir ou réduire l'interface (réglage mémorisé) |
 
 Créature sélectionnée : génération, parent, fondateur (avec la couleur de sa lignée) et descendants directs ; âge, granules mangées, réserve, énergie du corps ; entrées (yeux, numérotés par paire quand il y en a plusieurs) et sorties (déplaceurs) du cerveau ; schéma du cerveau, avec les neurones cachés en colonnes selon leur profondeur (plus long chemin depuis les entrées) et les câbles inactifs en pointillé. La valeur d'un neurone caché n'est pas dans le rejeu : la visionneuse la recalcule à partir des entrées enregistrées, pour l'affichage seulement. Dans le monde : ses cônes de vision (plus lumineux quand l'œil voit de la nourriture) et sa trace des 10 dernières secondes.
 
-Couleurs : granules vertes, granules de carcasse brunes, billes grises, créatures du rouge (réserve vide) au bleu (réserve pleine) ou couleur de leur lignée, flammes orange des déplaceurs proportionnelles à leur commande.
+Avec la prédation (étape 5b) : la créature sélectionnée montre aussi sa classe, son régime, sa mâchoire, ses proies tuées et, morte, qui l'a tuée ; ses entrées sont rangées par œil, une barre par canal (nourriture, petite créature, danger). La vue d'ensemble donne les morsures, les morts tuées et la population par classe, avec sa courbe.
+
+Couleurs : granules vertes, granules de carcasse brunes, billes grises, créatures du rouge (réserve vide) au bleu (réserve pleine), couleur de leur lignée ou de leur classe, flammes orange des déplaceurs proportionnelles à leur commande. Une mâchoire se voit comme deux crocs clairs à l'avant ; chaque morsure fait un bref éclair jaune devant le mordeur.
 
 ### Tests de la visionneuse
 

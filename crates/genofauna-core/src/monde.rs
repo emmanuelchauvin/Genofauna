@@ -1084,6 +1084,11 @@ impl Monde {
                 // La morsure.
                 let preleve = prise.min(self.creatures[j].energie);
                 self.creatures[j].energie -= preleve;
+                self.noter(|| Evenement::Morsure {
+                    mordeur: id_mordeur,
+                    victime: id,
+                    energie: preleve,
+                });
                 let absorbee = self.absorber(i, preleve.part(fraction), energie_max);
                 self.reservoir += preleve - absorbee;
                 self.cumuls.morsures += 1;
@@ -1131,7 +1136,12 @@ impl Monde {
         let cout_deplaceur = self.config.creatures.cout_deplaceur;
         for creature in &mut self.creatures {
             if creature.morte {
-                continue; // tuée pendant les morsures (prédation)
+                // Tuée pendant les morsures (prédation) : rien à dépenser,
+                // mais ce pas compte dans son âge, comme pour une mort de
+                // faim (l'âge à la mort vaut toujours celui de la naissance
+                // plus les pas écoulés jusqu'à la mort comprise).
+                creature.age += 1;
+                continue;
             }
             let poussee: f32 = creature
                 .plan
@@ -1182,6 +1192,7 @@ impl Monde {
                 id: creature.id,
                 age,
                 granules_mangees: creature.granules_mangees,
+                tuee_par: creature.tuee_par,
             };
             let entree = self.config.evolution.actif.then(|| EntreeArchive {
                 id: creature.id,
@@ -2294,6 +2305,58 @@ mod tests {
         assert_eq!((s.morts_tuees, s.morts_famine), (1, 0));
         assert!(m.granules().is_empty(), "pas de carcasse");
         assert_eq!(m.energie_totale_exacte(), total);
+    }
+
+    #[test]
+    fn la_morsure_et_la_mort_tuee_passent_dans_le_journal_et_le_rejeu() {
+        use crate::rejeu::{EnteteRejeu, ImageRejeu, Rejeu, decoder, encoder};
+        let (mut m, mordeur, victime) = face_a_face(1.0, Vec2::new(102.6, 100.0), 1.0);
+        let v = creature_mut(&mut m, victime);
+        let reste = v.energie - Energie(1);
+        v.energie = Energie(1);
+        m.reservoir += reste;
+        m.activer_journal();
+        m.morsures(0.0333333);
+        m.morts();
+        let evenements = m.prendre_evenements();
+        assert_eq!(
+            evenements[0],
+            Evenement::Morsure {
+                mordeur,
+                victime,
+                energie: Energie(1)
+            }
+        );
+        assert!(evenements.iter().any(|e| matches!(
+            e,
+            Evenement::Mort { id, tuee_par: Some(t), .. } if *id == victime && *t == mordeur
+        )));
+        m.compacter();
+        // Aller-retour par le format de rejeu (version 3).
+        let rejeu = Rejeu {
+            entete: EnteteRejeu::de(&m, String::new(), 1),
+            images: vec![ImageRejeu::de(&m, evenements.clone())],
+            controles: Vec::new(),
+            fin: None,
+            avertissement: None,
+        };
+        let lu = decoder(&encoder(&rejeu)).unwrap();
+        assert!(lu.entete.predation);
+        assert_eq!(lu.entete.nombre_canaux, 3);
+        assert_eq!(lu.images[0].evenements, evenements);
+        assert_eq!(lu.images[0].creatures[0].entrees.len(), 6);
+    }
+
+    #[test]
+    fn la_description_d_une_creature_donne_sa_machoire_son_regime_et_ses_proies() {
+        let (mut m, mordeur, _) = face_a_face(1.0, Vec2::new(102.6, 100.0), 0.8);
+        creature_mut(&mut m, mordeur).proies_tuees = 4;
+        let d = crate::evenements::DescriptionCreature::de(creature(&m, mordeur));
+        assert_eq!((d.machoire, d.regime, d.proies_tuees), (0.5, 0.8, 4));
+        let mut m = monde_vide_predation();
+        let proie = poser_corps(&mut m, Vec2::new(50.0, 50.0), 1.0, false);
+        let d = crate::evenements::DescriptionCreature::de(creature(&m, proie));
+        assert_eq!((d.machoire, d.regime, d.proies_tuees), (0.0, 0.0, 0));
     }
 
     #[test]

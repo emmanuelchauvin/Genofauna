@@ -1,4 +1,4 @@
-// Visionneuse de rejeu (étapes 4 et 5a) : ouvre un fichier .gfrj écrit par l'atelier
+// Visionneuse de rejeu (étapes 4, 5a et 5b) : ouvre un fichier .gfrj écrit par l'atelier
 // et le rejoue, sans exécuter aucune règle du monde.
 //
 // Contrôles :
@@ -6,8 +6,9 @@
 // - vitesses de ×0,25 à ×32 ; barre de temps cliquable ;
 // - clic gauche sur une créature : la sélectionner (clic dans le vide ou
 //   Échap : désélectionner) ;
-// - « Couleur » : par énergie (rouge → bleu) ou par lignée (une teinte par
-//   fondateur) ;
+// - « Couleur » : par énergie (rouge → bleu), par lignée (une teinte par
+//   fondateur) ou par régime (vert herbivore, jaune omnivore, rouge
+//   carnivore) ;
 // - molette, glisser (bouton droit ou du milieu), F : voir CameraVisionneuse.
 //
 // Le fichier s'ouvre par le champ « Fichier » et le bouton « Ouvrir », par
@@ -42,6 +43,8 @@ namespace Genofauna.Visionneuse
         private double secondesChargement;
         private long tailleFichier;
         private Texture2D courbePopulation;
+        /// <summary>Population par classe (prédation) : herbivores, omnivores, carnivores.</summary>
+        private Texture2D courbeClasses;
         private Texture2D courbeEnergie;
 
         // Lecture.
@@ -150,7 +153,12 @@ namespace Genofauna.Visionneuse
         {
             if (courbePopulation != null) Destroy(courbePopulation);
             if (courbeEnergie != null) Destroy(courbeEnergie);
+            if (courbeClasses != null) Destroy(courbeClasses);
             Rejeu r = rejeu;
+            float classesMax = 1f;
+            foreach (int[] serie in r.PopulationParClasse) foreach (int v in serie) classesMax = Mathf.Max(classesMax, v);
+            courbeClasses = DessinInterface.Courbes(300, 50, r.NombreImages,
+                (serie, i) => r.PopulationParClasse[serie][i] / classesMax, Reseau.CouleursClasses);
             float populationMax = Mathf.Max(1, r.PopulationMax);
             courbePopulation = DessinInterface.Courbes(300, 50, r.NombreImages,
                 (serie, i) => r.Population[i] / populationMax, new[] { Color.white });
@@ -313,7 +321,7 @@ namespace Genofauna.Visionneuse
             PanneauFichier(new Rect(10, 10, 340, 152));
             if (rejeu != null)
             {
-                PanneauEnsemble(new Rect(10, 170, 340, 290));
+                PanneauEnsemble(new Rect(10, 170, 340, rejeu.Entete.Predation ? 404 : 290));
                 BarreDeLecture(new Rect(10, hauteur - 74, largeur - 20, 64));
                 if (selection != 0) PanneauCreature(largeur - 330, 10, 320);
             }
@@ -377,6 +385,19 @@ namespace Genofauna.Visionneuse
             y += 18;
             GUI.Label(new Rect(x, y, l, 20), $"réservoir {Unites(r.Reservoir)}");
             y += 24;
+            if (rejeu.Entete.Predation)
+            {
+                GUI.Label(new Rect(x, y, l, 20), $"Morsures : {rejeu.MorsuresCumulees[numero]}, morts tuées : {rejeu.TueesCumulees[numero]}");
+                y += 18;
+                int[][] classes = rejeu.PopulationParClasse;
+                GUI.Label(new Rect(x, y, l, 20),
+                    $"Herbivores {classes[0][numero]} · omnivores {classes[1][numero]} · carnivores {classes[2][numero]}");
+                y += 18;
+                GUI.Label(new Rect(x, y, l, 20), "Population par classe (vert, jaune, rouge)");
+                y += 18;
+                Courbe(new Rect(x, y, 300, 50), courbeClasses);
+                y += 60;
+            }
 
             GUI.Label(new Rect(x, y, l, 20), $"Population (max {rejeu.PopulationMax})");
             y += 18;
@@ -387,12 +408,13 @@ namespace Genofauna.Visionneuse
             Courbe(new Rect(x, y, 300, 50), courbeEnergie);
             y += 56;
 
-            // Couleur des créatures : par énergie ou par lignée.
+            // Couleur des créatures : par énergie, par lignée ou par régime.
             GUI.Label(new Rect(x, y, 60, 20), "Couleur");
-            bool lignee = rendu.CouleurParLignee;
-            if (GUI.Toggle(new Rect(x + 60, y, 90, 20), !lignee, "Énergie", GUI.skin.button)) lignee = false;
-            if (GUI.Toggle(new Rect(x + 154, y, 90, 20), lignee, "Lignée", GUI.skin.button)) lignee = true;
-            rendu.CouleurParLignee = lignee;
+            ModeCouleur mode = rendu.Couleur;
+            if (GUI.Toggle(new Rect(x + 60, y, 76, 20), mode == ModeCouleur.Energie, "Énergie", GUI.skin.button)) mode = ModeCouleur.Energie;
+            if (GUI.Toggle(new Rect(x + 140, y, 76, 20), mode == ModeCouleur.Lignee, "Lignée", GUI.skin.button)) mode = ModeCouleur.Lignee;
+            if (GUI.Toggle(new Rect(x + 220, y, 76, 20), mode == ModeCouleur.Regime, "Régime", GUI.skin.button)) mode = ModeCouleur.Regime;
+            rendu.Couleur = mode;
         }
 
         /// <summary>Courbe avec le curseur du temps ; un clic s'y déplace.</summary>
@@ -456,9 +478,14 @@ namespace Genofauna.Visionneuse
 
             // Hauteur du panneau : elle suit le nombre d'entrées et la taille du schéma.
             string detailCerveau = DetailCerveau(d);
+            bool predation = rejeu.Entete.Predation;
+            int canaux = Reseau.NombreCanaux(d);
+            // Lignes des entrées : une par entrée, ou une par œil (trois canaux côte à côte).
+            int lignesEntrees = canaux > 1 ? d.NombreEntrees / canaux : d.NombreEntrees;
             float hauteurPanneau = 6 + 20 + 3 * 18 + 6 + 22 + hauteurSchema + 6 + 20 + 8;
             if (detailCerveau != null) hauteurPanneau += 18;
-            hauteurPanneau += rang < 0 ? 40 : 68 + 20 + 19 * d.NombreEntrees + 4 + 20 + 19 * d.NombreSorties + 6;
+            if (predation) hauteurPanneau += 18;
+            hauteurPanneau += rang < 0 ? 40 : 68 + 20 + 19 * lignesEntrees + 4 + 20 + 19 * d.NombreSorties + 6;
             var rect = new Rect(gauche, haut, largeurPanneau, hauteurPanneau);
             Zone(rect);
             float x = rect.x + 10, y = rect.y + 6, l = rect.width - 20;
@@ -474,12 +501,24 @@ namespace Genofauna.Visionneuse
             DessinInterface.Rectangle(new Rect(x, y + 4, 12, 12), Reseau.CouleurLignee(d.Fondateur));
             GUI.Label(new Rect(x + 18, y, l - 18, 20),
                 $"Fondateur n° {d.Fondateur} · descendants directs : {vie.DescendantsA(pasEntier)}");
-            y += 18 + 6;
+            y += 18;
+            if (predation)
+            {
+                // Prédation : classe, régime, mâchoire, proies tuées.
+                int classe = Reseau.Classe(d);
+                DessinInterface.Rectangle(new Rect(x, y + 4, 12, 12), Reseau.CouleursClasses[classe]);
+                string machoire = d.Machoire > 0f ? $"mâchoire {d.Machoire:0.00}" : "sans mâchoire";
+                GUI.Label(new Rect(x + 18, y, l - 18, 20),
+                    $"{Reseau.NomsClasses[classe]} · régime {d.Regime:0.00} · {machoire} · proies {vie.ProiesTueesA(pasEntier)}");
+                y += 18;
+            }
+            y += 6;
 
             if (rang < 0)
             {
+                string cause = vie.TueePar != 0 ? $", tuée par n° {vie.TueePar}" : "";
                 string etat = vie.PasMort.HasValue && vie.PasMort.Value <= pasEntier
-                    ? $"Morte à {FormaterTemps(rejeu.Temps(vie.PasMort.Value))} : âge {vie.AgeMort * dt:0.0} s, {vie.GranulesMangeesMort} granules mangées"
+                    ? $"Morte à {FormaterTemps(rejeu.Temps(vie.PasMort.Value))} : âge {vie.AgeMort * dt:0.0} s, {vie.GranulesMangeesMort} granules mangées{cause}"
                     : "Pas encore née";
                 GUI.Label(new Rect(x, y, l, 40), etat, styleAvertissement);
                 y += 40;
@@ -499,11 +538,30 @@ namespace Genofauna.Visionneuse
 
                 GUI.Label(new Rect(x, y, l, 20), "Entrées (yeux)", styleTitre);
                 y += 20;
-                for (int k = 0; k < c.NombreEntrees; k++)
+                if (canaux > 1)
                 {
-                    float v = image.ValeursCerveau[c.DebutEntrees + k];
-                    DessinInterface.Barre(new Rect(x, y, l, 16), v, new Color(0.95f, 0.85f, 0.3f), $"{Reseau.NomEntree(d, k)} : {v:0.00}");
-                    y += 19;
+                    // Une ligne par œil : nourriture, petite créature, danger.
+                    float largeurBarre = (l - 64) / canaux;
+                    for (int oeil = 0; oeil * canaux < c.NombreEntrees; oeil++)
+                    {
+                        GUI.Label(new Rect(x, y - 2, 64, 20), Reseau.NomOeil(d, oeil * canaux, out _));
+                        for (int canal = 0; canal < canaux && oeil * canaux + canal < c.NombreEntrees; canal++)
+                        {
+                            float v = image.ValeursCerveau[c.DebutEntrees + oeil * canaux + canal];
+                            var zone = new Rect(x + 64 + canal * largeurBarre, y, largeurBarre - 3, 16);
+                            DessinInterface.Barre(zone, v, CouleurCanal(canal), $"{Reseau.NomCanal(canal)} {v:0.00}");
+                        }
+                        y += 19;
+                    }
+                }
+                else
+                {
+                    for (int k = 0; k < c.NombreEntrees; k++)
+                    {
+                        float v = image.ValeursCerveau[c.DebutEntrees + k];
+                        DessinInterface.Barre(new Rect(x, y, l, 16), v, new Color(0.95f, 0.85f, 0.3f), $"{Reseau.NomEntree(d, k)} : {v:0.00}");
+                        y += 19;
+                    }
                 }
                 y += 4;
                 GUI.Label(new Rect(x, y, l, 20), "Sorties (commandes)", styleTitre);
@@ -539,7 +597,20 @@ namespace Genofauna.Visionneuse
             }
         }
 
-        /// <summary>Hauteur du schéma : assez pour la colonne la plus remplie.</summary>
+        /// <summary>Couleur de la barre d'un canal : jaune (nourriture), vert
+        /// (petite créature), rouge (danger).</summary>
+        private static Color CouleurCanal(int canal)
+        {
+            switch (canal)
+            {
+                case 1: return new Color(0.45f, 0.85f, 0.45f);
+                case 2: return new Color(0.95f, 0.35f, 0.3f);
+                default: return new Color(0.95f, 0.85f, 0.3f);
+            }
+        }
+
+        /// <summary>Hauteur du schéma : assez pour la colonne la plus remplie,
+        /// sans dépasser 330 pixels (les ronds rapetissent au-delà).</summary>
         private static float HauteurSchema(DescriptionCreature d, int[] profondeurs)
         {
             int colonnes = 0;
@@ -548,7 +619,7 @@ namespace Genofauna.Visionneuse
             foreach (int p in profondeurs) parColonne[p]++;
             int plusRemplie = 0;
             foreach (int n in parColonne) plusRemplie = Math.Max(plusRemplie, n);
-            return Mathf.Max(190f, 30f + 26f * plusRemplie);
+            return Mathf.Clamp(30f + 26f * plusRemplie, 190f, 330f);
         }
 
         /// <summary>Schéma du cerveau : entrées à gauche, sorties à droite,
@@ -571,6 +642,12 @@ namespace Genofauna.Visionneuse
             var rangDansColonne = new int[total];
             for (int n = 0; n < total; n++) rangDansColonne[n] = parColonne[profondeurs[n]]++;
             var positions = new Vector2[total];
+            int plusRemplie = 0;
+            foreach (int nombre in parColonne) plusRemplie = Math.Max(plusRemplie, nombre);
+            // Écart vertical entre deux neurones de la colonne la plus remplie :
+            // les ronds rapetissent quand il y en a beaucoup.
+            float ecart = rect.height / (plusRemplie + 1f);
+            float rayonMax = Mathf.Min(11f, 0.45f * ecart);
             float xEntrees = rect.x + 70, xSorties = rect.xMax - 70;
             for (int n = 0; n < total; n++)
             {
@@ -602,7 +679,7 @@ namespace Genofauna.Visionneuse
                 for (int n = 0; n < total; n++)
                 {
                     bool cache = n >= entrees + sorties;
-                    float rayon = cache ? 8f : 11f;
+                    float rayon = cache ? Mathf.Min(8f, rayonMax) : rayonMax;
                     DessinInterface.Rond(positions[n], rayon, cache ? new Color(0.65f, 0.75f, 0.95f) : new Color(0.85f, 0.85f, 0.85f));
                     // Un caché va de -1 à 1 (tanh) : on montre sa valeur absolue.
                     float v = Mathf.Clamp01(Mathf.Abs(valeurs[n]));
@@ -611,7 +688,7 @@ namespace Genofauna.Visionneuse
             }
             for (int n = 0; n < entrees; n++)
             {
-                GUI.Label(new Rect(rect.x + 4, positions[n].y - 10, 60, 20), Reseau.NomEntree(d, n));
+                GUI.Label(new Rect(rect.x + 4, positions[n].y - 10, 64, 20), Reseau.NomEntreeCourt(d, n));
             }
             for (int k = 0; k < sorties; k++)
             {
@@ -692,6 +769,7 @@ namespace Genofauna.Visionneuse
         {
             if (courbePopulation != null) Destroy(courbePopulation);
             if (courbeEnergie != null) Destroy(courbeEnergie);
+            if (courbeClasses != null) Destroy(courbeClasses);
         }
     }
 }

@@ -89,13 +89,49 @@ namespace Genofauna.Visionneuse
         /// <summary>Nom de l'entrée k. Les yeux sont rangés par paire (œil
         /// gauche, puis droit) ; le côté vient de l'orientation de l'œil. Avec
         /// plusieurs paires, elles sont numérotées : « œil G 1 », « œil D 2 »…
-        /// Le canal est ajouté s'il y en a plusieurs.</summary>
+        /// Le canal est ajouté s'il y en a plusieurs : « œil G · danger ».</summary>
         public static string NomEntree(DescriptionCreature d, int k)
+        {
+            string oeil = NomOeil(d, k, out int canaux);
+            return canaux > 1 ? $"{oeil} · {NomCanal(k % canaux)}" : oeil;
+        }
+
+        /// <summary>Nom court de l'entrée k, pour le schéma du cerveau : le
+        /// côté de l'œil (avec le numéro de la paire s'il y en a plusieurs) et,
+        /// s'il y a plusieurs canaux, le canal abrégé : « G », « D2 dang. ».</summary>
+        public static string NomEntreeCourt(DescriptionCreature d, int k)
+        {
+            string oeil = NomOeil(d, k, out int canaux).Replace("œil ", "").Replace(" ", "");
+            return canaux > 1 ? $"{oeil} {CanauxCourts[Math.Min(k % canaux, CanauxCourts.Length - 1)]}" : NomOeil(d, k, out _);
+        }
+
+        private static readonly string[] CanauxCourts = { "nour.", "pet.", "dang." };
+
+        /// <summary>Noms des canaux de perception, dans l'ordre des entrées.</summary>
+        public static readonly string[] Canaux = { "nourriture", "petite", "danger" };
+
+        /// <summary>Nom du canal c (« nourriture », « petite », « danger »).</summary>
+        public static string NomCanal(int c)
+        {
+            return c >= 0 && c < Canaux.Length ? Canaux[c] : $"c{c}";
+        }
+
+        /// <summary>Nombre de canaux de chaque œil : entrées ÷ yeux (1 sans yeux).</summary>
+        public static int NombreCanaux(DescriptionCreature d)
         {
             int yeux = 0;
             foreach (OrganeRejeu o in d.Organes) if (o.Type == TypeOrgane.Oeil) yeux++;
+            return yeux == 0 ? 1 : Math.Max(1, d.NombreEntrees / yeux);
+        }
+
+        /// <summary>Nom de l'œil qui alimente l'entrée k, sans le canal.</summary>
+        public static string NomOeil(DescriptionCreature d, int k, out int canaux)
+        {
+            int yeux = 0;
+            foreach (OrganeRejeu o in d.Organes) if (o.Type == TypeOrgane.Oeil) yeux++;
+            canaux = 1;
             if (yeux == 0) return $"entrée {k}";
-            int canaux = Math.Max(1, d.NombreEntrees / yeux);
+            canaux = Math.Max(1, d.NombreEntrees / yeux);
             int numeroOeil = k / canaux;
             OrganeRejeu? oeil = NiemeOrgane(d, TypeOrgane.Oeil, numeroOeil);
             string nom;
@@ -108,8 +144,28 @@ namespace Genofauna.Visionneuse
                 string cote = oeil.Value.Orientation > 0 ? "G" : "D";
                 nom = yeux > 2 ? $"œil {cote} {numeroOeil / 2 + 1}" : $"œil {cote}";
             }
-            return canaux > 1 ? $"{nom} c{k % canaux}" : nom;
+            return nom;
         }
+
+        /// <summary>Classe d'une créature (statistiques seulement, comme dans
+        /// le cœur) : 0 herbivore (pas de mâchoire ou régime &lt; 0,3), 1
+        /// omnivore (mâchoire et 0,3 ≤ régime &lt; 0,7), 2 carnivore (mâchoire
+        /// et régime ≥ 0,7).</summary>
+        public static int Classe(DescriptionCreature d)
+        {
+            if (d.Machoire <= 0f || d.Regime < 0.3f) return 0;
+            return d.Regime < 0.7f ? 1 : 2;
+        }
+
+        public static readonly string[] NomsClasses = { "herbivore", "omnivore", "carnivore" };
+
+        /// <summary>Couleur d'une classe : vert, jaune, rouge.</summary>
+        public static readonly Color[] CouleursClasses =
+        {
+            new Color(0.35f, 0.80f, 0.35f),
+            new Color(0.95f, 0.85f, 0.25f),
+            new Color(0.90f, 0.25f, 0.20f),
+        };
 
         /// <summary>Nom de la sortie k : le déplaceur qu'elle commande (gauche
         /// ou droit d'après sa position).</summary>

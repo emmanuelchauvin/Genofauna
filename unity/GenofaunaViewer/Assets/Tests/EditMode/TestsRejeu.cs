@@ -79,6 +79,9 @@ namespace Genofauna.Tests
             Assert.AreEqual(info["pas_debut"], fichier.Entete.PasDebut.ToString());
             Assert.AreEqual(info["pas_debut"], fichier.Images[0].Pas.ToString());
             Assert.AreEqual(info["evolution"], fichier.Entete.Evolution ? "oui" : "non");
+            Assert.AreEqual(info["predation"], fichier.Entete.Predation ? "oui" : "non");
+            Assert.AreEqual(info["canaux"], fichier.Entete.NombreCanaux.ToString());
+            Assert.AreEqual(info["morsures"], Compter(fichier, TypeEvenement.Morsure).ToString());
             Assert.AreEqual(info["pas_par_image"], fichier.Entete.PasParImage.ToString());
             Assert.AreEqual(info["version_coeur"], fichier.Entete.VersionCoeur);
             Assert.AreEqual(info["naissances"], Compter(fichier, TypeEvenement.Naissance).ToString());
@@ -141,7 +144,7 @@ namespace Genofauna.Tests
                 Assert.AreEqual(2, deplaceurs);
                 Assert.AreEqual(yeux + 3, d.Organes.Length);
                 Assert.IsFalse(d.Hasard);
-                Assert.AreEqual(yeux, d.NombreEntrees); // un canal par œil
+                Assert.AreEqual(yeux * rejeu.Entete.NombreCanaux, d.NombreEntrees); // canaux par œil
                 Assert.AreEqual(2, d.NombreSorties);
                 Assert.AreEqual(d.NombreSorties + d.NombreCaches, d.Biais.Length);
 
@@ -227,8 +230,8 @@ namespace Genofauna.Tests
         [Test]
         public void UneVersionInconnueEstRefusee()
         {
-            // L'ancienne version 1 comme une version future sont refusées.
-            foreach (byte version in new byte[] { 1, 3 })
+            // Les anciennes versions 1 et 2 comme une version future sont refusées.
+            foreach (byte version in new byte[] { 1, 2, 4 })
             {
                 byte[] octets = Octets();
                 octets[4] = version;

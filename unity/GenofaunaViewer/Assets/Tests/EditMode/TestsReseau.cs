@@ -1,5 +1,6 @@
-// Tests des calculs d'affichage du cerveau (Reseau) et des champs de lignée
-// lus dans le rejeu de test (petit.gfrj, une fenêtre d'un monde qui évolue).
+// Tests des calculs d'affichage du cerveau (Reseau), des champs de lignée et
+// de prédation lus dans le rejeu de test (petit.gfrj, une fenêtre d'un monde
+// qui évolue, avec la prédation).
 
 using System;
 using System.IO;
@@ -124,6 +125,76 @@ namespace Genofauna.Tests
             CollectionAssert.AreEqual(new[] { "œil G 1", "œil D 1", "œil G 2", "œil D 2", "œil G 3", "œil D 3" }, noms);
             Assert.AreEqual("dépl. G", Reseau.NomSortie(trois, 0));
             Assert.AreEqual("dépl. D", Reseau.NomSortie(trois, 1));
+        }
+
+        [Test]
+        public void AvecTroisCanauxLesEntreesPortentLOeilEtLeCanal()
+        {
+            var d = Creature(1, 0, new CableRejeu[0], new float[2]);
+            d.NombreEntrees = 6;
+            Assert.AreEqual(3, Reseau.NombreCanaux(d));
+            string[] noms = new string[6];
+            for (int k = 0; k < 6; k++) noms[k] = Reseau.NomEntree(d, k);
+            CollectionAssert.AreEqual(new[]
+            {
+                "œil G · nourriture", "œil G · petite", "œil G · danger",
+                "œil D · nourriture", "œil D · petite", "œil D · danger",
+            }, noms);
+            Assert.AreEqual("G dang.", Reseau.NomEntreeCourt(d, 2));
+            Assert.AreEqual("œil G", Reseau.NomEntreeCourt(Creature(1, 0, new CableRejeu[0], new float[2]), 0));
+        }
+
+        [Test]
+        public void LaClasseSuitLaMachoireEtLeRegimeCommeDansLeCoeur()
+        {
+            var d = Creature(1, 0, new CableRejeu[0], new float[2]);
+            d.Regime = 0.9f;
+            Assert.AreEqual(0, Reseau.Classe(d), "sans mâchoire : herbivore");
+            d.Machoire = 0.5f;
+            Assert.AreEqual(2, Reseau.Classe(d));
+            d.Regime = 0.5f;
+            Assert.AreEqual(1, Reseau.Classe(d));
+            d.Regime = 0.29f;
+            Assert.AreEqual(0, Reseau.Classe(d));
+        }
+
+        [Test]
+        public void LesMorsuresEtLesMortsTueesSontLuesEtComptees()
+        {
+            string chemin = Path.Combine(Application.dataPath, "Tests", "Donnees", "petit.gfrj");
+            Rejeu rejeu = Rejeu.Charger(chemin);
+            Assert.IsTrue(rejeu.Entete.Predation);
+            Assert.AreEqual(3, rejeu.Entete.NombreCanaux);
+            int derniere = rejeu.NombreImages - 1;
+            Assert.Greater(rejeu.MorsuresCumulees[derniere], 0, "le rejeu de test doit contenir des morsures");
+            Assert.Greater(rejeu.TueesCumulees[derniere], 0, "et des morts tuées");
+
+            int machoires = 0;
+            long proies = 0;
+            foreach (VieCreature vie in rejeu.Vies.Values)
+            {
+                DescriptionCreature d = vie.Description;
+                if (d.Machoire > 0f) machoires++;
+                Assert.That(d.Regime, Is.InRange(0f, 1f));
+                Assert.AreEqual(0, d.NombreEntrees % 3, "trois canaux par œil");
+                proies += vie.ProiesTueesA(rejeu.DernierPas) - d.ProiesTuees;
+                if (vie.TueePar != 0)
+                {
+                    // Le tueur a une mâchoire.
+                    Assert.IsTrue(rejeu.Vies.TryGetValue(vie.TueePar, out VieCreature tueuse));
+                    Assert.Greater(tueuse.Description.Machoire, 0f);
+                }
+            }
+            Assert.Greater(machoires, 0);
+            Assert.AreEqual((long)rejeu.TueesCumulees[derniere], proies, "chaque mort tuée compte chez sa tueuse");
+
+            // Population par classe : la somme fait la population.
+            for (int i = 0; i < rejeu.NombreImages; i += 50)
+            {
+                int somme = 0;
+                foreach (int[] classe in rejeu.PopulationParClasse) somme += classe[i];
+                Assert.AreEqual(rejeu.Population[i], somme, $"image {i}");
+            }
         }
 
         [Test]

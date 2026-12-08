@@ -1,12 +1,14 @@
 # Petit monde pour les rejeux de test de la visionneuse (tests Unity) :
 #   powershell -ExecutionPolicy Bypass -File scripts/generer-rejeu-test.ps1
-# Le rejeu de test est une fenêtre : il va de 40 s à 60 s simulées.
+# Le rejeu de test est une fenêtre : il va de 30 s à 50 s simulées.
 #
 # L'évolution est active, avec des réglages faits pour qu'il se passe
 # beaucoup de choses en 20 s : des petits bon marché (réserve de 10, corps
 # de 10, seuil de 15), des déplaceurs plus forts pour trouver la nourriture
 # sans câble, et des mutations du cerveau fréquentes (câbles, neurones
-# cachés, câbles désactivés, paires d'yeux). Les champs absents prennent les
+# cachés, câbles désactivés, paires d'yeux). La prédation est active (étape
+# 5b) : mâchoires et régimes mutent souvent, pour voir des mâchoires, des
+# couleurs de régime et des morsures. Les champs absents prennent les
 # valeurs par défaut.
 
 graine = 7
@@ -34,3 +36,10 @@ proba_ajouter_cable = 0.9
 proba_inserer_neurone = 0.5
 proba_desactiver_cable = 0.3
 proba_ajouter_yeux = 0.3
+
+[predation]
+actif = true
+proba_ajouter_machoire = 0.6
+proba_retirer_machoire = 0.05
+proba_perturber_regime = 1.0
+ecart_type_regime = 0.4

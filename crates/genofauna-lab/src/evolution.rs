@@ -1124,7 +1124,22 @@ mod tests {
     #[test]
     fn meilleur_ecrit_le_genome_qui_vit_le_plus_longtemps() {
         let dossier = replique_de_test();
-        let comparaison = chemin_config("comparaison.toml");
+        // Les génomes de rejeu-test.toml (prédation active) peuvent câbler
+        // les canaux « petite créature » et « danger » : on les juge dans le
+        // monde de comparaison, prédation active.
+        let sorties = dossier_vide("meilleur");
+        std::fs::create_dir_all(&sorties).unwrap();
+        let comparaison = sorties.join("comparaison-predation.toml");
+        let texte = std::fs::read_to_string(chemin_config("comparaison.toml")).unwrap();
+        std::fs::write(
+            &comparaison,
+            texte
+                + "
+[predation]
+actif = true
+",
+        )
+        .unwrap();
         let config = charger_config(&comparaison).unwrap();
         let jugement = juger(dossier, &config, &comparaison, 1, 200).unwrap();
         // Génomes distincts, lus dans la population puis l'archive.
@@ -1147,7 +1162,7 @@ mod tests {
             paire[0].ligne.duree_de_vie_moyenne >= paire[1].ligne.duree_de_vie_moyenne
         }));
 
-        let sortie = dossier_vide("meilleur").join("meilleur.json");
+        let sortie = sorties.join("meilleur.json");
         assert!(lancer_meilleur(dossier, &comparaison, 1, 200, &sortie).unwrap());
         assert_eq!(lire_genome(&sortie).unwrap(), classement[0].genome);
     }

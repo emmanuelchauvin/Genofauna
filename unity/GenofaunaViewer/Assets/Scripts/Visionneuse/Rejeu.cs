@@ -37,6 +37,17 @@ namespace Genofauna.Visionneuse
         public readonly List<ulong> PasRepas = new List<ulong>();
         /// <summary>Pas de la naissance de chaque petit vu dans le rejeu, croissants.</summary>
         public readonly List<ulong> PasNaissancesPetits = new List<ulong>();
+        /// <summary>Pas de chaque proie tuée vue dans le rejeu, croissants.</summary>
+        public readonly List<ulong> PasProiesTuees = new List<ulong>();
+        /// <summary>Créature qui l'a tuée (0 : morte de faim, ou encore vivante).</summary>
+        public ulong TueePar;
+
+        /// <summary>Proies tuées jusqu'au pas donné (compris), avec celles
+        /// tuées avant le début d'une fenêtre de rejeu.</summary>
+        public long ProiesTueesA(ulong pas)
+        {
+            return Description.ProiesTuees + CompterJusquA(PasProiesTuees, pas);
+        }
 
         /// <summary>Âge en pas au pas donné (avec l'âge déjà atteint au début
         /// d'une fenêtre de rejeu).</summary>
@@ -97,6 +108,11 @@ namespace Genofauna.Visionneuse
         public readonly int[] MortsCumulees;
         public readonly int[] RepasCumules;
         public readonly int PopulationMax;
+        /// <summary>Population de chaque classe (herbivore, omnivore,
+        /// carnivore), une valeur par image.</summary>
+        public readonly int[][] PopulationParClasse;
+        public readonly int[] MorsuresCumulees;
+        public readonly int[] TueesCumulees;
 
         public Rejeu(FichierRejeu fichier, int imagesParInstantane = 0)
         {
@@ -116,9 +132,12 @@ namespace Genofauna.Visionneuse
             Population = new int[n];
             MortsCumulees = new int[n];
             RepasCumules = new int[n];
+            PopulationParClasse = new[] { new int[n], new int[n], new int[n] };
+            MorsuresCumulees = new int[n];
+            TueesCumulees = new int[n];
 
             var granules = new Dictionary<ulong, GranuleRejeu>();
-            int morts = 0, repas = 0;
+            int morts = 0, repas = 0, morsures = 0, tuees = 0;
             for (int i = 0; i < n; i++)
             {
                 ImageRejeu image = fichier.Images[i];
@@ -145,10 +164,19 @@ namespace Genofauna.Visionneuse
                             repas++;
                             if (Vies.TryGetValue(e.Id, out VieCreature mangeuse)) mangeuse.PasRepas.Add(image.Pas);
                             break;
+                        case TypeEvenement.Morsure:
+                            morsures++;
+                            break;
                         case TypeEvenement.Mort:
                             morts++;
+                            if (e.TueePar != 0)
+                            {
+                                tuees++;
+                                if (Vies.TryGetValue(e.TueePar, out VieCreature tueuse)) tueuse.PasProiesTuees.Add(image.Pas);
+                            }
                             if (Vies.TryGetValue(e.Id, out VieCreature vie))
                             {
+                                vie.TueePar = e.TueePar;
                                 vie.PasMort = image.Pas;
                                 vie.AgeMort = e.Age;
                                 vie.GranulesMangeesMort = e.GranulesMangees;
@@ -171,6 +199,12 @@ namespace Genofauna.Visionneuse
                 PopulationMax = Math.Max(PopulationMax, image.Creatures.Length);
                 MortsCumulees[i] = morts;
                 RepasCumules[i] = repas;
+                MorsuresCumulees[i] = morsures;
+                TueesCumulees[i] = tuees;
+                foreach (EtatCreature c in image.Creatures)
+                {
+                    if (Vies.TryGetValue(c.Id, out VieCreature v)) PopulationParClasse[Reseau.Classe(v.Description)][i]++;
+                }
             }
         }
 

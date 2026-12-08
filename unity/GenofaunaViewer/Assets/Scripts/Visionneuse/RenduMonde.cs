@@ -1,7 +1,8 @@
 // Dessin du monde rejoué, vu de dessus : fond et murs, granules (vertes, brunes
 // pour les carcasses), billes (grises), créatures (couleur du rouge au bleu
-// selon l'énergie, ou couleur de leur lignée ; organes d'après le plan du
-// corps), fondu de 0,5 s à la mort ;
+// selon l'énergie, couleur de leur lignée, ou de leur classe selon le régime ;
+// organes d'après le plan du corps, mâchoire à l'avant), fondu de 0,5 s à la
+// mort, éclair bref au point de chaque morsure ;
 // pour la créature sélectionnée : cônes de vision, trace des 10 dernières
 // secondes et anneau de sélection.
 //
@@ -12,6 +13,17 @@ using UnityEngine;
 
 namespace Genofauna.Visionneuse
 {
+    /// <summary>Couleur des créatures.</summary>
+    public enum ModeCouleur
+    {
+        /// <summary>Du rouge (réserve vide) au bleu (réserve pleine).</summary>
+        Energie,
+        /// <summary>Une teinte par lignée, tirée du fondateur.</summary>
+        Lignee,
+        /// <summary>Selon la classe : vert herbivore, jaune omnivore, rouge carnivore.</summary>
+        Regime,
+    }
+
     [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
     public class RenduMonde : MonoBehaviour
     {
@@ -20,9 +32,11 @@ namespace Genofauna.Visionneuse
         /// <summary>Durée de la trace de la créature sélectionnée, en secondes simulées.</summary>
         public const float DureeTrace = 10f;
 
-        /// <summary>Vrai : chaque créature prend la couleur de sa lignée (tirée
-        /// de son fondateur) ; faux : du rouge au bleu selon son énergie.</summary>
-        public bool CouleurParLignee;
+        /// <summary>Durée de l'éclair d'une morsure, en secondes simulées.</summary>
+        public const float DureeEclair = 0.3f;
+
+        /// <summary>Couleur des créatures : énergie, lignée ou régime.</summary>
+        public ModeCouleur Couleur;
 
         private static readonly Color32 CouleurFond = new Color32(30, 35, 42, 255);
         private static readonly Color32 CouleurMur = new Color32(150, 160, 170, 255);
@@ -138,6 +152,8 @@ namespace Genofauna.Visionneuse
                 }
             }
 
+            DessinerEclairs(rejeu, pas, numero, fraction);
+
             tampon.Remplir(maillage);
             // Limites larges : le maillage n'est jamais écarté par la caméra.
             maillage.bounds = new Bounds(new Vector3(e.Largeur / 2f, e.Hauteur / 2f, 0f),
@@ -162,15 +178,35 @@ namespace Genofauna.Visionneuse
             float[] valeurs, int debutSorties, int nombreSorties, float alpha, float taillePixel, EnteteRejeu e)
         {
             float r = d.Rayon;
-            Color corps = CouleurParLignee
-                ? Reseau.CouleurLignee(d.Fondateur)
-                : Color.Lerp(CouleurFaible, CouleurForte, ratioEnergie);
+            Color corps;
+            switch (Couleur)
+            {
+                case ModeCouleur.Lignee: corps = Reseau.CouleurLignee(d.Fondateur); break;
+                case ModeCouleur.Regime: corps = Reseau.CouleursClasses[Reseau.Classe(d)]; break;
+                default: corps = Color.Lerp(CouleurFaible, CouleurForte, ratioEnergie); break;
+            }
             bool detaille = r / taillePixel >= 3f;
+            Vector2 avant = Tourner(Vector2.right, orientation);
+            // Mâchoire : deux crocs à l'avant, d'autant plus longs qu'elle est
+            // grande ; dessinés sous le corps, ils dépassent devant.
+            if (d.Machoire > 0f)
+            {
+                Vector2 cote = new Vector2(-avant.y, avant.x);
+                float longueur = r * (0.35f + 0.6f * d.Machoire), ecart = 0.45f * r;
+                var couleurCroc = AvecAlpha(new Color(0.95f, 0.93f, 0.85f), alpha);
+                Vector2 bout = position + avant * (r + longueur);
+                for (int i = 0; i < 2; i++)
+                {
+                    float signe = i == 0 ? 1f : -1f;
+                    Vector2 base1 = position + avant * (0.6f * r) + cote * (signe * ecart);
+                    Vector2 base2 = position + avant * (0.8f * r) + cote * (signe * 0.1f * r);
+                    tampon.Triangle(base1, base2, bout + cote * (signe * 0.12f * r), couleurCroc);
+                }
+            }
             tampon.Disque(position, r, AvecAlpha(corps, alpha), detaille ? 20 : 10);
             if (!detaille) return;
 
             // Avant : un trait clair du centre vers l'avant.
-            Vector2 avant = Tourner(Vector2.right, orientation);
             tampon.Trait(position, position + avant * (0.75f * r), 0.12f * r, AvecAlpha(new Color(1f, 1f, 1f, 0.6f), alpha));
 
             int numeroDeplaceur = 0;
@@ -218,15 +254,40 @@ namespace Genofauna.Visionneuse
             if (rang < 0 || !rejeu.Vies.TryGetValue(id, out VieCreature vie)) return;
             rejeu.PoseCreature(id, numero, fraction, out Vector2 position, out float orientation);
             EtatCreature c = image.Creatures[rang];
+            // Entrée du canal nourriture (le premier) de chaque œil.
+            int canaux = Reseau.NombreCanaux(vie.Description);
             int numeroOeil = 0;
             foreach (OrganeRejeu organe in vie.Description.Organes)
             {
                 if (organe.Type != TypeOrgane.Oeil) continue;
-                float vu = numeroOeil < c.NombreEntrees ? image.ValeursCerveau[c.DebutEntrees + numeroOeil] : 0f;
+                int k = numeroOeil * canaux;
+                float vu = k < c.NombreEntrees ? image.ValeursCerveau[c.DebutEntrees + k] : 0f;
                 Vector2 p = position + Tourner(organe.Position, orientation);
                 var couleur = new Color(1f, 0.9f, 0.3f, 0.07f + 0.30f * Mathf.Clamp01(vu));
                 tampon.Secteur(p, orientation + organe.Orientation, organe.DemiAngle, organe.Portee, couleur, 24);
                 numeroOeil++;
+            }
+        }
+
+        /// <summary>Éclairs des morsures des DureeEclair dernières secondes :
+        /// un disque jaune clair à l'avant du mordeur, qui pâlit et rétrécit.</summary>
+        private void DessinerEclairs(Rejeu rejeu, double pas, int numero, float fraction)
+        {
+            double pasEclair = DureeEclair / rejeu.Entete.PasDeTemps;
+            for (int j = numero; j >= 0; j--)
+            {
+                ImageRejeu image = rejeu.Images[j];
+                double age = pas - image.Pas;
+                if (age > pasEclair) break;
+                float force = 1f - (float)(age / pasEclair);
+                foreach (Evenement e in image.Evenements)
+                {
+                    if (e.Type != TypeEvenement.Morsure || !rejeu.Vies.TryGetValue(e.Id, out VieCreature vie)) continue;
+                    if (!rejeu.PoseCreature(e.Id, numero, fraction, out Vector2 position, out float orientation)) continue;
+                    float r = vie.Description.Rayon;
+                    Vector2 point = position + Tourner(Vector2.right, orientation) * (1.4f * r);
+                    tampon.Disque(point, r * (0.3f + 0.5f * force), new Color(1f, 0.95f, 0.55f, 0.85f * force), 12);
+                }
             }
         }
 

@@ -1,5 +1,5 @@
 //! Événements du monde : ce qui se passe pendant un pas (apparitions et
-//! retraits de granules, naissances, repas, morts).
+//! retraits de granules, naissances, repas, morsures, morts).
 //!
 //! Le monde ne les note que pendant que son **journal** est tenu
 //! (`Monde::activer_journal`, `Monde::desactiver_journal`) : une
@@ -66,6 +66,12 @@ pub struct DescriptionCreature {
     pub granules_mangees: u64,
     /// Descendants directs au moment de l'événement.
     pub descendants: u32,
+    /// Taille de la mâchoire, 0 sans mâchoire (étape 5b).
+    pub machoire: f32,
+    /// Régime : 0 herbivore pur, 1 carnivore pur (étape 5b).
+    pub regime: f32,
+    /// Créatures tuées au moment de l'événement (étape 5b).
+    pub proies_tuees: u32,
 }
 
 impl DescriptionCreature {
@@ -94,6 +100,9 @@ impl DescriptionCreature {
             age: creature.age,
             granules_mangees: creature.granules_mangees,
             descendants: creature.descendants,
+            machoire: creature.genome.machoire.map_or(0.0, |m| m.taille),
+            regime: creature.genome.regime,
+            proies_tuees: creature.proies_tuees,
         }
     }
 }
@@ -119,10 +128,19 @@ pub enum Evenement {
         granule: Identifiant,
         energie: Energie,
     },
+    /// Une créature munie d'une mâchoire mord une autre créature
+    /// (prédation) : `energie` est ce que perd la victime.
+    Morsure {
+        mordeur: Identifiant,
+        victime: Identifiant,
+        energie: Energie,
+    },
     Mort {
         id: Identifiant,
         /// Âge à la mort, en pas.
         age: u64,
         granules_mangees: u64,
+        /// La créature qui l'a tuée (prédation) ; `None` : morte de faim.
+        tuee_par: Option<Identifiant>,
     },
 }

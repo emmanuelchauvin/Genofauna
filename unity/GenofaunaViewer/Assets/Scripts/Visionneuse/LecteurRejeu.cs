@@ -1,5 +1,5 @@
 // Lecture d'un fichier de rejeu (.gfrj), écrit par l'atelier Rust.
-// Le format, octet par octet, est décrit dans docs/FORMAT-REJEU.md (version 2).
+// Le format, octet par octet, est décrit dans docs/FORMAT-REJEU.md (version 3).
 // Ce lecteur ne dépend pas du plugin natif : la visionneuse lit et affiche,
 // elle n'exécute aucune règle du monde.
 
@@ -41,6 +41,11 @@ namespace Genofauna.Visionneuse
         public float RayonBille;
         /// <summary>Évolution active (reproduction, mutations, plancher).</summary>
         public bool Evolution;
+        /// <summary>Prédation active (mâchoires, morsures ; étape 5b).</summary>
+        public bool Predation;
+        /// <summary>Canaux de chaque œil : 1 (nourriture), ou 3 avec la
+        /// prédation (nourriture, petite créature, danger).</summary>
+        public int NombreCanaux;
     }
 
     /// <summary>État d'une créature dans une image. Les entrées et sorties du
@@ -73,6 +78,7 @@ namespace Genofauna.Visionneuse
         Naissance = 3,
         Repas = 4,
         Mort = 5,
+        Morsure = 6,
     }
 
     public enum OrigineGranule : byte
@@ -84,13 +90,16 @@ namespace Genofauna.Visionneuse
 
     /// <summary>Un événement. Les champs utilisés dépendent du type :
     /// apparition (Id, Position, Energie, Origine), retrait (Id), naissance
-    /// (Description), repas (Id = créature, Granule, Energie), mort (Id, Age,
-    /// GranulesMangees).</summary>
+    /// (Description), repas (Id = créature, Granule, Energie), morsure (Id =
+    /// mordeur, Victime, Energie), mort (Id, Age, GranulesMangees, TueePar :
+    /// 0 pour une mort de faim).</summary>
     public struct Evenement
     {
         public TypeEvenement Type;
         public ulong Id;
         public ulong Granule;
+        public ulong Victime;
+        public ulong TueePar;
         public Vector2 Position;
         public long Energie;
         public OrigineGranule Origine;
@@ -169,6 +178,12 @@ namespace Genofauna.Visionneuse
         public ulong GranulesMangees;
         /// <summary>Descendants directs au moment de l'événement.</summary>
         public uint Descendants;
+        /// <summary>Taille de la mâchoire ; 0 sans mâchoire (étape 5b).</summary>
+        public float Machoire;
+        /// <summary>Régime : 0 herbivore pur, 1 carnivore pur.</summary>
+        public float Regime;
+        /// <summary>Créatures tuées au moment de l'événement.</summary>
+        public uint ProiesTuees;
     }
 
     public struct ResumeImage
@@ -232,10 +247,10 @@ namespace Genofauna.Visionneuse
         public string Avertissement;
     }
 
-    /// <summary>Décodeur du format de rejeu, version 2.</summary>
+    /// <summary>Décodeur du format de rejeu, version 3.</summary>
     public static class LecteurRejeu
     {
-        public const uint VersionFormat = 2;
+        public const uint VersionFormat = 3;
         private const byte BlocImage = 0x01;
         private const byte BlocControle = 0x02;
         private const byte BlocFin = 0xFF;
@@ -406,6 +421,8 @@ namespace Genofauna.Visionneuse
                 RayonGranule = l.ReadSingle(),
                 RayonBille = l.ReadSingle(),
                 Evolution = LireBooleen(l),
+                Predation = LireBooleen(l),
+                NombreCanaux = l.ReadByte(),
             };
         }
 
@@ -484,10 +501,16 @@ namespace Genofauna.Visionneuse
                     e.Granule = l.ReadUInt64();
                     e.Energie = l.ReadInt64();
                     break;
+                case TypeEvenement.Morsure:
+                    e.Id = l.ReadUInt64();
+                    e.Victime = l.ReadUInt64();
+                    e.Energie = l.ReadInt64();
+                    break;
                 case TypeEvenement.Mort:
                     e.Id = l.ReadUInt64();
                     e.Age = l.ReadUInt64();
                     e.GranulesMangees = l.ReadUInt64();
+                    e.TueePar = l.ReadUInt64();
                     break;
                 default:
                     throw new ArgumentException($"type d'événement inconnu : {type}");
@@ -557,6 +580,9 @@ namespace Genofauna.Visionneuse
             d.Age = l.ReadUInt64();
             d.GranulesMangees = l.ReadUInt64();
             d.Descendants = l.ReadUInt32();
+            d.Machoire = l.ReadSingle();
+            d.Regime = l.ReadSingle();
+            d.ProiesTuees = l.ReadUInt32();
             return d;
         }
 

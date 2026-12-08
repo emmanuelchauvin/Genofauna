@@ -572,6 +572,7 @@ fn lire_rejeu(chemin: &Path) -> Result<(Rejeu, usize), String> {
 fn info_rejeu(rejeu: &Rejeu, taille: usize) -> String {
     let e = &rejeu.entete;
     let mut compte = [0u64; 5];
+    let (mut morsures, mut morts_tuees) = (0u64, 0u64);
     let mut carcasses = 0u64;
     let mut granules_depart = 0u64;
     // Naissances : créatures déjà présentes au début d'une fenêtre, petits,
@@ -603,7 +604,14 @@ fn info_rejeu(rejeu: &Rejeu, taille: usize) -> String {
                 2
             }
             Evenement::Repas { .. } => 3,
-            Evenement::Mort { .. } => 4,
+            Evenement::Morsure { .. } => {
+                morsures += 1;
+                continue;
+            }
+            Evenement::Mort { tuee_par, .. } => {
+                morts_tuees += u64::from(tuee_par.is_some());
+                4
+            }
         };
         compte[rang] += 1;
     }
@@ -617,6 +625,8 @@ fn info_rejeu(rejeu: &Rejeu, taille: usize) -> String {
         format!("graine : {}", e.graine),
         format!("pas_debut : {}", e.pas_debut),
         format!("evolution : {}", if e.evolution { "oui" } else { "non" }),
+        format!("predation : {}", if e.predation { "oui" } else { "non" }),
+        format!("canaux : {}", e.nombre_canaux),
         format!("largeur : {}", e.largeur),
         format!("hauteur : {}", e.hauteur),
         format!("pas_de_temps : {}", e.pas_de_temps),
@@ -638,6 +648,8 @@ fn info_rejeu(rejeu: &Rejeu, taille: usize) -> String {
         format!("naissances : {}", compte[2]),
         format!("repas : {}", compte[3]),
         format!("morts : {}", compte[4]),
+        format!("morsures : {morsures}"),
+        format!("morts_tuees : {morts_tuees}"),
         format!("granules_de_carcasse : {carcasses}"),
         format!("reproductions : {reproductions}"),
         format!("reensemencements : {reensemencements}"),
@@ -1605,7 +1617,7 @@ machoire = 1",
     fn une_fenetre_d_un_monde_qui_evolue_est_conforme() {
         // La fenêtre du rejeu de test de la visionneuse.
         let chemin =
-            enregistrer_fenetre("fenetre-evolution.gfrj", chemin_rejeu_test(), 1200, 1800).unwrap();
+            enregistrer_fenetre("fenetre-evolution.gfrj", chemin_rejeu_test(), 900, 1500).unwrap();
         let (rejeu, taille) = lire_rejeu(&chemin).unwrap();
         assert!(rejeu.entete.evolution);
         assert!(matches!(
