@@ -56,3 +56,6 @@ force_morsure = 40.0
 # Mâchoire à 0,3 (au lieu de 0,1 depuis le 2026-12-08) : ce rejeu de test
 # garde ses morsures et ses morts tuées d'origine.
 cout_machoire = 0.3
+# Sans les charognes (actives par défaut depuis le 2026-12-08) : ce rejeu
+# de test garde ses repas d'origine.
+carcasse_comme_viande = false

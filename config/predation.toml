@@ -18,10 +18,12 @@ graine = 1
 # (à 60 000, mêmes résultats : l'énergie ne limite pas).
 largeur = 100.0
 hauteur = 100.0
-# Énergie totale : 60 000 dans config/evolution.toml (voir son commentaire) ;
-# 30 000 ici, le monde dense n'en utilise pas plus.
-energie_totale_max = 30000.0
-debit_nourriture = 5.0         # granules qui repoussent par seconde simulée
+# Plus de nourriture, donc plus de proies (choix S du 2026-12-08) : débit
+# doublé (5 auparavant), pour que les prédateurs croisent plus de proies.
+# Énergie totale doublée aussi (30 000 auparavant), pour qu'elle ne limite
+# pas la population.
+energie_totale_max = 60000.0
+debit_nourriture = 10.0        # granules qui repoussent par seconde simulée
 granules_initiales = 500       # granules posées au démarrage
 
 # Créatures : valeurs de l'étape 3 (références des coûts du corps).

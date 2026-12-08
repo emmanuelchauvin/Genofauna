@@ -261,7 +261,7 @@ Les positions vues sont celles du début de la perception (copie triée par iden
 
 ### Digestion
 
-Au repas, une granule d'énergie `E` donne `E × (1 − regime)` à la créature (sans dépasser `energie_max`, comme avant) ; le reste va au réservoir.
+Au repas, une granule d'énergie `E` donne `E × (1 − regime)` à la créature (sans dépasser `energie_max`, comme avant) ; le reste va au réservoir. **Charognes** (`carcasse_comme_viande`, vrai par défaut depuis le 2026-12-08) : une granule de carcasse donne `E × ((1 − regime) + regime × rendement_predation)` ; un herbivore pur en tire autant qu'avant.
 
 ### Morsure (étape 9 bis, après les repas)
 

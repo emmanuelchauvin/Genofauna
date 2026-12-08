@@ -1072,11 +1072,21 @@ impl Monde {
                         granule: id,
                         energie: energie_granule,
                     });
+                    let carcasse = self.granules[rang].origine == OrigineGranule::Carcasse;
                     let mut energie = self.marquer_granule_retiree(rang);
                     if self.config.predation.actif {
                         // Digestion (étape 5b) : `energie × (1 − regime)` est
-                        // assimilée, le reste va au réservoir.
-                        let assimilee = energie.part(1.0 - self.creatures[i].genome.regime);
+                        // assimilée, le reste va au réservoir. Une carcasse,
+                        // avec les charognes, se digère aussi comme de la
+                        // viande pour la part carnivore du régime.
+                        let p = &self.config.predation;
+                        let regime = self.creatures[i].genome.regime;
+                        let fraction = if carcasse && p.carcasse_comme_viande {
+                            (1.0 - regime) + regime * p.rendement_predation
+                        } else {
+                            1.0 - regime
+                        };
+                        let assimilee = energie.part(fraction);
                         self.reservoir += energie - assimilee;
                         energie = assimilee;
                     }
@@ -2377,6 +2387,41 @@ mod tests {
             m.repas();
             let gain = creature(&m, id).energie - avant;
             assert_eq!(gain, Energie::depuis_unites(attendu), "régime {regime}");
+            assert_eq!(
+                m.reservoir - reservoir,
+                Energie::depuis_unites(10.0) - gain,
+                "le non-assimilé va au réservoir"
+            );
+        }
+    }
+
+    #[test]
+    fn une_carcasse_se_digere_aussi_comme_de_la_viande() {
+        // Rendement 0,9 : régime 0 → 10 (comme une plante) ; régime 0,5 →
+        // 10 × (0,5 + 0,5 × 0,9) = 9,5 ; régime 1 → 9. Sans les charognes,
+        // la même carcasse donne 10 × (1 − régime).
+        for (charognes, regime, attendu) in [
+            (true, 0.0, 10.0),
+            (true, 0.5, 9.5),
+            (true, 1.0, 9.0),
+            (false, 0.5, 5.0),
+            (false, 1.0, 0.0),
+        ] {
+            let mut m = monde_vide_predation();
+            m.config.predation.rendement_predation = 0.9;
+            m.config.predation.carcasse_comme_viande = charognes;
+            let id = poser_corps(&mut m, Vec2::new(100.0, 100.0), 1.5, false);
+            creature_mut(&mut m, id).genome.regime = regime;
+            m.reservoir -= m.energie_par_granule;
+            m.creer_granule(Vec2::new(101.6, 100.0), OrigineGranule::Carcasse);
+            let (avant, reservoir) = (creature(&m, id).energie, m.reservoir);
+            m.repas();
+            let gain = creature(&m, id).energie - avant;
+            assert_eq!(
+                gain,
+                Energie::depuis_unites(attendu),
+                "charognes {charognes}, régime {regime}"
+            );
             assert_eq!(
                 m.reservoir - reservoir,
                 Energie::depuis_unites(10.0) - gain,

@@ -284,6 +284,12 @@ pub struct ConfigPredation {
     pub actif: bool,
     /// Part de l'énergie d'une proie qu'un carnivore pur assimile (§3.2).
     pub rendement_predation: f32,
+    /// Charognes (choix O du 2026-12-08) : une granule de carcasse se
+    /// digère comme une plante pour la part herbivore du régime et comme de
+    /// la viande pour la part carnivore :
+    /// `energie × ((1 − regime) + regime × rendement_predation)`. Sans cela,
+    /// comme une granule ordinaire : `energie × (1 − regime)`.
+    pub carcasse_comme_viande: bool,
     /// Énergie retirée par seconde par une mâchoire de taille 1 (§3.3).
     pub force_morsure: f32,
     /// Distance de morsure au-delà du bord de la cible (§3.3).
@@ -318,6 +324,7 @@ impl Default for ConfigPredation {
             // 0,7 à l'origine ; 0,9 depuis le choix C du 2026-12-08 (les
             // prédateurs dépensaient plus qu'ils ne prenaient).
             rendement_predation: 0.9,
+            carcasse_comme_viande: true,
             // 40 à l'origine ; 300 depuis le choix G du 2026-12-08 : à 40,
             // il fallait environ 2 s de contact pour tuer une proie, et les
             // collisions l'écartaient avant.
