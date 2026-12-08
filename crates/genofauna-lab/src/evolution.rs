@@ -17,8 +17,8 @@
 //!
 //!   Avec `--population-depart fichier.json:N` (répétable), la population de
 //!   départ est faite de N clones de chaque génome (protocole amorcé de
-//!   l'étape 5b) ; les prédateurs ne sont alors réensemencés que pendant la
-//!   première heure simulée.
+//!   l'étape 5b) ; les prédateurs ne sont alors réensemencés que pendant les
+//!   4 premières heures simulées.
 //! - `meilleur` juge chaque génome distinct d'une réplique avec des clones,
 //!   sans évolution, dans un monde de comparaison, et écrit celui dont la
 //!   durée de vie moyenne est la plus longue.
@@ -56,9 +56,9 @@ const FICHIER_ARCHIVE: &str = "archive-final.json";
 const FICHIER_POPULATION: &str = "population-final.json";
 
 /// Protocole amorcé (Etape-5b §5.3) : les prédateurs peuvent être
-/// réensemencés par le plancher pendant la première heure simulée, plus
-/// ensuite.
-const PLANCHER_PREDATEURS_AMORCE: f32 = 3600.0;
+/// réensemencés par le plancher pendant les 4 premières heures simulées,
+/// plus ensuite (1 h à l'origine ; 4 h depuis le choix K du 2026-12-08).
+const PLANCHER_PREDATEURS_AMORCE: f32 = 14_400.0;
 
 /// Fichier de la population à la fin de l'heure simulée `heure` (1 : la
 /// première).
@@ -644,8 +644,8 @@ pub fn lancer_evolution(
     for (fichier, nombre) in population_depart {
         population.push((lire_genome(fichier)?, *nombre));
     }
-    // Protocole amorcé : réensemencement des prédateurs pendant la
-    // première heure seulement (sauf si la configuration en dit plus).
+    // Protocole amorcé : réensemencement des prédateurs pendant les
+    // 4 premières heures seulement (sauf si la configuration en dit plus).
     if !population.is_empty() && config.evolution.plancher_predateurs_jusqu_a == 0.0 {
         config.evolution.plancher_predateurs_jusqu_a = PLANCHER_PREDATEURS_AMORCE;
     }

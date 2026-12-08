@@ -103,7 +103,7 @@ genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8
 
 ### 5.3 Protocole amorcé
 
-Écrire à la main un **génome de prédateur** `genomes/predateur-amorce.json` : mâchoire de taille 0,6, `regime = 0,9` (**0,7** depuis la décision du porteur du projet du 2026-12-08), rayon 1,5 (plus gros que les proies évoluées de l'étape 5a), câblage croisé de Braitenberg sur le canal `petite_creature` (il fonce sur les créatures plus petites que lui).
+Écrire à la main un **génome de prédateur** `genomes/predateur-amorce.json` : mâchoire de taille 0,6, `regime = 0,9` (**0,7** depuis la décision du porteur du projet du 2026-12-08), rayon 1,5 (**1,3** depuis la décision du porteur du projet du 2026-12-08 ; plus gros que les proies évoluées de l'étape 5a), câblage croisé de Braitenberg sur le canal `petite_creature` (il fonce sur les créatures plus petites que lui).
 
 ```
 genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8 \
@@ -114,7 +114,7 @@ genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8
 - Population de départ : 90 proies et 10 prédateurs à l'origine, **95 proies et 5 prédateurs** depuis la décision du porteur du projet du 2026-12-08 (voir `DECISIONS.md`).
 - Nouvelle option `--population-depart fichier.json:N` (répétable) : la population de départ est faite de N clones de chaque génome donné.
 - `genomes/proies-5a.json` : le meilleur génome de la réplique 4 de l'étape 5a, converti au nouveau format (sans mâchoire, nouveaux canaux non câblés).
-- Après la première heure simulée, aucun réensemencement de prédateur : s'ils disparaissent, ils disparaissent.
+- Après la première heure simulée (**les 4 premières heures** depuis la décision du porteur du projet du 2026-12-08), aucun réensemencement de prédateur : s'ils disparaissent, ils disparaissent.
 
 ### 5.4 Classes et statistiques
 
@@ -170,7 +170,7 @@ Une course aux armements se voit ainsi : les proies récentes résistent mieux a
 
 Sur au moins **6 répliques sur 8** :
 
-1. **Coexistence** : à la fin des 20 h, il reste des carnivores et des herbivores, sans réensemencement de prédateurs après la première heure.
+1. **Coexistence** : à la fin des 20 h, il reste des carnivores et des herbivores, sans réensemencement de prédateurs après la première heure (**après la 4e heure** depuis la décision du porteur du projet du 2026-12-08, voir `DECISIONS.md`).
 2. **Les proies apprennent à fuir** : `fuite` avec le prédateur de référence montre que la meilleure proie de la fin vit au moins **1,5 fois** plus longtemps que `genomes/proies-5a.json`.
 
 Rapporter aussi la matrice de `tournoi` d'au moins deux répliques.

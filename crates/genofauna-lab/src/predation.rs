@@ -518,10 +518,14 @@ mod tests {
         assert_eq!(proie.regime, 0.0);
         let predateur = predateur();
         assert_eq!(predateur.classe(), Classe::Carnivore);
-        assert_eq!(predateur.rayon, 1.5);
+        // Rayon 1,3 depuis le choix L du 2026-12-08 (1,5 à l'origine).
+        assert_eq!(predateur.rayon, 1.3);
         assert_eq!(predateur.machoire.map(|m| m.taille), Some(0.6));
         assert_eq!(predateur.regime, 0.7);
         assert!(predateur.rayon > proie.rayon, "plus gros que la proie");
+        // Assez gros pour mordre la proie au rapport de taille par défaut.
+        let rapport = genofauna_core::config::ConfigPredation::default().rapport_taille_max;
+        assert!(proie.rayon <= predateur.rayon * rapport, "peut la mordre");
         // Câblage croisé sur le canal petite créature (1).
         assert_eq!(predateur.nombre_cables_actifs(), 2);
         for cable in &predateur.cables {

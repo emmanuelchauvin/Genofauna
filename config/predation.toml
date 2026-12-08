@@ -42,8 +42,9 @@ angle_oeil = 0.5
 # Évolution : valeurs par défaut d'Etape-5a.md (§4 et §5).
 [evolution]
 actif = true
-# Protocole amorcé (choix B, 2026-12-08) : pendant la première heure
-# (plancher_predateurs_jusqu_a, mis à 3 600 par --population-depart), au
+# Protocole amorcé (choix B, 2026-12-08) : pendant les 4 premières heures
+# (plancher_predateurs_jusqu_a, mis à 14 400 par --population-depart ; 1 h
+# à l'origine, 4 h depuis le choix K du 2026-12-08), au
 # moins 5 carnivores vivants. Sans effet dans le protocole spontané.
 carnivores_min = 5
 

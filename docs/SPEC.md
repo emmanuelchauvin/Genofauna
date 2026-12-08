@@ -279,7 +279,7 @@ Avec la prédation, quatre mutations s'ajoutent à la fin de l'ordre de l'étape
 
 ### Plancher
 
-Le plancher ne réensemence que des herbivores de l'archive, sauf avant `evolution.plancher_predateurs_jusqu_a` secondes simulées (0 par défaut : protocole spontané ; 3 600 avec `--population-depart` : protocole amorcé). Les réensemencements sont comptés par classe.
+Le plancher ne réensemence que des herbivores de l'archive, sauf avant `evolution.plancher_predateurs_jusqu_a` secondes simulées (0 par défaut : protocole spontané ; 14 400 avec `--population-depart` : protocole amorcé ; 3 600 à l'origine). Les réensemencements sont comptés par classe.
 
 **Plancher des carnivores** (étape 14 bis, après le plancher) : avant `plancher_predateurs_jusqu_a`, s'il y a moins de `evolution.carnivores_min` carnivores vivants (5 dans `config/predation.toml`, 0 par défaut), des carnivores naissent par réensemencement, même si la population est au-dessus de `population_min`. Génome tiré parmi les carnivores de l'archive, sinon parmi ceux de la population de départ ; aucun tirage quand `carnivores_min` vaut 0.
 

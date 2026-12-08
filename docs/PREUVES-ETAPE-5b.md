@@ -1,11 +1,11 @@
-# Genofauna — Preuves de l'étape 5b (La mâchoire), cinquième passage
+# Genofauna — Preuves de l'étape 5b (La mâchoire), sixième passage
 
-Ce rapport se réfère à `docs/Etape-5b.md` (§8 « Démo et critères », §10 « Définition de terminé »). Le code est complet et vérifié. Au dernier passage (§3.7), le critère de fuite est atteint, mais pas celui de coexistence. Après un premier passage (§3.4), le porteur du projet a retenu deux changements (choix A et B, `DECISIONS.md` du 2026-12-08) :
+Ce rapport se réfère à `docs/Etape-5b.md` (§8 « Démo et critères », §10 « Définition de terminé »). Le code est complet et vérifié. Au dernier passage (§3.8), le critère de fuite est atteint, mais pas celui de coexistence. Après un premier passage (§3.4), le porteur du projet a retenu deux changements (choix A et B, `DECISIONS.md` du 2026-12-08) :
 
 - **A.** `rapport_taille_max` = 0,8 : une créature de même taille n'est plus mordue ni vue comme proie ;
 - **B.** plancher des carnivores : au moins 5 carnivores vivants pendant la première heure du protocole amorcé.
 
-Le §3 rend compte de ce deuxième passage. Le porteur du projet a ensuite retenu les choix C et D (rendement de prédation 0,9 ; prédateur amorcé au régime 0,7) : le troisième passage est au §3.5. Puis il a retenu G, E et H (morsure de 300, `fuite` en 100 × 100, monde d'évolution dense en 100 × 100) : le quatrième passage est au §3.6. Enfin il a retenu I et J (5 prédateurs parmi 95 proies au départ ; `cout_machoire` 0,3 → 0,1) : le cinquième passage, le plus récent, est au §3.7. Aucune autre règle n'a été changée ; les hypothèses et les choix restants sont au §4, la décision revient au porteur du projet.
+Le §3 rend compte de ce deuxième passage. Le porteur du projet a ensuite retenu les choix C et D (rendement de prédation 0,9 ; prédateur amorcé au régime 0,7) : le troisième passage est au §3.5. Puis il a retenu G, E et H (morsure de 300, `fuite` en 100 × 100, monde d'évolution dense en 100 × 100) : le quatrième passage est au §3.6. Enfin il a retenu I et J (5 prédateurs parmi 95 proies au départ ; `cout_machoire` 0,3 → 0,1) : le cinquième passage est au §3.7. Puis il a retenu L et K (prédateur amorcé au rayon 1,3 ; plancher des prédateurs prolongé à 4 h, ce qui change le critère de coexistence) : le sixième passage, le plus récent, est au §3.8. Aucune autre règle n'a été changée ; les hypothèses et les choix restants sont au §4, la décision revient au porteur du projet.
 
 - **Date** : 8 décembre 2026, sur le PC de développement (Windows 11, 22 fils).
 - **Dépôt** : branche `main`, commits du §5.
@@ -18,7 +18,7 @@ Le §3 rend compte de ce deuxième passage. Le porteur du projet a ensuite reten
 | 2 | `fmt`, `clippy`, tests en local et en CI ; tests Unity verts | ✅ | §2.1 |
 | 3 | Empreintes des étapes précédentes inchangées sans prédation | ✅ | §2.2 |
 | 4 | Invariant du cycle fermé exact avec la prédation | ✅ | §2.2 |
-| 5 | Protocole amorcé : résultat rapporté | ✅ rapporté : fuite **atteint** (8/8), coexistence **NON atteinte** (0/8) | §3.7 |
+| 5 | Protocole amorcé : résultat rapporté | ✅ rapporté : fuite **atteint** (8/8), coexistence **NON atteinte** (0/8) | §3.8 |
 | 6 | Protocole spontané : résultat rapporté, réplique par réplique | ✅ rapporté, **la prédation n'émerge pas** | §3.2 |
 | 7 | Visionneuse : mâchoires, couleur par régime, morsures, classes | ✅ vérifiée à l'écran par le porteur du projet | §2.3 |
 | 8 | Documents mis à jour | ✅ | §5 |
@@ -180,7 +180,7 @@ Matrices de `tournoi` (part des proies tuées ; une seule colonne, faute de carn
 
 ### 3.7 Cinquième passage (choix I et J)
 
-Mêmes commandes que le quatrième passage, avec en plus 5 prédateurs parmi 95 proies au départ (au lieu de 10 parmi 90) et `cout_machoire` = 0,1 (au lieu de 0,3). Temps réel : 163 s (amorcé), 220 s (spontané). Les courbes de `docs/preuves-etape-5b/` sont celles de ce passage.
+Mêmes commandes que le quatrième passage, avec en plus 5 prédateurs parmi 95 proies au départ (au lieu de 10 parmi 90) et `cout_machoire` = 0,1 (au lieu de 0,3). Temps réel : 163 s (amorcé), 220 s (spontané).
 
 **Protocole amorcé :**
 
@@ -211,6 +211,40 @@ Matrices de `tournoi` (une seule colonne, faute de carnivore aux heures 4 à 20)
 
 **Protocole spontané :** toujours aucune prédation (aucun régime ≥ 0,3), aucune morsure, aucune réplique éteinte (population finale 38 à 55).
 
+### 3.8 Sixième passage (choix L et K)
+
+Mêmes commandes que le cinquième passage, avec en plus le prédateur amorcé au rayon 1,3 (au lieu de 1,5) et le plancher des prédateurs prolongé jusqu'à 4 h (au lieu d'1 h). Le prédateur amorcé est aussi le prédateur de référence de `fuite` : il tue maintenant **29 %** des proies 5a (durée de vie 604,5 s). Temps réel : 205 s (amorcé), 243 s (spontané). Les courbes de `docs/preuves-etape-5b/` sont celles de ce passage.
+
+**Protocole amorcé :**
+
+| Réplique | Carnivores au maximum | Carnivores : dernier relevé non nul | Carnivores réensemencés (4 h) | Morts tuées | Population finale (H/O/C) | Proie 20 h ÷ proie 5a | Proies 20 h tuées |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 23 | 14 400 s | 1 012 | 423 | 44 / 0 / 0 | **1,81** | 34 % |
+| 2 | 11 | 14 400 s | 874 | 410 | 34 / 0 / 0 | **1,77** | 25 % |
+| 3 | 21 | 14 520 s | 820 | 765 | 39 / 0 / 0 | **1,92** | 20 % |
+| 4 | 12 | 14 400 s | 1 147 | 240 | 42 / 0 / 0 | **1,51** | 41 % |
+| 5 | 12 | 14 400 s | 1 067 | 350 | 40 / 0 / 0 | **1,95** | 14 % |
+| 6 | 21 | 14 460 s | 964 | 600 | 44 / 0 / 0 | **1,66** | 0 % |
+| 7 | 21 | 14 400 s | 957 | 265 | 45 / 0 / 0 | **1,78** | 34 % |
+| 8 | 17 | 14 460 s | 473 | 1 352 | 40 / 0 / 0 | **1,84** | 20 % |
+
+- **Critère 1, coexistence (sans réensemencement après la 4e heure) : 0 réplique sur 8.** Les carnivores s'éteignent 0 à 2 minutes après la fin du plancher. Le plancher en réensemence 470 à 1 150 en 4 h (120 à 290 par heure, plus qu'au cinquième passage).
+- **Critère 2, fuite : 8 répliques sur 8** (1,51 à 1,95).
+- **Les proies grossissent pour échapper au prédateur.** Tant que les prédateurs sont là, le rayon moyen des herbivores monte jusqu'à 1,03 à 1,10 selon la réplique (1,00 ailleurs). Au-delà de 1,04 (1,3 × 0,8), le prédateur amorcé ne peut plus les mordre. Les meilleures proies de la 4e heure des répliques 1 et 3 ont un rayon de 1,09 et 1,07, et ne sont jamais tuées (0 % dans les matrices). Après la disparition des prédateurs, le rayon redescend à 1,00. Dans la réplique 6, la proie de la fin a encore un rayon de 1,05 : 0 % tuée.
+
+Matrices de `tournoi` (part des proies tuées et durée de vie rapportée à la proie 5a ; le meilleur prédateur de la 4e heure est le clone du prédateur amorcé, la colonne est donc identique à celle du prédateur de référence) :
+
+| Proie | Réplique 1 : tuées | Réplique 1 : ÷ 5a | Réplique 3 : tuées | Réplique 3 : ÷ 5a |
+| --- | --- | --- | --- | --- |
+| proie 5a | 29 % | 1,00 | 29 % | 1,00 |
+| proie 4 h | 0 % | 1,40 | 0 % | 1,11 |
+| proie 8 h | 22 % | 1,74 | 42 % | 1,21 |
+| proie 12 h | 35 % | 1,68 | 21 % | 1,67 |
+| proie 16 h | 21 % | 1,79 | 27 % | 1,91 |
+| proie 20 h | 34 % | 1,81 | 20 % | 1,92 |
+
+**Protocole spontané :** mêmes résultats qu'au cinquième passage (ni le prédateur amorcé ni la durée du plancher n'y jouent) : aucune prédation, aucune morsure, aucune extinction.
+
 ### 3.4 Premier passage (avant les choix A et B)
 
 Mêmes commandes, `rapport_taille_max` = 1 et sans plancher des carnivores :
@@ -221,17 +255,17 @@ Mêmes commandes, `rapport_taille_max` = 1 et sans plancher des carnivores :
 
 ## 4. Hypothèses et choix soumis au porteur du projet
 
-Après A à J, le critère 2 est atteint (8/8), mais **les prédateurs ne tiennent toujours pas seuls**. Moins de prédateurs au départ et une mâchoire moins chère n'y changent presque rien : le plancher en réensemence toujours plus de 100 en une heure, et ils s'éteignent dans les minutes qui suivent sa fin. Hypothèses :
+Après A à L et K, le critère 2 est atteint (8/8), mais **les prédateurs ne tiennent jamais seuls** : quelle que soit la durée du plancher, ils disparaissent dans les minutes qui suivent sa fin. Hypothèses :
 
-1. **Le prédateur coûte surtout par son corps** : rayon 1,5, avec un corps et des déplaceurs qui coûtent bien plus que la mâchoire (0,06 par seconde maintenant). Avec 30 à 45 proies qui ont appris à fuir, il n'attrape pas assez de proies pour couvrir ces coûts.
-2. **Les proies évoluent plus vite que les prédateurs** : elles sont plus de 30, contre 5 prédateurs qui vivent une centaine de secondes, donc les proies ont bien plus de générations pour s'adapter.
-3. **Spontané : le chemin vers la prédation reste fermé** (il faut grossir jusqu'au rayon 1,25 avant qu'une mâchoire serve).
+1. **Les prédateurs n'ont pas de quoi vivre sans aide** : 70 à 300 réensemencements par heure selon le passage, pour en garder 5 à 20 vivants. Ni un départ plus doux (I), ni une mâchoire moins chère (J), ni un corps plus petit (L) n'ont changé ce bilan.
+2. **Les proies ont deux défenses** : fuir (critère 2), et grossir au-delà de `rayon prédateur × 0,8`. Avec le rayon 1,3, la seconde suffit (rayon 1,05 à 1,10) : le choix L a plutôt aidé les proies.
+3. **Les prédateurs n'évoluent pas assez vite** : ceux du plancher sont des clones du prédateur amorcé, et ceux qui naissent vivent trop peu pour laisser une lignée.
+4. **Spontané : le chemin vers la prédation reste fermé.**
 
 Choix restants, à décider (aucun n'est appliqué) :
 
-- **L.** Prédateur amorcé plus économe : rayon 1,3 au lieu de 1,5 (il reste plus gros que les proies, de rayon 1, au rapport 0,8), donc un corps moins cher (génome).
-- **K.** Prolonger le plancher des carnivores au-delà de la première heure (change le critère de coexistence « sans réensemencement après la première heure »).
-- **F.** Arrêter là l'étape 5b : critère 2 atteint, coexistence non atteinte, résultat documenté.
+- **N.** Revenir au rayon 1,5 pour le prédateur amorcé, en gardant le plancher de 4 h (K) : les proies devraient grossir au-delà de 1,2 pour lui échapper (génome).
+- **F.** Arrêter là l'étape 5b : critère 2 atteint, coexistence non atteinte malgré six passages, résultat documenté (dont la défense par la taille).
 
 ## 5. Commits et documents
 
@@ -246,6 +280,7 @@ Choix restants, à décider (aucun n'est appliqué) :
 | `e48fd61` | Choix A et B, deuxième passage de la démo |
 | `4a64383` | Choix C et D, troisième passage de la démo |
 | `f612c69` | Choix G, E et H, quatrième passage de la démo |
-| ce commit | Choix I et J, cinquième passage de la démo |
+| `f96fd8d` | Choix I et J, cinquième passage de la démo |
+| ce commit | Choix L et K, sixième passage de la démo |
 
 Documents mis à jour : `docs/SPEC.md` (section « Étape 5b »), `docs/GLOSSAIRE.md` (10 termes), `docs/FORMAT-REJEU.md` (version 3), `docs/DECISIONS.md`, `README.md`, `scripts/courbes-evolution.py` (courbes par classe et répartition du régime).
