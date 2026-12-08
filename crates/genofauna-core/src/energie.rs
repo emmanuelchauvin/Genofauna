@@ -45,6 +45,20 @@ impl Energie {
     pub fn min(self, autre: Energie) -> Energie {
         Energie(self.0.min(autre.0))
     }
+
+    /// Le plus grand des deux.
+    pub fn max(self, autre: Energie) -> Energie {
+        Energie(self.0.max(autre.0))
+    }
+
+    /// La part `fraction` (de 0 à 1) de cette énergie, arrondie au
+    /// millième le plus proche et comprise entre 0 et elle-même. Le reste,
+    /// `self − part`, est exact : rien ne se crée ni ne se perd en
+    /// partageant.
+    pub fn part(self, fraction: f32) -> Energie {
+        let part = (self.0 as f64 * f64::from(fraction)).round() as i64;
+        Energie(part.clamp(0, self.0.max(0)))
+    }
 }
 
 impl Add for Energie {

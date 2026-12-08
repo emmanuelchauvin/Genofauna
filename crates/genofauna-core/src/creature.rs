@@ -74,6 +74,11 @@ pub struct Creature {
     pub age: u64,
     pub granules_mangees: u64,
     pub energie_mangee: Energie,
+    /// Créatures tuées par cette créature (prédation).
+    pub proies_tuees: u32,
+    /// Créature qui l'a tuée, si elle meurt tuée (prédation) ; `None` pour
+    /// une mort de faim.
+    pub tuee_par: Option<Identifiant>,
     /// Sous-générateur propre : `rng::deriver(graine, id)`.
     pub generateur: Generateur,
     /// Dernières entrées du cerveau (œil × canal).
@@ -135,6 +140,8 @@ impl Creature {
             cout_cerveau: 0.0,
             age: 0,
             granules_mangees: 0,
+            proies_tuees: 0,
+            tuee_par: None,
             energie_mangee: Energie::ZERO,
             generateur,
             entrees,

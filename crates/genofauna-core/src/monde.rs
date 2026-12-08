@@ -15,7 +15,8 @@
 //! 6. collisions avec les murs ;
 //! 7. reconstruction de la grille des corps mobiles ;
 //! 8. collisions entre corps ;
-//! 9. repas ;
+//! 9. repas (avec la prédation, selon le régime) ;
+//! 9 bis. morsures (prédation active) ;
 //! 10. dépenses énergétiques ;
 //! 11. morts et carcasses ;
 //! 12. retraits groupés (compactage des `Vec`) ;
@@ -203,6 +204,22 @@ struct Cumuls {
     reensemencements: u64,
     /// Les mêmes, par classe (rang de `Classe`).
     reensemencements_par_classe: [u64; 3],
+    /// Morsures (prédation).
+    morsures: u64,
+    /// Créatures mortes tuées (prédation) ; les autres morts sont de faim.
+    morts_tuees: u64,
+    /// Énergie assimilée par les mordeurs (morsures et corps des proies).
+    energie_predation: Energie,
+}
+
+/// Statistiques de la prédation (étape 5b), cumulées depuis le début.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StatistiquesPredation {
+    pub morsures: u64,
+    pub morts_tuees: u64,
+    pub morts_famine: u64,
+    /// Énergie assimilée par les mordeurs, en unités.
+    pub energie_predation: f64,
 }
 
 /// L'espace 2D simulé, fermé par des murs.
@@ -442,6 +459,9 @@ impl Monde {
         self.reconstruire_grille_corps(); // 7
         self.collisions_entre_corps(); // 8
         self.repas(); // 9
+        if self.config.predation.actif {
+            self.morsures(dt); // 9 bis
+        }
         self.depenses(dt); // 10
         self.morts(); // 11
         self.compacter(); // 12
@@ -563,6 +583,17 @@ impl Monde {
     /// Archive des génomes (évolution).
     pub fn archive(&self) -> &[EntreeArchive] {
         &self.archive
+    }
+
+    /// Statistiques de la prédation.
+    pub fn statistiques_predation(&self) -> StatistiquesPredation {
+        let c = &self.cumuls;
+        StatistiquesPredation {
+            morsures: c.morsures,
+            morts_tuees: c.morts_tuees,
+            morts_famine: c.morts - c.morts_tuees,
+            energie_predation: c.energie_predation.en_unites(),
+        }
     }
 
     /// Statistiques de l'évolution.
@@ -709,7 +740,11 @@ impl Monde {
                 let taille = creature.genome.machoire.map_or(-1.0, |m| m.taille);
                 e.ecrire_f32(taille);
                 e.ecrire_f32(creature.genome.regime);
+                e.ecrire_u64(u64::from(creature.proies_tuees));
             }
+            e.ecrire_u64(self.cumuls.morsures);
+            e.ecrire_u64(self.cumuls.morts_tuees);
+            e.ecrire_i64(self.cumuls.energie_predation.milliemes());
         }
         e.valeur()
     }
@@ -974,7 +1009,14 @@ impl Monde {
                         granule: id,
                         energie: energie_granule,
                     });
-                    let energie = self.marquer_granule_retiree(rang);
+                    let mut energie = self.marquer_granule_retiree(rang);
+                    if self.config.predation.actif {
+                        // Digestion (étape 5b) : `energie × (1 − regime)` est
+                        // assimilée, le reste va au réservoir.
+                        let assimilee = energie.part(1.0 - self.creatures[i].genome.regime);
+                        self.reservoir += energie - assimilee;
+                        energie = assimilee;
+                    }
                     let creature = &mut self.creatures[i];
                     creature.energie += energie;
                     creature.granules_mangees += 1;
@@ -984,6 +1026,97 @@ impl Monde {
             }
         }
         self.tampon_voisins = voisins;
+    }
+
+    /// 9 bis. Morsures (prédation active). Les mordeurs, par identifiant
+    ///     croissant, chacun muni d'une mâchoire et encore en vie. La
+    ///     mâchoire est à l'avant du corps (comme la bouche). Une créature
+    ///     est mordue si son centre est à moins de
+    ///     `rayon_cible + portee_machoire` de la mâchoire et si
+    ///     `rayon_cible ≤ rayon_mordeur × rapport_taille_max` ; toutes celles
+    ///     qui le sont, par identifiant croissant. Une morsure prend à la
+    ///     victime `force_morsure × taille × dt` de sa réserve (au plus ce
+    ///     qu'elle a) ; le mordeur en assimile la part
+    ///     `regime × rendement_predation`, sans dépasser `energie_max` ; le
+    ///     reste va au réservoir. Une victime dont la réserve tombe à zéro
+    ///     meurt **tuée** : la même part de son corps va au mordeur (sans
+    ///     dépasser `energie_max`), la part non assimilable au réservoir, et
+    ///     ce que le mordeur ne peut plus absorber reste dans le corps, qui
+    ///     devient une carcasse à l'étape 11.
+    fn morsures(&mut self, dt: f32) {
+        // Les corps ont pu bouger pendant les collisions : grille à jour.
+        self.reconstruire_grille_corps();
+        let p = &self.config.predation;
+        let (portee, rapport, rendement) = (
+            p.portee_machoire,
+            p.rapport_taille_max,
+            p.rendement_predation,
+        );
+        let force = p.force_morsure;
+        let energie_max = self.energie_max_creature;
+        let mut voisins = std::mem::take(&mut self.tampon_voisins);
+        for i in 0..self.creatures.len() {
+            let mordeur = &self.creatures[i];
+            let Some(machoire) = mordeur.genome.machoire else {
+                continue;
+            };
+            if mordeur.morte {
+                continue;
+            }
+            let point = mordeur.vers_monde(Vec2::new(mordeur.corps.rayon, 0.0));
+            let (id_mordeur, rayon_mordeur) = (mordeur.id, mordeur.corps.rayon);
+            let fraction = mordeur.genome.regime * rendement;
+            let prise = Energie::depuis_unites(force * machoire.taille * dt);
+            // Corps dont le disque touche le disque de portée : candidats.
+            self.grille_corps.voisins_dans(point, portee, &mut voisins);
+            for &id in &voisins {
+                let Ok(j) = self.creatures.binary_search_by_key(&id, |c| c.id) else {
+                    continue; // une bille
+                };
+                let victime = &self.creatures[j];
+                if j == i
+                    || victime.morte
+                    || victime.corps.rayon > rayon_mordeur * rapport
+                    || (victime.corps.position - point).norme() > victime.corps.rayon + portee
+                {
+                    continue;
+                }
+                // La morsure.
+                let preleve = prise.min(self.creatures[j].energie);
+                self.creatures[j].energie -= preleve;
+                let absorbee = self.absorber(i, preleve.part(fraction), energie_max);
+                self.reservoir += preleve - absorbee;
+                self.cumuls.morsures += 1;
+                if self.creatures[j].energie > Energie::ZERO {
+                    continue;
+                }
+                // Tuée : son corps est mangé avec le même rendement.
+                let victime = &mut self.creatures[j];
+                victime.morte = true;
+                victime.tuee_par = Some(id_mordeur);
+                let corps = victime.energie_corps;
+                let assimilable = corps.part(fraction);
+                let absorbee = self.absorber(i, assimilable, energie_max);
+                self.reservoir += corps - assimilable;
+                // Ce qui ne rentre pas reste dans le corps : carcasse.
+                self.creatures[j].energie_corps = assimilable - absorbee;
+                self.creatures[i].proies_tuees += 1;
+                self.morts_en_attente = true;
+            }
+        }
+        self.tampon_voisins = voisins;
+    }
+
+    /// Donne au mordeur `i` ce qu'il peut absorber de `energie` (sa réserve
+    /// ne dépasse pas `energie_max`), et renvoie ce qu'il a pris.
+    fn absorber(&mut self, i: usize, energie: Energie, energie_max: Energie) -> Energie {
+        let mordeur = &mut self.creatures[i];
+        let place = (energie_max - mordeur.energie).max(Energie::ZERO);
+        let absorbee = energie.min(place);
+        mordeur.energie += absorbee;
+        mordeur.energie_mangee += absorbee;
+        self.cumuls.energie_predation += absorbee;
+        absorbee
     }
 
     /// 10. Dépenses :
@@ -997,6 +1130,9 @@ impl Monde {
     fn depenses(&mut self, dt: f32) {
         let cout_deplaceur = self.config.creatures.cout_deplaceur;
         for creature in &mut self.creatures {
+            if creature.morte {
+                continue; // tuée pendant les morsures (prédation)
+            }
             let poussee: f32 = creature
                 .plan
                 .organes_de_type(TypeOrgane::Deplaceur)
@@ -1041,6 +1177,7 @@ impl Monde {
             let rayon_disque = RAYON_CARCASSE * creature.corps.rayon;
             let mut reste = creature.energie_totale();
             let age = creature.age;
+            let tuee = creature.tuee_par.is_some();
             let mort = Evenement::Mort {
                 id: creature.id,
                 age,
@@ -1069,6 +1206,9 @@ impl Monde {
                 self.cumuls.granules_de_carcasse += 1;
             }
             self.reservoir += reste;
+            if tuee {
+                self.cumuls.morts_tuees += 1;
+            }
             self.cumuls.morts += 1;
             self.cumuls.somme_ages_morts += age;
         }
@@ -2042,6 +2182,182 @@ mod tests {
         assert_eq!(creature(&m, moi).entrees, vec![0.0; 6]);
     }
 
+    /// Donne une mâchoire de taille `taille` et le régime `regime` à la
+    /// créature `id` (directement : le phénotype ne change pas ici, seul
+    /// compte ce que lit l'étape des morsures).
+    fn armer(m: &mut Monde, id: Identifiant, taille: f32, regime: f32) {
+        let c = m.creatures.iter_mut().find(|c| c.id == id).unwrap();
+        c.genome.machoire = Some(crate::genome::Machoire { taille });
+        c.genome.regime = regime;
+    }
+
+    fn creature_mut(m: &mut Monde, id: Identifiant) -> &mut Creature {
+        m.creatures.iter_mut().find(|c| c.id == id).unwrap()
+    }
+
+    #[test]
+    fn la_digestion_depend_du_regime_et_le_reste_va_au_reservoir() {
+        for (regime, attendu) in [(0.0, 10.0), (0.25, 7.5), (1.0, 0.0)] {
+            let mut m = monde_vide_predation();
+            let id = poser_corps(&mut m, Vec2::new(100.0, 100.0), 1.5, false);
+            creature_mut(&mut m, id).genome.regime = regime;
+            // Granule juste devant la bouche (à l'avant du corps).
+            poser_granule(&mut m, Vec2::new(101.6, 100.0));
+            let (avant, reservoir) = (creature(&m, id).energie, m.reservoir);
+            m.repas();
+            let gain = creature(&m, id).energie - avant;
+            assert_eq!(gain, Energie::depuis_unites(attendu), "régime {regime}");
+            assert_eq!(
+                m.reservoir - reservoir,
+                Energie::depuis_unites(10.0) - gain,
+                "le non-assimilé va au réservoir"
+            );
+        }
+    }
+
+    /// Un mordeur (rayon 1,5, regardant vers +x) en (100, 100) et une
+    /// victime de rayon `rayon` en `position`.
+    fn face_a_face(rayon: f32, position: Vec2, regime: f32) -> (Monde, Identifiant, Identifiant) {
+        let mut m = monde_vide_predation();
+        let mordeur = poser_corps(&mut m, Vec2::new(100.0, 100.0), 1.5, true);
+        armer(&mut m, mordeur, 0.5, regime);
+        let victime = poser_corps(&mut m, position, rayon, false);
+        (m, mordeur, victime)
+    }
+
+    #[test]
+    fn une_morsure_prend_a_la_victime_et_le_mordeur_assimile_selon_son_regime() {
+        let dt = 0.0333333;
+        // Mâchoire en (101,5 ; 100) ; victime de rayon 1 à 1,1 de là (≤ 1,3).
+        let (mut m, mordeur, victime) = face_a_face(1.0, Vec2::new(102.6, 100.0), 1.0);
+        let total = m.energie_totale_exacte();
+        let (avant_m, avant_v) = (creature(&m, mordeur).energie, creature(&m, victime).energie);
+        m.morsures(dt);
+        let prise = Energie::depuis_unites(40.0 * 0.5 * dt);
+        assert_eq!(avant_v - creature(&m, victime).energie, prise);
+        assert_eq!(
+            creature(&m, mordeur).energie - avant_m,
+            prise.part(0.7),
+            "carnivore pur : 70 %"
+        );
+        assert_eq!(m.energie_totale_exacte(), total);
+        assert_eq!(m.statistiques_predation().morsures, 1);
+
+        // Un herbivore pur muni d'une mâchoire mord, mais ne gagne rien.
+        let (mut m, mordeur, _) = face_a_face(1.0, Vec2::new(102.6, 100.0), 0.0);
+        let avant = creature(&m, mordeur).energie;
+        m.morsures(dt);
+        assert_eq!(creature(&m, mordeur).energie, avant);
+        assert_eq!(m.statistiques_predation().morsures, 1);
+    }
+
+    #[test]
+    fn pas_de_morsure_par_l_arriere_ni_sur_plus_gros_ni_trop_loin() {
+        for (rayon, position, cas) in [
+            (1.0, Vec2::new(97.4, 100.0), "par l'arrière"),
+            (2.0, Vec2::new(103.6, 100.0), "plus grosse"),
+            (1.0, Vec2::new(103.0, 100.0), "trop loin (1,5 > 1,3)"),
+        ] {
+            let (mut m, _, victime) = face_a_face(rayon, position, 1.0);
+            let avant = creature(&m, victime).energie;
+            m.morsures(0.0333333);
+            assert_eq!(creature(&m, victime).energie, avant, "{cas}");
+            assert_eq!(m.statistiques_predation().morsures, 0, "{cas}");
+        }
+    }
+
+    #[test]
+    fn une_victime_mordue_jusqu_a_zero_meurt_tuee_et_son_corps_va_au_mordeur() {
+        let (mut m, mordeur, victime) = face_a_face(1.0, Vec2::new(102.6, 100.0), 1.0);
+        let total = m.energie_totale_exacte();
+        // La victime n'a presque plus de réserve ; le reste au réservoir.
+        let v = creature_mut(&mut m, victime);
+        let reste = v.energie - Energie(1);
+        v.energie = Energie(1);
+        let corps = v.energie_corps;
+        m.reservoir += reste;
+        let avant = creature(&m, mordeur).energie;
+        m.morsures(0.0333333);
+        let v = creature(&m, victime);
+        assert!(v.morte);
+        assert_eq!(v.tuee_par, Some(mordeur));
+        assert_eq!(v.energie_corps, Energie::ZERO, "tout absorbé");
+        assert_eq!(
+            creature(&m, mordeur).energie - avant,
+            Energie(1).part(0.7) + corps.part(0.7)
+        );
+        assert_eq!(creature(&m, mordeur).proies_tuees, 1);
+        assert_eq!(m.energie_totale_exacte(), total);
+        m.morts();
+        m.compacter();
+        let s = m.statistiques_predation();
+        assert_eq!((s.morts_tuees, s.morts_famine), (1, 0));
+        assert!(m.granules().is_empty(), "pas de carcasse");
+        assert_eq!(m.energie_totale_exacte(), total);
+    }
+
+    #[test]
+    fn ce_que_le_mordeur_ne_peut_pas_absorber_devient_une_carcasse() {
+        let (mut m, mordeur, victime) = face_a_face(1.0, Vec2::new(102.6, 100.0), 1.0);
+        let total = m.energie_totale_exacte();
+        // Le mordeur est presque plein (1 unité de place) ; la victime aussi
+        // a une énergie du corps plus grosse, pour faire une carcasse.
+        let max = m.energie_max_creature;
+        let place = Energie::depuis_unites(1.0);
+        let ajout = max - place - creature(&m, mordeur).energie;
+        creature_mut(&mut m, mordeur).energie += ajout;
+        m.reservoir -= ajout;
+        let v = creature_mut(&mut m, victime);
+        let reste = v.energie - Energie(1);
+        v.energie = Energie(1);
+        let gros = Energie::depuis_unites(40.0) - v.energie_corps;
+        v.energie_corps += gros;
+        m.reservoir += reste - gros;
+        m.morsures(0.0333333);
+        assert_eq!(creature(&m, mordeur).energie, max);
+        // 70 % de 40 = 28, moins la place restée après la morsure.
+        let carcasse = creature(&m, victime).energie_corps;
+        assert_eq!(
+            carcasse,
+            Energie::depuis_unites(28.0) - (place - Energie(1).part(0.7))
+        );
+        m.morts();
+        m.compacter();
+        assert_eq!(m.granules().len(), 2, "27,0… unités → 2 granules de 10");
+        assert_eq!(m.energie_totale_exacte(), total);
+    }
+
+    #[test]
+    fn plusieurs_mordeurs_dans_l_ordre_des_identifiants_sans_rien_creer() {
+        // Deux mordeurs face à face, la victime entre eux.
+        let mut m = monde_vide_predation();
+        let a = poser_corps(&mut m, Vec2::new(100.0, 100.0), 1.5, true);
+        armer(&mut m, a, 1.0, 1.0);
+        let victime = poser_corps(&mut m, Vec2::new(102.6, 100.0), 1.0, false);
+        let b = poser_corps(&mut m, Vec2::new(105.2, 100.0), 1.5, true);
+        armer(&mut m, b, 1.0, 1.0);
+        creature_mut(&mut m, b).corps.orientation = PI; // regarde vers −x
+        let total = m.energie_totale_exacte();
+        // Assez de réserve pour deux morsures : chacun mord.
+        m.morsures(0.0333333);
+        assert_eq!(m.statistiques_predation().morsures, 2);
+        assert_eq!(m.energie_totale_exacte(), total);
+        // Plus qu'un millième : le premier (a, plus petit identifiant) tue,
+        // le second ne mord plus une morte.
+        let v = creature_mut(&mut m, victime);
+        let reste = v.energie - Energie(1);
+        v.energie = Energie(1);
+        m.reservoir += reste;
+        m.morsures(0.0333333);
+        assert_eq!(creature(&m, victime).tuee_par, Some(a));
+        assert_eq!(m.statistiques_predation().morsures, 3);
+        assert_eq!(
+            (creature(&m, a).proies_tuees, creature(&m, b).proies_tuees),
+            (1, 0)
+        );
+        assert_eq!(m.energie_totale_exacte(), total);
+    }
+
     #[test]
     fn avec_la_predation_les_yeux_et_la_machoire_coutent() {
         let c = ConfigCreatures::default();
@@ -2708,6 +3024,36 @@ mod tests {
             "aucune mâchoire"
         );
         assert!(a.creatures().iter().all(|c| c.entrees.len() % 3 == 0));
+    }
+
+    #[test]
+    fn avec_des_morsures_et_des_morts_tuees_l_invariant_tient_a_chaque_pas() {
+        let mut config = config_evolution_vivante();
+        config.predation = ConfigPredation {
+            actif: true,
+            ..ConfigPredation::default()
+        };
+        let mut m = monde(config);
+        // Une créature sur deux devient carnivore (même taille : elle peut
+        // mordre les autres, et ses petits hériteront de la mâchoire).
+        for rang in (0..m.creatures.len()).step_by(2) {
+            let id = m.creatures[rang].id;
+            armer(&mut m, id, 1.0, 0.9);
+        }
+        let max = Energie::depuis_unites(8000.0);
+        for _ in 0..10_000 {
+            m.pas();
+            assert_eq!(m.energie_totale_exacte(), max, "pas {}", m.nombre_de_pas());
+        }
+        let s = m.statistiques_predation();
+        assert!(s.morsures > 0, "aucune morsure");
+        assert!(s.morts_tuees > 0, "aucune mort tuée");
+        assert!(s.energie_predation > 0.0);
+        assert!(
+            m.statistiques_evolution().naissances > 0,
+            "aucune naissance"
+        );
+        assert!(m.statistiques().granules_de_carcasse > 0, "aucune carcasse");
     }
 
     #[test]
