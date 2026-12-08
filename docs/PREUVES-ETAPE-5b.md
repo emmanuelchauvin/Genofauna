@@ -1,6 +1,11 @@
-# Genofauna — Preuves de l'étape 5b (La mâchoire), premier passage
+# Genofauna — Preuves de l'étape 5b (La mâchoire), deuxième passage
 
-Ce rapport se réfère à `docs/Etape-5b.md` (§8 « Démo et critères », §10 « Définition de terminé »). Il rend compte d'un **premier passage** : le code est complet et vérifié, mais les critères de la démo **ne sont pas atteints**. Comme le demande le §8.2, aucune règle n'a été changée pour forcer le résultat. Les hypothèses et les choix possibles sont au §4 ; la décision revient au porteur du projet.
+Ce rapport se réfère à `docs/Etape-5b.md` (§8 « Démo et critères », §10 « Définition de terminé »). Le code est complet et vérifié, mais les critères de la démo **ne sont pas atteints**. Après un premier passage (§3.4), le porteur du projet a retenu deux changements (choix A et B, `DECISIONS.md` du 2026-12-08) :
+
+- **A.** `rapport_taille_max` = 0,8 : une créature de même taille n'est plus mordue ni vue comme proie ;
+- **B.** plancher des carnivores : au moins 5 carnivores vivants pendant la première heure du protocole amorcé.
+
+Le §3 rend compte de ce deuxième passage. Aucune autre règle n'a été changée ; les hypothèses et les choix restants sont au §4, la décision revient au porteur du projet.
 
 - **Date** : 8 décembre 2026, sur le PC de développement (Windows 11, 22 fils).
 - **Dépôt** : branche `main`, commits du §5.
@@ -17,7 +22,7 @@ Ce rapport se réfère à `docs/Etape-5b.md` (§8 « Démo et critères », §10
 | 6 | Protocole spontané : résultat rapporté, réplique par réplique | ✅ rapporté, **la prédation n'émerge pas** | §3.2 |
 | 7 | Visionneuse : mâchoires, couleur par régime, morsures, classes | ✅ vérifiée à l'écran par le porteur du projet | §2.3 |
 | 8 | Documents mis à jour | ✅ | §5 |
-| 9 | Rapport avec courbes par classe, répartition du régime, matrices de `tournoi`, captures | ⏳ courbes et matrices ici ; captures d'un prédateur et d'une proie en fuite à faire après la décision du §4 | §3 |
+| 9 | Rapport avec courbes par classe, répartition du régime, matrices de `tournoi`, captures | ⏳ courbes et matrices ici ; captures d'un prédateur et d'une proie en fuite à faire après la prochaine décision (§4) | §3 |
 
 ## 2. Vérifications
 
@@ -27,12 +32,12 @@ Ce rapport se réfère à `docs/Etape-5b.md` (§8 « Démo et critères », §10
 cargo fmt --all --check                                   → aucun écart
 cargo clippy --workspace --all-targets -- -D warnings     → aucun avertissement
 cargo test --workspace
-  genofauna-core : 149 réussis, 0 échec, 1 ignoré
+  genofauna-core : 151 réussis, 0 échec, 1 ignoré
   genofauna-ffi  :   4 réussis
   genofauna-lab  :  45 réussis, 0 échec, 6 ignorés (tests longs)
 ```
 
-Tests Unity en mode édition (Unity fermé) : **18 sur 18**. CI verte sur chaque commit poussé.
+Tests Unity en mode édition (Unity fermé) : **18 sur 18**, avec le rejeu de test régénéré après les choix A et B. CI verte sur chaque commit poussé.
 
 ### 2.2 Compatibilité et cycle fermé
 
@@ -61,82 +66,76 @@ python scripts/courbes-evolution.py target/pred-spontane docs/preuves-etape-5b/s
 
 ### 3.1 Protocole amorcé (critère du jalon 1)
 
-| Réplique | Carnivores : dernier relevé non nul | Population finale (H/O/C) | Morsures | Morts tuées | Morts de faim | Proie 20 h ÷ proie 5a (`fuite`) |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | 120 s | 45 / 0 / 0 | 10 705 | 49 | 8 057 | **1,65** |
-| 2 | 60 s | 37 / 0 / 0 | 3 112 | 21 | 8 074 | 1,49 |
-| 3 | 60 s | 38 / 0 / 0 | 8 991 | 60 | 8 386 | 1,37 |
-| 4 | 60 s | 40 / 0 / 0 | 5 767 | 26 | 7 924 | **1,87** |
-| 5 | 120 s | 27 / 0 / 0 | 10 106 | 54 | 8 882 | 1,26 |
-| 6 | 120 s | 43 / 0 / 0 | 5 114 | 36 | 7 812 | 1,48 |
-| 7 | 120 s | 37 / 0 / 0 | 5 217 | 43 | 8 082 | 1,35 |
-| 8 | 120 s | 38 / 0 / 0 | 5 529 | 34 | 8 019 | 1,45 |
+| Réplique | Carnivores : dernier relevé non nul | Carnivores réensemencés | Population finale (H/O/C) | Morsures | Morts tuées | Morts de faim | Énergie de la prédation | Proie 20 h ÷ proie 5a (`fuite`) | Proies 20 h tuées |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 3 600 s | 374 | 39 / 0 / 0 | 3 833 | 39 | 9 226 | 2 141 | **1,56** | 5 % |
+| 2 | 3 600 s | 374 | 32 / 0 / 0 | 3 597 | 49 | 8 935 | 2 080 | **1,62** | 3 % |
+| 3 | 3 600 s | 381 | 37 / 0 / 0 | 3 154 | 28 | 8 966 | 1 742 | **1,68** | 6 % |
+| 4 | 3 600 s | 380 | 35 / 0 / 0 | 3 251 | 30 | 9 484 | 1 798 | **1,75** | 6 % |
+| 5 | 3 600 s | 375 | 45 / 0 / 0 | 3 687 | 32 | 8 670 | 2 031 | **2,01** | 5 % |
+| 6 | 3 660 s | 364 | 35 / 0 / 0 | 4 971 | 57 | 8 859 | 2 817 | **1,73** | 5 % |
+| 7 | 3 600 s | 375 | 36 / 0 / 0 | 3 733 | 41 | 9 232 | 2 101 | 1,37 | 6 % |
+| 8 | 3 600 s | 363 | 34 / 0 / 0 | 4 892 | 42 | 9 254 | 2 691 | **1,57** | 4 % |
 
-- **Critère 1, coexistence : 0 réplique sur 8.** Les 10 prédateurs disparaissent dans les 2 premières minutes de toutes les répliques ; aucun omnivore ni carnivore ne réapparaît ensuite. Aucun réensemencement n'a eu lieu : la population n'est jamais descendue sous le plancher (20 ; minimum observé 25 à 28), donc la règle « prédateurs réensemencés pendant la première heure » n'a jamais joué.
-- **Critère 2, fuite : 2 répliques sur 8** atteignent 1,5 (1, 4) ; deux en sont tout près (2 : 1,49 ; 6 : 1,48). Mais ce gain ne mesure pas une fuite : face au prédateur de référence, seules 2 à 6 % des proies sont tuées, quelle que soit l'époque ; elles meurent surtout de faim, et la proie de la fin vit plus longtemps parce qu'elle se nourrit mieux.
-- Les morsures cumulées (3 000 à 10 700) viennent presque toutes, après les 2 premières minutes, d'**herbivores portant une mâchoire** (régime < 0,3), apparus par mutation.
+- **Critère 1, coexistence : 0 réplique sur 8.** Le plancher des carnivores tient leur nombre pendant la première heure, mais il en réensemence environ 370 par réplique : un prédateur vit en moyenne une cinquantaine de secondes. Aucune lignée de carnivores ne s'installe (aucun régime ≥ 0,3 après la première heure, sauf une créature dans la réplique 6), et les carnivores disparaissent à la fin du plancher, dans les 8 répliques.
+- **Critère 2, fuite : 7 répliques sur 8** atteignent 1,5 (la 7 donne 1,37). Mais le prédateur de référence ne tue que 2 % des proies 5a et 3 à 6 % des proies de la fin : comme au premier passage, la proie de la fin vit plus longtemps surtout parce qu'elle se nourrit mieux, pas parce qu'elle fuit.
 
-Matrices de `tournoi` (part des proies tuées ; une seule colonne, faute de carnivore à chaque époque) :
+Matrices de `tournoi` (part des proies tuées ; une seule colonne, faute de carnivore à chaque époque) et durée de vie rapportée à la proie 5a (538,8 s) :
 
-| Proie | Réplique 1 | Réplique 3 |
-| --- | --- | --- |
-| proie 5a | 2 % | 2 % |
-| proie 4 h | 2 % | 0 % |
-| proie 8 h | 3 % | 4 % |
-| proie 12 h | 4 % | 2 % |
-| proie 16 h | 6 % | 3 % |
-| proie 20 h | 4 % | 6 % |
-
-Durée de vie face au prédateur de référence, rapportée à la proie 5a (538,8 s) : réplique 1 : 1,33 / 1,52 / 1,34 / 1,43 / 1,65 ; réplique 3 : 1,01 / 1,50 / 1,35 / 1,31 / 1,37 (heures 4 à 20).
-
-**Pourquoi les prédateurs meurent** (sonde sur les 150 premières secondes, graines 1 à 4) :
-
-| Graine | Morsures prédateur → proie (énergie prise) | Prédateur → prédateur (énergie prise) | Proies tuées | Prédateurs tués par un prédateur | Âge à la mort des prédateurs |
-| --- | --- | --- | --- | --- | --- |
-| 1 | 487 (388) | 102 (81) | 4 | 1 | 27 à 148 s, 9 de faim |
-| 2 | 315 (252) | 201 (160) | 3 | 2 | 25 à 87 s, 8 de faim |
-| 3 | 274 (218) | 133 (106) | 2 | 2 | 15 à 90 s, 8 de faim |
-| 4 | 195 (155) | 96 (76) | 1 | 2 | 8 à 104 s, 7 de faim |
+| Proie | Réplique 1 : tuées | Réplique 1 : ÷ 5a | Réplique 3 : tuées | Réplique 3 : ÷ 5a |
+| --- | --- | --- | --- | --- |
+| proie 5a | 2 % | 1,00 | 2 % | 1,00 |
+| proie 4 h | 4 % | 1,69 | 3 % | 1,51 |
+| proie 8 h | 4 % | 1,19 | 4 % | 1,73 |
+| proie 12 h | 4 % | 1,47 | 5 % | 1,67 |
+| proie 16 h | 7 % | 1,46 | 4 % | 1,81 |
+| proie 20 h | 5 % | 1,56 | 6 % | 1,68 |
 
 ### 3.2 Protocole spontané (exploratoire)
 
-| Réplique | Omnivores ou carnivores apparus | Régime moyen maximal | Taille moyenne de mâchoire des herbivores, maximum | Morsures | Morts tuées | Réensemencements |
+| Réplique | Omnivores ou carnivores apparus | Régime moyen maximal | Morsures | Morts tuées | Réensemencements | Fin |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | aucun | 0,082 | 0,10 | 7 075 | 43 | 153 |
-| 2 | aucun | 0,039 | 0,06 | 10 295 | 48 | 173 |
-| 3 | aucun | 0,034 | 0,21 | 10 346 | 83 | 140 |
-| 4 | aucun | 0,056 | 0,07 | 10 537 | 72 | 124 |
-| 5 | aucun | 0,043 | 0,08 | 4 441 | 30 | 123 |
-| 6 | aucun | 0,028 | 0,06 | 2 766 | 15 | 129 |
-| 7 | aucun | 0,047 | 0,07 | 12 615 | 58 | 160 |
-| 8 | aucun | 0,029 | 0,30 | 112 284 | 278 | 133 |
+| 1 | aucun | 0,034 | 0 | 0 | 145 | complète, 35 créatures |
+| 2 | aucun | 0,003 | 0 | 0 | 167 | **éteinte à 1 999 s** |
+| 3 | aucun | 0,107 | 0 | 0 | 132 | complète, 42 |
+| 4 | aucun | 0,073 | 0 | 0 | 124 | complète, 44 |
+| 5 | aucun | 0,069 | 0 | 0 | 128 | complète, 42 |
+| 6 | aucun | 0,062 | 0 | 0 | 129 | complète, 46 |
+| 7 | aucun | 0,080 | 0 | 0 | 157 | complète, 32 |
+| 8 | aucun | 0,105 | 29 | 0 | 134 | complète, 49 |
 
-- **La prédation n'émerge dans aucune réplique.** Aucune créature n'a eu un régime ≥ 0,3 à un relevé (toutes les 60 s). Des mâchoires apparaissent par mutation et disparaissent ; les herbivores qui en portent mordent et tuent parfois (réplique 8 : 278 morts tuées), mais n'en tirent presque rien (`energie_predation` de 5 à 234 en 20 h).
-- **Canal danger** : à la fin, toutes les créatures ont au moins un câble actif partant de chaque canal (nourriture, petite créature, danger) ; avec 8 à 39 câbles actifs en moyenne pour 6 entrées, cela ne prouve pas qu'elles réagissent au danger.
-- **Taille des proies** : le rayon moyen des herbivores reste au minimum (1,00 à 1,01) dans les deux protocoles ; être gros ne protège pas, faute de prédateurs.
+- **La prédation n'émerge dans aucune réplique**, et il n'y a presque plus de morsures : toutes les créatures gardent le rayon minimal (1,0) ; avec le rapport 0,8, une mâchoire ne sert qu'à une créature de rayon ≥ 1,25. Le premier pas vers la prédation demande donc de grossir, ce qui coûte, sans aucun gain tant qu'on ne mord pas.
+- La réplique 2 s'éteint au démarrage (1 999 s), comme cela arrivait à l'étape 5a avec peu d'énergie : le choix A change aussi ce que voit le canal petite créature (les créatures de même taille n'y apparaissent plus), donc le cours de chaque réplique.
+- **Canal danger** : toutes les créatures ont au moins un câble actif partant de chaque canal ; avec 8 à 39 câbles actifs en moyenne pour 6 entrées, cela ne prouve pas qu'elles réagissent au danger.
+- **Taille des proies** : le rayon moyen des herbivores reste au minimum (1,00 à 1,03).
 
-### 3.3 Courbes
+### 3.3 Courbes (deuxième passage)
 
 Dans `docs/preuves-etape-5b/amorce/` et `docs/preuves-etape-5b/spontane/` : population par classe (`population-herbivores.svg`, `-omnivores.svg`, `-carnivores.svg`), régime moyen (`regime-moyen.svg`), répartition du régime au fil des heures (`regime-repartition.svg`), rayon des herbivores (`rayon-herbivores.svg`), et les courbes de l'étape 5a (câbles, neurones, granules par minute, population, rayon).
 
+### 3.4 Premier passage (avant les choix A et B)
+
+Mêmes commandes, `rapport_taille_max` = 1 et sans plancher des carnivores :
+
+- amorcé : les 10 prédateurs disparaissent dans les 2 premières minutes des 8 répliques (coexistence 0/8) ; critère 2 atteint dans 2 répliques sur 8 (1,26 à 1,87), avec 2 à 6 % de proies tuées ;
+- spontané : aucun régime ≥ 0,3 ; des herbivores à mâchoire mordent (2 766 à 112 284 morsures, 15 à 278 morts tuées) sans en tirer presque rien ;
+- sonde sur les 150 premières secondes (graines 1 à 4) : les prédateurs meurent surtout de faim, entre 40 et 60 s ; 25 à 40 % de leurs morsures touchent un autre prédateur, et 1 à 2 prédateurs sur 10 sont tués par un autre ; ils tuent 1 à 4 proies.
+
 ## 4. Hypothèses et choix soumis au porteur du projet
 
-Aucune de ces pistes n'a été appliquée.
+Les choix A et B ont supprimé le cannibalisme entre prédateurs et gardé des prédateurs pendant une heure, mais ceux-ci ne vivent toujours qu'une cinquantaine de secondes : **un prédateur dépense plus qu'il ne prend**. Hypothèses :
 
-1. **Les prédateurs meurent de faim avant d'avoir chassé.** Ils partent avec 50 d'énergie et dépensent environ 1 par seconde (corps 0,5, déplaceurs jusqu'à 1, yeux 0,14, mâchoire 0,18) : environ 45 s d'autonomie. Avec un régime de 0,9, une granule ne leur rapporte que 10 % de son énergie.
-2. **Une proie contient peu d'énergie.** Son corps (rayon 1) vaut 20 × (1/1,5)² ≈ 8,9, dont 63 % assimilables : 5,6. Une proie affamée a aussi peu de réserve. Une morsure prend 0,8 par pas, et les collisions écartent vite la proie de la mâchoire.
-3. **Les prédateurs se mangent entre eux.** Avec `rapport_taille_max = 1`, une créature de même taille est une « petite créature » et peut être mordue : 25 à 40 % des morsures des prédateurs touchent un autre prédateur, et 1 à 2 prédateurs sur 10 sont tués ainsi.
-4. **Le filet de la première heure n'a jamais servi** : le plancher ne réensemence que sous 20 créatures, et la population amorcée n'y est jamais descendue.
-5. **Spontané : le régime est contre-sélectionné.** Tant qu'il n'y a pas de proie facile, chaque dixième de régime fait perdre 10 % de chaque granule ; une mutation de régime est rare (probabilité 0,1, écart-type 0,05) et la dérive vers 0,3 n'a pas lieu.
-6. **La mesure `fuite` mesure surtout la faim** : dans `comparaison-dure.toml` (200 × 200, 23 créatures), proies et prédateurs se croisent rarement.
+1. **Autonomie trop courte.** Un prédateur part avec 50 d'énergie et dépense environ 1 par seconde (corps 0,5, déplaceurs jusqu'à 1, yeux 0,14, mâchoire 0,18) ; avec un régime de 0,9, une granule ne lui rapporte que 10 % de son énergie.
+2. **Une proie contient peu d'énergie.** Son corps (rayon 1) vaut 20 × (1/1,5)² ≈ 8,9, dont 63 % assimilables (5,6) ; une proie affamée a peu de réserve. Une morsure prend 0,8 par pas, et les collisions écartent vite la proie de la mâchoire.
+3. **Spontané : le chemin vers la prédation est fermé.** Avec le rapport 0,8, il faut d'abord grossir (rayon ≥ 1,25) pour qu'une mâchoire serve ; tant qu'on ne mord pas, mâchoire, régime et taille ne coûtent que.
+4. **La mesure `fuite` mesure surtout la faim** : dans `comparaison-dure.toml` (200 × 200, 23 créatures), proies et prédateurs se croisent rarement.
 
-Choix possibles, à décider (chacun change une règle, un réglage ou le protocole) :
+Choix restants, à décider (aucun n'est appliqué) :
 
-- **A.** `rapport_taille_max` à 0,8 : on ne mord ni ne voit comme proie une créature de même taille (règle).
-- **B.** Un filet de prédateurs pendant la première heure qui ne dépend pas du plancher général, par exemple garder au moins 5 carnivores (protocole).
-- **C.** Prédation plus rentable : `rendement_predation` 0,9, ou `force_morsure` plus forte (réglages).
+- **C.** Prédation plus rentable : `rendement_predation` de 0,7 à 0,9, ou `force_morsure` plus forte (réglages).
 - **D.** Prédateur amorcé moins exigeant : régime 0,7, encore carnivore, pour profiter un peu des granules (génome écrit à la main ; le §5.3 fixe 0,9).
 - **E.** `fuite` dans un monde plus petit, où proies et prédateurs se rencontrent (mesure).
+- **F.** Arrêter là l'étape 5b, avec ce rapport comme résultat négatif documenté.
 
 ## 5. Commits et documents
 
@@ -147,6 +146,7 @@ Choix possibles, à décider (chacun change une règle, un réglage ou le protoc
 | `fa5259a`, `efe64ce` | Digestion selon le régime, morsures, morts tuées |
 | `49da4d9`, `5e8fb51`, `9ac10ea` | Rejeu version 3, visionneuse |
 | `feb77da` | Atelier : `--population-depart`, `fuite`, `tournoi`, colonnes de `stats.csv` |
-| ce commit | Démo, courbes, rapport, SPEC, GLOSSAIRE, DECISIONS, README |
+| `c6a34f9` | Démo, courbes, rapport, SPEC, GLOSSAIRE, DECISIONS, README |
+| ce commit | Choix A et B, deuxième passage de la démo |
 
 Documents mis à jour : `docs/SPEC.md` (section « Étape 5b »), `docs/GLOSSAIRE.md` (10 termes), `docs/FORMAT-REJEU.md` (version 3), `docs/DECISIONS.md`, `README.md`, `scripts/courbes-evolution.py` (courbes par classe et répartition du régime).

@@ -232,6 +232,12 @@ pub struct ConfigEvolution {
     /// ensuite, il ne prend que des herbivores. 0 (défaut) : jamais, comme
     /// le veut le protocole spontané. Le protocole amorcé met 3 600 (1 h).
     pub plancher_predateurs_jusqu_a: f32,
+    /// Plancher des carnivores (choix B du 2026-12-08) : tant que le temps
+    /// simulé est sous `plancher_predateurs_jusqu_a`, s'il y a moins de
+    /// `carnivores_min` carnivores vivants, des carnivores naissent par
+    /// réensemencement, même si la population totale est au-dessus de
+    /// `population_min`. 0 (défaut) : aucun.
+    pub carnivores_min: u32,
 }
 
 impl Default for ConfigEvolution {
@@ -261,6 +267,7 @@ impl Default for ConfigEvolution {
             cout_neurone: 0.01,
             cout_cable: 0.005,
             plancher_predateurs_jusqu_a: 0.0,
+            carnivores_min: 0,
         }
     }
 }
@@ -310,7 +317,9 @@ impl Default for ConfigPredation {
             rendement_predation: 0.7,
             force_morsure: 40.0,
             portee_machoire: 0.3,
-            rapport_taille_max: 1.0,
+            // 1 à l'origine ; 0,8 depuis le choix A du 2026-12-08 : une
+            // créature de même taille n'est ni mordue ni vue comme proie.
+            rapport_taille_max: 0.8,
             cout_machoire: 0.3,
             cout_canal: 0.2,
             proba_ajouter_machoire: 0.01,

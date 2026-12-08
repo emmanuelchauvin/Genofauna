@@ -252,6 +252,8 @@ Le détail des valeurs par défaut est dans `docs/Etape-5b.md` (§3 à §5) ; ce
 
 Avec la prédation, chaque œil a trois canaux, dans cet ordre : nourriture, **petite créature**, **danger** ; l'entrée de l'œil `k`, canal `c`, est le neurone `k × 3 + c` (sans prédation, un seul canal, comme avant). Même formule d'intensité que pour la nourriture (proximité × alignement), sur les créatures voisines (grille des corps), jamais soi-même :
 
+Avec `rapport_taille_max` = 0,8 (défaut depuis le 2026-12-08), une créature de même taille n'est ni une proie ni un danger.
+
 - petite créature : toute créature de rayon ≤ `mon rayon × rapport_taille_max` (une créature qu'on pourrait mordre) ;
 - danger : une créature **armée** (avec mâchoire) telle que `mon rayon ≤ son rayon × rapport_taille_max` (une créature qui pourrait me mordre).
 
@@ -278,6 +280,8 @@ Avec la prédation, quatre mutations s'ajoutent à la fin de l'ordre de l'étape
 ### Plancher
 
 Le plancher ne réensemence que des herbivores de l'archive, sauf avant `evolution.plancher_predateurs_jusqu_a` secondes simulées (0 par défaut : protocole spontané ; 3 600 avec `--population-depart` : protocole amorcé). Les réensemencements sont comptés par classe.
+
+**Plancher des carnivores** (étape 14 bis, après le plancher) : avant `plancher_predateurs_jusqu_a`, s'il y a moins de `evolution.carnivores_min` carnivores vivants (5 dans `config/predation.toml`, 0 par défaut), des carnivores naissent par réensemencement, même si la population est au-dessus de `population_min`. Génome tiré parmi les carnivores de l'archive, sinon parmi ceux de la population de départ ; aucun tirage quand `carnivores_min` vaut 0.
 
 ### Atelier
 

@@ -21,7 +21,8 @@
 //! 11. morts et carcasses ;
 //! 12. retraits groupés (compactage des `Vec`) ;
 //! 13. reproduction (évolution active) ;
-//! 14. plancher : réensemencement (évolution active) ;
+//! 14. plancher : réensemencement (évolution active), puis « 14 bis »,
+//!     plancher des carnivores (`carnivores_min`, s'il n'est pas nul) ;
 //! 15. incrément du compteur de pas.
 
 use std::f32::consts::TAU;
@@ -270,6 +271,10 @@ pub struct Monde {
     /// le plus de descendants directs, par descendants décroissants puis
     /// identifiant croissant ; au plus `TAILLE_ARCHIVE`.
     archive: Vec<EntreeArchive>,
+    /// Génomes de la population de départ donnée (`nouveau_avec_population`),
+    /// dans l'ordre : le plancher des carnivores y puise quand l'archive n'a
+    /// aucun carnivore. Vide sinon.
+    genomes_depart: Vec<Genome>,
     /// Journal des événements (fichier de rejeu) : `None` quand il n'est
     /// pas tenu. N'influence ni la simulation ni l'empreinte.
     journal: Option<Vec<Evenement>>,
@@ -408,6 +413,11 @@ impl Monde {
             ordre_corps: Vec::new(),
             tampon_neurones: Vec::new(),
             archive: Vec::new(),
+            genomes_depart: population
+                .iter()
+                .flatten()
+                .map(|(genome, _)| genome.clone())
+                .collect(),
             journal: None,
             config,
         };
@@ -520,6 +530,7 @@ impl Monde {
         if self.config.evolution.actif {
             self.reproduction(); // 13
             self.plancher(); // 14
+            self.plancher_carnivores(); // 14 bis
         }
         self.nombre_de_pas += 1; // 15
     }
@@ -1415,6 +1426,77 @@ impl Monde {
         }
     }
 
+    /// 14 bis. **Plancher des carnivores** (choix B du 2026-12-08) : tant
+    /// que le temps simulé est sous `plancher_predateurs_jusqu_a` et qu'il y
+    /// a moins de `carnivores_min` carnivores vivants, un carnivore naît par
+    /// réensemencement, si le réservoir le permet. Son génome est tiré parmi
+    /// les carnivores de l'archive, sinon parmi ceux de la population de
+    /// départ ; s'il n'y en a aucun, rien ne naît. Sans effet (et sans aucun
+    /// tirage) quand `carnivores_min` vaut 0.
+    fn plancher_carnivores(&mut self) {
+        let e = &self.config.evolution;
+        let minimum = e.carnivores_min as usize;
+        if minimum == 0 {
+            return;
+        }
+        let temps = self.nombre_de_pas as f64 * f64::from(self.config.pas_de_temps);
+        if temps >= f64::from(e.plancher_predateurs_jusqu_a) {
+            return;
+        }
+        let carnivore = |g: &Genome| g.classe() == Classe::Carnivore;
+        let mut vivants = self
+            .creatures
+            .iter()
+            .filter(|c| carnivore(&c.genome))
+            .count();
+        if vivants >= minimum {
+            return;
+        }
+        let candidats: Vec<Genome> = {
+            let de_l_archive: Vec<Genome> = self
+                .archive
+                .iter()
+                .map(|a| &a.genome)
+                .filter(|g| carnivore(g))
+                .cloned()
+                .collect();
+            if de_l_archive.is_empty() {
+                self.genomes_depart
+                    .iter()
+                    .filter(|g| carnivore(g))
+                    .cloned()
+                    .collect()
+            } else {
+                de_l_archive
+            }
+        };
+        if candidats.is_empty() {
+            return;
+        }
+        while vivants < minimum {
+            let rang = self.generateur.random_range(0..candidats.len() as u32) as usize;
+            let genome = candidats[rang].clone();
+            let c = &self.config.creatures;
+            let cout = Energie::depuis_unites(c.energie_initiale) + genome.energie_corps(c);
+            if self.reservoir < cout {
+                break;
+            }
+            let position = self.position_au_hasard(genome.rayon);
+            let orientation = self.generateur.random::<f32>() * TAU;
+            let ajoutee = self.ajouter_creature(
+                position,
+                orientation,
+                genome,
+                false,
+                OrigineCreature::Reensemencement,
+            );
+            debug_assert!(ajoutee, "réservoir vérifié juste avant");
+            self.cumuls.reensemencements += 1;
+            self.cumuls.reensemencements_par_classe[Classe::Carnivore.rang()] += 1;
+            vivants += 1;
+        }
+    }
+
     // --- Fonctions internes ------------------------------------------------
 
     /// Range un génome dans l'archive, à sa place (descendants décroissants,
@@ -2253,8 +2335,12 @@ mod tests {
         assert_eq!(vu(2.0, false), (false, false), "plus grosse, sans arme");
         assert_eq!(vu(1.0, true), (true, false), "armée mais plus petite");
         assert_eq!(vu(1.0, false), (true, false), "plus petite");
-        // Même taille : rayon ≤ rayon × 1 dans les deux sens.
-        assert_eq!(vu(1.5, true), (true, true), "armée, même taille");
+        // Rapport de taille 0,8 (choix A) : la même taille n'est ni une
+        // proie ni un danger ; 1,2 = 1,5 × 0,8 est encore une proie, et
+        // 1,875 (1,5 = 1,875 × 0,8) encore un danger.
+        assert_eq!(vu(1.5, true), (false, false), "armée, même taille");
+        assert_eq!(vu(1.2, false), (true, false), "à la limite des proies");
+        assert_eq!(vu(1.875, true), (false, true), "à la limite des dangers");
     }
 
     #[test]
@@ -3167,6 +3253,8 @@ mod tests {
         let mut config = config_evolution_vivante();
         config.predation = ConfigPredation {
             actif: true,
+            // Rapport 1 : la même taille se mord (le défaut, 0,8, l'interdit).
+            rapport_taille_max: 1.0,
             ..ConfigPredation::default()
         };
         let mut m = monde(config);
@@ -3374,5 +3462,66 @@ mod tests {
             a.statistiques_evolution().naissances > 0,
             "aucune naissance"
         );
+    }
+
+    /// Monde amorcé pour le plancher des carnivores : 9 proies et 3
+    /// carnivores de départ, prédation active, plancher des carnivores à
+    /// `minimum` pendant `jusqu_a` secondes.
+    fn monde_plancher_carnivores(minimum: u32, jusqu_a: f32) -> Monde {
+        let mut config = config_evolution_vivante();
+        config.predation.actif = true;
+        config.evolution.carnivores_min = minimum;
+        config.evolution.plancher_predateurs_jusqu_a = jusqu_a;
+        let proie = Genome::braitenberg(&config.creatures);
+        let predateur = predateur_de_test(&config.creatures);
+        Monde::nouveau_avec_population(config, vec![(proie, 9), (predateur, 3)])
+            .unwrap()
+            .0
+    }
+
+    fn carnivores(m: &Monde) -> usize {
+        m.creatures()
+            .iter()
+            .filter(|c| c.genome.classe() == Classe::Carnivore)
+            .count()
+    }
+
+    #[test]
+    fn le_plancher_des_carnivores_en_garde_le_nombre_pendant_sa_fenetre() {
+        let mut m = monde_plancher_carnivores(5, 20.0);
+        // Dès le premier pas : 3 carnivores de départ, 2 réensemencés (le
+        // génome du prédateur de départ, l'archive étant vide).
+        m.pas();
+        assert!(carnivores(&m) >= 5);
+        let s = m.statistiques_evolution();
+        assert!(s.reensemencements_par_classe[Classe::Carnivore.rang()] >= 2);
+        // Pendant toute la fenêtre (20 s = 600 pas), jamais moins de 5.
+        while (m.nombre_de_pas() as f32) * m.config.pas_de_temps < 20.0 {
+            m.pas();
+            assert!(carnivores(&m) >= 5, "pas {}", m.nombre_de_pas());
+        }
+        // Ensuite, plus de réensemencement de carnivore.
+        let avant = m.statistiques_evolution().reensemencements_par_classe[2];
+        for _ in 0..600 {
+            m.pas();
+        }
+        assert_eq!(
+            m.statistiques_evolution().reensemencements_par_classe[2],
+            avant
+        );
+    }
+
+    #[test]
+    fn sans_plancher_des_carnivores_rien_ne_change() {
+        // Fenêtre nulle (protocole spontané) : `carnivores_min` ne change
+        // rien, pas même un tirage.
+        let mut a = monde_plancher_carnivores(0, 0.0);
+        let mut c = monde_plancher_carnivores(5, 0.0);
+        for _ in 0..1000 {
+            a.pas();
+            c.pas();
+        }
+        assert_eq!(a.statistiques_evolution().reensemencements_par_classe[2], 0);
+        assert_eq!(a.empreinte(), c.empreinte());
     }
 }

@@ -122,7 +122,7 @@ Fait évoluer N **répliques** du même monde (graines 1 à N), en parallèle (u
 | `--repliques <N>` | Graines 1 à N (défaut : 1) |
 | `--sortie <dossier>` | Dossier de sortie, un sous-dossier `replique-<graine>` par réplique. Un sous-dossier déjà rempli est refusé, pour ne pas mélanger deux évolutions |
 | `--fenetres oui\|non` | Écrire les fenêtres de rejeu (défaut : `oui`) |
-| `--population-depart <fichier.json:N>` | Répétable. La population de départ est faite de N clones de chaque génome, dans l'ordre, au lieu des fondateurs au génome de départ (protocole amorcé de l'étape 5b). Les omnivores et carnivores ne sont alors réensemencés par le plancher que pendant la première heure simulée (`evolution.plancher_predateurs_jusqu_a` = 3 600, si la configuration le laisse à 0) |
+| `--population-depart <fichier.json:N>` | Répétable. La population de départ est faite de N clones de chaque génome, dans l'ordre, au lieu des fondateurs au génome de départ (protocole amorcé de l'étape 5b). Les omnivores et carnivores ne sont alors réensemencés par le plancher que pendant la première heure simulée (`evolution.plancher_predateurs_jusqu_a` = 3 600, si la configuration le laisse à 0). Pendant cette heure, `config/predation.toml` garde aussi au moins 5 carnivores vivants (`evolution.carnivores_min`) |
 
 Chaque réplique écrit, dans `<sortie>/replique-<graine>/` :
 - `stats.csv` : une ligne au départ, puis toutes les 60 s simulées, et une à la fin. Colonnes :
