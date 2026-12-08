@@ -45,7 +45,7 @@ cargo run -p genofauna-lab --release -- meilleur --dossier target/evo1/replique-
 cargo run -p genofauna-lab --release -- comparer --pas 30000 --graines 10 --genome target/evo1/replique-1/meilleur.json
 
 # La prédation (étape 5b)
-cargo run -p genofauna-lab --release -- evoluer --config config/predation.toml --duree 72000 --repliques 8 --population-depart genomes/proies-5a.json:90 --population-depart genomes/predateur-amorce.json:10 --sortie target/pred-amorce
+cargo run -p genofauna-lab --release -- evoluer --config config/predation.toml --duree 72000 --repliques 8 --population-depart genomes/proies-5a.json:95 --population-depart genomes/predateur-amorce.json:5 --sortie target/pred-amorce
 cargo run -p genofauna-lab --release -- fuite --proie genomes/proies-5a.json --predateur genomes/predateur-amorce.json --graines 10 --duree 1800
 cargo run -p genofauna-lab --release -- tournoi --dossier target/pred-amorce/replique-1
 
@@ -211,7 +211,7 @@ Sous PowerShell, remplacer le joker par `(Resolve-Path -Relative target/evo1/rep
 ### Démo de l'étape 5b
 
 ```
-genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8 --population-depart genomes/proies-5a.json:90 --population-depart genomes/predateur-amorce.json:10 --sortie target/pred-amorce
+genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8 --population-depart genomes/proies-5a.json:95 --population-depart genomes/predateur-amorce.json:5 --sortie target/pred-amorce
 genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8 --sortie target/pred-spontane
 genofauna-lab tournoi --dossier target/pred-amorce/replique-1 --heures 20    # critère 2, de même pour 2 à 8
 genofauna-lab tournoi --dossier target/pred-amorce/replique-1                # matrice complète

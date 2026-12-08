@@ -59,7 +59,7 @@ Un herbivore pur ne gagne rien à mordre ; un carnivore pur ne gagne rien aux gr
 
 ### 3.4 Le prix de la mâchoire
 
-- Métabolisme supplémentaire : `cout_machoire × taille` par seconde (défaut `cout_machoire = 0,3`).
+- Métabolisme supplémentaire : `cout_machoire × taille` par seconde (défaut `cout_machoire = 0,3` à l'origine, **0,1** depuis la décision du porteur du projet du 2026-12-08, voir `DECISIONS.md`).
 - La mâchoire est **visible** : sa présence et sa taille sont perçues par les autres (§4). L'apparence trahit les capacités, comme prévu dans la fiche projet.
 
 ### 3.5 Mutations
@@ -107,10 +107,11 @@ genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8
 
 ```
 genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8 \
-    --population-depart genomes/proies-5a.json:90 --population-depart genomes/predateur-amorce.json:10 \
+    --population-depart genomes/proies-5a.json:95 --population-depart genomes/predateur-amorce.json:5 \
     --sortie target/pred-amorce
 ```
 
+- Population de départ : 90 proies et 10 prédateurs à l'origine, **95 proies et 5 prédateurs** depuis la décision du porteur du projet du 2026-12-08 (voir `DECISIONS.md`).
 - Nouvelle option `--population-depart fichier.json:N` (répétable) : la population de départ est faite de N clones de chaque génome donné.
 - `genomes/proies-5a.json` : le meilleur génome de la réplique 4 de l'étape 5a, converti au nouveau format (sans mâchoire, nouveaux canaux non câblés).
 - Après la première heure simulée, aucun réensemencement de prédateur : s'ils disparaissent, ils disparaissent.

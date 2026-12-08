@@ -57,5 +57,5 @@ Les noms de types n'ont pas d'accents (`Creature`, `Espece`, `Cable`) ; les comm
 | **Canal petite créature** | Canal de perception (prédation active) qui voit les créatures que je pourrais mordre (pas plus grosses que moi au rapport de taille près). | `Canal::PetiteCreature` |
 | **Herbivore / Omnivore / Carnivore** | Classes d'une créature, pour les statistiques seulement : herbivore sans mâchoire ou avec un régime < 0,3 ; omnivore avec mâchoire et régime de 0,3 à 0,7 ; carnivore avec mâchoire et régime ≥ 0,7. | `Classe` |
 | **Protocole spontané** | Évolution avec la prédation partant du génome de départ, sans aide : la prédation doit apparaître par mutation. | `evoluer --config config/predation.toml` |
-| **Protocole amorcé** | Évolution avec la prédation partant de 90 proies évoluées de l'étape 5a et de 10 prédateurs écrits à la main ; les prédateurs ne sont plus réensemencés après la première heure. | `--population-depart` |
+| **Protocole amorcé** | Évolution avec la prédation partant de 95 proies évoluées de l'étape 5a et de 5 prédateurs écrits à la main ; les prédateurs ne sont plus réensemencés après la première heure. | `--population-depart` |
 | **Tournoi** | Mesure de course aux armements : la meilleure proie et le meilleur prédateur de chaque époque de 4 h s'affrontent avec `fuite` ; la matrice montre qui tue qui. | `genofauna-lab tournoi` |

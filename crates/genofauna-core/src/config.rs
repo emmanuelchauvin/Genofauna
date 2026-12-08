@@ -325,7 +325,9 @@ impl Default for ConfigPredation {
             // 1 à l'origine ; 0,8 depuis le choix A du 2026-12-08 : une
             // créature de même taille n'est ni mordue ni vue comme proie.
             rapport_taille_max: 0.8,
-            cout_machoire: 0.3,
+            // 0,3 à l'origine ; 0,1 depuis le choix J du 2026-12-08 : les
+            // prédateurs restaient déficitaires une fois les proies raréfiées.
+            cout_machoire: 0.1,
             cout_canal: 0.2,
             proba_ajouter_machoire: 0.01,
             proba_retirer_machoire: 0.01,

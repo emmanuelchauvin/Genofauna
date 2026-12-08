@@ -3,7 +3,10 @@
 #   Protocole spontané :
 #     genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8 --sortie target/pred-spontane
 #   Protocole amorcé :
-#     genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8 #       --population-depart genomes/proies-5a.json:90 --population-depart genomes/predateur-amorce.json:10 #       --sortie target/pred-amorce
+#     genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8 \
+#       --population-depart genomes/proies-5a.json:95 --population-depart genomes/predateur-amorce.json:5 \
+#       --sortie target/pred-amorce
+#     (5 prédateurs parmi 95 proies depuis le choix I du 2026-12-08 ; 10 parmi 90 à l'origine)
 # Les champs absents prennent les valeurs par défaut (config/monde-defaut.toml).
 # Tout ajustement de ces valeurs est noté, avec sa raison, dans docs/DECISIONS.md.
 

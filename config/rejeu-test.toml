@@ -53,3 +53,6 @@ rendement_predation = 0.7
 # Morsure 40 (au lieu de 300 depuis le 2026-12-08) : ce rejeu de test garde
 # ses morsures et ses morts tuées d'origine.
 force_morsure = 40.0
+# Mâchoire à 0,3 (au lieu de 0,1 depuis le 2026-12-08) : ce rejeu de test
+# garde ses morsures et ses morts tuées d'origine.
+cout_machoire = 0.3

@@ -2599,7 +2599,7 @@ mod tests {
         p.actif = true;
         let avec = genome.phenotype(&c, &p).unwrap();
         assert!((avec.cout_yeux - 2.0 * c.cout_oeil * 1.4).abs() < 1e-7);
-        assert!((avec.cout_machoire - 0.3 * 0.5).abs() < 1e-7);
+        assert!((avec.cout_machoire - p.cout_machoire * 0.5).abs() < 1e-7);
         assert_eq!(avec.cerveau.nombre_entrees, 6);
     }
 
