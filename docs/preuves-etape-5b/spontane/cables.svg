@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" font-family="sans-serif" font-size="12">
+<rect width="640" height="300" fill="white"/>
+<text x="56" y="22" font-size="14" font-weight="bold">Câbles actifs (moyenne de la population)</text>
+<line x1="56" x2="530" y1="260.0" y2="260.0" stroke="#e5e5e5"/>
+<text x="50" y="264.0" text-anchor="end" fill="#555">0</text>
+<line x1="56" x2="530" y1="204.0" y2="204.0" stroke="#e5e5e5"/>
+<text x="50" y="208.0" text-anchor="end" fill="#555">6.77</text>
+<line x1="56" x2="530" y1="148.0" y2="148.0" stroke="#e5e5e5"/>
+<text x="50" y="152.0" text-anchor="end" fill="#555">13.5</text>
+<line x1="56" x2="530" y1="92.0" y2="92.0" stroke="#e5e5e5"/>
+<text x="50" y="96.0" text-anchor="end" fill="#555">20.3</text>
+<line x1="56" x2="530" y1="36.0" y2="36.0" stroke="#e5e5e5"/>
+<text x="50" y="40.0" text-anchor="end" fill="#555">27.1</text>
+<text x="56.0" y="276" text-anchor="middle" fill="#555">1</text>
+<text x="80.9" y="276" text-anchor="middle" fill="#555">2</text>
+<text x="105.9" y="276" text-anchor="middle" fill="#555">3</text>
+<text x="130.8" y="276" text-anchor="middle" fill="#555">4</text>
+<text x="155.8" y="276" text-anchor="middle" fill="#555">5</text>
+<text x="180.7" y="276" text-anchor="middle" fill="#555">6</text>
+<text x="205.7" y="276" text-anchor="middle" fill="#555">7</text>
+<text x="230.6" y="276" text-anchor="middle" fill="#555">8</text>
+<text x="255.6" y="276" text-anchor="middle" fill="#555">9</text>
+<text x="280.5" y="276" text-anchor="middle" fill="#555">10</text>
+<text x="305.5" y="276" text-anchor="middle" fill="#555">11</text>
+<text x="330.4" y="276" text-anchor="middle" fill="#555">12</text>
+<text x="355.4" y="276" text-anchor="middle" fill="#555">13</text>
+<text x="380.3" y="276" text-anchor="middle" fill="#555">14</text>
+<text x="405.3" y="276" text-anchor="middle" fill="#555">15</text>
+<text x="430.2" y="276" text-anchor="middle" fill="#555">16</text>
+<text x="455.2" y="276" text-anchor="middle" fill="#555">17</text>
+<text x="480.1" y="276" text-anchor="middle" fill="#555">18</text>
+<text x="505.1" y="276" text-anchor="middle" fill="#555">19</text>
+<text x="530.0" y="276" text-anchor="middle" fill="#555">20</text>
+<text x="293.0" y="294" text-anchor="middle" fill="#555">heure simulée</text>
+<polyline points="56.0,243.1 80.9,214.0 105.9,220.9 130.8,208.8 155.8,190.5 180.7,174.6 205.7,163.8 230.6,145.6 255.6,138.4 280.5,131.5 305.5,130.9 330.4,124.2 355.4,116.5 380.3,98.3 405.3,87.3 430.2,88.6 455.2,85.8 480.1,81.5 505.1,74.7 530.0,68.2" fill="none" stroke="#4e79a7" stroke-width="2"/>
+<line x1="542" x2="560" y1="42" y2="42" stroke="#4e79a7" stroke-width="3"/>
+<text x="566" y="46">réplique 1</text>
+<polyline points="56.0,248.0 80.9,228.1 105.9,232.0 130.8,220.7 155.8,211.4 180.7,198.4 205.7,191.3 230.6,187.2 255.6,194.1 280.5,194.6 305.5,192.9 330.4,190.8 355.4,192.3 380.3,194.3 405.3,196.0 430.2,196.9 455.2,199.1 480.1,198.7 505.1,190.6 530.0,178.8" fill="none" stroke="#f28e2b" stroke-width="2"/>
+<line x1="542" x2="560" y1="60" y2="60" stroke="#f28e2b" stroke-width="3"/>
+<text x="566" y="64">réplique 2</text>
+<polyline points="56.0,239.7 80.9,216.0 105.9,202.1 130.8,179.6 155.8,161.9 180.7,147.5 205.7,146.7 230.6,151.7 255.6,181.9 280.5,193.1 305.5,199.7 330.4,199.1 355.4,193.7 380.3,193.7 405.3,196.7 430.2,194.9 455.2,199.0 480.1,197.8 505.1,191.9 530.0,191.4" fill="none" stroke="#e15759" stroke-width="2"/>
+<line x1="542" x2="560" y1="78" y2="78" stroke="#e15759" stroke-width="3"/>
+<text x="566" y="82">réplique 3</text>
+<polyline points="56.0,246.7 80.9,233.3 105.9,213.8 130.8,184.5 155.8,177.0 180.7,175.3 205.7,178.0 230.6,175.7 255.6,176.0 280.5,174.9 305.5,175.2 330.4,174.5 355.4,177.7 380.3,173.3 405.3,169.2 430.2,168.5 455.2,169.0 480.1,166.7 505.1,170.6 530.0,176.7" fill="none" stroke="#76b7b2" stroke-width="2"/>
+<line x1="542" x2="560" y1="96" y2="96" stroke="#76b7b2" stroke-width="3"/>
+<text x="566" y="100">réplique 4</text>
+<polyline points="56.0,231.5 80.9,185.1 105.9,175.5 130.8,171.3 155.8,158.0 180.7,151.7 205.7,142.4 230.6,134.6 255.6,117.8 280.5,114.4 305.5,119.5 330.4,110.1 355.4,97.0 380.3,92.7 405.3,89.9 430.2,90.4 455.2,85.0 480.1,81.7 505.1,79.6 530.0,78.9" fill="none" stroke="#59a14f" stroke-width="2"/>
+<line x1="542" x2="560" y1="114" y2="114" stroke="#59a14f" stroke-width="3"/>
+<text x="566" y="118">réplique 5</text>
+<polyline points="56.0,232.9 80.9,177.3 105.9,170.2 130.8,174.4 155.8,176.1 180.7,176.6 205.7,177.7 230.6,175.7 255.6,167.7 280.5,160.3 305.5,157.1 330.4,151.1 355.4,147.7 380.3,153.6 405.3,149.8 430.2,145.6 455.2,140.4 480.1,141.0 505.1,128.9 530.0,117.1" fill="none" stroke="#edc948" stroke-width="2"/>
+<line x1="542" x2="560" y1="132" y2="132" stroke="#edc948" stroke-width="3"/>
+<text x="566" y="136">réplique 6</text>
+<polyline points="56.0,245.6 80.9,238.8 105.9,232.3 130.8,228.8 155.8,226.9 180.7,222.5 205.7,215.7 230.6,207.3 255.6,197.5 280.5,188.4 305.5,175.4 330.4,169.9 355.4,162.2 380.3,160.2 405.3,162.2 430.2,163.7 455.2,161.9 480.1,160.6 505.1,157.6 530.0,150.6" fill="none" stroke="#b07aa1" stroke-width="2"/>
+<line x1="542" x2="560" y1="150" y2="150" stroke="#b07aa1" stroke-width="3"/>
+<text x="566" y="154">réplique 7</text>
+<polyline points="56.0,240.8 80.9,207.7 105.9,172.1 130.8,157.3 155.8,162.1 180.7,149.3 205.7,110.7 230.6,115.8 255.6,94.1 280.5,91.2 305.5,92.3 330.4,86.3 355.4,75.3 380.3,71.6 405.3,67.7 430.2,65.5 455.2,63.9 480.1,57.6 505.1,40.3 530.0,36.0" fill="none" stroke="#9c755f" stroke-width="2"/>
+<line x1="542" x2="560" y1="168" y2="168" stroke="#9c755f" stroke-width="3"/>
+<text x="566" y="172">réplique 8</text>
+</svg>

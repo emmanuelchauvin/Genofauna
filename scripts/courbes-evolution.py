@@ -1,7 +1,13 @@
-"""Courbes d'évolution (étape 5a) en SVG, à partir des stats.csv d'evoluer.
+"""Courbes d'évolution (étapes 5a et 5b) en SVG, à partir des stats.csv d'evoluer.
 
 Usage :
     python scripts/courbes-evolution.py target/evo1 docs/preuves-etape-5a
+
+Avec les colonnes de l'étape 5b (prédation), le script trace aussi la
+population de chaque classe, le régime moyen, le rayon moyen des
+herbivores, et la répartition du régime au fil des heures (une carte :
+heures en abscisse, tranches de régime en ordonnée, toutes répliques
+confondues).
 
 Pour chaque grandeur, une figure : une ligne par réplique, une valeur par
 heure simulée (moyenne des relevés de l'heure). Aucune dépendance : la
@@ -19,6 +25,15 @@ GRANDEURS = [
     ("granules_par_minute_de_vie", "Granules mangées par minute de vie", "granules-par-minute.svg"),
     ("population", "Population", "population.svg"),
     ("rayon_moyen", "Rayon moyen", "rayon.svg"),
+]
+
+# Grandeurs de l'étape 5b, tracées si stats.csv les contient.
+GRANDEURS_5B = [
+    ("population_herbivores", "Population : herbivores", "population-herbivores.svg"),
+    ("population_omnivores", "Population : omnivores", "population-omnivores.svg"),
+    ("population_carnivores", "Population : carnivores", "population-carnivores.svg"),
+    ("regime_moyen", "Régime moyen (0 = herbivore pur, 1 = carnivore pur)", "regime-moyen.svg"),
+    ("rayon_moyen_herbivores", "Rayon moyen des herbivores", "rayon-herbivores.svg"),
 ]
 
 # Huit teintes bien distinctes (une par réplique).
@@ -80,6 +95,49 @@ def figure(series, titre):
     return "\n".join(parties) + "\n"
 
 
+def carte_regime(repliques):
+    """Texte SVG : part des créatures dans chaque tranche de régime, par
+    heure simulée, toutes répliques confondues (plus foncé = plus nombreux)."""
+    tranches = [f"regime_{t}" for t in range(10)]
+    totaux = {}
+    for chemin in repliques:
+        for t, colonne in enumerate(tranches):
+            for heure, valeur in moyennes_par_heure(chemin, colonne):
+                totaux.setdefault(heure, [0.0] * 10)[t] += valeur
+    heures = max(totaux)
+    l = LARGEUR - MARGE_G - MARGE_D
+    h = HAUTEUR - MARGE_H - MARGE_B
+    cl, ch = l / heures, h / 10
+    parties = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{LARGEUR}" height="{HAUTEUR}" '
+        f'font-family="sans-serif" font-size="12">',
+        f'<rect width="{LARGEUR}" height="{HAUTEUR}" fill="white"/>',
+        f'<text x="{MARGE_G}" y="22" font-size="14" font-weight="bold">'
+        f"Répartition du régime (part des créatures, toutes répliques)</text>",
+    ]
+    for heure in range(1, heures + 1):
+        valeurs = totaux.get(heure, [0.0] * 10)
+        somme = sum(valeurs) or 1.0
+        for t in range(10):
+            part = valeurs[t] / somme
+            # Blanc (0 %) à rouge sombre (100 %), en racine pour voir les petites parts.
+            k = part ** 0.5
+            r, g, b = int(255 - 115 * k), int(255 - 235 * k), int(255 - 235 * k)
+            x = MARGE_G + (heure - 1) * cl
+            y = MARGE_H + (9 - t) * ch
+            parties.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{cl + 0.5:.1f}" height="{ch + 0.5:.1f}" fill="rgb({r},{g},{b})"/>')
+        parties.append(f'<text x="{MARGE_G + (heure - 0.5) * cl:.1f}" y="{MARGE_H + h + 16}" text-anchor="middle" fill="#555">{heure}</text>')
+    for t in range(0, 11, 2):
+        y = MARGE_H + (10 - t) * ch
+        parties.append(f'<text x="{MARGE_G - 6}" y="{y + 4:.1f}" text-anchor="end" fill="#555">{t / 10:.1f}</text>')
+    parties.append(f'<text x="{MARGE_G + l / 2:.1f}" y="{HAUTEUR - 6}" text-anchor="middle" fill="#555">heure simulée</text>')
+    parties.append(f'<text x="{MARGE_G + l + 12}" y="{MARGE_H + 10}">régime</text>')
+    parties.append(f'<text x="{MARGE_G + l + 12}" y="{MARGE_H + 28}" fill="#555">en ordonnée ;</text>')
+    parties.append(f'<text x="{MARGE_G + l + 12}" y="{MARGE_H + 46}" fill="#555">foncé = beaucoup</text>')
+    parties.append("</svg>")
+    return "\n".join(parties) + "\n"
+
+
 def main():
     if len(sys.argv) != 3:
         print(__doc__)
@@ -89,10 +147,16 @@ def main():
     if not repliques:
         sys.exit(f"aucun stats.csv dans {dossier}/replique-*/")
     sortie.mkdir(parents=True, exist_ok=True)
-    for colonne, titre, fichier in GRANDEURS:
+    with open(repliques[0], encoding="utf-8") as f:
+        colonnes = next(csv.reader(f))
+    grandeurs = GRANDEURS + [g for g in GRANDEURS_5B if g[0] in colonnes]
+    for colonne, titre, fichier in grandeurs:
         series = {f"réplique {p.parent.name.split('-')[1]}": moyennes_par_heure(p, colonne) for p in repliques}
         (sortie / fichier).write_text(figure(series, titre), encoding="utf-8")
         print(f"{sortie / fichier}")
+    if "regime_0" in colonnes:
+        (sortie / "regime-repartition.svg").write_text(carte_regime(repliques), encoding="utf-8")
+        print(f"{sortie / 'regime-repartition.svg'}")
 
 
 if __name__ == "__main__":

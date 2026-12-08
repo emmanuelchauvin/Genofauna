@@ -208,6 +208,18 @@ genofauna-lab comparer --config config/comparaison.toml --pas 30000 --graines 10
 
 Sous PowerShell, remplacer le joker par `(Resolve-Path -Relative target/evo1/replique-*/meilleur.json)`. Résultats : `docs/PREUVES-ETAPE-5a.md`.
 
+### Démo de l'étape 5b
+
+```
+genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8 --population-depart genomes/proies-5a.json:90 --population-depart genomes/predateur-amorce.json:10 --sortie target/pred-amorce
+genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8 --sortie target/pred-spontane
+genofauna-lab tournoi --dossier target/pred-amorce/replique-1 --heures 20    # critère 2, de même pour 2 à 8
+genofauna-lab tournoi --dossier target/pred-amorce/replique-1                # matrice complète
+python scripts/courbes-evolution.py target/pred-amorce docs/preuves-etape-5b/amorce
+```
+
+Environ 5 min de temps réel par protocole. Résultats : `docs/PREUVES-ETAPE-5b.md`.
+
 ### `genofauna-lab rejeu-info <fichier.gfrj>`
 
 Décrit un fichier de rejeu, en lignes `clé : valeur` :

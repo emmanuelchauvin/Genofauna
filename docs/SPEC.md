@@ -238,6 +238,55 @@ Le cycle fermé de l'énergie tient exactement, naissances et réensemencements 
 
 Format version 2 (`docs/FORMAT-REJEU.md`) : paramètres de chaque organe, neurones cachés et câbles inactifs, lignée (parent, génération, fondateur, descendants), en-tête avec `pas_debut` pour les fenêtres. La visionneuse range les cachés par profondeur, dessine les câbles inactifs en pointillé, colore les créatures par énergie ou par lignée et recalcule, pour l'affichage seulement, la valeur des neurones cachés.
 
-## Étape 5b — Prédateur
+## Étape 5b — Mâchoire (prédation émergente)
 
-À préciser.
+Le détail des valeurs par défaut est dans `docs/Etape-5b.md` (§3 à §5) ; ce qui suit décrit les règles telles qu'elles sont codées. Tout est gouverné par la section `[predation]` (`actif = false` par défaut) : sans elle, le monde est exactement celui de l'étape 5a (mêmes empreintes).
+
+### Gènes
+
+- Génome en version 2 (la version 1 se lit : mâchoire absente, régime 0). Deux gènes s'ajoutent : `machoire` (absente, ou une taille dans `[0,2 ; 1]`) et `regime` (dans `[0 ; 1]`, 0 = herbivore pur, 1 = carnivore pur).
+- **Classe**, pour les statistiques seulement : herbivore (pas de mâchoire, ou régime < 0,3), omnivore (mâchoire et 0,3 ≤ régime < 0,7), carnivore (mâchoire et régime ≥ 0,7).
+- Prix : la mâchoire coûte `cout_machoire × taille` par seconde, ajouté aux dépenses ; avec la prédation, le coût de chaque œil est multiplié par `1 + cout_canal × 2` (deux canaux de plus).
+
+### Perception
+
+Avec la prédation, chaque œil a trois canaux, dans cet ordre : nourriture, **petite créature**, **danger** ; l'entrée de l'œil `k`, canal `c`, est le neurone `k × 3 + c` (sans prédation, un seul canal, comme avant). Même formule d'intensité que pour la nourriture (proximité × alignement), sur les créatures voisines (grille des corps), jamais soi-même :
+
+- petite créature : toute créature de rayon ≤ `mon rayon × rapport_taille_max` (une créature qu'on pourrait mordre) ;
+- danger : une créature **armée** (avec mâchoire) telle que `mon rayon ≤ son rayon × rapport_taille_max` (une créature qui pourrait me mordre).
+
+Les positions vues sont celles du début de la perception (copie triée par identifiant).
+
+### Digestion
+
+Au repas, une granule d'énergie `E` donne `E × (1 − regime)` à la créature (sans dépasser `energie_max`, comme avant) ; le reste va au réservoir.
+
+### Morsure (étape 9 bis, après les repas)
+
+Par identifiant croissant, chaque créature vivante qui a une mâchoire mord. Le point de la mâchoire est à l'avant du corps (à un rayon du centre). Une victime est une autre créature vivante dont le disque touche le disque de portée (`distance ≤ rayon_victime + portee_machoire`) et qui n'est pas plus grosse que `rayon_mordeur × rapport_taille_max`. Chaque victime, par identifiant croissant :
+
+- perd `force_morsure × taille × dt` (au plus sa réserve) ;
+- le mordeur en assimile la part `regime × rendement_predation`, sans dépasser `energie_max` ; le reste va au réservoir ;
+- si la réserve de la victime tombe à 0, elle est **tuée** : la part `regime × rendement_predation` de l'énergie de son corps va au mordeur (dans la limite d'`energie_max`), le reste de cette part reste dans le corps et devient une carcasse, le non-assimilable va au réservoir. La cause de la mort est notée (`tuee_par`) et le mordeur compte une proie tuée.
+
+Une créature tuée ne dépense plus rien, vieillit encore de ce pas, puis meurt comme une autre (carcasse, archive). Plusieurs mordeurs peuvent mordre la même victime dans un pas, dans l'ordre des identifiants. Le cycle fermé tient exactement.
+
+### Mutations
+
+Avec la prédation, quatre mutations s'ajoutent à la fin de l'ordre de l'étape 5a (les tirages précédents sont inchangés) : perturber la taille de la mâchoire (`proba_perturber_machoire`, bruit `ecart_type_machoire × 0,8`, bornée), perturber le régime (`proba_perturber_regime`, bruit `ecart_type_regime`, borné), puis ajouter une mâchoire de taille uniforme (`proba_ajouter_machoire`) ou, s'il y en a une, la retirer (`proba_retirer_machoire`).
+
+### Plancher
+
+Le plancher ne réensemence que des herbivores de l'archive, sauf avant `evolution.plancher_predateurs_jusqu_a` secondes simulées (0 par défaut : protocole spontané ; 3 600 avec `--population-depart` : protocole amorcé). Les réensemencements sont comptés par classe.
+
+### Atelier
+
+- `config/predation.toml` : le monde d'évolution de l'étape 5a avec `[predation] actif = true`.
+- `evoluer --population-depart fichier.json:N` (répétable) : la population de départ est faite de clones (protocole amorcé). `stats.csv` ajoute les colonnes par classe, le régime et sa répartition, morsures, morts de faim et tuées, énergie de la prédation.
+- `fuite` : 20 clones d'une proie contre 3 clones d'un prédateur figé, sans reproduction, prédation active ; durée de vie moyenne et part tuée.
+- `tournoi` : meilleure proie et meilleur prédateur de chaque époque de 4 h d'une réplique, puis matrice des `fuite` croisées.
+- `comparer --duree` et `config/comparaison-dure.toml` : la mesure de l'étape 5a dans un monde moins riche, qui ne sature plus.
+
+### Rejeu
+
+Format version 3 (`docs/FORMAT-REJEU.md`) : `predation` et `nombre_canaux` dans l'en-tête, mâchoire, régime et proies tuées dans la description, événement Morsure, cause de la mort. La visionneuse dessine les crocs, colore par régime, montre un éclair à chaque morsure, la classe et les proies tuées dans le panneau, et la population par classe.
