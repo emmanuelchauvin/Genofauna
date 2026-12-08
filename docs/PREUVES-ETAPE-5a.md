@@ -14,7 +14,7 @@ Ce rapport de vérification est destiné à une relecture indépendante. Il se r
 | 2 | L'invariant du cycle fermé tient exactement avec naissances et réensemencements | ✅ | §2.2 |
 | 3 | `evoluer` est déterministe, quel que soit le nombre de répliques en parallèle | ✅ | §2.3 |
 | 4 | Démo du §9 faite, résultat rapporté | ✅ **critère atteint, 8 répliques sur 8** | §2.4 |
-| 5 | La visionneuse affiche des créatures évoluées (corps variables, neurones cachés, couleur par lignée) | ✅ corps, neurones cachés, câbles inactifs ; ⏳ capture de la couleur par lignée dans le monde | §2.7 |
+| 5 | La visionneuse affiche des créatures évoluées (corps variables, neurones cachés, couleur par lignée) | ✅ | §2.7 |
 | 6 | Performances notées dans `DECISIONS.md` | ✅ | §2.8 |
 | 7 | Documents mis à jour | ✅ | §3.2 |
 | 8 | Rapport avec courbes, tableau de `comparer` et captures | ✅ | ce document |
@@ -176,7 +176,11 @@ On y voit :
 
 Défaut corrigé après cette capture : le titre du cerveau (« 11 câbles actifs, 3 inactifs, 1 caché ») était coupé par la largeur du panneau ; les câbles inactifs et les neurones cachés sont maintenant sur une seconde ligne.
 
-La couleur par lignée dans le monde (bouton « Lignée ») reste à capturer.
+Couleur par lignée (bouton « Lignée »), au début de la réplique 4 (`target/evo1/replique-4/fenetre-0.gfrj`, 29 s simulées) : les 100 créatures de départ sont chacune leur propre fondateur, donc chacune a sa teinte. La créature sélectionnée (n° 29, génération 0, née au départ) a le génome de départ : aucun câble, rayon 1,5.
+
+![Couleur par lignée au début d'une réplique](preuves-etape-5a/couleur-par-lignee.png)
+
+À la fin des 10 h, une ou deux lignées ont remplacé toutes les autres : dans `fenetre-fin.gfrj`, presque toutes les créatures ont la même teinte (fondateur n° 45 dans la réplique 7, n° 7288 dans la réplique 1 à 2 h).
 
 ### 2.8 Performances et taille
 
