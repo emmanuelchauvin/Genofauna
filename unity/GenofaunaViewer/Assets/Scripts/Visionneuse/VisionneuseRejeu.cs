@@ -484,7 +484,7 @@ namespace Genofauna.Visionneuse
             int lignesEntrees = canaux > 1 ? d.NombreEntrees / canaux : d.NombreEntrees;
             float hauteurPanneau = 6 + 20 + 3 * 18 + 6 + 22 + hauteurSchema + 6 + 20 + 8;
             if (detailCerveau != null) hauteurPanneau += 18;
-            if (predation) hauteurPanneau += 18;
+            if (predation) hauteurPanneau += 2 * 18;
             hauteurPanneau += rang < 0 ? 40 : 68 + 20 + 19 * lignesEntrees + 4 + 20 + 19 * d.NombreSorties + 6;
             var rect = new Rect(gauche, haut, largeurPanneau, hauteurPanneau);
             Zone(rect);
@@ -508,8 +508,9 @@ namespace Genofauna.Visionneuse
                 int classe = Reseau.Classe(d);
                 DessinInterface.Rectangle(new Rect(x, y + 4, 12, 12), Reseau.CouleursClasses[classe]);
                 string machoire = d.Machoire > 0f ? $"mâchoire {d.Machoire:0.00}" : "sans mâchoire";
-                GUI.Label(new Rect(x + 18, y, l - 18, 20),
-                    $"{Reseau.NomsClasses[classe]} · régime {d.Regime:0.00} · {machoire} · proies {vie.ProiesTueesA(pasEntier)}");
+                GUI.Label(new Rect(x + 18, y, l - 18, 20), $"{Reseau.NomsClasses[classe]} · régime {d.Regime:0.00} · {machoire}");
+                y += 18;
+                GUI.Label(new Rect(x + 18, y, l - 18, 20), $"Proies tuées : {vie.ProiesTueesA(pasEntier)}");
                 y += 18;
             }
             y += 6;
@@ -549,7 +550,8 @@ namespace Genofauna.Visionneuse
                         {
                             float v = image.ValeursCerveau[c.DebutEntrees + oeil * canaux + canal];
                             var zone = new Rect(x + 64 + canal * largeurBarre, y, largeurBarre - 3, 16);
-                            DessinInterface.Barre(zone, v, CouleurCanal(canal), $"{Reseau.NomCanal(canal)} {v:0.00}");
+                            string nom = canal < Reseau.CanauxCourts.Length ? Reseau.CanauxCourts[canal] : Reseau.NomCanal(canal);
+                            DessinInterface.Barre(zone, v, CouleurCanal(canal), $"{nom} {v:0.00}");
                         }
                         y += 19;
                     }
@@ -613,10 +615,11 @@ namespace Genofauna.Visionneuse
         /// sans dépasser 330 pixels (les ronds rapetissent au-delà).</summary>
         private static float HauteurSchema(DescriptionCreature d, int[] profondeurs)
         {
+            bool[] visibles = Reseau.Visibles(d);
             int colonnes = 0;
             foreach (int p in profondeurs) colonnes = Math.Max(colonnes, p + 1);
             var parColonne = new int[colonnes];
-            foreach (int p in profondeurs) parColonne[p]++;
+            for (int n = 0; n < profondeurs.Length; n++) if (visibles[n]) parColonne[profondeurs[n]]++;
             int plusRemplie = 0;
             foreach (int n in parColonne) plusRemplie = Math.Max(plusRemplie, n);
             return Mathf.Clamp(30f + 26f * plusRemplie, 190f, 330f);
@@ -638,9 +641,13 @@ namespace Genofauna.Visionneuse
             // Les sorties sont dans la dernière colonne (la plus profonde).
             int colonneSorties = 1;
             foreach (int p in profondeurs) colonneSorties = Math.Max(colonneSorties, p);
+            // Avec plusieurs canaux, les entrées sans câble ne sont pas montrées.
+            bool[] visibles = Reseau.Visibles(d);
+            int masquees = 0;
+            foreach (bool v in visibles) if (!v) masquees++;
             var parColonne = new int[colonneSorties + 1];
             var rangDansColonne = new int[total];
-            for (int n = 0; n < total; n++) rangDansColonne[n] = parColonne[profondeurs[n]]++;
+            for (int n = 0; n < total; n++) if (visibles[n]) rangDansColonne[n] = parColonne[profondeurs[n]]++;
             var positions = new Vector2[total];
             int plusRemplie = 0;
             foreach (int nombre in parColonne) plusRemplie = Math.Max(plusRemplie, nombre);
@@ -678,6 +685,7 @@ namespace Genofauna.Visionneuse
                 }
                 for (int n = 0; n < total; n++)
                 {
+                    if (!visibles[n]) continue;
                     bool cache = n >= entrees + sorties;
                     float rayon = cache ? Mathf.Min(8f, rayonMax) : rayonMax;
                     DessinInterface.Rond(positions[n], rayon, cache ? new Color(0.65f, 0.75f, 0.95f) : new Color(0.85f, 0.85f, 0.85f));
@@ -688,7 +696,12 @@ namespace Genofauna.Visionneuse
             }
             for (int n = 0; n < entrees; n++)
             {
-                GUI.Label(new Rect(rect.x + 4, positions[n].y - 10, 64, 20), Reseau.NomEntreeCourt(d, n));
+                if (visibles[n]) GUI.Label(new Rect(rect.x + 4, positions[n].y - 10, 64, 20), Reseau.NomEntreeCourt(d, n));
+            }
+            if (masquees > 0)
+            {
+                GUI.Label(new Rect(rect.x + 4, rect.yMax - 20, rect.width - 8, 20),
+                    $"{masquees} entrée{(masquees > 1 ? "s" : "")} sans câble masquée{(masquees > 1 ? "s" : "")}");
             }
             for (int k = 0; k < sorties; k++)
             {

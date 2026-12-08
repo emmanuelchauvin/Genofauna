@@ -105,7 +105,25 @@ namespace Genofauna.Visionneuse
             return canaux > 1 ? $"{oeil} {CanauxCourts[Math.Min(k % canaux, CanauxCourts.Length - 1)]}" : NomOeil(d, k, out _);
         }
 
-        private static readonly string[] CanauxCourts = { "nour.", "pet.", "dang." };
+        /// <summary>Neurones montrés dans le schéma du cerveau. Avec un seul
+        /// canal, tous. Avec plusieurs canaux (prédation), les entrées sans
+        /// aucun câble sont masquées, pour que le schéma tienne à l'écran
+        /// (jusqu'à 18 entrées) ; les sorties et les cachés sont toujours montrés.</summary>
+        public static bool[] Visibles(DescriptionCreature d)
+        {
+            int total = d.NombreEntrees + d.NombreSorties + d.NombreCaches;
+            var visibles = new bool[total];
+            bool toutes = NombreCanaux(d) <= 1;
+            for (int n = 0; n < total; n++) visibles[n] = toutes || n >= d.NombreEntrees;
+            foreach (CableRejeu c in d.Cables)
+            {
+                if (c.Source >= 0 && c.Source < total) visibles[c.Source] = true;
+            }
+            return visibles;
+        }
+
+        /// <summary>Noms courts des canaux, pour les barres des entrées.</summary>
+        public static readonly string[] CanauxCourts = { "nour.", "pet.", "dang." };
 
         /// <summary>Noms des canaux de perception, dans l'ordre des entrées.</summary>
         public static readonly string[] Canaux = { "nourriture", "petite", "danger" };
@@ -162,7 +180,8 @@ namespace Genofauna.Visionneuse
         /// <summary>Couleur d'une classe : vert, jaune, rouge.</summary>
         public static readonly Color[] CouleursClasses =
         {
-            new Color(0.35f, 0.80f, 0.35f),
+            // Vert tirant sur le bleu : distinct du vert des granules.
+            new Color(0.20f, 0.70f, 0.60f),
             new Color(0.95f, 0.85f, 0.25f),
             new Color(0.90f, 0.25f, 0.20f),
         };

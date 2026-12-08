@@ -187,23 +187,24 @@ namespace Genofauna.Visionneuse
             }
             bool detaille = r / taillePixel >= 3f;
             Vector2 avant = Tourner(Vector2.right, orientation);
-            // Mâchoire : deux crocs à l'avant, d'autant plus longs qu'elle est
-            // grande ; dessinés sous le corps, ils dépassent devant.
+            tampon.Disque(position, r, AvecAlpha(corps, alpha), detaille ? 20 : 10);
+            // Mâchoire : deux crocs clairs de part et d'autre de la bouche, qui
+            // partent du bord du corps et dépassent devant, d'autant plus
+            // qu'elle est grande. Dessinés par-dessus le corps, même de loin.
             if (d.Machoire > 0f)
             {
                 Vector2 cote = new Vector2(-avant.y, avant.x);
-                float longueur = r * (0.35f + 0.6f * d.Machoire), ecart = 0.45f * r;
-                var couleurCroc = AvecAlpha(new Color(0.95f, 0.93f, 0.85f), alpha);
-                Vector2 bout = position + avant * (r + longueur);
+                float longueur = r * (0.3f + 0.7f * d.Machoire);
+                var couleurCroc = AvecAlpha(new Color(0.97f, 0.95f, 0.88f), alpha);
                 for (int i = 0; i < 2; i++)
                 {
                     float signe = i == 0 ? 1f : -1f;
-                    Vector2 base1 = position + avant * (0.6f * r) + cote * (signe * ecart);
-                    Vector2 base2 = position + avant * (0.8f * r) + cote * (signe * 0.1f * r);
-                    tampon.Triangle(base1, base2, bout + cote * (signe * 0.12f * r), couleurCroc);
+                    Vector2 exterieur = position + avant * (0.70f * r) + cote * (signe * 0.72f * r);
+                    Vector2 interieur = position + avant * (0.93f * r) + cote * (signe * 0.36f * r);
+                    Vector2 pointe = position + avant * (r + longueur) + cote * (signe * 0.30f * r);
+                    tampon.Triangle(exterieur, interieur, pointe, couleurCroc);
                 }
             }
-            tampon.Disque(position, r, AvecAlpha(corps, alpha), detaille ? 20 : 10);
             if (!detaille) return;
 
             // Avant : un trait clair du centre vers l'avant.
