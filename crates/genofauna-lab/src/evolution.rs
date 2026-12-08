@@ -9,6 +9,8 @@
 //!     une dernière à la fin (ou à l'extinction) ;
 //!   - `archive-final.json` et `population-final.json` : les génomes de
 //!     l'archive et ceux des créatures vivantes, à la fin ;
+//!   - `population-<heure>.json` : les génomes des créatures vivantes à la
+//!     fin de chaque heure simulée (pour juger les progrès heure par heure) ;
 //!   - des **fenêtres de rejeu** : `fenetre-<heure>.gfrj`, les 2 premières
 //!     minutes de chaque heure simulée, et `fenetre-fin.gfrj`, les 5
 //!     dernières minutes.
@@ -47,6 +49,12 @@ const PAS_PAR_IMAGE_FENETRE: u32 = 3;
 const FICHIER_STATS: &str = "stats.csv";
 const FICHIER_ARCHIVE: &str = "archive-final.json";
 const FICHIER_POPULATION: &str = "population-final.json";
+
+/// Fichier de la population à la fin de l'heure simulée `heure` (1 : la
+/// première).
+fn fichier_population_heure(heure: u64) -> String {
+    format!("population-{heure}.json")
+}
 
 /// Colonnes de `stats.csv`. Les trois colonnes « période » comptent ce qui
 /// s'est passé depuis la ligne précédente : granules mangées, minutes vécues
@@ -467,6 +475,10 @@ fn faire_evoluer(
         }
         if pas.is_multiple_of(calendrier.pas_par_heure) {
             let heures = pas / calendrier.pas_par_heure;
+            ecrire_json(
+                &dossier.join(fichier_population_heure(heures)),
+                &entrees_de_la_population(&monde),
+            )?;
             afficher_progression(graine, heures, &monde, debut.elapsed().as_secs_f64());
         }
         if eteinte {
@@ -1055,7 +1067,7 @@ mod tests {
         let calendrier = Calendrier {
             pas_total: 400,
             pas_par_releve: 100,
-            pas_par_heure: 1000,
+            pas_par_heure: 200,
             fenetres: vec![
                 Fenetre {
                     nom: "a.gfrj".to_string(),
@@ -1091,6 +1103,14 @@ mod tests {
         }
         let stats = std::fs::read_to_string(dossier.join(FICHIER_STATS)).unwrap();
         assert_eq!(stats.lines().count(), 1 + 5, "en-tête, pas 0, 100, … 400");
+        // Une population par heure (ici, une « heure » de 200 pas) ; la
+        // dernière heure finit avec la simulation.
+        assert!(dossier.join(fichier_population_heure(1)).is_file());
+        assert!(!dossier.join(fichier_population_heure(3)).exists());
+        assert_eq!(
+            std::fs::read(dossier.join(fichier_population_heure(2))).unwrap(),
+            std::fs::read(dossier.join(FICHIER_POPULATION)).unwrap()
+        );
     }
 
     #[test]
@@ -1220,29 +1240,39 @@ mod tests {
             let rang = self.entete.iter().position(|c| c == nom).unwrap();
             self.lignes.iter().map(|l| l[rang]).collect()
         }
+    }
 
-        /// Granules mangées par minute de vie pendant l'heure `heure`
-        /// (1 : la première), d'après les lignes de cette heure.
-        fn efficacite_de_l_heure(&self, heure: u64, pas_par_heure: u64) -> f64 {
-            let pas = self.colonne("pas");
-            let granules = self.colonne("granules_mangees_periode");
-            let minutes = self.colonne("minutes_vecues_periode");
-            let (mut g, mut m) = (0.0, 0.0);
-            for ((&p, &gr), &mi) in pas.iter().zip(&granules).zip(&minutes) {
-                let p = p as u64;
-                if p > (heure - 1) * pas_par_heure && p <= heure * pas_par_heure {
-                    g += gr;
-                    m += mi;
-                }
-            }
-            g / m
-        }
+    /// Granules mangées par minute de vie des génomes de la population à
+    /// la fin de l'heure `heure`, jugés dans un monde fixe : des clones de
+    /// chaque génome dans `comparaison.toml`, sans évolution (3 graines,
+    /// 30 000 pas), toutes leurs créatures ensemble. Ni l'abondance de
+    /// nourriture ni la taille de la population de la réplique n'entrent
+    /// dans la mesure : seul le comportement compte.
+    ///
+    /// Renvoie aussi la durée de vie moyenne de ces clones, en secondes.
+    fn efficacite_en_clones(dossier: &Path, heure: u64) -> (f64, f64) {
+        let chemin = chemin_config("comparaison.toml");
+        let config = charger_config(&chemin).unwrap();
+        let entrees = lire_entrees(&dossier.join(fichier_population_heure(heure))).unwrap();
+        let candidats: Vec<(String, Candidat)> = entrees
+            .iter()
+            .map(|e| (e.id.to_string(), Candidat::Genome(e.genome.clone())))
+            .collect();
+        let lignes = comparer_candidats(&config, 30_000, 3, &chemin, &candidats).unwrap();
+        // Chaque ligne compte le même nombre de créatures (20 clones × 3
+        // graines) : granules et durées de vie s'additionnent directement.
+        let granules: f64 = lignes.iter().map(|l| l.granules_par_creature).sum();
+        let secondes: f64 = lignes.iter().map(|l| l.duree_de_vie_moyenne).sum();
+        (granules / (secondes / 60.0), secondes / lignes.len() as f64)
     }
 
     /// Etape-5a §8 : sanité de l'évolution. Sur 3 répliques de 2 h
     /// simulées de `evolution.toml`, le nombre moyen de câbles actifs est
     /// supérieur à 0 et les granules mangées par minute de vie augmentent
     /// entre la première et la dernière heure (moyennes des répliques).
+    /// Décision du porteur du projet (docs/DECISIONS.md, 2026-12-07) :
+    /// l'efficacité se mesure dans un monde fixe (`efficacite_en_clones`),
+    /// pas dans la réplique, où elle dépend de l'abondance de nourriture.
     /// Long : `cargo test -p genofauna-lab --release -- --ignored sanite_de_l_evolution`.
     #[test]
     #[ignore]
@@ -1251,7 +1281,6 @@ mod tests {
         let chemin = chemin_config("evolution.toml");
         assert!(lancer_evolution(&chemin, 7200.0, 3, &sortie, false).unwrap());
         let dt = charger_config(&chemin).unwrap().pas_de_temps;
-        let pas_par_heure = pas_pour(SECONDES_PAR_HEURE, dt);
         let (mut cables, mut premiere, mut derniere) = (0.0, 0.0, 0.0);
         for graine in 1..=3 {
             let table = TableStats::lire(&dossier_replique(&sortie, graine).join(FICHIER_STATS));
@@ -1262,8 +1291,14 @@ mod tests {
                 "réplique {graine} éteinte"
             );
             cables += table.colonne("cables_actifs_moyens").last().unwrap() / 3.0;
-            premiere += table.efficacite_de_l_heure(1, pas_par_heure) / 3.0;
-            derniere += table.efficacite_de_l_heure(2, pas_par_heure) / 3.0;
+            let dossier = dossier_replique(&sortie, graine);
+            let (efficacite_1, vie_1) = efficacite_en_clones(&dossier, 1);
+            let (efficacite_2, vie_2) = efficacite_en_clones(&dossier, 2);
+            println!(
+                "réplique {graine}, clones : {efficacite_1:.3} puis {efficacite_2:.3} granules par minute de vie, {vie_1:.0} puis {vie_2:.0} s de vie moyenne"
+            );
+            premiere += efficacite_1 / 3.0;
+            derniere += efficacite_2 / 3.0;
         }
         println!(
             "câbles actifs à la fin : {cables:.2} ; granules par minute de vie : {premiere:.3} puis {derniere:.3}"

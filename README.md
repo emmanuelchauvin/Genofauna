@@ -120,6 +120,7 @@ Chaque réplique écrit, dans `<sortie>/replique-<graine>/` :
   - l'énergie des granules, des créatures et du réservoir ;
 - `archive-final.json` : l'archive à la fin, les génomes des créatures mortes qui ont laissé le plus de descendants ;
 - `population-final.json` : les génomes des créatures vivantes à la fin ;
+- `population-<heure>.json` : les génomes des créatures vivantes à la fin de chaque heure simulée (`population-1.json`, `population-2.json`…) ;
 - des **fenêtres de rejeu**, à ouvrir dans la visionneuse : `fenetre-<heure>.gfrj` (les 2 premières minutes de chaque heure simulée) et `fenetre-fin.gfrj` (les 5 dernières minutes), une image tous les 3 pas. Une fenêtre de 2 min avec une centaine de créatures pèse environ 3,5 Mo.
 
 Une ligne de progression s'affiche à chaque heure simulée de chaque réplique, puis un résumé dans l'ordre des graines. Si la population d'une réplique s'éteint (le réservoir ne permet plus de réensemencer), la réplique s'arrête et le résumé l'indique.
