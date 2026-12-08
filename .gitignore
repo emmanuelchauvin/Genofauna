@@ -21,3 +21,4 @@
 # Éditeurs
 .vs/
 .idea/
+__pycache__/
