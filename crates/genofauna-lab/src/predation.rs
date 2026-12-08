@@ -520,7 +520,7 @@ mod tests {
         assert_eq!(predateur.classe(), Classe::Carnivore);
         assert_eq!(predateur.rayon, 1.5);
         assert_eq!(predateur.machoire.map(|m| m.taille), Some(0.6));
-        assert_eq!(predateur.regime, 0.9);
+        assert_eq!(predateur.regime, 0.7);
         assert!(predateur.rayon > proie.rayon, "plus gros que la proie");
         // Câblage croisé sur le canal petite créature (1).
         assert_eq!(predateur.nombre_cables_actifs(), 2);

@@ -268,7 +268,7 @@ Au repas, une granule d'énergie `E` donne `E × (1 − regime)` à la créature
 Par identifiant croissant, chaque créature vivante qui a une mâchoire mord. Le point de la mâchoire est à l'avant du corps (à un rayon du centre). Une victime est une autre créature vivante dont le disque touche le disque de portée (`distance ≤ rayon_victime + portee_machoire`) et qui n'est pas plus grosse que `rayon_mordeur × rapport_taille_max`. Chaque victime, par identifiant croissant :
 
 - perd `force_morsure × taille × dt` (au plus sa réserve) ;
-- le mordeur en assimile la part `regime × rendement_predation`, sans dépasser `energie_max` ; le reste va au réservoir ;
+- le mordeur en assimile la part `regime × rendement_predation` (rendement 0,9 par défaut depuis le 2026-12-08), sans dépasser `energie_max` ; le reste va au réservoir ;
 - si la réserve de la victime tombe à 0, elle est **tuée** : la part `regime × rendement_predation` de l'énergie de son corps va au mordeur (dans la limite d'`energie_max`), le reste de cette part reste dans le corps et devient une carcasse, le non-assimilable va au réservoir. La cause de la mort est notée (`tuee_par`) et le mordeur compte une proie tuée.
 
 Une créature tuée ne dépense plus rien, vieillit encore de ce pas, puis meurt comme une autre (carcasse, archive). Plusieurs mordeurs peuvent mordre la même victime dans un pas, dans l'ordre des identifiants. Le cycle fermé tient exactement.

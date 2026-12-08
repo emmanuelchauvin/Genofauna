@@ -105,8 +105,9 @@ fn colonnes_predation(monde: &Monde) -> String {
         rayons[k] += f64::from(g.rayon);
         machoires[k] += g.machoire.map_or(0.0, |m| f64::from(m.taille));
         regimes += f64::from(g.regime);
-        // Régime 1 : dans la dernière tranche.
-        tranches[((g.regime * 10.0) as usize).min(9)] += 1;
+        // Régime 1 : dans la dernière tranche. La petite marge range 0,7
+        // (0,699 999 99 en f32) dans la tranche 7, comme on l'écrit.
+        tranches[((g.regime * 10.0 + 1e-4) as usize).min(9)] += 1;
     }
     let moyenne = |somme: f64, n: u64| if n > 0 { somme / n as f64 } else { 0.0 };
     let mut ligne = String::new();
@@ -1114,7 +1115,7 @@ mod tests {
                 "{nom}"
             );
         }
-        // Au départ : 6 herbivores et 2 carnivores, régime 0 ou 0,9.
+        // Au départ : 6 herbivores et 2 carnivores, régime 0 ou 0,7.
         let texte = std::fs::read_to_string(une.join("replique-1").join(FICHIER_STATS)).unwrap();
         let entete: Vec<&str> = ENTETE_STATS.split(',').collect();
         let depart: Vec<&str> = texte.lines().nth(1).unwrap().split(',').collect();
@@ -1124,7 +1125,7 @@ mod tests {
         assert_eq!(colonne("population_carnivores"), "2");
         assert_eq!(colonne("machoire_moyenne_carnivores"), "0.6000");
         assert_eq!(colonne("regime_0"), "6");
-        assert_eq!(colonne("regime_9"), "2");
+        assert_eq!(colonne("regime_7"), "2", "régime 0,7");
         // Un fichier absent est refusé avant de commencer.
         let absent = [(chemin_genome("absent.json"), 3)];
         let erreur = lancer_evolution(

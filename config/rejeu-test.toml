@@ -47,3 +47,6 @@ ecart_type_regime = 0.4
 # monde, les créatures ont presque toutes la même taille ; à 0,8, personne
 # ne mordrait, et la visionneuse n'aurait aucune morsure à montrer.
 rapport_taille_max = 1.0
+# Rendement 0,7 (au lieu de 0,9 depuis le 2026-12-08) : à 0,9, ce petit
+# monde très mutant s'éteint avant 90 s et les tests n'ont plus de fenêtre.
+rendement_predation = 0.7

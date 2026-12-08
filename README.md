@@ -192,7 +192,7 @@ Le tournoi affiche enfin la durée de vie de chaque proie face au prédateur de 
 ### Génomes de l'étape 5b
 
 - `genomes/proies-5a.json` : le meilleur génome de la réplique 4 de l'étape 5a, converti au format en version 2 (sans mâchoire, régime 0, nouveaux canaux non câblés).
-- `genomes/predateur-amorce.json` : le prédateur écrit à la main. Il a un rayon de 1,5 (plus gros que les proies évoluées, de rayon 1), une mâchoire de taille 0,6 et un régime de 0,9. Son câblage est croisé, à la Braitenberg, sur le canal petite créature (poids 1, biais 0,3) : il fonce sur les créatures plus petites que lui.
+- `genomes/predateur-amorce.json` : le prédateur écrit à la main. Il a un rayon de 1,5 (plus gros que les proies évoluées, de rayon 1), une mâchoire de taille 0,6 et un régime de 0,7 (0,9 à l'origine, choix D du 2026-12-08 : encore carnivore, il profite un peu des granules). Son câblage est croisé, à la Braitenberg, sur le canal petite créature (poids 1, biais 0,3) : il fonce sur les créatures plus petites que lui.
 
 ### Courbes d'évolution
 

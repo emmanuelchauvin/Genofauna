@@ -42,7 +42,7 @@ Le génome de départ (§3.5 de l'étape 5a) n'a **pas** de mâchoire et a `regi
 Le régime fixe le **rendement** de ce que la créature mange :
 
 - énergie tirée d'une granule : `energie × (1 − regime)` ;
-- énergie tirée d'une proie : `energie × regime × rendement_predation` (défaut `rendement_predation = 0,7`).
+- énergie tirée d'une proie : `energie × regime × rendement_predation` (défaut `rendement_predation = 0,7` à l'origine, **0,9** depuis la décision du porteur du projet du 2026-12-08, voir `DECISIONS.md`).
 
 L'énergie non assimilée retourne au **réservoir** : le cycle fermé reste exact. La perte de 30 % sur la viande reproduit la perte d'énergie à chaque niveau de la chaîne alimentaire ; elle limite naturellement le nombre de prédateurs qu'un monde peut nourrir.
 
@@ -103,7 +103,7 @@ genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8
 
 ### 5.3 Protocole amorcé
 
-Écrire à la main un **génome de prédateur** `genomes/predateur-amorce.json` : mâchoire de taille 0,6, `regime = 0,9`, rayon 1,5 (plus gros que les proies évoluées de l'étape 5a), câblage croisé de Braitenberg sur le canal `petite_creature` (il fonce sur les créatures plus petites que lui).
+Écrire à la main un **génome de prédateur** `genomes/predateur-amorce.json` : mâchoire de taille 0,6, `regime = 0,9` (**0,7** depuis la décision du porteur du projet du 2026-12-08), rayon 1,5 (plus gros que les proies évoluées de l'étape 5a), câblage croisé de Braitenberg sur le canal `petite_creature` (il fonce sur les créatures plus petites que lui).
 
 ```
 genofauna-lab evoluer --config config/predation.toml --duree 72000 --repliques 8 \

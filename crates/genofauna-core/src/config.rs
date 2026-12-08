@@ -314,7 +314,9 @@ impl Default for ConfigPredation {
     fn default() -> Self {
         Self {
             actif: false,
-            rendement_predation: 0.7,
+            // 0,7 à l'origine ; 0,9 depuis le choix C du 2026-12-08 (les
+            // prédateurs dépensaient plus qu'ils ne prenaient).
+            rendement_predation: 0.9,
             force_morsure: 40.0,
             portee_machoire: 0.3,
             // 1 à l'origine ; 0,8 depuis le choix A du 2026-12-08 : une

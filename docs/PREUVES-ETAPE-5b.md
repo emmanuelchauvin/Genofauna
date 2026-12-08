@@ -1,11 +1,11 @@
-# Genofauna — Preuves de l'étape 5b (La mâchoire), deuxième passage
+# Genofauna — Preuves de l'étape 5b (La mâchoire), troisième passage
 
 Ce rapport se réfère à `docs/Etape-5b.md` (§8 « Démo et critères », §10 « Définition de terminé »). Le code est complet et vérifié, mais les critères de la démo **ne sont pas atteints**. Après un premier passage (§3.4), le porteur du projet a retenu deux changements (choix A et B, `DECISIONS.md` du 2026-12-08) :
 
 - **A.** `rapport_taille_max` = 0,8 : une créature de même taille n'est plus mordue ni vue comme proie ;
 - **B.** plancher des carnivores : au moins 5 carnivores vivants pendant la première heure du protocole amorcé.
 
-Le §3 rend compte de ce deuxième passage. Aucune autre règle n'a été changée ; les hypothèses et les choix restants sont au §4, la décision revient au porteur du projet.
+Le §3 rend compte de ce deuxième passage. Le porteur du projet a ensuite retenu les choix C et D (rendement de prédation 0,9 ; prédateur amorcé au régime 0,7) : le troisième passage est au §3.5. Aucune autre règle n'a été changée ; les hypothèses et les choix restants sont au §4, la décision revient au porteur du projet.
 
 - **Date** : 8 décembre 2026, sur le PC de développement (Windows 11, 22 fils).
 - **Dépôt** : branche `main`, commits du §5.
@@ -113,6 +113,38 @@ Matrices de `tournoi` (part des proies tuées ; une seule colonne, faute de carn
 
 Dans `docs/preuves-etape-5b/amorce/` et `docs/preuves-etape-5b/spontane/` : population par classe (`population-herbivores.svg`, `-omnivores.svg`, `-carnivores.svg`), régime moyen (`regime-moyen.svg`), répartition du régime au fil des heures (`regime-repartition.svg`), rayon des herbivores (`rayon-herbivores.svg`), et les courbes de l'étape 5a (câbles, neurones, granules par minute, population, rayon).
 
+### 3.5 Troisième passage (choix C et D)
+
+Mêmes commandes, avec en plus `rendement_predation` = 0,9 et le prédateur amorcé au régime 0,7. Les courbes de `docs/preuves-etape-5b/amorce/` sont celles de ce passage ; le protocole spontané donne exactement les mêmes résultats qu'au deuxième passage (sans morsure, le rendement ne joue pas).
+
+| Réplique | Carnivores réensemencés (1re heure) | Population finale (H/O/C) | Morsures | Morts tuées | Proie 20 h ÷ proie 5a | Proies 20 h tuées |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 364 | 37 / 0 / 0 | 4 639 | 53 | **1,82** | 4 % |
+| 2 | 384 | 41 / 0 / 0 | 2 621 | 22 | **1,92** | 4 % |
+| 3 | 368 | 37 / 0 / 0 | 4 418 | 41 | **1,51** | 4 % |
+| 4 | 373 | 43 / 0 / 0 | 3 801 | 33 | **2,11** | 6 % |
+| 5 | 371 | 35 / 0 / 0 | 3 908 | 38 | 1,37 | 2 % |
+| 6 | 369 | 35 / 0 / 0 | 4 058 | 39 | 1,42 | 4 % |
+| 7 | 361 | 38 / 0 / 0 | 4 496 | 64 | **1,52** | 4 % |
+| 8 | 377 | 36 / 0 / 0 | 3 479 | 31 | 1,42 | 0 % |
+
+- **Coexistence : 0 réplique sur 8**, comme avant : les carnivores vivent toujours une cinquantaine de secondes et disparaissent à la fin du plancher (3 600 s).
+- **Critère 2 : 5 répliques sur 8** (proie 5a : 522,1 s, 2 % tuées), toujours avec 0 à 6 % de proies tuées.
+
+Sondes avec `fuite` (proie 5a, 10 graines, rien de changé dans le dépôt) :
+
+| Monde de `fuite` | Prédateur | Proies tuées |
+| --- | --- | --- |
+| `comparaison-dure.toml` (200 × 200) | amorcé (force 1) | 2,0 % |
+| idem | force des déplaceurs 1,5 | 3,0 % |
+| idem | `force_morsure` 120 | 2,0 % |
+| idem | `force_morsure` 300 | 3,5 % |
+| même monde en 100 × 100 | amorcé | 6,5 % |
+| idem | `force_morsure` 120 | 7,5 % |
+| idem | `force_morsure` 300 | **25,5 %** |
+
+Dans le grand monde, prédateurs et proies se croisent rarement, et les prédateurs meurent de faim en une cinquantaine de secondes : ni la vitesse ni la force de la morsure n'y changent grand-chose. Dans un monde plus petit, une morsure forte tue enfin : une morsure de 40 × 0,6 prend 0,8 par pas, et les collisions écartent la proie bien avant les quelque 2 s de contact qu'il faudrait pour la tuer.
+
 ### 3.4 Premier passage (avant les choix A et B)
 
 Mêmes commandes, `rapport_taille_max` = 1 et sans plancher des carnivores :
@@ -123,18 +155,18 @@ Mêmes commandes, `rapport_taille_max` = 1 et sans plancher des carnivores :
 
 ## 4. Hypothèses et choix soumis au porteur du projet
 
-Les choix A et B ont supprimé le cannibalisme entre prédateurs et gardé des prédateurs pendant une heure, mais ceux-ci ne vivent toujours qu'une cinquantaine de secondes : **un prédateur dépense plus qu'il ne prend**. Hypothèses :
+Après A, B, C et D, un prédateur vit toujours une cinquantaine de secondes : **il ne rencontre et ne tue pas assez de proies pour couvrir ses dépenses**. Hypothèses :
 
-1. **Autonomie trop courte.** Un prédateur part avec 50 d'énergie et dépense environ 1 par seconde (corps 0,5, déplaceurs jusqu'à 1, yeux 0,14, mâchoire 0,18) ; avec un régime de 0,9, une granule ne lui rapporte que 10 % de son énergie.
-2. **Une proie contient peu d'énergie.** Son corps (rayon 1) vaut 20 × (1/1,5)² ≈ 8,9, dont 63 % assimilables (5,6) ; une proie affamée a peu de réserve. Une morsure prend 0,8 par pas, et les collisions écartent vite la proie de la mâchoire.
-3. **Spontané : le chemin vers la prédation est fermé.** Avec le rapport 0,8, il faut d'abord grossir (rayon ≥ 1,25) pour qu'une mâchoire serve ; tant qu'on ne mord pas, mâchoire, régime et taille ne coûtent que.
-4. **La mesure `fuite` mesure surtout la faim** : dans `comparaison-dure.toml` (200 × 200, 23 créatures), proies et prédateurs se croisent rarement.
+1. **La morsure est trop lente.** 0,8 d'énergie par pas : il faut environ 2 s de contact pour tuer une proie, et les collisions l'écartent avant. Avec `force_morsure` = 300, la part tuée passe de 6,5 % à 25,5 % dans un monde de 100 × 100.
+2. **Les rencontres sont rares.** Dans 200 × 200, avec 23 créatures (`fuite`) ou une quarantaine (évolution), un prédateur meurt de faim avant d'avoir croisé assez de proies.
+3. **Spontané : le chemin vers la prédation est fermé** (choix A : il faut d'abord grossir jusqu'à un rayon de 1,25 pour qu'une mâchoire serve).
+4. **`fuite` mesure surtout la faim** : 70 à 75 % des proies y meurent de faim, dans un monde à peine nourricier.
 
 Choix restants, à décider (aucun n'est appliqué) :
 
-- **C.** Prédation plus rentable : `rendement_predation` de 0,7 à 0,9, ou `force_morsure` plus forte (réglages).
-- **D.** Prédateur amorcé moins exigeant : régime 0,7, encore carnivore, pour profiter un peu des granules (génome écrit à la main ; le §5.3 fixe 0,9).
-- **E.** `fuite` dans un monde plus petit, où proies et prédateurs se rencontrent (mesure).
+- **G.** Morsure bien plus forte : `force_morsure` de 40 à 300 (règle).
+- **E.** `fuite` dans un monde plus petit (100 × 100), où proies et prédateurs se rencontrent (mesure).
+- **H.** Monde d'évolution plus dense pour la prédation (`config/predation.toml` en 100 × 100, avec moins d'énergie) (réglage).
 - **F.** Arrêter là l'étape 5b, avec ce rapport comme résultat négatif documenté.
 
 ## 5. Commits et documents
@@ -147,6 +179,7 @@ Choix restants, à décider (aucun n'est appliqué) :
 | `49da4d9`, `5e8fb51`, `9ac10ea` | Rejeu version 3, visionneuse |
 | `feb77da` | Atelier : `--population-depart`, `fuite`, `tournoi`, colonnes de `stats.csv` |
 | `c6a34f9` | Démo, courbes, rapport, SPEC, GLOSSAIRE, DECISIONS, README |
-| ce commit | Choix A et B, deuxième passage de la démo |
+| `e48fd61` | Choix A et B, deuxième passage de la démo |
+| ce commit | Choix C et D, troisième passage de la démo |
 
 Documents mis à jour : `docs/SPEC.md` (section « Étape 5b »), `docs/GLOSSAIRE.md` (10 termes), `docs/FORMAT-REJEU.md` (version 3), `docs/DECISIONS.md`, `README.md`, `scripts/courbes-evolution.py` (courbes par classe et répartition du régime).

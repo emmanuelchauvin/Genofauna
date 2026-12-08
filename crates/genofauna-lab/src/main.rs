@@ -1279,7 +1279,7 @@ force_morsure = 20.0
         assert!(config.predation.actif);
         assert_eq!(config.predation.nombre_canaux(), 3);
         assert_eq!(config.predation.force_morsure, 20.0);
-        assert_eq!(config.predation.rendement_predation, 0.7);
+        assert_eq!(config.predation.rendement_predation, 0.9);
         assert_eq!(config.valider(), Ok(()));
         // Une configuration sans [predation] (étapes 3 à 5a) : inactive.
         let config: ConfigMonde = toml::from_str("graine = 1").unwrap();

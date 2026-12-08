@@ -51,7 +51,7 @@ Les noms de types n'ont pas d'accents (`Creature`, `Espece`, `Cable`) ; les comm
 | **Neurone caché** | Neurone du cerveau qui n'est ni une entrée ni une sortie, créé par la mutation « insérer un neurone » ; activation `tanh`, un biais. | `NeuroneCache` |
 | **Mâchoire** | Organe d'attaque, présent ou non dans le génome, avec une taille de 0,2 à 1 : à l'avant du corps, elle mord les créatures qui la touchent et qui ne sont pas plus grosses. Elle a un prix par seconde. | `Machoire`, `Genome::machoire` |
 | **Régime** | Gène de 0 à 1 : la part d'une granule qui n'est pas assimilée (0 = herbivore pur, tout est assimilé ; 1 = carnivore pur, rien), et la part de ce qui est pris en mordant qui peut l'être (multipliée par le rendement de prédation). | `Genome::regime` |
-| **Rendement de prédation** | Part maximale de l'énergie prise à une victime qu'un carnivore pur assimile (0,7 par défaut) ; le reste va au réservoir. | `rendement_predation` |
+| **Rendement de prédation** | Part maximale de l'énergie prise à une victime qu'un carnivore pur assimile (0,9 par défaut depuis le 2026-12-08, 0,7 à l'origine) ; le reste va au réservoir. | `rendement_predation` |
 | **Morsure** | À chaque pas, une créature à mâchoire prend `force_morsure × taille × dt` d'énergie à chaque victime à portée ; si la victime tombe à 0, elle est tuée et son corps est mangé. | `Evenement::Morsure` |
 | **Canal danger** | Canal de perception (prédation active) qui voit les créatures armées capables de me mordre (pas plus petites que moi au rapport de taille près). | `Canal::Danger` |
 | **Canal petite créature** | Canal de perception (prédation active) qui voit les créatures que je pourrais mordre (pas plus grosses que moi au rapport de taille près). | `Canal::PetiteCreature` |

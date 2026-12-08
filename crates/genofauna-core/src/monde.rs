@@ -2407,8 +2407,8 @@ mod tests {
         assert_eq!(avant_v - creature(&m, victime).energie, prise);
         assert_eq!(
             creature(&m, mordeur).energie - avant_m,
-            prise.part(0.7),
-            "carnivore pur : 70 %"
+            prise.part(m.config.predation.rendement_predation),
+            "carnivore pur : tout le rendement"
         );
         assert_eq!(m.energie_totale_exacte(), total);
         assert_eq!(m.statistiques_predation().morsures, 1);
@@ -2440,6 +2440,7 @@ mod tests {
     fn une_victime_mordue_jusqu_a_zero_meurt_tuee_et_son_corps_va_au_mordeur() {
         let (mut m, mordeur, victime) = face_a_face(1.0, Vec2::new(102.6, 100.0), 1.0);
         let total = m.energie_totale_exacte();
+        let r = m.config.predation.rendement_predation;
         // La victime n'a presque plus de réserve ; le reste au réservoir.
         let v = creature_mut(&mut m, victime);
         let reste = v.energie - Energie(1);
@@ -2454,7 +2455,7 @@ mod tests {
         assert_eq!(v.energie_corps, Energie::ZERO, "tout absorbé");
         assert_eq!(
             creature(&m, mordeur).energie - avant,
-            Energie(1).part(0.7) + corps.part(0.7)
+            Energie(1).part(r) + corps.part(r)
         );
         assert_eq!(creature(&m, mordeur).proies_tuees, 1);
         assert_eq!(m.energie_totale_exacte(), total);
@@ -2522,6 +2523,7 @@ mod tests {
     fn ce_que_le_mordeur_ne_peut_pas_absorber_devient_une_carcasse() {
         let (mut m, mordeur, victime) = face_a_face(1.0, Vec2::new(102.6, 100.0), 1.0);
         let total = m.energie_totale_exacte();
+        let r = m.config.predation.rendement_predation;
         // Le mordeur est presque plein (1 unité de place) ; la victime aussi
         // a une énergie du corps plus grosse, pour faire une carcasse.
         let max = m.energie_max_creature;
@@ -2537,15 +2539,16 @@ mod tests {
         m.reservoir += reste - gros;
         m.morsures(0.0333333);
         assert_eq!(creature(&m, mordeur).energie, max);
-        // 70 % de 40 = 28, moins la place restée après la morsure.
+        // Le rendement de 40, moins la place restée après la morsure.
         let carcasse = creature(&m, victime).energie_corps;
         assert_eq!(
             carcasse,
-            Energie::depuis_unites(28.0) - (place - Energie(1).part(0.7))
+            Energie::depuis_unites(40.0).part(r) - (place - Energie(1).part(r))
         );
         m.morts();
         m.compacter();
-        assert_eq!(m.granules().len(), 2, "27,0… unités → 2 granules de 10");
+        // Des granules de 10 entières (le reste va au réservoir).
+        assert_eq!(m.granules().len() as i64, carcasse.milliemes() / 10_000);
         assert_eq!(m.energie_totale_exacte(), total);
     }
 
