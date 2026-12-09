@@ -15,6 +15,7 @@ Ce rapport se réfère à `docs/Etape-5c.md` (§6 « Démo et critères », §9 
 | 4 | Invariant du cycle fermé exact avec gradient | ✅ | §2 |
 | 5 | Protocole amorcé : résultat rapporté, comparé au neuvième passage de la 5b | ✅ rapporté : coexistence **NON atteinte** (0/8), mais prédateurs seuls 3 fois plus longtemps (médiane 40 min contre 14 min) | §3.1 |
 | 5 bis | Choix X (gradient dans le grand monde) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8) ; survie médiane 1 h 40, très dispersée (5 min à 5 h 52) | §3.3 |
+| 5 ter | Choix Z (fourrés, `docs/Etape-5c-refuges.md`) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8) ; survie médiane 33 min, pas mieux que le gradient seul | §3.4 |
 | 6 | Protocole spontané : résultat rapporté | ✅ rapporté : pas de prédation, **pas de spécialisation** nord-sud | §3.2 |
 | 7 | Documents mis à jour | ✅ | §5 |
 | 8 | Rapport avec courbes par bande et captures | ⏳ courbes ici ; captures par le porteur du projet après sa décision (§4) | §3 |
@@ -104,6 +105,36 @@ Survie des carnivores après la fin du plancher (8 h), par réplique :
 
 Les autres courbes sont dans `docs/preuves-etape-5c/grand`.
 
+### 3.4 Choix Z : les fourrés (refuges des petites proies)
+
+Décidé par le porteur du projet le 9 décembre 2026 ; cadrage `docs/Etape-5c-refuges.md`. Monde `config/climat-refuges.toml` : `config/climat.toml` (100 × 100, gradient 0,8) avec 4 fourrés de 14 × 14, murs de 2, passages de 2,3, centrés en (25, 25), (75, 25), (25, 75) et (75, 75) ; intérieurs de 10 × 10, soit 4 % du monde. Un prédateur capable de mordre ne passe pas. Protocole amorcé du §3.1 (95 proies-5a, 5 prédateurs-amorces, 8 répliques de 20 h, plancher jusqu'à 8 h). Calcul : 22 min.
+
+```
+genofauna-lab evoluer --config config/climat-refuges.toml --duree 72000 --repliques 8 --population-depart genomes/proies-5a.json:95 --population-depart genomes/predateur-amorce.json:5 --sortie target/climat-refuges
+```
+
+| Réplique | Carnivores au maximum | Carnivores réensemencés (8 h) | Morts tuées | Population finale (H/O/C) | Carnivores seuls après 8 h |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 65 | 183 | 14 749 | 158 / 0 / 0 | 39 min |
+| 2 | 42 | 270 | 11 260 | 205 / 0 / 0 | 34 min |
+| 3 | 60 | 298 | 15 301 | 143 / 0 / 0 | 8 min |
+| 4 | 51 | 199 | 15 914 | 186 / 0 / 0 | **100 min** |
+| 5 | 42 | 287 | 12 179 | 167 / 0 / 0 | 32 min |
+| 6 | 49 | 232 | 11 597 | 122 / 0 / 0 | 12 min |
+| 7 | 42 | 182 | 14 788 | 115 / 0 / 0 | **71 min** |
+| 8 | 60 | 81 | 15 728 | 113 / 0 / 0 | 13 min |
+
+- **Critère, coexistence : 0 réplique sur 8.** Survie des carnivores après le plancher : 8 à 100 min, médiane 33 min, contre 40 min avec le gradient seul (§3.1). Les fourrés n'apportent rien de mesurable.
+- **Les fourrés fonctionnent comme prévu** : 1 à 13 herbivores à l'intérieur à chaque relevé (environ 5 % des herbivores) ; aucun carnivore capable de mordre n'y entre (2 petits carnivores, inoffensifs, dans la réplique 8 à 1 h). La nourriture qui y pousse est vite mangée : 0 à 9 granules à l'intérieur.
+- **Pas de spécialisation** : les proies ne deviennent pas plus petites pour profiter des fourrés ; à 18-20 h, rayon moyen des herbivores 1,002 à 1,004 partout, comme sans fourré.
+- **Les prédateurs meurent alors que les proies sont encore là** : réplique 4 à 9 h, 81 herbivores pour 6 carnivores, éteints 40 min plus tard ; dans toutes les répliques, 87 à 121 herbivores vivent dans le monde au dernier relevé où un carnivore est encore en vie. Les prédateurs ne manquent pas de proies au sens strict ; ils n'arrivent plus à en vivre quand leur densité baisse. C'est l'hypothèse 1 du §4, vérifiée pour la troisième fois : protéger les proies ne peut pas aider, puisqu'elles ne sont jamais menacées. Le bilan d'énergie des prédateurs (ce que rapporte une proie, ce que coûtent la recherche, la mâchoire et un gros corps) est la piste suivante.
+
+![Carnivores, fourrés](preuves-etape-5c/refuges/population-carnivores.svg)
+![Herbivores dans les fourrés](preuves-etape-5c/refuges/population-dans-fourres.svg)
+![Granules dans les fourrés](preuves-etape-5c/refuges/granules-dans-fourres.svg)
+
+Les autres courbes sont dans `docs/preuves-etape-5c/refuges`. Les rejeux, pour les captures, sont dans `target/climat-refuges/replique-<n>/` (fenêtres de chaque heure).
+
 ## 4. Hypothèses et choix soumis au porteur du projet
 
 Hypothèses :
@@ -111,11 +142,11 @@ Hypothèses :
 1. **Un refuge pour les proies ne sauve pas les prédateurs.** Les proies survivent déjà ; ce qui manque, c'est un moyen pour les prédateurs de passer les creux. Le gradient aide un peu, parce que les proies du sud, mieux nourries, se reconstituent plus vite, mais pas assez.
 2. **Une différence de quantité de nourriture ne crée pas de spécialisation** : les créatures se répartissent selon la nourriture, et chacune en reçoit autant au nord qu'au sud. Il faudrait un compromis (un trait utile au nord et nuisible au sud), comme le coût du froid.
 
-Choix (X fait, voir §3.3 ; Y, Z, Q restent à décider) :
+Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; Y et Q restent à décider) :
 
 - **X. Gradient dans le grand monde** (fait, §3.3 : pas de coexistence) (200 × 200, même densité, comme le choix W de la 5b) : aucune ligne de code, seulement une configuration ; environ 1 h 30 de calcul. Les deux effets qui ont allongé la survie des prédateurs (grand monde : médiane 1 h 15 ; gradient : × 3) se cumulent peut-être. Recommandé comme étape suivante, la moins chère.
 - **Y. Coût du froid** (règle de Bergmann) : les petits corps paient plus au nord. Vise surtout la spécialisation ; nouvelle règle du monde.
-- **Z. Obstacles** (Huffaker) : passages étroits pour les proies. Plus de code (collisions avec des murs intérieurs, vue masquée), et, d'après l'hypothèse 1, un refuge pour les proies risque de ne pas suffire.
+- **Z. Obstacles** (fait, §3.4, sous forme de fourrés : pas de coexistence) (Huffaker) : passages étroits pour les proies. Plus de code (collisions avec des murs intérieurs, vue masquée), et, d'après l'hypothèse 1, un refuge pour les proies risque de ne pas suffire.
 - **Q. Plancher permanent de prédateurs** : garder quelques carnivores réensemencés depuis l'archive des prédateurs évolués, sans limite de temps. Pragmatique pour un jeu, mais cela change le critère de coexistence.
 
 ## 5. Commits et documents
@@ -125,4 +156,7 @@ Choix (X fait, voir §3.3 ; Y, Z, Q restent à décider) :
 | `2398652` | Gradient nord-sud dans le cœur, tests, `SPEC.md`, `GLOSSAIRE.md`, `DECISIONS.md`, `Etape-5c.md` |
 | `9309cc1` | Mesures par bande (`stats.csv`, courbes), `config/climat.toml`, `README.md` |
 | `1cecaac` | Démo des deux protocoles, courbes, ce rapport |
-| ce commit | Choix X : `config/climat-grand.toml`, démo, courbes (`docs/preuves-etape-5c/grand`), §3.3 |
+| `011357e` | Choix X : `config/climat-grand.toml`, démo, courbes (`docs/preuves-etape-5c/grand`), §3.3 |
+| `f6c8798` | Fourrés dans le cœur (choix Z), `Etape-5c-refuges.md`, tests, `SPEC.md`, `GLOSSAIRE.md` |
+| `a6f84b0` | Colonnes des fourrés, `config/climat-refuges.toml`, `gf_obstacles_depuis_config`, murs dans la visionneuse |
+| ce commit | Choix Z : démo, courbes (`docs/preuves-etape-5c/refuges`), §3.4 |
