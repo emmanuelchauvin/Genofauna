@@ -63,6 +63,10 @@ Captures du critère 9 (9 décembre 2026), dans `target/pred-amorce/replique-8/f
 
 ![Proie évoluée s'écartant d'un prédateur](preuves-etape-5b/proie-en-fuite.png)
 
+**La limite de la fuite : l'angle mort.** Même rejeu, 7:00:14. N° 532348, génération 250, herbivore sans mâchoire (rayon 1,0), 246 s, 73 granules mangées, 4 descendants. Un prédateur est juste derrière elle, mais ses deux yeux couvrent l'avant et les côtés, pas l'arrière : « dang. » vaut 0 des deux côtés. Elle ne fuit pas, elle tourne vers les granules qu'elle voit (« nour. » 0,39 et 0,32). Une proie ne fuit que ce qu'elle voit. On voit aussi les carnivores regroupés là où les proies sont nombreuses (en haut, en bas à droite). Attention : à 7 h, le plancher des prédateurs est encore actif (jusqu'à 8 h) ; dans cette réplique, les carnivores s'éteignent 63 min après la fin du plancher.
+
+![Proie qui ne voit pas le prédateur derrière elle](preuves-etape-5b/proie-angle-mort.png)
+
 Défauts d'affichage remarqués sur ces captures, non corrigés : le cône de vision de la créature sélectionnée déborde du monde (au-dessus en haut, sur la barre de lecture en bas) ; la barre de lecture recouvre le bas du monde ; dans un petit rejeu, « images/s » passe sous le bouton « Désélectionner ».
 
 ## 3. Démo
@@ -442,6 +446,7 @@ Choix restants, à décider :
 | `f995194` | Choix T et U, neuvième passage de la démo |
 | `a8dc651` | Choix W (`config/predation-grand.toml`), dixième passage de la démo |
 | `8fd635a` | Clôture : décision 5c « Climat et refuges » (§4), `ROADMAP.md`, `DECISIONS.md` |
-| ce commit | Captures d'un prédateur en chasse et d'une proie en fuite (§2.3) |
+| `4a8357e` | Captures d'un prédateur en chasse et d'une proie en fuite (§2.3) |
+| ce commit | Capture d'une proie avec un prédateur dans son angle mort (§2.3) |
 
 Documents mis à jour : `docs/SPEC.md` (section « Étape 5b »), `docs/GLOSSAIRE.md` (10 termes), `docs/FORMAT-REJEU.md` (version 3), `docs/DECISIONS.md`, `README.md`, `scripts/courbes-evolution.py` (courbes par classe et répartition du régime).
