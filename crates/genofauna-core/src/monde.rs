@@ -1577,6 +1577,32 @@ impl Monde {
         )
     }
 
+    /// Tire la position d'une granule qui naît du réservoir (départ ou
+    /// repousse), à `marge` des murs. Sans gradient nord-sud, c'est
+    /// exactement `position_au_hasard` (mêmes tirages, empreintes des étapes
+    /// précédentes inchangées). Avec un gradient `g` (étape 5c), `x` reste
+    /// uniforme et `y` suit une densité proportionnelle à `1 + g × (1 − 2t)`,
+    /// où `t` va de 0 (sud, en bas) à 1 (nord, en haut) entre les marges.
+    fn position_de_granule_au_hasard(&mut self, marge: f32) -> Vec2 {
+        let g = self.config.gradient_nord_sud;
+        if g == 0.0 {
+            return self.position_au_hasard(marge);
+        }
+        let x = self
+            .generateur
+            .random_range(marge..self.config.largeur - marge);
+        // Un seul tirage uniforme `u`, puis inversion de la fonction de
+        // répartition F(t) = t + g × (t − t²). La racine de g t² − (1 + g) t
+        // + u = 0 qui tombe dans [0 ; 1] s'écrit, sans diviser par g :
+        // t = 2u / ((1 + g) + √((1 + g)² − 4 g u)).
+        let u: f32 = self.generateur.random();
+        let un_plus_g = 1.0 + g;
+        let discriminant = (un_plus_g * un_plus_g - 4.0 * g * u).max(0.0);
+        let t = (2.0 * u / (un_plus_g + discriminant.sqrt())).clamp(0.0, 1.0);
+        let y = marge + t * (self.config.hauteur - 2.0 * marge);
+        Vec2::new(x, y)
+    }
+
     /// Crée une créature depuis un génome valide, si le réservoir contient
     /// son énergie initiale et celle de son corps ; renvoie `false` sinon.
     /// La créature est un fondateur (génération 0, sans parent).
@@ -1708,7 +1734,7 @@ impl Monde {
     fn placer_granule(&mut self, origine: OrigineGranule) -> bool {
         let r = self.config.rayon_granule;
         for _ in 0..=NOUVEAUX_TIRAGES_GRANULE {
-            let position = self.position_au_hasard(r);
+            let position = self.position_de_granule_au_hasard(r);
             if self.position_libre_pour_granule(position) {
                 self.reservoir -= self.energie_par_granule;
                 self.creer_granule(position, origine);
@@ -3571,5 +3597,104 @@ mod tests {
         }
         assert_eq!(a.statistiques_evolution().reensemencements_par_classe[2], 0);
         assert_eq!(a.empreinte(), c.empreinte());
+    }
+
+    // ----- Étape 5c : gradient nord-sud de la nourriture -----
+
+    /// Part des granules du monde dans chaque tiers de la hauteur :
+    /// [sud (bas), milieu, nord (haut)].
+    fn parts_par_tiers(m: &Monde) -> [f32; 3] {
+        let hauteur = m.config().hauteur;
+        let mut compte = [0u32; 3];
+        for g in m.granules() {
+            let tiers = ((g.position.y / hauteur) * 3.0).floor().clamp(0.0, 2.0) as usize;
+            compte[tiers] += 1;
+        }
+        let total = m.granules().len() as f32;
+        compte.map(|c| c as f32 / total)
+    }
+
+    #[test]
+    fn avec_un_gradient_la_nourriture_est_plus_dense_au_sud() {
+        // 3 000 granules posées au démarrage dans 200 × 200 (environ 6 % de
+        // la surface : les chevauchements refusés pèsent peu).
+        let config = ConfigMonde {
+            gradient_nord_sud: 0.8,
+            energie_totale_max: 40_000.0,
+            granules_initiales: 3_000,
+            ..ConfigMonde::default()
+        };
+        let m = monde(config);
+        assert_eq!(m.granules().len(), 3_000);
+        // Théorie : densité moyenne d'un tiers 1 + 2g/3 au sud, 1 au milieu,
+        // 1 − 2g/3 au nord, soit 51,1 %, 33,3 % et 15,6 % pour g = 0,8.
+        let theorie = [0.511, 0.333, 0.156];
+        let parts = parts_par_tiers(&m);
+        for (part, attendu) in parts.iter().zip(theorie) {
+            assert!((part - attendu).abs() < 0.03, "parts {parts:?}");
+        }
+    }
+
+    #[test]
+    fn sans_gradient_la_nourriture_est_repartie_egalement() {
+        let config = ConfigMonde {
+            energie_totale_max: 40_000.0,
+            granules_initiales: 3_000,
+            ..ConfigMonde::default()
+        };
+        let parts = parts_par_tiers(&monde(config));
+        for part in parts {
+            assert!((part - 1.0 / 3.0).abs() < 0.03, "parts {parts:?}");
+        }
+    }
+
+    #[test]
+    fn avec_un_gradient_la_repousse_suit_le_gradient_loin_des_murs() {
+        // Peu de granules au départ : presque toutes viennent de la repousse.
+        let mut m = monde(ConfigMonde {
+            gradient_nord_sud: 0.8,
+            granules_initiales: 0,
+            energie_totale_max: 40_000.0,
+            debit_nourriture: 300.0,
+            ..ConfigMonde::default()
+        });
+        for _ in 0..300 {
+            m.pas();
+        }
+        let r = m.config().rayon_granule;
+        let granules = m.granules();
+        assert!(granules.len() > 2_000, "{} granules", granules.len());
+        for (i, a) in granules.iter().enumerate() {
+            assert!(a.position.x >= r && a.position.x <= m.config().largeur - r);
+            assert!(a.position.y >= r && a.position.y <= m.config().hauteur - r);
+            for b in &granules[i + 1..] {
+                assert!((a.position - b.position).norme() > 2.0 * r);
+            }
+        }
+        let parts = parts_par_tiers(&m);
+        assert!(parts[0] > 0.45 && parts[2] < 0.21, "parts {parts:?}");
+    }
+
+    #[test]
+    fn avec_un_gradient_le_monde_reste_deterministe_et_ferme() {
+        let mut config = config_evolution_vivante();
+        config.predation = ConfigPredation {
+            actif: true,
+            ..ConfigPredation::default()
+        };
+        let sans_gradient = config.clone();
+        config.gradient_nord_sud = 0.8;
+        let max = Energie::depuis_unites(8000.0);
+        let mut a = monde(config.clone());
+        let mut b = monde(config);
+        let mut c = monde(sans_gradient);
+        for _ in 0..3_000 {
+            a.pas();
+            b.pas();
+            c.pas();
+            assert_eq!(a.energie_totale_exacte(), max, "pas {}", a.nombre_de_pas());
+        }
+        assert_eq!(a.empreinte(), b.empreinte());
+        assert_ne!(a.empreinte(), c.empreinte());
     }
 }

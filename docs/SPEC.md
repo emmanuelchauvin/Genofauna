@@ -52,7 +52,7 @@ Intégration d'Euler semi-implicite, pour `dt = pas_de_temps` :
 - Au démarrage, le **réservoir** contient `energie_totale_max`. Chaque granule prend son énergie dans le réservoir ; une granule retirée la lui rend. Granules + réservoir = `energie_totale_max`, exactement (à l'étape 3, les créatures forment un troisième compartiment).
 - Démarrage : `granules_initiales` granules, tant que le réservoir le permet.
 - Repousse : un accumulateur reçoit `debit_nourriture × dt` à chaque pas ; tant qu'il atteint 1 et que le réservoir contient `energie_par_granule`, une granule naît et l'accumulateur perd 1. Si le réservoir ne suffit pas ou qu'aucune place n'est trouvée, l'accumulateur est plafonné à 1 (pas de rafale de repousse plus tard).
-- Position : uniforme dans le monde, à `rayon_granule` des murs, sans chevaucher une autre granule (1 tirage + 10 nouveaux tirages au plus ; sinon la repousse s'arrête pour ce pas).
+- Position : uniforme dans le monde (sauf gradient nord-sud, étape 5c), à `rayon_granule` des murs, sans chevaucher une autre granule (1 tirage + 10 nouveaux tirages au plus ; sinon la repousse s'arrête pour ce pas).
 - **Retraits groupés** : une granule retirée pendant un pas est marquée et sort aussitôt de la grille ; les `Vec` sont compactés une seule fois, en fin de pas, en gardant l'ordre des identifiants. `retirer_granule(id)`, appelé entre deux pas, rend l'énergie au réservoir et compacte aussitôt.
 
 ### Ordre d'un pas
@@ -295,3 +295,15 @@ Le plancher ne réensemence que des herbivores de l'archive, sauf avant `evoluti
 ### Rejeu
 
 Format version 3 (`docs/FORMAT-REJEU.md`) : `predation` et `nombre_canaux` dans l'en-tête, mâchoire, régime et proies tuées dans la description, événement Morsure, cause de la mort. La visionneuse dessine les crocs, colore par régime, montre un éclair à chaque morsure, la classe et les proies tuées dans le panneau, et la population par classe.
+
+## Étape 5c — Climat et refuges (gradient nord-sud)
+
+Le détail et les raisons sont dans `docs/Etape-5c.md`. Tout est gouverné par `gradient_nord_sud` (`g`, dans [0 ; 1[, 0 par défaut) : à 0, le monde est exactement celui de l'étape 5b (mêmes tirages, mêmes empreintes).
+
+### Gradient
+
+- Le nord est en haut (`y = hauteur`), le sud en bas (`y = 0`).
+- Concerne les granules qui naissent du réservoir (départ et repousse), **pas les granules de carcasse**. Le débit et l'énergie totale ne changent pas : seule la répartition change.
+- `x` reste uniforme entre les marges. Pour `y`, avec `t = (y − marge) / (hauteur − 2 × marge)`, la densité est proportionnelle à `1 + g × (1 − 2t)` : `1 + g` fois la moyenne au sud, `1 − g` au nord.
+- Tirage : un seul nombre `u` uniforme dans [0 ; 1[, puis `t = 2u / ((1 + g) + √((1 + g)² − 4 g u))` (inverse de la fonction de répartition `t + g × (t − t²)`, écrite sans division par `g`). Le refus des chevauchements et les 1 + 10 tirages ne changent pas.
+- Une valeur hors de [0 ; 1[ est refusée à la validation.

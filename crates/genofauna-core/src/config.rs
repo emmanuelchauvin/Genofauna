@@ -34,6 +34,11 @@ pub struct ConfigMonde {
     pub energie_par_granule: f32,
     /// Nombre de granules posées au démarrage (dans la limite du budget).
     pub granules_initiales: u32,
+    /// Gradient nord-sud de la nourriture (étape 5c), dans [0 ; 1[ : la
+    /// densité des granules qui naissent du réservoir vaut `1 + g` fois la
+    /// moyenne au sud (`y = 0`) et `1 − g` au nord (`y = hauteur`), en ligne
+    /// droite entre les deux. 0 = monde homogène, comme avant l'étape 5c.
+    pub gradient_nord_sud: f32,
     /// Rayon d'une granule, en unités de monde.
     pub rayon_granule: f32,
     /// Amortissement de la vitesse, par seconde.
@@ -370,6 +375,7 @@ impl Default for ConfigMonde {
             debit_nourriture: 5.0,
             energie_par_granule: 10.0,
             granules_initiales: 200,
+            gradient_nord_sud: 0.0,
             rayon_granule: 0.5,
             frottement: 2.0,
             frottement_angulaire: 4.0,
@@ -435,6 +441,14 @@ impl ConfigMonde {
         positif_ou_nul("debit_nourriture", self.debit_nourriture);
         positif_ou_nul("frottement", self.frottement);
         positif_ou_nul("frottement_angulaire", self.frottement_angulaire);
+
+        // Étape 5c : au-delà de 1, la densité deviendrait négative au nord.
+        if !(self.gradient_nord_sud >= 0.0 && self.gradient_nord_sud < 1.0) {
+            problemes.push(format!(
+                "gradient_nord_sud doit être compris entre 0 (inclus) et 1 (exclu)                  (valeur actuelle : {})",
+                self.gradient_nord_sud
+            ));
+        }
 
         let c = &self.creatures;
         strictement_positif_dans(&mut problemes, "creatures.rayon", c.rayon);
@@ -767,6 +781,26 @@ mod tests {
         assert_eq!(erreur.problemes.len(), 1);
         assert!(erreur.problemes[0].contains("largeur"));
         assert!(erreur.problemes[0].contains("strictement positif"));
+    }
+
+    #[test]
+    fn un_gradient_hors_de_zero_un_est_refuse() {
+        for valeur in [-0.1, 1.0, 1.5, f32::NAN] {
+            let config = ConfigMonde {
+                gradient_nord_sud: valeur,
+                ..ConfigMonde::default()
+            };
+            let erreur = config.valider().unwrap_err();
+            assert_eq!(erreur.problemes.len(), 1, "{erreur}");
+            assert!(erreur.problemes[0].contains("gradient_nord_sud"));
+        }
+        for valeur in [0.0, 0.5, 0.99] {
+            let config = ConfigMonde {
+                gradient_nord_sud: valeur,
+                ..ConfigMonde::default()
+            };
+            assert!(config.valider().is_ok(), "{valeur}");
+        }
     }
 
     #[test]

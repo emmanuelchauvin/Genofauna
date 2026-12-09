@@ -12,6 +12,7 @@ energie_totale_max = 10000.0  # budget : énergie maximale présente dans le mon
 debit_nourriture = 5.0        # granules qui repoussent par seconde simulée
 energie_par_granule = 10.0    # énergie contenue dans une granule
 granules_initiales = 200      # granules posées au démarrage
+gradient_nord_sud = 0.0       # étape 5c : 0 = homogène ; g = densité 1+g au sud (bas), 1-g au nord (haut)
 rayon_granule = 0.5           # rayon d'une granule (u)
 
 # Physique simplifiée
