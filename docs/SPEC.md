@@ -319,3 +319,12 @@ Le détail et les raisons sont dans `docs/Etape-5c-refuges.md`. Liste `[[fourres
 - Granules (départ, repousse, carcasses) : une position qui touche un obstacle est refusée comme une position qui chevauche une granule (même limite de 1 + 10 tirages).
 - La vue et la morsure ne changent pas : les murs ne cachent rien, et leur épaisseur (2 dans la démo) dépasse de loin la portée de la mâchoire (0,3).
 - Avec `rapport_taille_max` = 0,8 et un rayon minimal de 1,0, tout prédateur capable de mordre a un diamètre d'au moins 2,5 : un passage de 2,3 en fait un refuge absolu.
+
+### Bilan d'énergie (troisième passage, diagnostic des prédateurs)
+
+Le détail et les raisons sont dans `docs/Etape-5c-diagnostic.md`. **Mesure seulement** : aucune règle ne lit ces compteurs, ils ne font aucun tirage et n'entrent pas dans l'empreinte.
+
+- Chaque créature tient un bilan depuis sa naissance (module `bilan`) : pas et réserve de naissance ; gains par source (proies mordues, granules de carcasse, granules ordinaires) ; énergie prise par des mordeurs ; dépenses (total exact, et détail approché par poste : corps, yeux, cerveau, mâchoire, déplaceurs, ramené à ce qui a été prélevé quand la réserve ne suffit pas) ; énergie versée pour ses naissances (réserve et corps du petit, coût de reproduction) ; pas de la première et de la dernière morsure qui a rapporté.
+- À tout instant, au millième : réserve de naissance + gains − pris par les mordeurs − dépenses − versé aux petits = réserve.
+- Sur demande (`activer_bilans_morts`), le monde garde un relevé de chaque créature qui meurt (pas, cause : faim ou tuée, classe, génération, rayon, mâchoire, régime, âge, proies tuées, descendants, bilan) ; l'appelant le prend avec `prendre_bilans_morts`. `bilans_vivantes` donne le même relevé pour les créatures vivantes.
+- Le relevé compte aussi les **proies à portée** : créatures vivantes de rayon au plus `rapport_taille_max` fois celui de la créature, à une distance (centre à centre) au plus égale à la portée de son œil le plus long.

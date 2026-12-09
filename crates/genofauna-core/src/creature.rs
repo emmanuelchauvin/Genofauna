@@ -2,6 +2,7 @@
 //! construits depuis son **génome** ; un pilote (cerveau ou hasard) ; de
 //! l'énergie.
 
+use crate::bilan::BilanEnergie;
 use crate::cerveau::Cerveau;
 use crate::config::{ConfigCreatures, ConfigPredation, TypeCerveau};
 use crate::energie::Energie;
@@ -87,6 +88,9 @@ pub struct Creature {
     pub commandes: Vec<f32>,
     /// Morte pendant le pas en cours : retirée lors du compactage.
     pub morte: bool,
+    /// Bilan d'énergie depuis la naissance (étape 5c, diagnostic) : mesure
+    /// seulement, hors de l'empreinte, lu par aucune règle.
+    pub bilan: BilanEnergie,
 }
 
 impl Creature {
@@ -147,6 +151,8 @@ impl Creature {
             entrees,
             commandes,
             morte: false,
+            // Le pas de naissance est fixé par le monde à l'inscription.
+            bilan: BilanEnergie::naissance(0, Energie::depuis_unites(config.energie_initiale)),
         })
     }
 

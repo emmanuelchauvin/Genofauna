@@ -5,6 +5,7 @@
 //! disque se trouve dans `genofauna-lab`. Le même code est utilisé par
 //! l'atelier et, via `genofauna-ffi`, par Unity.
 
+pub mod bilan;
 pub mod cerveau;
 pub mod collisions;
 pub mod config;

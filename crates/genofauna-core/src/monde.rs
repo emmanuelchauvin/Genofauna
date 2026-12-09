@@ -30,6 +30,7 @@ use std::f32::consts::TAU;
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 
+use crate::bilan::{BilanFinal, Fin};
 use crate::collisions::resoudre_paire;
 use crate::config::{ConfigMonde, ErreurConfig, TypeCerveau};
 use crate::creature::{Creature, OrigineCreature, Pilote};
@@ -284,6 +285,10 @@ pub struct Monde {
     /// Journal des événements (fichier de rejeu) : `None` quand il n'est
     /// pas tenu. N'influence ni la simulation ni l'empreinte.
     journal: Option<Vec<Evenement>>,
+    /// Relevés des créatures mortes depuis le dernier `prendre_bilans_morts`
+    /// (étape 5c, diagnostic) : `None` quand ils ne sont pas tenus. Mesure
+    /// seulement, hors de l'empreinte.
+    bilans_morts: Option<Vec<BilanFinal>>,
     /// Obstacles (étape 5c, deuxième passage) : les murs des fourrés de la
     /// configuration, calculés une fois pour toutes. Vide sans fourré.
     obstacles: Vec<Rectangle>,
@@ -428,6 +433,7 @@ impl Monde {
                 .map(|(genome, _)| genome.clone())
                 .collect(),
             journal: None,
+            bilans_morts: None,
             obstacles: obstacles_des_fourres(&config.fourres),
             config,
         };
@@ -550,6 +556,69 @@ impl Monde {
     /// déjà tenu est vidé.
     pub fn activer_journal(&mut self) {
         self.journal = Some(Vec::new());
+    }
+
+    /// Commence à garder le relevé de chaque créature qui meurt (étape 5c,
+    /// diagnostic) ; l'appelant les prend avec `prendre_bilans_morts`. Sans
+    /// effet sur la simulation.
+    pub fn activer_bilans_morts(&mut self) {
+        self.bilans_morts = Some(Vec::new());
+    }
+
+    /// Vide et renvoie les relevés des créatures mortes depuis le dernier
+    /// appel, dans l'ordre des morts. Toujours vide s'ils ne sont pas tenus.
+    pub fn prendre_bilans_morts(&mut self) -> Vec<BilanFinal> {
+        self.bilans_morts
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
+    /// Relevé de la créature de rang `rang`, au pas en cours, avec la fin
+    /// donnée.
+    fn relever(&self, rang: usize, fin: Fin) -> BilanFinal {
+        let c = &self.creatures[rang];
+        let rapport = self.config.predation.rapport_taille_max;
+        let portee = c
+            .plan
+            .organes_de_type(TypeOrgane::Oeil)
+            .map(|o| o.portee)
+            .fold(0.0f32, f32::max);
+        let rayon_max_proie = c.corps.rayon * rapport;
+        let proies_a_portee = self
+            .creatures
+            .iter()
+            .filter(|autre| {
+                autre.id != c.id
+                    && !autre.morte
+                    && autre.corps.rayon <= rayon_max_proie
+                    && (autre.corps.position - c.corps.position).norme() <= portee
+            })
+            .count() as u32;
+        BilanFinal {
+            id: c.id,
+            pas: self.nombre_de_pas,
+            fin,
+            classe: c.genome.classe(),
+            generation: c.generation,
+            rayon: c.corps.rayon,
+            machoire: c.genome.machoire.map_or(0.0, |m| m.taille),
+            regime: c.genome.regime,
+            age: c.age,
+            proies_tuees: c.proies_tuees,
+            descendants: c.descendants,
+            reserve: c.energie,
+            proies_a_portee,
+            bilan: c.bilan.clone(),
+        }
+    }
+
+    /// Relevés des créatures vivantes, par identifiant croissant (étape 5c,
+    /// diagnostic) : à prendre en fin de simulation.
+    pub fn bilans_vivantes(&self) -> Vec<BilanFinal> {
+        (0..self.creatures.len())
+            .map(|rang| self.relever(rang, Fin::Vivante))
+            .collect()
     }
 
     /// Cesse de tenir le journal ; les événements qui n'ont pas été pris
@@ -1105,6 +1174,11 @@ impl Monde {
                     creature.energie += energie;
                     creature.granules_mangees += 1;
                     creature.energie_mangee += energie;
+                    if carcasse {
+                        creature.bilan.gagne_carcasses += energie;
+                    } else {
+                        creature.bilan.gagne_plantes += energie;
+                    }
                     self.cumuls.granules_mangees += 1;
                 }
             }
@@ -1168,6 +1242,7 @@ impl Monde {
                 // La morsure.
                 let preleve = prise.min(self.creatures[j].energie);
                 self.creatures[j].energie -= preleve;
+                self.creatures[j].bilan.perdu_morsures += preleve;
                 self.noter(|| Evenement::Morsure {
                     mordeur: id_mordeur,
                     victime: id,
@@ -1204,6 +1279,7 @@ impl Monde {
         let absorbee = energie.min(place);
         mordeur.energie += absorbee;
         mordeur.energie_mangee += absorbee;
+        mordeur.bilan.noter_proie(absorbee, self.nombre_de_pas);
         self.cumuls.energie_predation += absorbee;
         absorbee
     }
@@ -1245,6 +1321,21 @@ impl Monde {
             let preleve = cout.min(creature.energie);
             creature.energie -= preleve;
             self.reservoir += preleve;
+            // Bilan (mesure) : le détail par poste, ramené à ce qui a été
+            // réellement prélevé si la réserve ne suffisait pas.
+            let part = if cout > Energie::ZERO {
+                preleve.en_unites() / cout.en_unites()
+            } else {
+                0.0
+            };
+            let poste = |valeur: f32| f64::from(valeur) * f64::from(dt) * part;
+            let b = &mut creature.bilan;
+            b.depense_totale += preleve;
+            b.depense_corps += poste(creature.cout_corps);
+            b.depense_yeux += poste(creature.cout_yeux);
+            b.depense_cerveau += poste(creature.cout_cerveau);
+            b.depense_machoire += poste(creature.cout_machoire);
+            b.depense_deplaceurs += poste(cout_deplaceur * poussee);
             creature.age += 1;
             if creature.energie <= Energie::ZERO {
                 creature.morte = true;
@@ -1265,6 +1356,17 @@ impl Monde {
         for i in 0..self.creatures.len() {
             if !self.creatures[i].morte {
                 continue;
+            }
+            if self.bilans_morts.is_some() {
+                let fin = if self.creatures[i].tuee_par.is_some() {
+                    Fin::Tuee
+                } else {
+                    Fin::Faim
+                };
+                let releve = self.relever(i, fin);
+                if let Some(bilans) = &mut self.bilans_morts {
+                    bilans.push(releve);
+                }
             }
             let creature = &mut self.creatures[i];
             let centre = creature.corps.position;
@@ -1390,6 +1492,7 @@ impl Monde {
             petit.cout_cerveau = cout_cerveau;
             let parent = &mut self.creatures[i];
             parent.energie -= petit.energie_totale() + cout_reproduction;
+            parent.bilan.donne_aux_petits += petit.energie_totale() + cout_reproduction;
             parent.descendants += 1;
             self.reservoir += cout_reproduction;
             self.cumuls.naissances += 1;
@@ -1555,7 +1658,9 @@ impl Monde {
     }
 
     /// Inscrit une créature qui vient de naître : journal, liste, cumuls.
-    fn inscrire(&mut self, creature: Creature) {
+    fn inscrire(&mut self, mut creature: Creature) {
+        creature.bilan.pas_naissance = self.nombre_de_pas;
+        creature.bilan.energie_naissance = creature.energie;
         self.noter(|| Evenement::Naissance(DescriptionCreature::de(&creature)));
         self.creatures.push(creature);
         self.cumuls.nees += 1;
@@ -2240,6 +2345,7 @@ mod tests {
 
     // --- Étape 3 : créatures ---------------------------------------------
 
+    use crate::bilan::BilanFinal;
     use crate::cerveau::Cerveau;
     use crate::config::{ConfigCreatures, ConfigPredation};
     use crate::obstacles::Fourre;
@@ -2531,6 +2637,28 @@ mod tests {
         m.morsures(dt);
         assert_eq!(creature(&m, mordeur).energie, avant);
         assert_eq!(m.statistiques_predation().morsures, 1);
+    }
+
+    #[test]
+    fn le_releve_compte_les_proies_mordables_a_portee_de_vue() {
+        let mut m = monde_vide_predation();
+        let moi = poser_corps(&mut m, Vec2::new(100.0, 100.0), 1.5, true);
+        let portee = creature(&m, moi)
+            .plan
+            .organes_de_type(TypeOrgane::Oeil)
+            .map(|o| o.portee)
+            .fold(0.0f32, f32::max);
+        assert!(portee > 4.0);
+        // Deux proies à portée (rayon ≤ 1,2), une trop loin, une trop grosse.
+        poser_corps(&mut m, Vec2::new(103.0, 100.0), 1.0, false);
+        poser_corps(&mut m, Vec2::new(100.0, 100.0 - portee * 0.9), 1.2, false);
+        poser_corps(&mut m, Vec2::new(100.0 + portee * 1.2, 100.0), 1.0, false);
+        poser_corps(&mut m, Vec2::new(96.0, 100.0), 1.3, false);
+        let releves = m.bilans_vivantes();
+        let r = releves.iter().find(|r| r.id == moi).unwrap();
+        assert_eq!(r.proies_a_portee, 2);
+        assert_eq!(r.fin, Fin::Vivante);
+        assert_eq!(r.machoire, 0.6);
     }
 
     #[test]
@@ -3828,5 +3956,110 @@ mod tests {
         let erreur = config.valider().unwrap_err();
         assert_eq!(erreur.problemes.len(), 1, "{erreur}");
         assert!(erreur.problemes[0].contains("se chevauchent"), "{erreur}");
+    }
+
+    /// Monde vivant avec prédation, évolution et carcasses : de quoi faire
+    /// jouer tous les compteurs du bilan.
+    fn config_bilan() -> ConfigMonde {
+        let mut config = config_evolution_vivante();
+        config.predation = ConfigPredation {
+            actif: true,
+            proba_ajouter_machoire: 0.5,
+            ..ConfigPredation::default()
+        };
+        config
+    }
+
+    /// Le monde de `config_bilan`, peuplé de 40 proies (rayon 1) et de 10
+    /// carnivores armés (rayon 1,5, régime 1), avec une petite réserve de
+    /// départ : il y a vite des morts de faim et des proies tuées.
+    fn monde_bilan() -> Monde {
+        let mut config = config_bilan();
+        config.creatures.energie_initiale = 15.0;
+        let mut generateur = rng::creer(7);
+        let mut proie = Genome::depart(&config.creatures, &mut generateur);
+        proie.rayon = 1.0;
+        let mut predateur = Genome::depart(&config.creatures, &mut generateur);
+        predateur.rayon = 1.5;
+        predateur.machoire = Some(crate::genome::Machoire { taille: 0.6 });
+        predateur.regime = 1.0;
+        Monde::nouveau_avec_population(config, vec![(proie, 40), (predateur, 10)])
+            .unwrap()
+            .0
+    }
+
+    #[test]
+    fn le_bilan_d_energie_tombe_juste_au_millieme() {
+        let mut m = monde_bilan();
+        m.activer_bilans_morts();
+        let mut morts = Vec::new();
+        for _ in 0..6_000 {
+            m.pas();
+            for c in m.creatures() {
+                assert_eq!(c.bilan.reserve_attendue(), c.energie, "créature {}", c.id);
+            }
+            morts.extend(m.prendre_bilans_morts());
+        }
+        // Tous les compteurs ont servi.
+        let somme =
+            |f: fn(&BilanFinal) -> Energie| morts.iter().map(f).fold(Energie::ZERO, |a, b| a + b);
+        let faim = morts.iter().filter(|r| r.fin == Fin::Faim).count();
+        let tuees = morts.iter().filter(|r| r.fin == Fin::Tuee).count();
+        assert!(
+            faim > 0,
+            "aucune mort de faim ({} morts, {tuees} tuées)",
+            morts.len()
+        );
+        assert!(
+            morts.iter().any(|r| r.fin == Fin::Tuee),
+            "aucune proie tuée"
+        );
+        assert!(somme(|r| r.bilan.gagne_proies) > Energie::ZERO);
+        assert!(somme(|r| r.bilan.gagne_plantes) > Energie::ZERO);
+        assert!(somme(|r| r.bilan.gagne_carcasses) > Energie::ZERO);
+        assert!(somme(|r| r.bilan.perdu_morsures) > Energie::ZERO);
+        // Les parents sont souvent encore vivants à la fin.
+        assert!(
+            m.bilans_vivantes()
+                .iter()
+                .chain(&morts)
+                .any(|r| r.bilan.donne_aux_petits > Energie::ZERO)
+        );
+        for r in &morts {
+            // À la mort, la réserve est vide, et le bilan le dit.
+            assert_eq!(r.reserve, Energie::ZERO);
+            assert_eq!(
+                r.bilan.reserve_attendue(),
+                Energie::ZERO,
+                "créature {}",
+                r.id
+            );
+            // Le détail des dépenses retrouve le total, aux arrondis près.
+            let b = &r.bilan;
+            let detail = b.depense_corps
+                + b.depense_yeux
+                + b.depense_cerveau
+                + b.depense_machoire
+                + b.depense_deplaceurs;
+            let total = b.depense_totale.en_unites();
+            assert!(
+                (detail - total).abs() <= 1e-3 * (r.age as f64 + 1.0),
+                "{detail} ≠ {total}"
+            );
+            assert!(b.pas_naissance + r.age >= r.pas, "naissance cohérente");
+        }
+    }
+
+    #[test]
+    fn les_bilans_ne_changent_rien_a_la_simulation() {
+        let mut a = monde_bilan();
+        let mut b = monde_bilan();
+        b.activer_bilans_morts();
+        for _ in 0..2_000 {
+            a.pas();
+            b.pas();
+        }
+        assert_eq!(a.empreinte(), b.empreinte());
+        assert!(a.prendre_bilans_morts().is_empty(), "pas tenus : vides");
     }
 }
