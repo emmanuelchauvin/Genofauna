@@ -81,6 +81,13 @@ pub(crate) fn fichier_population_heure(heure: u64) -> String {
 /// `regime_9` : de 0,9 à 1), puis, cumulés : morsures, morts de faim,
 /// morts tuées et énergie assimilée par les mordeurs. Sans prédation, ces
 /// colonnes restent à 0 (tout le monde est herbivore au régime 0).
+///
+/// Étape 5c (§3.2), pour chaque bande (nord, milieu, sud : tiers de la
+/// hauteur, le nord en haut) et pour les herbivores puis les carnivores
+/// (les omnivores sont rares et ne sont pas détaillés) : population, rayon
+/// moyen, nombre moyen de paires d'yeux, régime moyen ; puis le nombre de
+/// granules présentes dans chaque bande. Toujours écrites, même sans
+/// gradient, pour garder un seul format de fichier.
 const ENTETE_STATS: &str = "temps_s,pas,population,naissances,morts,reensemencements,\
 generation_moyenne,generation_max,cables_actifs_moyens,neurones_caches_moyens,\
 paires_yeux_moyennes,rayon_moyen,granules_mangees_periode,minutes_vecues_periode,\
@@ -89,7 +96,14 @@ population_herbivores,rayon_moyen_herbivores,machoire_moyenne_herbivores,\
 population_omnivores,rayon_moyen_omnivores,machoire_moyenne_omnivores,\
 population_carnivores,rayon_moyen_carnivores,machoire_moyenne_carnivores,\
 regime_moyen,regime_0,regime_1,regime_2,regime_3,regime_4,regime_5,regime_6,regime_7,regime_8,regime_9,\
-morsures,morts_famine,morts_tuees,energie_predation";
+morsures,morts_famine,morts_tuees,energie_predation,\
+nord_population_herbivores,nord_rayon_moyen_herbivores,nord_paires_yeux_herbivores,nord_regime_moyen_herbivores,\
+nord_population_carnivores,nord_rayon_moyen_carnivores,nord_paires_yeux_carnivores,nord_regime_moyen_carnivores,\
+milieu_population_herbivores,milieu_rayon_moyen_herbivores,milieu_paires_yeux_herbivores,milieu_regime_moyen_herbivores,\
+milieu_population_carnivores,milieu_rayon_moyen_carnivores,milieu_paires_yeux_carnivores,milieu_regime_moyen_carnivores,\
+sud_population_herbivores,sud_rayon_moyen_herbivores,sud_paires_yeux_herbivores,sud_regime_moyen_herbivores,\
+sud_population_carnivores,sud_rayon_moyen_carnivores,sud_paires_yeux_carnivores,sud_regime_moyen_carnivores,\
+granules_nord,granules_milieu,granules_sud";
 
 /// Les colonnes de l'étape 5b d'une ligne de `stats.csv` (classes, régime,
 /// prédation), virgule de tête comprise.
@@ -130,6 +144,92 @@ fn colonnes_predation(monde: &Monde) -> String {
         ",{},{},{},{:.3}",
         p.morsures, p.morts_famine, p.morts_tuees, p.energie_predation
     );
+    ligne
+}
+
+/// Bandes de l'étape 5c, dans l'ordre des colonnes de `stats.csv`.
+const BANDES: [Bande; 3] = [Bande::Nord, Bande::Milieu, Bande::Sud];
+
+/// Bande de mesure de l'étape 5c : un tiers de la hauteur du monde.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Bande {
+    /// Tiers du haut (`y` grand) : le nord, où la nourriture est rare
+    /// avec un gradient.
+    Nord,
+    /// Tiers du milieu.
+    Milieu,
+    /// Tiers du bas (`y` petit) : le sud, où la nourriture abonde.
+    Sud,
+}
+
+impl Bande {
+    /// Bande d'une position `y` dans un monde de hauteur `hauteur`. Les
+    /// limites appartiennent à la bande du dessus ; `y = hauteur` est au nord.
+    fn de(y: f32, hauteur: f32) -> Bande {
+        let tiers = (y / hauteur * 3.0).floor();
+        if tiers >= 2.0 {
+            Bande::Nord
+        } else if tiers >= 1.0 {
+            Bande::Milieu
+        } else {
+            Bande::Sud
+        }
+    }
+
+    /// Rang de la bande dans `BANDES`.
+    fn rang(self) -> usize {
+        match self {
+            Bande::Nord => 0,
+            Bande::Milieu => 1,
+            Bande::Sud => 2,
+        }
+    }
+}
+
+/// Les colonnes de l'étape 5c d'une ligne de `stats.csv` (mesures par
+/// bande), virgule de tête comprise. Mesure seulement : rien ne change dans
+/// la simulation.
+fn colonnes_bandes(monde: &Monde) -> String {
+    // Indices : [bande][0 = herbivores, 1 = carnivores].
+    let mut nombre = [[0u64; 2]; 3];
+    let mut rayons = [[0f64; 2]; 3];
+    let mut yeux = [[0f64; 2]; 3];
+    let mut regimes = [[0f64; 2]; 3];
+    let hauteur = monde.config().hauteur;
+    for c in monde.creatures() {
+        let g = &c.genome;
+        let k = match g.classe() {
+            Classe::Herbivore => 0,
+            Classe::Carnivore => 1,
+            Classe::Omnivore => continue,
+        };
+        let b = Bande::de(c.corps.position.y, hauteur).rang();
+        nombre[b][k] += 1;
+        rayons[b][k] += f64::from(g.rayon);
+        yeux[b][k] += g.paires_yeux.len() as f64;
+        regimes[b][k] += f64::from(g.regime);
+    }
+    let mut granules = [0u64; 3];
+    for granule in monde.granules() {
+        granules[Bande::de(granule.position.y, hauteur).rang()] += 1;
+    }
+    let moyenne = |somme: f64, n: u64| if n > 0 { somme / n as f64 } else { 0.0 };
+    let mut ligne = String::new();
+    for bande in BANDES {
+        let b = bande.rang();
+        for k in 0..2 {
+            let n = nombre[b][k];
+            ligne += &format!(
+                ",{n},{:.4},{:.4},{:.4}",
+                moyenne(rayons[b][k], n),
+                moyenne(yeux[b][k], n),
+                moyenne(regimes[b][k], n)
+            );
+        }
+    }
+    for g in granules {
+        ligne += &format!(",{g}");
+    }
     ligne
 }
 
@@ -384,6 +484,7 @@ impl Releve {
             e.reensemencements_par_classe[1],
             e.reensemencements_par_classe[2]
         ) + &colonnes_predation(monde)
+            + &colonnes_bandes(monde)
     }
 }
 
@@ -1167,11 +1268,55 @@ mod tests {
             let tranches: u64 = (0..10).map(|t| entier(&format!("regime_{t}"))).sum();
             assert_eq!(classes, population);
             assert_eq!(tranches, population);
+            // Étape 5c : chaque herbivore et chaque carnivore est dans une
+            // bande, et chaque granule aussi.
+            for classe in ["herbivores", "carnivores"] {
+                let par_bande: u64 = ["nord", "milieu", "sud"]
+                    .iter()
+                    .map(|b| entier(&format!("{b}_population_{classe}")))
+                    .sum();
+                assert_eq!(par_bande, entier(&format!("population_{classe}")));
+            }
+            let granules: u64 = ["nord", "milieu", "sud"]
+                .iter()
+                .map(|b| entier(&format!("granules_{b}")))
+                .sum();
+            assert_eq!(granules, monde.granules().len() as u64);
             let p = monde.statistiques_predation();
             assert_eq!(entier("morsures"), p.morsures);
             assert_eq!(entier("morts_tuees"), p.morts_tuees);
             assert_eq!(entier("morts_famine"), p.morts_famine);
         }
+    }
+
+    #[test]
+    fn une_bande_est_un_tiers_de_la_hauteur_avec_le_nord_en_haut() {
+        assert_eq!(Bande::de(0.0, 90.0), Bande::Sud);
+        assert_eq!(Bande::de(29.9, 90.0), Bande::Sud);
+        assert_eq!(Bande::de(30.0, 90.0), Bande::Milieu);
+        assert_eq!(Bande::de(59.9, 90.0), Bande::Milieu);
+        assert_eq!(Bande::de(60.0, 90.0), Bande::Nord);
+        assert_eq!(Bande::de(90.0, 90.0), Bande::Nord);
+    }
+
+    #[test]
+    fn avec_un_gradient_la_bande_sud_a_plus_de_granules_que_le_nord() {
+        let mut config = charger_config(&chemin_config("climat.toml")).unwrap();
+        config.evolution.actif = false;
+        let monde = Monde::nouveau(config).unwrap();
+        let entete: Vec<&str> = ENTETE_STATS.split(',').collect();
+        let ligne = Releve::default().ligne(&monde);
+        let valeurs: Vec<&str> = ligne.split(',').collect();
+        let entier = |nom: &str| -> u64 {
+            valeurs[entete.iter().position(|c| *c == nom).unwrap()]
+                .parse()
+                .unwrap()
+        };
+        // 500 granules de départ, g = 0,8 : environ 255 au sud, 80 au nord.
+        assert!(
+            entier("granules_sud") > 2 * entier("granules_nord"),
+            "{ligne}"
+        );
     }
 
     #[test]

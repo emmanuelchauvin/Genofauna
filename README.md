@@ -11,7 +11,7 @@ Vision et feuille de route : [docs/Fiche-projet-Genofauna.md](docs/Fiche-projet-
 | `crates/genofauna-core` | Le cœur : génome, cerveau, règles du monde (bibliothèque sans entrées-sorties) |
 | `crates/genofauna-lab` | L'atelier : exécutable en ligne de commande qui lance les simulations |
 | `crates/genofauna-ffi` | Le pont vers Unity : bibliothèque native à interface C (en-tête dans `include/genofauna.h`) |
-| `config/` | Paramètres du monde (TOML) : `monde-defaut.toml`, `comparaison.toml` (démo des étapes 3 et 4), `comparaison-dure.toml` (comparaison avec une nourriture plus rare, étape 5b), `evolution.toml` (évolution de l'étape 5a), `predation.toml` (évolution avec la prédation, monde dense de 100 × 100, étape 5b), `predation-grand.toml` (le même en 200 × 200, avec la même densité, étape 5b), `fuite.toml` (monde de `fuite` et `tournoi`, étape 5b), `rejeu-test.toml` (rejeu des tests Unity), `perf-visionneuse.toml` (mesure de fluidité de la visionneuse) |
+| `config/` | Paramètres du monde (TOML) : `monde-defaut.toml`, `comparaison.toml` (démo des étapes 3 et 4), `comparaison-dure.toml` (comparaison avec une nourriture plus rare, étape 5b), `evolution.toml` (évolution de l'étape 5a), `predation.toml` (évolution avec la prédation, monde dense de 100 × 100, étape 5b), `predation-grand.toml` (le même en 200 × 200, avec la même densité, étape 5b), `climat.toml` (le monde de `predation.toml` avec un gradient nord-sud de la nourriture, `gradient_nord_sud = 0.8`, étape 5c), `fuite.toml` (monde de `fuite` et `tournoi`, étape 5b), `rejeu-test.toml` (rejeu des tests Unity), `perf-visionneuse.toml` (mesure de fluidité de la visionneuse) |
 | `docs/` | Spécifications, glossaire, journal des décisions |
 | `scripts/` | Scripts utilitaires (compilation du plugin Unity, rejeu de test de la visionneuse) |
 | `unity/GenofaunaViewer` | Projet Unity (visionneuse) |
@@ -48,6 +48,9 @@ cargo run -p genofauna-lab --release -- comparer --pas 30000 --graines 10 --geno
 cargo run -p genofauna-lab --release -- evoluer --config config/predation.toml --duree 72000 --repliques 8 --population-depart genomes/proies-5a.json:95 --population-depart genomes/predateur-amorce.json:5 --sortie target/pred-amorce
 cargo run -p genofauna-lab --release -- fuite --proie genomes/proies-5a.json --predateur genomes/predateur-amorce.json --graines 10 --duree 1800
 cargo run -p genofauna-lab --release -- tournoi --dossier target/pred-amorce/replique-1
+
+# Climat et refuges (étape 5c) : le même protocole amorcé, avec un gradient nord-sud
+cargo run -p genofauna-lab --release -- evoluer --config config/climat.toml --duree 72000 --repliques 8 --population-depart genomes/proies-5a.json:95 --population-depart genomes/predateur-amorce.json:5 --sortie target/climat-amorce
 
 # Tests longs, ignorés par défaut (démo de l'étape 3, empreintes de
 # référence, invariant de l'énergie et sanité de l'évolution)
@@ -135,6 +138,7 @@ Chaque réplique écrit, dans `<sortie>/replique-<graine>/` :
   - pour chaque classe (étape 5b) : population, rayon moyen et taille moyenne de mâchoire, 0 comptant pour une créature sans mâchoire (`population_herbivores`, `rayon_moyen_herbivores`, `machoire_moyenne_herbivores`, et de même pour `_omnivores` et `_carnivores`) ;
   - le régime moyen (`regime_moyen`) et le nombre de créatures par tranche de régime : `regime_0` de 0 à 0,1, … `regime_9` de 0,9 à 1 ;
   - cumulés depuis le début : `morsures`, `morts_famine`, `morts_tuees`, et `energie_predation`, l'énergie assimilée par les mordeurs. Sans prédation, ces colonnes restent à 0 ;
+  - par bande (étape 5c ; `nord` = tiers du haut, `milieu`, `sud` = tiers du bas), pour les herbivores puis les carnivores : population, rayon moyen, nombre moyen de paires d'yeux et régime moyen (`nord_population_herbivores`, `nord_rayon_moyen_herbivores`, `nord_paires_yeux_herbivores`, `nord_regime_moyen_herbivores`, de même pour `_carnivores`, puis pour `milieu_` et `sud_`), puis le nombre de granules présentes dans chaque bande (`granules_nord`, `granules_milieu`, `granules_sud`). Toujours écrites, même sans gradient ;
 - `archive-final.json` : l'archive à la fin, les génomes des créatures mortes qui ont laissé le plus de descendants ;
 - `population-final.json` : les génomes des créatures vivantes à la fin ;
 - `population-<heure>.json` : les génomes des créatures vivantes à la fin de chaque heure simulée (`population-1.json`, `population-2.json`…) ;
@@ -196,7 +200,7 @@ Le tournoi affiche enfin la durée de vie de chaque proie face au prédateur de 
 
 ### Courbes d'évolution
 
-`python scripts/courbes-evolution.py target/evo1 docs/preuves-etape-5a` trace en SVG, à partir des `stats.csv` de chaque réplique, une courbe par réplique et par grandeur (moyenne de chaque heure simulée) : câbles actifs, neurones cachés, granules mangées par minute de vie, population, rayon. Il suffit de Python 3, sans bibliothèque à installer.
+`python scripts/courbes-evolution.py target/evo1 docs/preuves-etape-5a` trace en SVG, à partir des `stats.csv` de chaque réplique, une courbe par réplique et par grandeur (moyenne de chaque heure simulée) : câbles actifs, neurones cachés, granules mangées par minute de vie, population, rayon ; avec la prédation, les classes et le régime (étape 5b) ; avec les bandes, la population des herbivores et des carnivores par bande et le rayon des herbivores au nord et au sud (étape 5c). Il suffit de Python 3, sans bibliothèque à installer.
 
 ### Démo de l'étape 5a
 

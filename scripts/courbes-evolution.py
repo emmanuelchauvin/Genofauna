@@ -1,4 +1,4 @@
-"""Courbes d'évolution (étapes 5a et 5b) en SVG, à partir des stats.csv d'evoluer.
+"""Courbes d'évolution (étapes 5a, 5b et 5c) en SVG, à partir des stats.csv d'evoluer.
 
 Usage :
     python scripts/courbes-evolution.py target/evo1 docs/preuves-etape-5a
@@ -8,6 +8,10 @@ population de chaque classe, le régime moyen, le rayon moyen des
 herbivores, et la répartition du régime au fil des heures (une carte :
 heures en abscisse, tranches de régime en ordonnée, toutes répliques
 confondues).
+
+Avec les colonnes de l'étape 5c (bandes nord, milieu, sud), il trace aussi
+la population des herbivores et des carnivores dans chaque bande, et le
+rayon moyen des herbivores au nord et au sud.
 
 Pour chaque grandeur, une figure : une ligne par réplique, une valeur par
 heure simulée (moyenne des relevés de l'heure). Aucune dépendance : la
@@ -34,6 +38,16 @@ GRANDEURS_5B = [
     ("population_carnivores", "Population : carnivores", "population-carnivores.svg"),
     ("regime_moyen", "Régime moyen (0 = herbivore pur, 1 = carnivore pur)", "regime-moyen.svg"),
     ("rayon_moyen_herbivores", "Rayon moyen des herbivores", "rayon-herbivores.svg"),
+]
+
+# Grandeurs de l'étape 5c (bandes), tracées si stats.csv les contient.
+GRANDEURS_5C = [
+    (f"{bande}_population_{classe}", f"Population : {nom_classe}, bande {bande}", f"population-{classe}-{bande}.svg")
+    for classe, nom_classe in [("herbivores", "herbivores"), ("carnivores", "carnivores")]
+    for bande in ["nord", "milieu", "sud"]
+] + [
+    (f"{bande}_rayon_moyen_herbivores", f"Rayon moyen des herbivores, bande {bande}", f"rayon-herbivores-{bande}.svg")
+    for bande in ["nord", "sud"]
 ]
 
 # Huit teintes bien distinctes (une par réplique).
@@ -149,7 +163,7 @@ def main():
     sortie.mkdir(parents=True, exist_ok=True)
     with open(repliques[0], encoding="utf-8") as f:
         colonnes = next(csv.reader(f))
-    grandeurs = GRANDEURS + [g for g in GRANDEURS_5B if g[0] in colonnes]
+    grandeurs = GRANDEURS + [g for g in GRANDEURS_5B + GRANDEURS_5C if g[0] in colonnes]
     for colonne, titre, fichier in grandeurs:
         series = {f"réplique {p.parent.name.split('-')[1]}": moyennes_par_heure(p, colonne) for p in repliques}
         (sortie / fichier).write_text(figure(series, titre), encoding="utf-8")
