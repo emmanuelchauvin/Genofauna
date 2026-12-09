@@ -24,6 +24,9 @@ taille_cellule_grille = 4.0   # taille d'une cellule de la grille spatiale (u)
 # Essais
 billes_essai = 0              # billes mobiles d'essai (sans cerveau)
 
+# Fourrés (étape 5c) : aucun par défaut. Chacun s'ajoute dans une section
+# [[fourres]] (centre, cote, epaisseur, passage) ; voir docs/Etape-5c-refuges.md.
+
 # Créatures faites à la main (étape 3)
 [creatures]
 nombre = 0                    # créatures créées au démarrage

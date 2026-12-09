@@ -41,6 +41,7 @@ use crate::genome::{Classe, Cote, Genome, RefNeurone};
 use crate::geometrie::Vec2;
 use crate::grille::GrilleSpatiale;
 use crate::mutation;
+use crate::obstacles::{Rectangle, obstacles_des_fourres, repousser_des_obstacles};
 use crate::organes::{TypeOrgane, produit_vectoriel};
 use crate::perception::{CANAUX, Canal, Oeil, numero_entree};
 use crate::physique::CorpsPhysique;
@@ -49,6 +50,11 @@ use crate::rng::{self, Generateur};
 /// Nombre maximal de nouveaux tirages pour placer une granule sans
 /// chevauchement, après le premier essai.
 const NOUVEAUX_TIRAGES_GRANULE: u32 = 10;
+
+/// Nombre maximal de tirages pour placer un corps hors des obstacles
+/// (étape 5c). Avec les fourrés de la démo (8 % du monde), la probabilité
+/// d'échouer 100 fois de suite est négligeable.
+const TIRAGES_MAX_CORPS: u32 = 100;
 
 /// Le rayon de capture d'une bouche vaut `rayon_granule + MARGE_CAPTURE_BOUCHE`.
 pub const MARGE_CAPTURE_BOUCHE: f32 = 0.3;
@@ -278,6 +284,9 @@ pub struct Monde {
     /// Journal des événements (fichier de rejeu) : `None` quand il n'est
     /// pas tenu. N'influence ni la simulation ni l'empreinte.
     journal: Option<Vec<Evenement>>,
+    /// Obstacles (étape 5c, deuxième passage) : les murs des fourrés de la
+    /// configuration, calculés une fois pour toutes. Vide sans fourré.
+    obstacles: Vec<Rectangle>,
 }
 
 impl Monde {
@@ -419,6 +428,7 @@ impl Monde {
                 .map(|(genome, _)| genome.clone())
                 .collect(),
             journal: None,
+            obstacles: obstacles_des_fourres(&config.fourres),
             config,
         };
 
@@ -430,7 +440,7 @@ impl Monde {
             // biais tirés avec le générateur du monde).
             for _ in 0..monde.config.evolution.population_initiale {
                 let genome = Genome::depart(&monde.config.creatures, &mut monde.generateur);
-                let position = monde.position_au_hasard(genome.rayon);
+                let position = monde.position_de_corps_au_hasard(genome.rayon);
                 let orientation = monde.generateur.random::<f32>() * TAU;
                 if !monde.ajouter_creature(
                     position,
@@ -979,6 +989,7 @@ impl Monde {
         for corps in corps {
             corps.integrer(dt, c.frottement, c.frottement_angulaire);
             corps.contraindre_aux_murs(c.largeur, c.hauteur, c.restitution_murs);
+            repousser_des_obstacles(corps, &self.obstacles, c.restitution_murs);
         }
     }
 
@@ -1421,7 +1432,7 @@ impl Monde {
             if self.reservoir < cout {
                 break;
             }
-            let position = self.position_au_hasard(genome.rayon);
+            let position = self.position_de_corps_au_hasard(genome.rayon);
             let orientation = self.generateur.random::<f32>() * TAU;
             let ajoutee = self.ajouter_creature(
                 position,
@@ -1491,7 +1502,7 @@ impl Monde {
             if self.reservoir < cout {
                 break;
             }
-            let position = self.position_au_hasard(genome.rayon);
+            let position = self.position_de_corps_au_hasard(genome.rayon);
             let orientation = self.generateur.random::<f32>() * TAU;
             let ajoutee = self.ajouter_creature(
                 position,
@@ -1577,6 +1588,31 @@ impl Monde {
         )
     }
 
+    /// Position d'un corps de rayon `rayon` tirée uniformément dans le
+    /// monde, hors des obstacles. Sans obstacle, c'est exactement
+    /// `position_au_hasard` (mêmes tirages, empreintes inchangées). Avec des
+    /// obstacles, on tire à nouveau tant que le corps en touche un, au plus
+    /// `TIRAGES_MAX_CORPS` fois ; la dernière position est alors gardée et
+    /// la collision avec l'obstacle repousse le corps au pas suivant.
+    fn position_de_corps_au_hasard(&mut self, rayon: f32) -> Vec2 {
+        let mut position = self.position_au_hasard(rayon);
+        for _ in 1..TIRAGES_MAX_CORPS {
+            if !self.touche_un_obstacle(position, rayon) {
+                break;
+            }
+            position = self.position_au_hasard(rayon);
+        }
+        position
+    }
+
+    /// Un disque de centre `position` et de rayon `rayon` touche-t-il un
+    /// obstacle ?
+    fn touche_un_obstacle(&self, position: Vec2, rayon: f32) -> bool {
+        self.obstacles
+            .iter()
+            .any(|o| o.touche_disque(position, rayon))
+    }
+
     /// Tire la position d'une granule qui naît du réservoir (départ ou
     /// repousse), à `marge` des murs. Sans gradient nord-sud, c'est
     /// exactement `position_au_hasard` (mêmes tirages, empreintes des étapes
@@ -1612,7 +1648,7 @@ impl Monde {
     fn placer_clones(&mut self, population: &[(Genome, u32)], hasard: bool) {
         for (genome, nombre) in population {
             for _ in 0..*nombre {
-                let position = self.position_au_hasard(genome.rayon);
+                let position = self.position_de_corps_au_hasard(genome.rayon);
                 let orientation = self.generateur.random::<f32>() * TAU;
                 if !self.ajouter_creature(
                     position,
@@ -1766,8 +1802,12 @@ impl Monde {
         None
     }
 
-    /// Aucune granule présente ne chevauche une granule placée en `position`.
+    /// Aucune granule présente ne chevauche une granule placée en
+    /// `position`, et celle-ci ne touche aucun obstacle.
     fn position_libre_pour_granule(&mut self, position: Vec2) -> bool {
+        if self.touche_un_obstacle(position, self.config.rayon_granule) {
+            return false;
+        }
         self.grille_granules.voisins_dans(
             position,
             self.config.rayon_granule,
@@ -1802,7 +1842,7 @@ impl Monde {
     /// Crée une bille d'essai immobile, à une position tirée au hasard.
     fn ajouter_bille(&mut self) {
         let id = self.nouvel_identifiant();
-        let position = self.position_au_hasard(RAYON_BILLE);
+        let position = self.position_de_corps_au_hasard(RAYON_BILLE);
         self.billes.push(BilleEssai {
             id,
             corps: CorpsPhysique::new(position, MASSE_BILLE, RAYON_BILLE),
@@ -2202,6 +2242,7 @@ mod tests {
 
     use crate::cerveau::Cerveau;
     use crate::config::{ConfigCreatures, ConfigPredation};
+    use crate::obstacles::Fourre;
     use std::f32::consts::PI;
 
     /// Monde sans nourriture ni repousse, pour poser les choses à la main.
@@ -3696,5 +3737,96 @@ mod tests {
         }
         assert_eq!(a.empreinte(), b.empreinte());
         assert_ne!(a.empreinte(), c.empreinte());
+    }
+    /// Quatre fourrés dans le monde de 80 × 80 des tests (étape 5c, deuxième
+    /// passage), assez grands pour que beaucoup de tirages tombent dessus.
+    fn quatre_fourres() -> Vec<Fourre> {
+        [[20.0, 20.0], [60.0, 20.0], [20.0, 60.0], [60.0, 60.0]]
+            .into_iter()
+            .map(|centre| Fourre {
+                centre,
+                cote: 24.0,
+                epaisseur: 2.0,
+                passage: 2.3,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn avec_des_fourres_rien_ne_nait_dans_un_mur() {
+        let mut config = config_evolution_vivante();
+        config.gradient_nord_sud = 0.8;
+        config.billes_essai = 20;
+        config.fourres = quatre_fourres();
+        let murs = obstacles_des_fourres(&config.fourres);
+        let touche = |p: Vec2, r: f32| murs.iter().any(|m| m.touche_disque(p, r));
+        let mut m = monde(config);
+        // Créatures et billes de départ : hors des murs.
+        assert!(!m.creatures().is_empty());
+        for c in m.creatures() {
+            assert!(
+                !touche(c.corps.position, c.corps.rayon),
+                "créature {}",
+                c.id
+            );
+        }
+        for b in m.billes() {
+            assert!(!touche(b.corps.position, b.corps.rayon), "bille {}", b.id);
+        }
+        // Granules (départ, repousse, carcasses) : jamais dans un mur.
+        for _ in 0..1_000 {
+            m.pas();
+        }
+        let r = m.config().rayon_granule;
+        assert!(m.granules().len() > 100);
+        for g in m.granules() {
+            assert!(!touche(g.position, r), "granule {}", g.id);
+        }
+        // Les corps restent hors des murs, à l'écrasement près d'une
+        // collision entre corps dans le pas.
+        for c in m.creatures() {
+            assert!(
+                !touche(c.corps.position, c.corps.rayon * 0.5),
+                "créature {} dans un mur",
+                c.id
+            );
+        }
+    }
+
+    #[test]
+    fn avec_des_fourres_le_monde_reste_deterministe_et_ferme() {
+        let mut config = config_evolution_vivante();
+        config.predation = ConfigPredation {
+            actif: true,
+            ..ConfigPredation::default()
+        };
+        config.gradient_nord_sud = 0.8;
+        let sans_fourre = config.clone();
+        config.fourres = quatre_fourres();
+        let max = Energie::depuis_unites(8000.0);
+        let mut a = monde(config.clone());
+        let mut b = monde(config);
+        let mut c = monde(sans_fourre);
+        for _ in 0..3_000 {
+            a.pas();
+            b.pas();
+            c.pas();
+            assert_eq!(a.energie_totale_exacte(), max, "pas {}", a.nombre_de_pas());
+        }
+        assert_eq!(a.empreinte(), b.empreinte());
+        assert_ne!(a.empreinte(), c.empreinte());
+    }
+
+    #[test]
+    fn des_fourres_qui_se_chevauchent_sont_refuses() {
+        let mut fourres = quatre_fourres();
+        fourres[1].centre = [35.0, 20.0];
+        let config = ConfigMonde {
+            fourres,
+            ..ConfigMonde::default()
+        };
+        let erreur = config.valider().unwrap_err();
+        assert_eq!(erreur.problemes.len(), 1, "{erreur}");
+        assert!(erreur.problemes[0].contains("se chevauchent"), "{erreur}");
     }
 }

@@ -52,7 +52,7 @@ Intégration d'Euler semi-implicite, pour `dt = pas_de_temps` :
 - Au démarrage, le **réservoir** contient `energie_totale_max`. Chaque granule prend son énergie dans le réservoir ; une granule retirée la lui rend. Granules + réservoir = `energie_totale_max`, exactement (à l'étape 3, les créatures forment un troisième compartiment).
 - Démarrage : `granules_initiales` granules, tant que le réservoir le permet.
 - Repousse : un accumulateur reçoit `debit_nourriture × dt` à chaque pas ; tant qu'il atteint 1 et que le réservoir contient `energie_par_granule`, une granule naît et l'accumulateur perd 1. Si le réservoir ne suffit pas ou qu'aucune place n'est trouvée, l'accumulateur est plafonné à 1 (pas de rafale de repousse plus tard).
-- Position : uniforme dans le monde (sauf gradient nord-sud, étape 5c), à `rayon_granule` des murs, sans chevaucher une autre granule (1 tirage + 10 nouveaux tirages au plus ; sinon la repousse s'arrête pour ce pas).
+- Position : uniforme dans le monde (sauf gradient nord-sud, étape 5c), à `rayon_granule` des murs, hors des obstacles des fourrés (étape 5c), sans chevaucher une autre granule (1 tirage + 10 nouveaux tirages au plus ; sinon la repousse s'arrête pour ce pas).
 - **Retraits groupés** : une granule retirée pendant un pas est marquée et sort aussitôt de la grille ; les `Vec` sont compactés une seule fois, en fin de pas, en gardant l'ordre des identifiants. `retirer_granule(id)`, appelé entre deux pas, rend l'énergie au réservoir et compacte aussitôt.
 
 ### Ordre d'un pas
@@ -307,3 +307,15 @@ Le détail et les raisons sont dans `docs/Etape-5c.md`. Tout est gouverné par `
 - `x` reste uniforme entre les marges. Pour `y`, avec `t = (y − marge) / (hauteur − 2 × marge)`, la densité est proportionnelle à `1 + g × (1 − 2t)` : `1 + g` fois la moyenne au sud, `1 − g` au nord.
 - Tirage : un seul nombre `u` uniforme dans [0 ; 1[, puis `t = 2u / ((1 + g) + √((1 + g)² − 4 g u))` (inverse de la fonction de répartition `t + g × (t − t²)`, écrite sans division par `g`). Le refus des chevauchements et les 1 + 10 tirages ne changent pas.
 - Une valeur hors de [0 ; 1[ est refusée à la validation.
+
+### Fourrés (deuxième passage, les refuges)
+
+Le détail et les raisons sont dans `docs/Etape-5c-refuges.md`. Liste `[[fourres]]` de la configuration, vide par défaut : sans fourré, le monde est exactement celui d'avant (mêmes tirages, mêmes empreintes).
+
+- Un fourré : `centre = [x, y]`, `cote` (extérieur), `epaisseur` des murs, `passage` (largeur de l'ouverture au milieu de chaque côté). Le cœur le découpe en 8 obstacles rectangulaires alignés sur les axes.
+- Validation : valeurs finies et strictement positives, `passage` < `cote − 2 × epaisseur`, enclos entièrement dans le monde, pas de chevauchement entre deux enclos (se toucher est permis).
+- Corps (créatures et billes) : après la contrainte des murs du monde, chaque corps qui touche un obstacle est replacé contre lui et sa vitesse vers l'obstacle est renvoyée avec `restitution_murs` ; on recommence tant qu'il en touche un, 8 passes au plus (un corps coincé entre les deux coins d'un passage trop étroit recule au lieu de passer). Un corps dont le centre est dans un obstacle sort par le côté le plus proche.
+- Placement des corps (départ, réensemencement, billes) : nouveau tirage tant que le corps touche un obstacle, 100 tirages au plus (le dernier est gardé). Les nouveau-nés sont placés comme avant ; la collision les sort d'un mur au pas suivant.
+- Granules (départ, repousse, carcasses) : une position qui touche un obstacle est refusée comme une position qui chevauche une granule (même limite de 1 + 10 tirages).
+- La vue et la morsure ne changent pas : les murs ne cachent rien, et leur épaisseur (2 dans la démo) dépasse de loin la portée de la mâchoire (0,3).
+- Avec `rapport_taille_max` = 0,8 et un rayon minimal de 1,0, tout prédateur capable de mordre a un diamètre d'au moins 2,5 : un passage de 2,3 en fait un refuge absolu.

@@ -18,6 +18,7 @@ pub mod geometrie;
 pub mod grille;
 pub mod monde;
 pub mod mutation;
+pub mod obstacles;
 pub mod organes;
 pub mod perception;
 pub mod physique;

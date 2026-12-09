@@ -8,6 +8,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::entites::RAYON_BILLE;
+use crate::obstacles::Fourre;
 
 /// Tous les paramètres qui décrivent un monde.
 ///
@@ -57,6 +58,10 @@ pub struct ConfigMonde {
     pub evolution: ConfigEvolution,
     /// Prédation (section `[predation]`, étape 5b).
     pub predation: ConfigPredation,
+    /// Fourrés (sections `[[fourres]]`, étape 5c, deuxième passage) :
+    /// enclos à passages étroits, refuges des petites proies. Vide par
+    /// défaut : aucun obstacle, comme avant.
+    pub fourres: Vec<Fourre>,
 }
 
 /// Cerveau des créatures créées au démarrage.
@@ -385,6 +390,7 @@ impl Default for ConfigMonde {
             creatures: ConfigCreatures::default(),
             evolution: ConfigEvolution::default(),
             predation: ConfigPredation::default(),
+            fourres: Vec::new(),
         }
     }
 }
@@ -445,7 +451,8 @@ impl ConfigMonde {
         // Étape 5c : au-delà de 1, la densité deviendrait négative au nord.
         if !(self.gradient_nord_sud >= 0.0 && self.gradient_nord_sud < 1.0) {
             problemes.push(format!(
-                "gradient_nord_sud doit être compris entre 0 (inclus) et 1 (exclu)                  (valeur actuelle : {})",
+                "gradient_nord_sud doit être compris entre 0 (inclus) et 1 (exclu) \
+                 (valeur actuelle : {})",
                 self.gradient_nord_sud
             ));
         }
@@ -522,6 +529,18 @@ impl ConfigMonde {
         }
 
         valider_predation(&mut problemes, &self.predation);
+
+        // Fourrés : chacun dans le monde et bien formé, aucun chevauchement.
+        for (rang, fourre) in self.fourres.iter().enumerate() {
+            problemes.extend(fourre.problemes(rang, self.largeur, self.hauteur));
+            for (autre_rang, autre) in self.fourres.iter().enumerate().skip(rang + 1) {
+                if fourre.chevauche(autre) {
+                    problemes.push(format!(
+                        "fourres[{rang}] et fourres[{autre_rang}] se chevauchent"
+                    ));
+                }
+            }
+        }
 
         if problemes.is_empty() {
             Ok(())
