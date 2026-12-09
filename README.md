@@ -147,6 +147,7 @@ Chaque réplique écrit, dans `<sortie>/replique-<graine>/` :
 - `archive-final.json` : l'archive à la fin, les génomes des créatures mortes qui ont laissé le plus de descendants ;
 - `population-final.json` : les génomes des créatures vivantes à la fin ;
 - `population-<heure>.json` : les génomes des créatures vivantes à la fin de chaque heure simulée (`population-1.json`, `population-2.json`…) ;
+- `bilans-carnivores.csv` (étape 5c, diagnostic) : le bilan d'énergie de chaque carnivore, une ligne à sa mort (`fin` = `faim` ou `tuee`) puis une ligne par carnivore vivant à la fin (`vivante`) : âge, petits, proies tuées, proies à portée de vue, gains par source, dépenses par poste, énergie donnée aux petits, instants de la première et de la dernière proie ;
 - des **fenêtres de rejeu**, à ouvrir dans la visionneuse : `fenetre-<heure>.gfrj` (les 2 premières minutes de chaque heure simulée) et `fenetre-fin.gfrj` (les 5 dernières minutes), une image tous les 3 pas. Une fenêtre de 2 min avec une centaine de créatures pèse environ 3,5 Mo.
 
 Une ligne de progression s'affiche à chaque heure simulée de chaque réplique (avec la prédation, la population par classe), puis un résumé dans l'ordre des graines. Si la population d'une réplique s'éteint (le réservoir ne permet plus de réensemencer), la réplique s'arrête et le résumé l'indique.
@@ -206,6 +207,8 @@ Le tournoi affiche enfin la durée de vie de chaque proie face au prédateur de 
 ### Courbes d'évolution
 
 `python scripts/courbes-evolution.py target/evo1 docs/preuves-etape-5a` trace en SVG, à partir des `stats.csv` de chaque réplique, une courbe par réplique et par grandeur (moyenne de chaque heure simulée) : câbles actifs, neurones cachés, granules mangées par minute de vie, population, rayon ; avec la prédation, les classes et le régime (étape 5b) ; avec les bandes, la population des herbivores et des carnivores par bande et le rayon des herbivores au nord et au sud (étape 5c) ; avec des fourrés, les herbivores et les granules à l'intérieur. Il suffit de Python 3, sans bibliothèque à installer.
+
+`python scripts/bilan-predateurs.py target/diagnostic` résume les `bilans-carnivores.csv` (étape 5c) : comment les carnivores finissent, ce qu'ils gagnent et dépensent, la part donnée aux petits, le délai avant la première proie, et, pour les morts de faim, le temps depuis la dernière proie et les proies à portée de vue ; pendant le plancher des prédateurs, après, et dans les 30 dernières minutes avant l'extinction.
 
 ### Démo de l'étape 5a
 

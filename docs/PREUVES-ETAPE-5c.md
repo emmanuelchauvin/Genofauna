@@ -16,6 +16,7 @@ Ce rapport se réfère à `docs/Etape-5c.md` (§6 « Démo et critères », §9 
 | 5 | Protocole amorcé : résultat rapporté, comparé au neuvième passage de la 5b | ✅ rapporté : coexistence **NON atteinte** (0/8), mais prédateurs seuls 3 fois plus longtemps (médiane 40 min contre 14 min) | §3.1 |
 | 5 bis | Choix X (gradient dans le grand monde) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8) ; survie médiane 1 h 40, très dispersée (5 min à 5 h 52) | §3.3 |
 | 5 ter | Choix Z (fourrés, `docs/Etape-5c-refuges.md`) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8) ; survie médiane 33 min, pas mieux que le gradient seul | §3.4 |
+| 5 quater | Diagnostic du bilan des prédateurs (`docs/Etape-5c-diagnostic.md`) | ✅ rapporté : ils ne manquent pas de proies ; vie d'environ une minute, 40 s d'autonomie, un petit par carnivore en moyenne | §3.5 |
 | 6 | Protocole spontané : résultat rapporté | ✅ rapporté : pas de prédation, **pas de spécialisation** nord-sud | §3.2 |
 | 7 | Documents mis à jour | ✅ | §5 |
 | 8 | Rapport avec courbes par bande et captures | ⏳ courbes ici ; captures par le porteur du projet après sa décision (§4) | §3 |
@@ -135,6 +136,43 @@ genofauna-lab evoluer --config config/climat-refuges.toml --duree 72000 --repliq
 
 Les autres courbes sont dans `docs/preuves-etape-5c/refuges`. Les rejeux, pour les captures, sont dans `target/climat-refuges/replique-<n>/` (fenêtres de chaque heure).
 
+### 3.5 Diagnostic du bilan des prédateurs
+
+Cadrage `docs/Etape-5c-diagnostic.md`, validé par le porteur du projet le 9 décembre 2026. Aucune règle changée : chaque créature tient un bilan d'énergie (cœur), et `evoluer` écrit celui des carnivores dans `bilans-carnivores.csv`. Démo : le protocole amorcé du §3.1 (`config/climat.toml`), rejoué. **Les 72 colonnes de `stats.csv` du §3.1 sont identiques octet pour octet dans les 8 répliques** : les compteurs n'ont rien changé. Analyse : `python scripts/bilan-predateurs.py target/diagnostic`, sortie complète dans `docs/preuves-etape-5c/diagnostic/bilan-predateurs.md`.
+
+36 367 carnivores relevés en tout ; 99,6 % meurent de faim, 0,4 % sont tués.
+
+| Mesure | Pendant le plancher (avant 8 h) | Après | 30 dernières minutes |
+| --- | --- | --- | --- |
+| Carnivores relevés | 31 747 | 4 620 | 1 171 |
+| Âge médian à la mort | 87 s | 66 s | 73 s |
+| Petits par carnivore (moyenne) | 0,97 | 1,01 | 0,99 |
+| Sans aucun petit | 48 % | 49 % | 49 % |
+| Gains par seconde de vie | 1,38 | 1,64 | 1,67 |
+| Dépenses par seconde de vie | 1,15 | 1,33 | 1,39 |
+| Dons aux petits par seconde de vie | 0,64 | 0,82 | 0,76 |
+| Part des sorties donnée aux petits | 36 % | 38 % | 35 % |
+| Jamais mordu une proie | 26 % | 29 % | 25 % |
+| Naissance → première proie (médiane) | 17 s | 16 s | 15 s |
+| Mort de faim : temps depuis la dernière proie (médiane) | 39 s | 31 s | 31 s |
+| Mort de faim : proies à portée de vue (médiane) | 3 | 3 | 3 |
+
+Ce que cela dit :
+
+1. **Les prédateurs ne manquent pas de proies, même à la fin.** Dans les 30 dernières minutes avant l'extinction, un carnivore gagne autant par seconde (1,67) qu'avant (1,38 à 1,64), et celui qui meurt de faim a encore 3 proies à portée de vue (médiane). Les proies sont là, elles fuient (étape 5b), et les rater quelques fois suffit à mourir.
+2. **Leur vie est très courte : environ une minute.** Un carnivore naît avec 50 de réserve et dépense environ 1,3 par seconde : il tient **une quarantaine de secondes** sans proie. Les morts de faim ont justement mangé leur dernière proie 31 à 39 s plus tôt.
+3. **La reproduction les épuise.** 36 % de tout ce qui sort d'un carnivore va à ses petits : un petit coûte 80 au parent (50 de réserve, 20 de corps, 10 de coût) dès que sa réserve atteint 100. Le parent repart avec 20 à 70, soit 15 à 50 s d'autonomie.
+4. **Chaque carnivore laisse en moyenne un petit, ni plus ni moins** (0,97 à 1,01). La moitié meurt sans petit, l'autre moitié en a deux ou plus. Une population où chacun se remplace tout juste n'a aucune marge : ses effectifs font une marche au hasard, et quelques dizaines d'individus finissent toujours par tomber à zéro. C'est ce qui arrive après la fin du plancher, sans crise de nourriture.
+5. **L'inégalité existe mais n'est pas la cause** : les 10 % meilleurs prennent 38 à 40 % des gains, et la moitié des carnivores gagnent plus qu'ils ne dépensent, à chaque période.
+
+**Réponse à la question du diagnostic** : les carnivores ne meurent pas faute de proies, mais parce qu'ils vivent au jour le jour. Une réserve de quarante secondes, et une reproduction qui la vide, font que chacun ne laisse qu'un petit en moyenne ; la population ne croît pas, et le hasard l'éteint.
+
+Réglages possibles, **soumis au porteur du projet, non appliqués** (§4) :
+
+- **R1. Garder une réserve après la naissance** : ne se reproduire que si la réserve, une fois le petit payé, reste au moins égale à celle d'un nouveau-né (50). Pour un prédateur-amorce, cela revient à attendre 130 au lieu de 100. Une règle du monde, qui vaut pour toutes les créatures (les herbivores aussi).
+- **R2. Un seuil de reproduction propre à chaque génome**, qui mute et que l'évolution choisit : les prédateurs pourraient apprendre seuls à attendre plus longtemps. Plus de code (un gène de plus, nouvelle version des génomes).
+- **R3. Une plus grande réserve possible** (`energie_max`, 150 aujourd'hui) : une grosse proie ne serait plus perdue au-delà du plafond. Un simple paramètre, mais il vaut pour tous.
+
 ## 4. Hypothèses et choix soumis au porteur du projet
 
 Hypothèses :
@@ -142,7 +180,7 @@ Hypothèses :
 1. **Un refuge pour les proies ne sauve pas les prédateurs.** Les proies survivent déjà ; ce qui manque, c'est un moyen pour les prédateurs de passer les creux. Le gradient aide un peu, parce que les proies du sud, mieux nourries, se reconstituent plus vite, mais pas assez.
 2. **Une différence de quantité de nourriture ne crée pas de spécialisation** : les créatures se répartissent selon la nourriture, et chacune en reçoit autant au nord qu'au sud. Il faudrait un compromis (un trait utile au nord et nuisible au sud), comme le coût du froid.
 
-Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; Y et Q restent à décider) :
+Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5, avec les réglages R1 à R3 ; Y et Q restent à décider) :
 
 - **X. Gradient dans le grand monde** (fait, §3.3 : pas de coexistence) (200 × 200, même densité, comme le choix W de la 5b) : aucune ligne de code, seulement une configuration ; environ 1 h 30 de calcul. Les deux effets qui ont allongé la survie des prédateurs (grand monde : médiane 1 h 15 ; gradient : × 3) se cumulent peut-être. Recommandé comme étape suivante, la moins chère.
 - **Y. Coût du froid** (règle de Bergmann) : les petits corps paient plus au nord. Vise surtout la spécialisation ; nouvelle règle du monde.
@@ -159,4 +197,6 @@ Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; Y et Q restent à décider) :
 | `011357e` | Choix X : `config/climat-grand.toml`, démo, courbes (`docs/preuves-etape-5c/grand`), §3.3 |
 | `f6c8798` | Fourrés dans le cœur (choix Z), `Etape-5c-refuges.md`, tests, `SPEC.md`, `GLOSSAIRE.md` |
 | `a6f84b0` | Colonnes des fourrés, `config/climat-refuges.toml`, `gf_obstacles_depuis_config`, murs dans la visionneuse |
-| ce commit | Choix Z : démo, courbes (`docs/preuves-etape-5c/refuges`), §3.4 |
+| `33166e9` | Choix Z : démo, courbes (`docs/preuves-etape-5c/refuges`), §3.4 |
+| `ef4ddcb` | Bilan d'énergie des créatures dans le cœur, `Etape-5c-diagnostic.md` |
+| ce commit | `bilans-carnivores.csv`, `scripts/bilan-predateurs.py`, démo du diagnostic, §3.5 |

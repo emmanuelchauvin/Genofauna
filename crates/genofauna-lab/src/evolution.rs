@@ -11,6 +11,9 @@
 //!     l'archive et ceux des créatures vivantes, à la fin ;
 //!   - `population-<heure>.json` : les génomes des créatures vivantes à la
 //!     fin de chaque heure simulée (pour juger les progrès heure par heure) ;
+//!   - `bilans-carnivores.csv` : le bilan d'énergie de chaque carnivore,
+//!     une ligne à sa mort, puis une ligne par carnivore encore vivant à la
+//!     fin (étape 5c, diagnostic des prédateurs) ;
 //!   - des **fenêtres de rejeu** : `fenetre-<heure>.gfrj`, les 2 premières
 //!     minutes de chaque heure simulée, et `fenetre-fin.gfrj`, les 5
 //!     dernières minutes.
@@ -28,6 +31,7 @@ use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use genofauna_core::bilan::BilanFinal;
 use genofauna_core::genome::{Classe, VERSIONS_GENOME_LISIBLES};
 use genofauna_core::{ConfigMonde, EntreeArchive, Genome, Monde, RapportDemarrage};
 use rayon::prelude::*;
@@ -54,6 +58,62 @@ const PAS_PAR_IMAGE_FENETRE: u32 = 3;
 const FICHIER_STATS: &str = "stats.csv";
 const FICHIER_ARCHIVE: &str = "archive-final.json";
 const FICHIER_POPULATION: &str = "population-final.json";
+const FICHIER_BILANS: &str = "bilans-carnivores.csv";
+
+/// En-tête de `bilans-carnivores.csv` (étape 5c, diagnostic). Temps en
+/// secondes simulées ; énergies en unités. `fin` : faim, tuee ou vivante.
+/// Les repas de proie absents (jamais mordu avec profit) sont vides.
+const ENTETE_BILANS: &str = "temps_s,id,fin,generation,rayon,machoire,regime,age_s,naissance_s,proies_tuees,descendants,proies_a_portee,reserve,energie_naissance,gagne_proies,gagne_carcasses,gagne_plantes,perdu_morsures,depense_totale,depense_corps,depense_yeux,depense_cerveau,depense_machoire,depense_deplaceurs,donne_aux_petits,premier_repas_proie_s,dernier_repas_proie_s";
+
+/// Une ligne de `bilans-carnivores.csv`, pour un pas de temps `dt`.
+fn ligne_bilan(r: &BilanFinal, dt: f64) -> String {
+    let b = &r.bilan;
+    let s = |pas: u64| pas as f64 * dt;
+    let instant = |pas: Option<u64>| pas.map(|p| format!("{:.2}", s(p))).unwrap_or_default();
+    let e = |energie: genofauna_core::Energie| format!("{:.3}", energie.en_unites());
+    format!(
+        "{:.2},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{},{},{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{}",
+        s(r.pas),
+        r.id,
+        r.fin.nom(),
+        r.generation,
+        r.rayon,
+        r.machoire,
+        r.regime,
+        s(r.age),
+        s(b.pas_naissance),
+        r.proies_tuees,
+        r.descendants,
+        r.proies_a_portee,
+        e(r.reserve),
+        e(b.energie_naissance),
+        e(b.gagne_proies),
+        e(b.gagne_carcasses),
+        e(b.gagne_plantes),
+        e(b.perdu_morsures),
+        e(b.depense_totale),
+        b.depense_corps,
+        b.depense_yeux,
+        b.depense_cerveau,
+        b.depense_machoire,
+        b.depense_deplaceurs,
+        e(b.donne_aux_petits),
+        instant(b.pas_premier_repas_proie),
+        instant(b.pas_dernier_repas_proie),
+    )
+}
+
+/// Écrit les relevés des carnivores parmi `releves`.
+fn ecrire_bilans_carnivores(
+    sortie: &mut impl Write,
+    releves: &[BilanFinal],
+    dt: f64,
+) -> io::Result<()> {
+    for r in releves.iter().filter(|r| r.classe == Classe::Carnivore) {
+        writeln!(sortie, "{}", ligne_bilan(r, dt))?;
+    }
+    Ok(())
+}
 
 /// Protocole amorcé (Etape-5b §5.3) : les prédateurs peuvent être
 /// réensemencés par le plancher pendant les 8 premières heures simulées,
@@ -692,6 +752,20 @@ fn faire_evoluer(
     writeln!(stats, "{ENTETE_STATS}").map_err(erreur_stats)?;
     writeln!(stats, "{}", releve.ligne(&monde)).map_err(erreur_stats)?;
 
+    // Bilans des carnivores (étape 5c, diagnostic) : relevés pris à chaque
+    // ligne de `stats.csv`, puis les vivants à la fin.
+    let chemin_bilans = dossier.join(FICHIER_BILANS);
+    let erreur_bilans = |erreur: io::Error| {
+        format!(
+            "erreur d'écriture de « {} » : {erreur}",
+            chemin_bilans.display()
+        )
+    };
+    let mut bilans = BufWriter::new(File::create(&chemin_bilans).map_err(erreur_bilans)?);
+    writeln!(bilans, "{ENTETE_BILANS}").map_err(erreur_bilans)?;
+    monde.activer_bilans_morts();
+    let dt = f64::from(monde.config().pas_de_temps);
+
     let mut fenetres = Fenetres::nouvelles(dossier, &calendrier.fenetres);
     fenetres.apres_pas(&mut monde)?;
 
@@ -707,6 +781,8 @@ fn faire_evoluer(
         }
         if eteinte || pas == calendrier.pas_total || pas.is_multiple_of(calendrier.pas_par_releve) {
             writeln!(stats, "{}", releve.ligne(&monde)).map_err(erreur_stats)?;
+            ecrire_bilans_carnivores(&mut bilans, &monde.prendre_bilans_morts(), dt)
+                .map_err(erreur_bilans)?;
         }
         if pas.is_multiple_of(calendrier.pas_par_heure) {
             let heures = pas / calendrier.pas_par_heure;
@@ -722,6 +798,10 @@ fn faire_evoluer(
     }
     fenetres.terminer_en_cours(&mut monde)?;
     stats.flush().map_err(erreur_stats)?;
+    ecrire_bilans_carnivores(&mut bilans, &monde.prendre_bilans_morts(), dt)
+        .map_err(erreur_bilans)?;
+    ecrire_bilans_carnivores(&mut bilans, &monde.bilans_vivantes(), dt).map_err(erreur_bilans)?;
+    bilans.flush().map_err(erreur_bilans)?;
     ecrire_json(&dossier.join(FICHIER_ARCHIVE), monde.archive())?;
     ecrire_json(
         &dossier.join(FICHIER_POPULATION),
@@ -1115,6 +1195,18 @@ mod tests {
     /// Une évolution de `rejeu-test.toml` (une réplique, 90 s simulées),
     /// faite une seule fois pour tous les tests qui la lisent ; renvoie le
     /// dossier de la réplique.
+    /// Champs de la dernière ligne d'un fichier CSV.
+    fn texte_derniere_ligne(chemin: &Path) -> Vec<String> {
+        let texte = std::fs::read_to_string(chemin).unwrap();
+        texte
+            .lines()
+            .last()
+            .unwrap()
+            .split(',')
+            .map(str::to_owned)
+            .collect()
+    }
+
     fn replique_de_test() -> &'static Path {
         static DOSSIER: OnceLock<PathBuf> = OnceLock::new();
         DOSSIER.get_or_init(|| {
@@ -1238,13 +1330,43 @@ mod tests {
         assert!(lancer_evolution(&config, DUREE_TEST, 1, &une, false, &population).unwrap());
         assert!(lancer_evolution(&config, DUREE_TEST, 8, &huit, false, &population).unwrap());
         let lire = |dossier: &Path, nom: &str| std::fs::read(dossier.join(nom)).unwrap();
-        for nom in [FICHIER_STATS, FICHIER_ARCHIVE, FICHIER_POPULATION] {
+        for nom in [
+            FICHIER_STATS,
+            FICHIER_ARCHIVE,
+            FICHIER_POPULATION,
+            FICHIER_BILANS,
+        ] {
             assert_eq!(
                 lire(&une.join("replique-1"), nom),
                 lire(&huit.join("replique-1"), nom),
                 "{nom}"
             );
         }
+        // Bilans : colonnes complètes, fin connue, et une ligne « vivante »
+        // par carnivore encore en vie à la fin.
+        let bilans = std::fs::read_to_string(une.join("replique-1").join(FICHIER_BILANS)).unwrap();
+        let mut lignes = bilans.lines();
+        assert_eq!(lignes.next(), Some(ENTETE_BILANS));
+        let colonnes = ENTETE_BILANS.split(',').count();
+        let mut vivants = 0;
+        for ligne in lignes {
+            let champs: Vec<&str> = ligne.split(',').collect();
+            assert_eq!(champs.len(), colonnes, "{ligne}");
+            assert!(["faim", "tuee", "vivante"].contains(&champs[2]), "{ligne}");
+            vivants += usize::from(champs[2] == "vivante");
+        }
+        let derniere = texte_derniere_ligne(&une.join("replique-1").join(FICHIER_STATS));
+        let entete_stats: Vec<&str> = ENTETE_STATS.split(',').collect();
+        let carnivores_fin: usize = derniere[entete_stats
+            .iter()
+            .position(|c| *c == "population_carnivores")
+            .unwrap()]
+        .parse()
+        .unwrap();
+        assert_eq!(
+            vivants, carnivores_fin,
+            "un relevé par carnivore vivant à la fin"
+        );
         // Au départ : 6 herbivores et 2 carnivores, régime 0 ou 0,7.
         let texte = std::fs::read_to_string(une.join("replique-1").join(FICHIER_STATS)).unwrap();
         let entete: Vec<&str> = ENTETE_STATS.split(',').collect();
