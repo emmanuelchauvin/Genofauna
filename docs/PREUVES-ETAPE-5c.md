@@ -14,6 +14,7 @@ Ce rapport se réfère à `docs/Etape-5c.md` (§6 « Démo et critères », §9 
 | 3 | Répartition des granules conforme à la théorie (test) | ✅ | §2 |
 | 4 | Invariant du cycle fermé exact avec gradient | ✅ | §2 |
 | 5 | Protocole amorcé : résultat rapporté, comparé au neuvième passage de la 5b | ✅ rapporté : coexistence **NON atteinte** (0/8), mais prédateurs seuls 3 fois plus longtemps (médiane 40 min contre 14 min) | §3.1 |
+| 5 bis | Choix X (gradient dans le grand monde) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8) ; survie médiane 1 h 40, très dispersée (5 min à 5 h 52) | §3.3 |
 | 6 | Protocole spontané : résultat rapporté | ✅ rapporté : pas de prédation, **pas de spécialisation** nord-sud | §3.2 |
 | 7 | Documents mis à jour | ✅ | §5 |
 | 8 | Rapport avec courbes par bande et captures | ⏳ courbes ici ; captures par le porteur du projet après sa décision (§4) | §3 |
@@ -75,6 +76,34 @@ Les deux protocoles ont tourné en même temps. Temps réel : 1 578 s (amorcé),
 
 Les autres courbes (classes, régime, rayon par bande) sont dans `docs/preuves-etape-5c/amorce` et `docs/preuves-etape-5c/spontane`.
 
+### 3.3 Choix X : gradient dans le grand monde (200 × 200)
+
+Décidé par le porteur du projet le 9 décembre 2026. Monde `config/climat-grand.toml` : `config/predation-grand.toml` (dixième passage de la 5b, choix W, même densité que `predation.toml`) avec `gradient_nord_sud = 0.8`, rien d'autre. Protocole amorcé : 380 proies-5a et 20 prédateurs-amorces, 8 répliques de 20 h, plancher de prédateurs jusqu'à 8 h. Calcul : 1 h 42.
+
+```
+genofauna-lab evoluer --config config/climat-grand.toml --duree 72000 --repliques 8 --population-depart genomes/proies-5a.json:380 --population-depart genomes/predateur-amorce.json:20 --sortie target/climat-grand
+```
+
+Survie des carnivores après la fin du plancher (8 h), par réplique :
+
+| Monde | Répliques 1 à 8 | Médiane |
+| --- | --- | --- |
+| 100 × 100 avec gradient (§3.1) | 26 · 9 · 10 · 91 · 54 · 70 · 11 · 135 min | ~40 min |
+| 200 × 200 sans gradient (5b, choix W) | 75 · 236 · 76 · 38 · 24 · 74 · 92 · 66 min | ~1 h 15 |
+| **200 × 200 avec gradient (X)** | **213 · 59 · 161 · 144 · 17 · 352 · 15 · 5 min** | **~1 h 40** |
+
+- **Coexistence NON atteinte** (0/8) : les carnivores s'éteignent dans toutes les répliques, au plus tard à 13 h 52 (réplique 6). À 20 h, il reste 750 à 1 090 herbivores, aucun omnivore ni carnivore.
+- **Les effets ne se cumulent pas** : la médiane gagne un peu (1 h 40 contre 1 h 15), mais la dispersion devient beaucoup plus grande (5 min à près de 6 h). Le gradient rend le sort des prédateurs plus aléatoire, pas plus sûr.
+- **Mêmes répartitions qu'au §3.1** : les carnivores vivent au sud (3 à 10 fois plus qu'au nord) ; les herbivores du nord restent stables (60 à 90) pendant la prédation, mais ne descendent pas assez vite au sud pour nourrir les prédateurs dans les creux.
+- **Une trace de spécialisation, liée à la prédation** : de 1 h à 9 h, tant que les prédateurs sont là, les herbivores du sud sont plus gros (rayon moyen 1,10 à 1,25) que ceux du nord (1,01 à 1,08), avec un peu plus d'yeux. La différence disparaît après l'extinction des prédateurs : à 18-20 h, rayon 1,003, yeux et régime identiques au nord et au sud. C'est la pression des prédateurs, plus forte au sud, qui la crée, pas la nourriture.
+
+![Carnivores, grand monde](preuves-etape-5c/grand/population-carnivores.svg)
+![Carnivores au sud, grand monde](preuves-etape-5c/grand/population-carnivores-sud.svg)
+![Rayon des herbivores au nord, grand monde](preuves-etape-5c/grand/rayon-herbivores-nord.svg)
+![Rayon des herbivores au sud, grand monde](preuves-etape-5c/grand/rayon-herbivores-sud.svg)
+
+Les autres courbes sont dans `docs/preuves-etape-5c/grand`.
+
 ## 4. Hypothèses et choix soumis au porteur du projet
 
 Hypothèses :
@@ -82,9 +111,9 @@ Hypothèses :
 1. **Un refuge pour les proies ne sauve pas les prédateurs.** Les proies survivent déjà ; ce qui manque, c'est un moyen pour les prédateurs de passer les creux. Le gradient aide un peu, parce que les proies du sud, mieux nourries, se reconstituent plus vite, mais pas assez.
 2. **Une différence de quantité de nourriture ne crée pas de spécialisation** : les créatures se répartissent selon la nourriture, et chacune en reçoit autant au nord qu'au sud. Il faudrait un compromis (un trait utile au nord et nuisible au sud), comme le coût du froid.
 
-Choix, à décider :
+Choix (X fait, voir §3.3 ; Y, Z, Q restent à décider) :
 
-- **X. Gradient dans le grand monde** (200 × 200, même densité, comme le choix W de la 5b) : aucune ligne de code, seulement une configuration ; environ 1 h 30 de calcul. Les deux effets qui ont allongé la survie des prédateurs (grand monde : médiane 1 h 15 ; gradient : × 3) se cumulent peut-être. Recommandé comme étape suivante, la moins chère.
+- **X. Gradient dans le grand monde** (fait, §3.3 : pas de coexistence) (200 × 200, même densité, comme le choix W de la 5b) : aucune ligne de code, seulement une configuration ; environ 1 h 30 de calcul. Les deux effets qui ont allongé la survie des prédateurs (grand monde : médiane 1 h 15 ; gradient : × 3) se cumulent peut-être. Recommandé comme étape suivante, la moins chère.
 - **Y. Coût du froid** (règle de Bergmann) : les petits corps paient plus au nord. Vise surtout la spécialisation ; nouvelle règle du monde.
 - **Z. Obstacles** (Huffaker) : passages étroits pour les proies. Plus de code (collisions avec des murs intérieurs, vue masquée), et, d'après l'hypothèse 1, un refuge pour les proies risque de ne pas suffire.
 - **Q. Plancher permanent de prédateurs** : garder quelques carnivores réensemencés depuis l'archive des prédateurs évolués, sans limite de temps. Pragmatique pour un jeu, mais cela change le critère de coexistence.
@@ -95,4 +124,5 @@ Choix, à décider :
 | --- | --- |
 | `2398652` | Gradient nord-sud dans le cœur, tests, `SPEC.md`, `GLOSSAIRE.md`, `DECISIONS.md`, `Etape-5c.md` |
 | `9309cc1` | Mesures par bande (`stats.csv`, courbes), `config/climat.toml`, `README.md` |
-| ce commit | Démo des deux protocoles, courbes, ce rapport |
+| `1cecaac` | Démo des deux protocoles, courbes, ce rapport |
+| ce commit | Choix X : `config/climat-grand.toml`, démo, courbes (`docs/preuves-etape-5c/grand`), §3.3 |

@@ -11,7 +11,7 @@ Vision et feuille de route : [docs/Fiche-projet-Genofauna.md](docs/Fiche-projet-
 | `crates/genofauna-core` | Le cœur : génome, cerveau, règles du monde (bibliothèque sans entrées-sorties) |
 | `crates/genofauna-lab` | L'atelier : exécutable en ligne de commande qui lance les simulations |
 | `crates/genofauna-ffi` | Le pont vers Unity : bibliothèque native à interface C (en-tête dans `include/genofauna.h`) |
-| `config/` | Paramètres du monde (TOML) : `monde-defaut.toml`, `comparaison.toml` (démo des étapes 3 et 4), `comparaison-dure.toml` (comparaison avec une nourriture plus rare, étape 5b), `evolution.toml` (évolution de l'étape 5a), `predation.toml` (évolution avec la prédation, monde dense de 100 × 100, étape 5b), `predation-grand.toml` (le même en 200 × 200, avec la même densité, étape 5b), `climat.toml` (le monde de `predation.toml` avec un gradient nord-sud de la nourriture, `gradient_nord_sud = 0.8`, étape 5c), `fuite.toml` (monde de `fuite` et `tournoi`, étape 5b), `rejeu-test.toml` (rejeu des tests Unity), `perf-visionneuse.toml` (mesure de fluidité de la visionneuse) |
+| `config/` | Paramètres du monde (TOML) : `monde-defaut.toml`, `comparaison.toml` (démo des étapes 3 et 4), `comparaison-dure.toml` (comparaison avec une nourriture plus rare, étape 5b), `evolution.toml` (évolution de l'étape 5a), `predation.toml` (évolution avec la prédation, monde dense de 100 × 100, étape 5b), `predation-grand.toml` (le même en 200 × 200, avec la même densité, étape 5b), `climat.toml` (le monde de `predation.toml` avec un gradient nord-sud de la nourriture, `gradient_nord_sud = 0.8`, étape 5c), `climat-grand.toml` (le même gradient dans le monde de `predation-grand.toml`, étape 5c), `fuite.toml` (monde de `fuite` et `tournoi`, étape 5b), `rejeu-test.toml` (rejeu des tests Unity), `perf-visionneuse.toml` (mesure de fluidité de la visionneuse) |
 | `docs/` | Spécifications, glossaire, journal des décisions |
 | `scripts/` | Scripts utilitaires (compilation du plugin Unity, rejeu de test de la visionneuse) |
 | `unity/GenofaunaViewer` | Projet Unity (visionneuse) |
@@ -51,6 +51,8 @@ cargo run -p genofauna-lab --release -- tournoi --dossier target/pred-amorce/rep
 
 # Climat et refuges (étape 5c) : le même protocole amorcé, avec un gradient nord-sud
 cargo run -p genofauna-lab --release -- evoluer --config config/climat.toml --duree 72000 --repliques 8 --population-depart genomes/proies-5a.json:95 --population-depart genomes/predateur-amorce.json:5 --sortie target/climat-amorce
+# Le même dans le grand monde de 200 × 200 (choix X)
+cargo run -p genofauna-lab --release -- evoluer --config config/climat-grand.toml --duree 72000 --repliques 8 --population-depart genomes/proies-5a.json:380 --population-depart genomes/predateur-amorce.json:20 --sortie target/climat-grand
 
 # Tests longs, ignorés par défaut (démo de l'étape 3, empreintes de
 # référence, invariant de l'énergie et sanité de l'évolution)
