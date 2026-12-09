@@ -56,4 +56,26 @@ uint64_t gf_monde_nombre_de_pas(const Monde *monde);
 // encore détruit. Chaque monde ne doit être détruit qu'une seule fois.
 void gf_monde_detruire(Monde *monde);
 
+// Obstacles (murs des fourrés, étape 5c) d'un monde décrit par sa
+// configuration TOML, celle que contient l'en-tête d'un rejeu. Le cœur
+// calcule les rectangles : la visionneuse ne fait que les dessiner.
+//
+// Chaque obstacle occupe 4 nombres dans `sortie` : `min_x, min_y, max_x,
+// max_y`. Renvoie le nombre d'obstacles (0 sans fourré). Si `capacite`
+// (en obstacles) est trop petite ou si `sortie` est nul, rien n'est écrit
+// et la valeur renvoyée dit combien de place il faut : on peut donc
+// appeler une première fois avec `sortie` nul pour connaître la taille.
+// Renvoie -1 si `config_toml` est nul, illisible (UTF-8, TOML) ou invalide,
+// ou en cas d'erreur interne.
+//
+// Mémoire : `config_toml` et `sortie` restent la propriété de l'appelant ;
+// la fonction ne garde aucun des deux pointeurs après l'appel.
+//
+// # Safety
+//
+// `config_toml` doit être nul ou une chaîne C valide terminée par un zéro.
+// `sortie` doit être nul ou pointer vers au moins `4 × capacite` nombres
+// `f32` modifiables.
+int32_t gf_obstacles_depuis_config(const char *config_toml, float *sortie, uint32_t capacite);
+
 #endif  /* GENOFAUNA_H */

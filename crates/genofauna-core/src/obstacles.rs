@@ -73,6 +73,14 @@ impl Fourre {
         ]
     }
 
+    /// Le point `p` est-il à l'intérieur de l'enclos, entre les murs (bord
+    /// non compris) ? Sert aux mesures, sans effet sur la simulation.
+    pub fn contient(&self, p: Vec2) -> bool {
+        let (a, b) = (self.coin_min(), self.coin_max());
+        let e = self.epaisseur;
+        p.x > a.x + e && p.x < b.x - e && p.y > a.y + e && p.y < b.y - e
+    }
+
     /// Les problèmes de ce fourré (le `rang` sert aux messages), dans un
     /// monde de `largeur` × `hauteur`.
     pub fn problemes(&self, rang: usize, largeur: f32, hauteur: f32) -> Vec<String> {
@@ -278,6 +286,11 @@ mod tests {
         assert!(libre(Vec2::new(19.0, 25.0)), "passage de gauche");
         assert!(libre(Vec2::new(25.0, 25.0)), "intérieur");
         assert!(!libre(Vec2::new(20.0, 19.0)), "mur du bas");
+        // Intérieur : de 20 à 30 sur chaque axe, murs et passages exclus.
+        assert!(f.contient(Vec2::new(25.0, 25.0)));
+        assert!(f.contient(Vec2::new(20.5, 29.5)));
+        assert!(!f.contient(Vec2::new(25.0, 19.0)), "dans le passage");
+        assert!(!f.contient(Vec2::new(25.0, 10.0)), "dehors");
     }
 
     /// Une créature poussée vers le haut à travers le passage du bas :

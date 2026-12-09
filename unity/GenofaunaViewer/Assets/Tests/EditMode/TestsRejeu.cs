@@ -261,6 +261,25 @@ namespace Genofauna.Tests
         }
 
         [Test]
+        public void LesObstaclesViennentDuCoeur()
+        {
+            // Sans fourré (rejeu de test) : aucun obstacle.
+            var rejeu = new Rejeu(LecteurRejeu.Lire(Octets()));
+            Assert.AreEqual(0, rejeu.Obstacles.Length);
+            // Un fourré : 8 murs, le premier en bas à gauche du passage.
+            string config = "largeur = 100.0\nhauteur = 100.0\n[[fourres]]\ncentre = [25.0, 25.0]\n" +
+                            "cote = 14.0\nepaisseur = 2.0\npassage = 2.3\n";
+            float[] obstacles = GenofaunaNative.ObstaclesDepuisConfig(config);
+            Assert.AreEqual(32, obstacles.Length);
+            Assert.AreEqual(18f, obstacles[0], 1e-4f);
+            Assert.AreEqual(18f, obstacles[1], 1e-4f);
+            Assert.AreEqual(23.85f, obstacles[2], 1e-4f);
+            Assert.AreEqual(20f, obstacles[3], 1e-4f);
+            // Configuration refusée (fourré hors du monde) : null.
+            Assert.IsNull(GenofaunaNative.ObstaclesDepuisConfig(config.Replace("100.0", "20.0")));
+        }
+
+        [Test]
         public void ImageAuPasTrouveLaDerniereImageAtteinte()
         {
             var rejeu = new Rejeu(LecteurRejeu.Lire(Octets()));

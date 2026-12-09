@@ -95,7 +95,7 @@ Ce qu'on veut voir (rapporté, sans seuil) :
 
 Le format de rejeu **ne change pas** : l'en-tête contient déjà la configuration complète en TOML, fourrés compris.
 
-Le pont C gagne une fonction qui renvoie les rectangles des obstacles d'un rejeu ouvert, avec la propriété mémoire documentée et les pointeurs nuls vérifiés. La visionneuse dessine ces rectangles en gris. Unity ne calcule rien : les rectangles viennent du cœur.
+Le pont C gagne une fonction, `gf_obstacles_depuis_config`, qui renvoie les rectangles des obstacles à partir de la configuration TOML de l'en-tête (la visionneuse lit les rejeux elle-même, en C#), avec la propriété mémoire documentée et les pointeurs nuls vérifiés. La visionneuse dessine ces rectangles en gris. Unity ne calcule rien : les rectangles viennent du cœur.
 
 Sans ce dessin, les captures montreraient des créatures arrêtées par des murs invisibles.
 

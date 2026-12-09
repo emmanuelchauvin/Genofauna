@@ -99,6 +99,12 @@ namespace Genofauna.Visionneuse
             tampon.Trait(new Vector2(e.Largeur, 0), new Vector2(e.Largeur, e.Hauteur), mur, CouleurMur);
             tampon.Trait(new Vector2(e.Largeur, e.Hauteur), new Vector2(0, e.Hauteur), mur, CouleurMur);
             tampon.Trait(new Vector2(0, e.Hauteur), new Vector2(0, 0), mur, CouleurMur);
+            // Obstacles (murs des fourrés, étape 5c), calculés par le cœur.
+            float[] o = rejeu.Obstacles;
+            for (int i = 0; i + 3 < o.Length; i += 4)
+            {
+                tampon.Rectangle(new Vector2(o[i], o[i + 1]), new Vector2(o[i + 2], o[i + 3]), CouleurMur);
+            }
 
             // Granules : moins de segments quand elles sont minuscules à l'écran.
             int segmentsGranule = e.RayonGranule / taillePixel < 2f ? 4 : 8;

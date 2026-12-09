@@ -88,6 +88,9 @@ pub(crate) fn fichier_population_heure(heure: u64) -> String {
 /// moyen, nombre moyen de paires d'yeux, régime moyen ; puis le nombre de
 /// granules présentes dans chaque bande. Toujours écrites, même sans
 /// gradient, pour garder un seul format de fichier.
+///
+/// Étape 5c, deuxième passage (refuges) : herbivores, carnivores et
+/// granules dont le centre est à l'intérieur d'un fourré (0 sans fourré).
 const ENTETE_STATS: &str = "temps_s,pas,population,naissances,morts,reensemencements,\
 generation_moyenne,generation_max,cables_actifs_moyens,neurones_caches_moyens,\
 paires_yeux_moyennes,rayon_moyen,granules_mangees_periode,minutes_vecues_periode,\
@@ -103,7 +106,7 @@ milieu_population_herbivores,milieu_rayon_moyen_herbivores,milieu_paires_yeux_he
 milieu_population_carnivores,milieu_rayon_moyen_carnivores,milieu_paires_yeux_carnivores,milieu_regime_moyen_carnivores,\
 sud_population_herbivores,sud_rayon_moyen_herbivores,sud_paires_yeux_herbivores,sud_regime_moyen_herbivores,\
 sud_population_carnivores,sud_rayon_moyen_carnivores,sud_paires_yeux_carnivores,sud_regime_moyen_carnivores,\
-granules_nord,granules_milieu,granules_sud";
+granules_nord,granules_milieu,granules_sud,herbivores_dans_fourres,carnivores_dans_fourres,granules_dans_fourres";
 
 /// Les colonnes de l'étape 5b d'une ligne de `stats.csv` (classes, régime,
 /// prédation), virgule de tête comprise.
@@ -231,6 +234,30 @@ fn colonnes_bandes(monde: &Monde) -> String {
         ligne += &format!(",{g}");
     }
     ligne
+}
+
+/// Les colonnes des fourrés (étape 5c, deuxième passage) d'une ligne de
+/// `stats.csv`, virgule de tête comprise : herbivores, carnivores et
+/// granules dont le centre est à l'intérieur d'un fourré. Mesure seulement.
+fn colonnes_fourres(monde: &Monde) -> String {
+    let fourres = &monde.config().fourres;
+    let dedans = |p| fourres.iter().any(|f| f.contient(p));
+    let (mut herbivores, mut carnivores) = (0u64, 0u64);
+    for c in monde.creatures() {
+        if dedans(c.corps.position) {
+            match c.genome.classe() {
+                Classe::Herbivore => herbivores += 1,
+                Classe::Carnivore => carnivores += 1,
+                Classe::Omnivore => {}
+            }
+        }
+    }
+    let granules = monde
+        .granules()
+        .iter()
+        .filter(|g| dedans(g.position))
+        .count();
+    format!(",{herbivores},{carnivores},{granules}")
 }
 
 // ---------------------------------------------------------------------------
@@ -485,6 +512,7 @@ impl Releve {
             e.reensemencements_par_classe[2]
         ) + &colonnes_predation(monde)
             + &colonnes_bandes(monde)
+            + &colonnes_fourres(monde)
     }
 }
 
@@ -1317,6 +1345,40 @@ mod tests {
             entier("granules_sud") > 2 * entier("granules_nord"),
             "{ligne}"
         );
+    }
+
+    #[test]
+    fn avec_des_fourres_les_comptes_dedans_sont_coherents() {
+        let config = charger_config(&chemin_config("climat-refuges.toml")).unwrap();
+        assert_eq!(config.fourres.len(), 4);
+        // La configuration écrite dans l'en-tête des rejeux garde les fourrés.
+        let texte = toml::to_string(&config).unwrap();
+        let relue: genofauna_core::ConfigMonde = toml::from_str(&texte).unwrap();
+        assert_eq!(relue, config);
+        let proie = lire_genome(&chemin_genome("proies-5a.json")).unwrap();
+        let (mut monde, _) = Monde::nouveau_avec_population(config, vec![(proie, 300)]).unwrap();
+        for _ in 0..300 {
+            monde.pas();
+        }
+        let entete: Vec<&str> = ENTETE_STATS.split(',').collect();
+        let ligne = Releve::default().ligne(&monde);
+        let valeurs: Vec<&str> = ligne.split(',').collect();
+        assert_eq!(valeurs.len(), entete.len());
+        let entier = |nom: &str| -> u64 {
+            valeurs[entete.iter().position(|c| *c == nom).unwrap()]
+                .parse()
+                .unwrap()
+        };
+        // Intérieurs : 4 × 10 × 10 = 4 % du monde, plus riches au sud.
+        let granules = entier("granules_dans_fourres");
+        let total = monde.granules().len() as u64;
+        assert!(
+            granules > 0 && granules < total / 10,
+            "{granules} sur {total}"
+        );
+        let herbivores = entier("herbivores_dans_fourres");
+        assert!(herbivores <= entier("population_herbivores"));
+        assert_eq!(entier("carnivores_dans_fourres"), 0);
     }
 
     #[test]

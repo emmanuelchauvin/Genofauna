@@ -12,6 +12,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 genofauna-core.workspace = true
+# Lecture de la configuration TOML contenue dans l'en-tête des rejeux
+# (étape 5c, gf_obstacles_depuis_config) ; déjà utilisé par l'atelier.
+toml.workspace = true
 
 [build-dependencies]
 cbindgen.workspace = true

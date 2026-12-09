@@ -11,7 +11,9 @@ confondues).
 
 Avec les colonnes de l'étape 5c (bandes nord, milieu, sud), il trace aussi
 la population des herbivores et des carnivores dans chaque bande, et le
-rayon moyen des herbivores au nord et au sud.
+rayon moyen des herbivores au nord et au sud. Si le monde a des fourrés
+(deuxième passage de la 5c), il trace les herbivores et les granules qui
+sont à l'intérieur.
 
 Pour chaque grandeur, une figure : une ligne par réplique, une valeur par
 heure simulée (moyenne des relevés de l'heure). Aucune dépendance : la
@@ -50,11 +52,27 @@ GRANDEURS_5C = [
     for bande in ["nord", "sud"]
 ]
 
+# Étape 5c, deuxième passage (refuges) : seulement si le monde a des fourrés
+# (colonne non nulle dans au moins une réplique).
+GRANDEURS_REFUGES = [
+    ("herbivores_dans_fourres", "Herbivores dans les fourrés", "population-dans-fourres.svg"),
+    ("granules_dans_fourres", "Granules dans les fourrés", "granules-dans-fourres.svg"),
+]
+
 # Huit teintes bien distinctes (une par réplique).
 COULEURS = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc948", "#b07aa1", "#9c755f"]
 
 LARGEUR, HAUTEUR = 640, 300
 MARGE_G, MARGE_D, MARGE_H, MARGE_B = 56, 110, 36, 40
+
+
+def colonne_non_nulle(repliques, colonne):
+    """La colonne vaut-elle autre chose que 0 dans au moins une réplique ?"""
+    for chemin in repliques:
+        with open(chemin, encoding="utf-8") as f:
+            if any(float(ligne[colonne]) != 0 for ligne in csv.DictReader(f)):
+                return True
+    return False
 
 
 def moyennes_par_heure(chemin, colonne):
@@ -164,6 +182,7 @@ def main():
     with open(repliques[0], encoding="utf-8") as f:
         colonnes = next(csv.reader(f))
     grandeurs = GRANDEURS + [g for g in GRANDEURS_5B + GRANDEURS_5C if g[0] in colonnes]
+    grandeurs += [g for g in GRANDEURS_REFUGES if g[0] in colonnes and colonne_non_nulle(repliques, g[0])]
     for colonne, titre, fichier in grandeurs:
         series = {f"réplique {p.parent.name.split('-')[1]}": moyennes_par_heure(p, colonne) for p in repliques}
         (sortie / fichier).write_text(figure(series, titre), encoding="utf-8")

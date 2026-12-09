@@ -113,6 +113,28 @@ namespace Genofauna.Visionneuse
         public readonly int[][] PopulationParClasse;
         public readonly int[] MorsuresCumulees;
         public readonly int[] TueesCumulees;
+        /// <summary>Obstacles (murs des fourrés, étape 5c), calculés par le cœur
+        /// Rust à partir de la configuration de l'en-tête : 4 nombres par
+        /// obstacle (min_x, min_y, max_x, max_y). Vide sans fourré.</summary>
+        public readonly float[] Obstacles;
+
+        /// <summary>Obstacles de la configuration, demandés au cœur Rust. Sans la
+        /// bibliothèque native (ou avec une ancienne), le rejeu reste lisible :
+        /// les murs des fourrés ne sont simplement pas dessinés.</summary>
+        private static float[] LireObstacles(string configToml)
+        {
+            try
+            {
+                float[] obstacles = GenofaunaNative.ObstaclesDepuisConfig(configToml);
+                if (obstacles == null) Debug.LogWarning("Configuration du rejeu refusée par le cœur : obstacles non dessinés.");
+                return obstacles ?? new float[0];
+            }
+            catch (Exception erreur) when (erreur is DllNotFoundException || erreur is EntryPointNotFoundException)
+            {
+                Debug.LogWarning($"Bibliothèque native absente ou trop ancienne : obstacles non dessinés ({erreur.Message}).");
+                return new float[0];
+            }
+        }
 
         public Rejeu(FichierRejeu fichier, int imagesParInstantane = 0)
         {
@@ -127,6 +149,7 @@ namespace Genofauna.Visionneuse
                 imagesParInstantane = (int)Math.Max(1, Math.Round(pasParInstantane / Math.Max(1u, fichier.Entete.PasParImage)));
             }
             ImagesParInstantane = imagesParInstantane;
+            Obstacles = LireObstacles(fichier.Entete.ConfigToml);
 
             int n = fichier.Images.Count;
             Population = new int[n];
