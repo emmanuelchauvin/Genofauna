@@ -24,7 +24,7 @@ Le §3 rend compte de ce deuxième passage. Le porteur du projet a ensuite reten
 | 6 | Protocole spontané : résultat rapporté, réplique par réplique | ✅ rapporté, **la prédation n'émerge pas** | §3.2 |
 | 7 | Visionneuse : mâchoires, couleur par régime, morsures, classes | ✅ vérifiée à l'écran par le porteur du projet | §2.3 |
 | 8 | Documents mis à jour | ✅ | §5 |
-| 9 | Rapport avec courbes par classe, répartition du régime, matrices de `tournoi`, captures | ⏳ courbes et matrices ici ; captures d'un prédateur et d'une proie en fuite à faire après la prochaine décision (§4) | §3 |
+| 9 | Rapport avec courbes par classe, répartition du régime, matrices de `tournoi`, captures | ✅ courbes et matrices au §3 ; captures d'un prédateur et d'une proie en fuite au §2.3 | §2.3, §3 |
 
 ## 2. Vérifications
 
@@ -52,6 +52,18 @@ Tests Unity en mode édition (Unity fermé) : **18 sur 18**, avec le rejeu de te
 ### 2.3 Visionneuse
 
 Vérifiée à l'écran par le porteur du projet sur `petit.gfrj` (prédation active) : couleur par régime, crocs cernés, éclairs de morsure, classe et proies tuées dans le panneau, entrées par œil et par canal, schéma du cerveau à 18 entrées (entrées sans câble masquées).
+
+Captures du critère 9 (9 décembre 2026), dans `target/pred-amorce/replique-8/fenetre-7.gfrj` (neuvième passage, monde de 100 × 100, début de la 7e heure, 94 herbivores et 20 carnivores), au même instant (7:00:08) et au même endroit, en haut à gauche :
+
+**Un prédateur en chasse.** N° 537048, génération 25, carnivore évolué (régime 0,80, mâchoire 0,62, rayon 1,5), une proie déjà tuée. Son œil gauche voit une petite créature (0,57, contre 0,34 à droite) : déplaceur droit à 1,00, gauche à 0, il tourne vers elle. Son cerveau a 22 câbles actifs et 4 neurones cachés (le prédateur amorcé en avait 4, sans neurone caché).
+
+![Prédateur évolué tournant vers une proie](preuves-etape-5b/predateur-en-chasse.png)
+
+**Une proie en fuite.** N° 537171, génération 253, herbivore (rayon 1,0), juste à côté du prédateur précédent. Son œil droit voit un danger (0,17, rien à gauche) : déplaceur droit à 1,00, gauche à 0,04, elle tourne à gauche, du côté opposé au danger ; sa trace montre une boucle d'esquive. Son cerveau a 48 câbles actifs et 10 neurones cachés.
+
+![Proie évoluée s'écartant d'un prédateur](preuves-etape-5b/proie-en-fuite.png)
+
+Défauts d'affichage remarqués sur ces captures, non corrigés : le cône de vision de la créature sélectionnée déborde du monde (au-dessus en haut, sur la barre de lecture en bas) ; la barre de lecture recouvre le bas du monde ; dans un petit rejeu, « images/s » passe sous le bouton « Désélectionner ».
 
 ## 3. Démo
 
@@ -408,7 +420,7 @@ Choix restants, à décider :
 - **5c.** Clore la 5b et ouvrir une étape « Refuges » : obstacles fixes avec des passages assez étroits pour les proies mais pas pour les prédateurs (plus gros), éventuellement des zones de nourriture inégales. Document d'étape et plan à écrire d'abord.
 - **F.** Clore la 5b sans suite immédiate sur la coexistence.
 
-**Décision (9 décembre 2026)** : choix 5c, élargi par une idée du porteur du projet. L'étape 5b est close sur ses critères : fuite atteinte, coexistence non atteinte et rapportée ; seules les captures du critère 9 restent à joindre. L'étape 5c devient « Climat et refuges » et commence par **un gradient nord-sud de nourriture seul** : nourriture rare au nord, plus abondante au sud. Deux questions : les génomes du nord et du sud divergent-ils, et le nord pauvre sert-il de refuge aux proies, ce qui permettrait la coexistence ? Le coût du froid (règle de Bergmann) et les obstacles (Huffaker) ne viendront qu'ensuite, si le gradient ne suffit pas. `docs/Etape-5c.md` et un plan sont écrits avant tout code.
+**Décision (9 décembre 2026)** : choix 5c, élargi par une idée du porteur du projet. L'étape 5b est close sur ses critères : fuite atteinte, coexistence non atteinte et rapportée ; les captures du critère 9 sont au §2.3. L'étape 5c devient « Climat et refuges » et commence par **un gradient nord-sud de nourriture seul** : nourriture rare au nord, plus abondante au sud. Deux questions : les génomes du nord et du sud divergent-ils, et le nord pauvre sert-il de refuge aux proies, ce qui permettrait la coexistence ? Le coût du froid (règle de Bergmann) et les obstacles (Huffaker) ne viendront qu'ensuite, si le gradient ne suffit pas. `docs/Etape-5c.md` et un plan sont écrits avant tout code.
 
 ## 5. Commits et documents
 
@@ -429,6 +441,7 @@ Choix restants, à décider :
 | `302b359` | Choix S et O (charognes), huitième passage de la démo |
 | `f995194` | Choix T et U, neuvième passage de la démo |
 | `a8dc651` | Choix W (`config/predation-grand.toml`), dixième passage de la démo |
-| ce commit | Clôture : décision 5c « Climat et refuges » (§4), `ROADMAP.md`, `DECISIONS.md` |
+| `8fd635a` | Clôture : décision 5c « Climat et refuges » (§4), `ROADMAP.md`, `DECISIONS.md` |
+| ce commit | Captures d'un prédateur en chasse et d'une proie en fuite (§2.3) |
 
 Documents mis à jour : `docs/SPEC.md` (section « Étape 5b »), `docs/GLOSSAIRE.md` (10 termes), `docs/FORMAT-REJEU.md` (version 3), `docs/DECISIONS.md`, `README.md`, `scripts/courbes-evolution.py` (courbes par classe et répartition du régime).
