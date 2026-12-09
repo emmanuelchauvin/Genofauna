@@ -137,6 +137,8 @@ Garde-fous :
 
 **Démo du jalon 1** : à partir de créatures sans comportement utile, l'évolution produit en quelques heures de calcul une espèce qui cherche la nourriture, fuit le prédateur et explore, visible dans la visionneuse Unity.
 
+Découpage réel (décembre 2026) : **5a** évolution sans prédateur (close) ; **5b** prédation émergente (close : les proies apprennent à fuir, mais proies et prédateurs ne coexistent pas dans un monde homogène) ; **5c** « Climat et refuges », pour que la coexistence devienne possible : d'abord un gradient nord-sud de nourriture seul, puis, si besoin, un coût du froid ou des obstacles.
+
 ## 5. Étapes suivantes (résumé)
 
 ### Étape 6 — Vie intérieure (avril – juin 2027)

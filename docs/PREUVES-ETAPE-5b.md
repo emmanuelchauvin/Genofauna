@@ -1,5 +1,7 @@
 # Genofauna — Preuves de l'étape 5b (La mâchoire), dixième passage
 
+**Étape close le 9 décembre 2026** (décision au §4) : la suite est l'étape 5c « Climat et refuges ».
+
 Ce rapport se réfère à `docs/Etape-5b.md` (§8 « Démo et critères », §10 « Définition de terminé »). Le code est complet et vérifié. Au dernier passage (§3.12), le critère de fuite est atteint, mais pas celui de coexistence. Après un premier passage (§3.4), le porteur du projet a retenu deux changements (choix A et B, `DECISIONS.md` du 2026-12-08) :
 
 - **A.** `rapport_taille_max` = 0,8 : une créature de même taille n'est plus mordue ni vue comme proie ;
@@ -394,7 +396,7 @@ Mêmes commandes, `rapport_taille_max` = 1 et sans plancher des carnivores :
 - spontané : aucun régime ≥ 0,3 ; des herbivores à mâchoire mordent (2 766 à 112 284 morsures, 15 à 278 morts tuées) sans en tirer presque rien ;
 - sonde sur les 150 premières secondes (graines 1 à 4) : les prédateurs meurent surtout de faim, entre 40 et 60 s ; 25 à 40 % de leurs morsures touchent un autre prédateur, et 1 à 2 prédateurs sur 10 sont tués par un autre ; ils tuent 1 à 4 proies.
 
-## 4. Hypothèses et choix soumis au porteur du projet
+## 4. Hypothèses, choix et décision du porteur du projet
 
 Dix passages (choix A à W). Le critère 2 est atteint. La prédation fonctionne : prédateurs évolués, oscillations, course aux armements (proies qui fuient et grossissent, prédateurs qui deviennent plus efficaces). Mais dans un monde ouvert et homogène, les prédateurs finissent toujours par s'éteindre, même par centaines (jusqu'à 214) et même s'ils tiennent jusqu'à 4 h seuls. Hypothèses :
 
@@ -405,6 +407,8 @@ Choix restants, à décider :
 
 - **5c.** Clore la 5b et ouvrir une étape « Refuges » : obstacles fixes avec des passages assez étroits pour les proies mais pas pour les prédateurs (plus gros), éventuellement des zones de nourriture inégales. Document d'étape et plan à écrire d'abord.
 - **F.** Clore la 5b sans suite immédiate sur la coexistence.
+
+**Décision (9 décembre 2026)** : choix 5c, élargi par une idée du porteur du projet. L'étape 5b est close sur ses critères : fuite atteinte, coexistence non atteinte et rapportée ; seules les captures du critère 9 restent à joindre. L'étape 5c devient « Climat et refuges » et commence par **un gradient nord-sud de nourriture seul** : nourriture rare au nord, plus abondante au sud. Deux questions : les génomes du nord et du sud divergent-ils, et le nord pauvre sert-il de refuge aux proies, ce qui permettrait la coexistence ? Le coût du froid (règle de Bergmann) et les obstacles (Huffaker) ne viendront qu'ensuite, si le gradient ne suffit pas. `docs/Etape-5c.md` et un plan sont écrits avant tout code.
 
 ## 5. Commits et documents
 
@@ -424,6 +428,7 @@ Choix restants, à décider :
 | `1b2dc9b` | Choix N, septième passage de la démo |
 | `302b359` | Choix S et O (charognes), huitième passage de la démo |
 | `f995194` | Choix T et U, neuvième passage de la démo |
-| ce commit | Choix W (`config/predation-grand.toml`), dixième passage de la démo |
+| `a8dc651` | Choix W (`config/predation-grand.toml`), dixième passage de la démo |
+| ce commit | Clôture : décision 5c « Climat et refuges » (§4), `ROADMAP.md`, `DECISIONS.md` |
 
 Documents mis à jour : `docs/SPEC.md` (section « Étape 5b »), `docs/GLOSSAIRE.md` (10 termes), `docs/FORMAT-REJEU.md` (version 3), `docs/DECISIONS.md`, `README.md`, `scripts/courbes-evolution.py` (courbes par classe et répartition du régime).
