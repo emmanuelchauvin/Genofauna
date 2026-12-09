@@ -189,6 +189,11 @@ pub struct ConfigEvolution {
     pub age_min_reproduction: f32,
     /// Coût d'une naissance, versé par le parent au réservoir.
     pub cout_reproduction: f32,
+    /// Réserve que le parent doit garder une fois le petit payé (étape 5c,
+    /// réglage R1 du 2026-12-09) : il ne se reproduit que s'il lui reste au
+    /// moins cette énergie. 0 (défaut) : la règle d'avant, il lui suffit
+    /// de garder un peu de réserve.
+    pub reserve_apres_naissance: f32,
 
     // --- Population (§5.2) ---
     /// Créatures nées au démarrage, avec le génome de départ.
@@ -258,6 +263,7 @@ impl Default for ConfigEvolution {
             seuil_reproduction: 100.0,
             age_min_reproduction: 5.0,
             cout_reproduction: 10.0,
+            reserve_apres_naissance: 0.0,
             population_initiale: 100,
             population_min: 20,
             population_max: 400,
@@ -614,6 +620,10 @@ fn valider_evolution(problemes: &mut Vec<String>, e: &ConfigEvolution, c: &Confi
         ("evolution.seuil_reproduction", e.seuil_reproduction),
         ("evolution.age_min_reproduction", e.age_min_reproduction),
         ("evolution.cout_reproduction", e.cout_reproduction),
+        (
+            "evolution.reserve_apres_naissance",
+            e.reserve_apres_naissance,
+        ),
         ("evolution.ecart_type_poids", e.ecart_type_poids),
         ("evolution.poids_remplacement_max", e.poids_remplacement_max),
         ("evolution.ecart_type_biais", e.ecart_type_biais),

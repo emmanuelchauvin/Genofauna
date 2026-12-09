@@ -1432,8 +1432,10 @@ impl Monde {
     ///     (`rng::deriver(graine, identifiant du petit)`). Le parent paie
     ///     tout : l'énergie initiale et l'énergie du corps du petit lui sont
     ///     prises et passent au petit, `cout_reproduction` va au réservoir.
-    ///     S'il ne peut pas tout payer en gardant de la réserve, il attend.
-    ///     Le petit naît juste derrière le parent, avec la même orientation,
+    ///     S'il ne peut pas tout payer en gardant de la réserve, il attend ;
+    ///     il attend aussi tant qu'il ne lui resterait pas au moins
+    ///     `reserve_apres_naissance` (réglage R1 de l'étape 5c ; 0 par
+    ///     défaut, sans effet). Le petit naît juste derrière le parent, avec la même orientation,
     ///     en fin de liste (les identifiants restent croissants) ; il ne se
     ///     reproduit pas pendant ce pas.
     fn reproduction(&mut self) {
@@ -1444,6 +1446,7 @@ impl Monde {
             (f64::from(e.age_min_reproduction) / f64::from(self.config.pas_de_temps)).ceil() as u64;
         let population_max = e.population_max as usize;
         let energie_initiale = Energie::depuis_unites(self.config.creatures.energie_initiale);
+        let reserve_gardee = Energie::depuis_unites(e.reserve_apres_naissance);
         let nombre = self.creatures.len();
         for i in 0..nombre {
             if self.creatures.len() >= population_max {
@@ -1466,6 +1469,12 @@ impl Monde {
             let prix =
                 energie_initiale + genome.energie_corps(&self.config.creatures) + cout_reproduction;
             if parent.energie <= prix {
+                continue;
+            }
+            // Réglage R1 : garder `reserve_apres_naissance` une fois le petit
+            // payé. À 0, la condition ne retient jamais personne (la réserve
+            // restante est déjà strictement positive).
+            if parent.energie - prix < reserve_gardee {
                 continue;
             }
             let position = self.derriere(parent, genome.rayon);
@@ -3289,6 +3298,38 @@ mod tests {
         rendre_feconde(&mut m, 1);
         m.reproduction();
         assert_eq!(m.creatures.len(), 2);
+    }
+
+    #[test]
+    fn avec_une_reserve_a_garder_le_parent_attend_d_en_avoir_assez() {
+        // Petit à environ 80 (50 de réserve, 20 de corps, 10 de coût) ;
+        // le parent doit garder 50 : il lui faut environ 130.
+        let mut config = config_evolution(1);
+        config.evolution.reserve_apres_naissance = 50.0;
+        let mut m = monde(config);
+        rendre_feconde(&mut m, 0); // 120 : il resterait environ 40
+        m.reproduction();
+        assert_eq!(m.creatures.len(), 1, "il attend");
+
+        let ajout = Energie::depuis_unites(20.0);
+        m.reservoir -= ajout;
+        m.creatures[0].energie += ajout; // 140 : il restera environ 60
+        let budget = m.energie_totale_exacte();
+        m.reproduction();
+        assert_eq!(m.creatures.len(), 2, "il se reproduit");
+        assert!(m.creatures[0].energie >= Energie::depuis_unites(50.0));
+        assert_eq!(m.energie_totale_exacte(), budget);
+    }
+
+    #[test]
+    fn une_reserve_a_garder_negative_est_refusee() {
+        let mut config = config_evolution(1);
+        config.evolution.reserve_apres_naissance = -1.0;
+        let erreur = config.valider().unwrap_err();
+        assert!(
+            erreur.problemes[0].contains("reserve_apres_naissance"),
+            "{erreur}"
+        );
     }
 
     /// Met la créature `rang` à bout de réserve (1 millième) : elle meurt

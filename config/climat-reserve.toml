@@ -1,0 +1,52 @@
+# Monde de l'étape 5c, réglage R1 (docs/PREUVES-ETAPE-5c.md §3.5) :
+# config/climat.toml avec reserve_apres_naissance = 50, rien d'autre, pour
+# comparer au premier passage (§3.1) et au diagnostic (§3.5).
+#   Protocole amorcé (critère) :
+#     genofauna-lab evoluer --config config/climat-reserve.toml --duree 72000 --repliques 8 \
+#       --population-depart genomes/proies-5a.json:95 --population-depart genomes/predateur-amorce.json:5 \
+#       --sortie target/climat-reserve
+# Les champs absents prennent les valeurs par défaut (config/monde-defaut.toml).
+# Tout ajustement de ces valeurs est noté, avec sa raison, dans docs/DECISIONS.md.
+
+graine = 1
+largeur = 100.0
+hauteur = 100.0
+energie_totale_max = 120000.0
+debit_nourriture = 20.0        # granules qui repoussent par seconde simulée
+granules_initiales = 500       # granules posées au démarrage
+# Gradient nord-sud (étape 5c, valeur validée le 2026-12-09) : densité de
+# nourriture 1,8 fois la moyenne au sud (en bas), 0,2 fois au nord (en haut),
+# soit 9 fois plus au sud qu'au nord ; même quantité totale.
+gradient_nord_sud = 0.8
+
+# Créatures : valeurs de l'étape 3 (références des coûts du corps).
+[creatures]
+rayon = 1.5
+masse = 1.0
+energie_initiale = 50.0
+energie_max = 150.0
+energie_corps = 20.0
+cout_base = 0.5
+cout_deplaceur = 0.5
+cout_oeil = 0.05
+force_deplaceur = 3.0
+portee_oeil = 15.0
+demi_angle_oeil = 0.8
+angle_oeil = 0.5
+
+# Évolution : valeurs par défaut d'Etape-5a.md (§4 et §5).
+[evolution]
+# Réglage R1 (étape 5c, validé le 2026-12-09) : le parent ne se reproduit
+# que s'il lui reste au moins 50 (la réserve d'un nouveau-né) une fois le
+# petit payé. Pour un prédateur-amorce, 130 au lieu de 100.
+reserve_apres_naissance = 50.0
+actif = true
+# Protocole amorcé (choix B, 2026-12-08) : pendant les 8 premières heures
+# (plancher_predateurs_jusqu_a, mis à 28 800 par --population-depart ; 1 h
+# à l'origine, puis 4 h (choix K), puis 8 h (choix U du 2026-12-08)), au
+# moins 5 carnivores vivants. Sans effet dans le protocole spontané.
+carnivores_min = 5
+
+# Prédation : valeurs par défaut d'Etape-5b.md (§3 à §5.1).
+[predation]
+actif = true
