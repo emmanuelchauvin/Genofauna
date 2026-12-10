@@ -1,5 +1,5 @@
 // Lecture d'un fichier de rejeu (.gfrj), écrit par l'atelier Rust.
-// Le format, octet par octet, est décrit dans docs/FORMAT-REJEU.md (version 3).
+// Le format, octet par octet, est décrit dans docs/FORMAT-REJEU.md (version 4 ; la version 3 se lit aussi).
 // Ce lecteur ne dépend pas du plugin natif : la visionneuse lit et affiche,
 // elle n'exécute aucune règle du monde.
 
@@ -57,6 +57,10 @@ namespace Genofauna.Visionneuse
         public Vector2 Position;
         /// <summary>Radians ; 0 = vers +x.</summary>
         public float Orientation;
+        /// <summary>Rayon actuel du corps (version 4 : un juvénile grandit).
+        /// 0 dans un fichier de version 3 : prendre alors le rayon de la
+        /// description (voir RayonActuel).</summary>
+        public float Rayon;
         /// <summary>Énergie de réserve, en millièmes.</summary>
         public long Energie;
         public int DebutEntrees;
@@ -247,10 +251,20 @@ namespace Genofauna.Visionneuse
         public string Avertissement;
     }
 
-    /// <summary>Décodeur du format de rejeu, version 3.</summary>
+    /// <summary>Décodeur du format de rejeu, version 4 (et 3).</summary>
     public static class LecteurRejeu
     {
-        public const uint VersionFormat = 3;
+        public const uint VersionFormat = 4;
+        /// <summary>Plus ancienne version lue : ses images n'ont pas le rayon.</summary>
+        public const uint VersionMinimale = 3;
+
+        /// <summary>Rayon à dessiner : celui de l'image (version 4), sinon celui
+        /// de la description. Unity ne recalcule jamais la croissance.</summary>
+        public static float RayonActuel(EtatCreature etat, DescriptionCreature description)
+        {
+            return etat.Rayon > 0f ? etat.Rayon : description.Rayon;
+        }
+
         private const byte BlocImage = 0x01;
         private const byte BlocControle = 0x02;
         private const byte BlocFin = 0xFF;
@@ -271,10 +285,10 @@ namespace Genofauna.Visionneuse
                 throw new ExceptionRejeu("ce n'est pas un fichier de rejeu Genofauna (signature GFRJ absente)");
             }
             int version = octets[4] | (octets[5] << 8);
-            if (version != VersionFormat)
+            if (version < VersionMinimale || version > VersionFormat)
             {
                 throw new ExceptionRejeu(
-                    $"version {version} du format de rejeu non prise en charge (version lue : {VersionFormat}) ; " +
+                    $"version {version} du format de rejeu non prise en charge (versions lues : {VersionMinimale} à {VersionFormat}) ; " +
                     "mettez à jour la visionneuse ou refaites le rejeu");
             }
 
@@ -309,7 +323,7 @@ namespace Genofauna.Visionneuse
                 switch (type)
                 {
                     case BlocImage:
-                        fichier.Images.Add(Decoder(octets, position, longueur, "image", LireImage));
+                        fichier.Images.Add(Decoder(octets, position, longueur, "image", l => LireImage(l, version)));
                         break;
                     case BlocControle:
                         fichier.Controles.Add(Decoder(octets, position, longueur, "de contrôle", LireControle));
@@ -426,7 +440,7 @@ namespace Genofauna.Visionneuse
             };
         }
 
-        private static ImageRejeu LireImage(BinaryReader l)
+        private static ImageRejeu LireImage(BinaryReader l, int version)
         {
             var image = new ImageRejeu { Pas = l.ReadUInt64() };
             int nombreCreatures = checked((int)l.ReadUInt32());
@@ -439,8 +453,10 @@ namespace Genofauna.Visionneuse
                     Id = l.ReadUInt64(),
                     Position = LireVec2(l),
                     Orientation = l.ReadSingle(),
-                    Energie = l.ReadInt64(),
                 };
+                // Version 3 : pas de rayon dans l'image (0 : celui de la description).
+                c.Rayon = version >= 4 ? l.ReadSingle() : 0f;
+                c.Energie = l.ReadInt64();
                 c.NombreEntrees = l.ReadUInt16();
                 c.DebutEntrees = valeurs.Count;
                 for (int k = 0; k < c.NombreEntrees; k++) valeurs.Add(l.ReadSingle());

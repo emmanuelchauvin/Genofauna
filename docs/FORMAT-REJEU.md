@@ -1,10 +1,12 @@
-# Format du fichier de rejeu (`.gfrj`), version 3
+# Format du fichier de rejeu (`.gfrj`), version 4
 
 Le fichier de rejeu enregistre une simulation : l'atelier l'écrit (`run --rejeu`), la visionneuse Unity le relit et l'affiche sans exécuter aucune règle du monde.
 
 Un rejeu peut commencer en cours de simulation : c'est une **fenêtre de rejeu** (`run --rejeu-debut P`). Sa première image décrit alors l'état du monde au pas P.
 
-La version 3 (étape 5b, prédation) ajoute à la version 2 :
+La version 4 (étape 5c, croissance des petits) ajoute à la version 3 le **rayon actuel** de chaque créature dans chaque image : un juvénile grandit, et la visionneuse ne recalcule pas la croissance (règle du monde). Le rayon de la description (événement naissance) est celui du corps au moment de l'événement : à la naissance d'un juvénile, son rayon de naissance.
+
+La version 3 (étape 5b, prédation) ajoutait à la version 2 :
 - dans l'en-tête, l'indicateur de prédation et le nombre de canaux de chaque œil ;
 - dans la description d'une créature, sa mâchoire, son régime et ses proies tuées ;
 - l'événement **morsure** ;
@@ -16,7 +18,7 @@ La version 2 (étape 5a) ajoutait à la version 1 :
 - les neurones cachés et les câbles inactifs ;
 - la lignée de chaque créature (parent, génération, fondateur, descendants) et son état au début d'une fenêtre.
 
-Un fichier de version 1 ou 2 est refusé : il faut refaire le rejeu.
+Un fichier de version 3 se lit toujours : ses créatures gardent dans chaque image le rayon de leur dernière naissance lue (il n'y avait pas de croissance). Un fichier de version 1 ou 2 est refusé : il faut refaire le rejeu.
 
 - Encodeur et décodeur de référence : `crates/genofauna-core/src/rejeu.rs`.
 - Lecteur C# : `unity/GenofaunaViewer/Assets/Scripts/Visionneuse/LecteurRejeu.cs`.
@@ -37,7 +39,7 @@ Un fichier de version 1 ou 2 est refusé : il faut refaire le rejeu.
 
 ```
 "GFRJ"            4 octets (signature)
-version           u16 (= 3)
+version           u16 (= 4)
 longueur_entete   u32
 entete            longueur_entete octets
 bloc*             suite de blocs
@@ -100,6 +102,7 @@ creature*           (triées par id croissant)
     id              id
     position        vec2
     orientation     f32   (radians ; 0 = vers +x)
+    rayon           f32   (rayon actuel du corps ; absent en version 3)
     energie         energie   (réserve, sans l'énergie du corps)
     entrees         liste_f32 (entrées du cerveau : intensités vues par les yeux)
     sorties         liste_f32 (sorties du cerveau : commandes des déplaceurs, 0..1)
@@ -141,13 +144,14 @@ Une **morsure** est notée à chaque pas où une mâchoire touche une victime. S
 
 ```
 id                  id
-rayon               f32
+rayon               f32  (rayon au moment de l'événement ; ensuite, celui des images)
 masse               f32
 energie_corps       energie
 nombre_organes      u16
 organe*             (dans l'ordre du plan du corps)
     type            u8   (0 œil, 1 déplaceur, 2 bouche)
-    position        vec2 (repère de la créature : avant = +x, gauche = +y)
+    position        vec2 (repère de la créature : avant = +x, gauche = +y ; pour le corps de ce rayon :
+                         un lecteur la multiplie par rayon_image / rayon quand le corps a grandi)
     orientation     f32  (par rapport à l'avant, radians)
     portee          f32  (œil : distance de vision ; 0 sinon)
     demi_angle      f32  (œil : demi-ouverture du cône, radians ; 0 sinon)

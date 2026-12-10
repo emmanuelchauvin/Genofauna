@@ -2,7 +2,8 @@
 // écrit par l'atelier Rust (Assets/Tests/Donnees/petit.gfrj, une fenêtre de
 // rejeu d'un monde qui évolue) et retrouve ce que l'atelier en dit
 // (petit.info.txt, sortie de « genofauna-lab rejeu-info »). Il relit aussi
-// corps-varies.gfrj (corps modifiés à la main).
+// corps-varies.gfrj (corps modifiés à la main), croissance.gfrj (petits qui
+// grandissent, étape 5c) et petit-v3.gfrj (ancien format, version 3).
 // Régénérer ces fichiers : scripts/generer-rejeu-test.ps1.
 
 using System;
@@ -231,7 +232,7 @@ namespace Genofauna.Tests
         public void UneVersionInconnueEstRefusee()
         {
             // Les anciennes versions 1 et 2 comme une version future sont refusées.
-            foreach (byte version in new byte[] { 1, 2, 4 })
+            foreach (byte version in new byte[] { 1, 2, 5 })
             {
                 byte[] octets = Octets();
                 octets[4] = version;
@@ -242,6 +243,75 @@ namespace Genofauna.Tests
 
             var erreur = Assert.Throws<ExceptionRejeu>(() => LecteurRejeu.Lire(new byte[] { 1, 2, 3, 4, 5, 6, 7 }));
             StringAssert.Contains("signature GFRJ absente", erreur.Message);
+        }
+
+        /// <summary>Rayon de naissance de chaque créature, d'après les naissances
+        /// lues jusqu'à l'image donnée (comprise).</summary>
+        private static Dictionary<ulong, DescriptionCreature> Naissances(FichierRejeu fichier, int jusqua)
+        {
+            var naissances = new Dictionary<ulong, DescriptionCreature>();
+            for (int i = 0; i <= jusqua; i++)
+            {
+                foreach (Evenement e in fichier.Images[i].Evenements)
+                {
+                    if (e.Type == TypeEvenement.Naissance) naissances[e.Description.Id] = e.Description;
+                }
+            }
+            return naissances;
+        }
+
+        [Test]
+        public void SansCroissanceLeRayonDesImagesEstCeluiDeLaNaissance()
+        {
+            FichierRejeu fichier = LecteurRejeu.Lire(Octets());
+            var naissances = Naissances(fichier, fichier.Images.Count - 1);
+            foreach (ImageRejeu image in fichier.Images)
+            {
+                foreach (EtatCreature c in image.Creatures)
+                {
+                    Assert.Greater(c.Rayon, 0f);
+                    Assert.AreEqual(naissances[c.Id].Rayon, c.Rayon);
+                }
+            }
+        }
+
+        [Test]
+        public void AvecLaCroissanceLesJuvenilesGrandissentDImageEnImage()
+        {
+            FichierRejeu fichier = LecteurRejeu.Lire(File.ReadAllBytes(Donnees("croissance.gfrj")));
+            var naissances = Naissances(fichier, fichier.Images.Count - 1);
+            int ontGrandi = 0;
+            foreach (ImageRejeu image in fichier.Images)
+            {
+                foreach (EtatCreature c in image.Creatures)
+                {
+                    DescriptionCreature d = naissances[c.Id];
+                    Assert.GreaterOrEqual(c.Rayon, d.Rayon, "un corps ne rapetisse pas");
+                    Assert.AreEqual(c.Rayon, LecteurRejeu.RayonActuel(c, d));
+                    if (c.Rayon > d.Rayon) ontGrandi++;
+                }
+            }
+            Assert.Greater(ontGrandi, 0, "des juvéniles grandissent pendant la fenêtre");
+        }
+
+        [Test]
+        public void UnRejeuDeVersion3SeLitAvecLeRayonDeNaissance()
+        {
+            FichierRejeu ancien = LecteurRejeu.Lire(File.ReadAllBytes(Donnees("petit-v3.gfrj")));
+            FichierRejeu nouveau = LecteurRejeu.Lire(Octets());
+            Assert.IsNull(ancien.Avertissement);
+            // Même simulation : même nombre d'images, même empreinte finale.
+            Assert.AreEqual(nouveau.Images.Count, ancien.Images.Count);
+            Assert.AreEqual(nouveau.Fin.Value.EmpreinteFinale, ancien.Fin.Value.EmpreinteFinale);
+            var naissances = Naissances(ancien, ancien.Images.Count - 1);
+            foreach (ImageRejeu image in ancien.Images)
+            {
+                foreach (EtatCreature c in image.Creatures)
+                {
+                    Assert.AreEqual(0f, c.Rayon, "pas de rayon dans une image de version 3");
+                    Assert.AreEqual(naissances[c.Id].Rayon, LecteurRejeu.RayonActuel(c, naissances[c.Id]));
+                }
+            }
         }
 
         [Test]

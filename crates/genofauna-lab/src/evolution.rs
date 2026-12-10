@@ -63,7 +63,9 @@ const FICHIER_BILANS: &str = "bilans-carnivores.csv";
 /// En-tête de `bilans-carnivores.csv` (étape 5c, diagnostic). Temps en
 /// secondes simulées ; énergies en unités. `fin` : faim, tuee ou vivante.
 /// Les repas de proie absents (jamais mordu avec profit) sont vides.
-const ENTETE_BILANS: &str = "temps_s,id,fin,generation,rayon,machoire,regime,age_s,naissance_s,proies_tuees,descendants,proies_a_portee,reserve,energie_naissance,gagne_proies,gagne_carcasses,gagne_plantes,perdu_morsures,depense_totale,depense_corps,depense_yeux,depense_cerveau,depense_machoire,depense_deplaceurs,donne_aux_petits,premier_repas_proie_s,dernier_repas_proie_s";
+/// `juvenile` (étape 5c, croissance) : 1 si la créature grandissait encore
+/// au moment du relevé, 0 sinon.
+const ENTETE_BILANS: &str = "temps_s,id,fin,generation,rayon,machoire,regime,age_s,naissance_s,proies_tuees,descendants,proies_a_portee,reserve,energie_naissance,gagne_proies,gagne_carcasses,gagne_plantes,perdu_morsures,depense_totale,depense_corps,depense_yeux,depense_cerveau,depense_machoire,depense_deplaceurs,donne_aux_petits,premier_repas_proie_s,dernier_repas_proie_s,juvenile";
 
 /// Une ligne de `bilans-carnivores.csv`, pour un pas de temps `dt`.
 fn ligne_bilan(r: &BilanFinal, dt: f64) -> String {
@@ -72,7 +74,7 @@ fn ligne_bilan(r: &BilanFinal, dt: f64) -> String {
     let instant = |pas: Option<u64>| pas.map(|p| format!("{:.2}", s(p))).unwrap_or_default();
     let e = |energie: genofauna_core::Energie| format!("{:.3}", energie.en_unites());
     format!(
-        "{:.2},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{},{},{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{}",
+        "{:.2},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{},{},{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{},{}",
         s(r.pas),
         r.id,
         r.fin.nom(),
@@ -100,6 +102,7 @@ fn ligne_bilan(r: &BilanFinal, dt: f64) -> String {
         e(b.donne_aux_petits),
         instant(b.pas_premier_repas_proie),
         instant(b.pas_dernier_repas_proie),
+        u8::from(r.juvenile),
     )
 }
 
@@ -151,6 +154,10 @@ pub(crate) fn fichier_population_heure(heure: u64) -> String {
 ///
 /// Étape 5c, deuxième passage (refuges) : herbivores, carnivores et
 /// granules dont le centre est à l'intérieur d'un fourré (0 sans fourré).
+///
+/// Étape 5c, croissance des petits : herbivores et carnivores juvéniles
+/// (qui grandissent encore), puis, cumulées, les créatures tuées alors
+/// qu'elles étaient juvéniles (0 sans croissance).
 const ENTETE_STATS: &str = "temps_s,pas,population,naissances,morts,reensemencements,\
 generation_moyenne,generation_max,cables_actifs_moyens,neurones_caches_moyens,\
 paires_yeux_moyennes,rayon_moyen,granules_mangees_periode,minutes_vecues_periode,\
@@ -166,7 +173,8 @@ milieu_population_herbivores,milieu_rayon_moyen_herbivores,milieu_paires_yeux_he
 milieu_population_carnivores,milieu_rayon_moyen_carnivores,milieu_paires_yeux_carnivores,milieu_regime_moyen_carnivores,\
 sud_population_herbivores,sud_rayon_moyen_herbivores,sud_paires_yeux_herbivores,sud_regime_moyen_herbivores,\
 sud_population_carnivores,sud_rayon_moyen_carnivores,sud_paires_yeux_carnivores,sud_regime_moyen_carnivores,\
-granules_nord,granules_milieu,granules_sud,herbivores_dans_fourres,carnivores_dans_fourres,granules_dans_fourres";
+granules_nord,granules_milieu,granules_sud,herbivores_dans_fourres,carnivores_dans_fourres,granules_dans_fourres,\
+juveniles_herbivores,juveniles_carnivores,tuees_juveniles";
 
 /// Les colonnes de l'étape 5b d'une ligne de `stats.csv` (classes, régime,
 /// prédation), virgule de tête comprise.
@@ -318,6 +326,23 @@ fn colonnes_fourres(monde: &Monde) -> String {
         .filter(|g| dedans(g.position))
         .count();
     format!(",{herbivores},{carnivores},{granules}")
+}
+
+/// Les colonnes de la croissance (étape 5c, choix C) d'une ligne de
+/// `stats.csv`, virgule de tête comprise : herbivores et carnivores
+/// juvéniles vivants, puis le cumul des créatures tuées juvéniles. Mesure
+/// seulement.
+fn colonnes_croissance(monde: &Monde) -> String {
+    let (mut herbivores, mut carnivores) = (0u64, 0u64);
+    for c in monde.creatures().iter().filter(|c| c.en_croissance) {
+        match c.genome.classe() {
+            Classe::Herbivore => herbivores += 1,
+            Classe::Carnivore => carnivores += 1,
+            Classe::Omnivore => {}
+        }
+    }
+    let tuees = monde.statistiques_predation().morts_tuees_juveniles;
+    format!(",{herbivores},{carnivores},{tuees}")
 }
 
 // ---------------------------------------------------------------------------
@@ -573,6 +598,7 @@ impl Releve {
         ) + &colonnes_predation(monde)
             + &colonnes_bandes(monde)
             + &colonnes_fourres(monde)
+            + &colonnes_croissance(monde)
     }
 }
 
@@ -1353,6 +1379,8 @@ mod tests {
             let champs: Vec<&str> = ligne.split(',').collect();
             assert_eq!(champs.len(), colonnes, "{ligne}");
             assert!(["faim", "tuee", "vivante"].contains(&champs[2]), "{ligne}");
+            // Sans croissance (rejeu-test.toml), personne n'est juvénile.
+            assert_eq!(champs.last(), Some(&"0"), "{ligne}");
             vivants += usize::from(champs[2] == "vivante");
         }
         let derniere = texte_derniere_ligne(&une.join("replique-1").join(FICHIER_STATS));
@@ -1467,6 +1495,42 @@ mod tests {
             entier("granules_sud") > 2 * entier("granules_nord"),
             "{ligne}"
         );
+    }
+
+    #[test]
+    fn avec_la_croissance_les_juveniles_sont_comptes() {
+        let config = charger_config(&chemin_config("climat-croissance.toml")).unwrap();
+        assert_eq!(config.croissance.fraction_naissance, 0.5);
+        assert_eq!(config.croissance.duree, 30.0);
+        // La configuration écrite dans l'en-tête des rejeux garde la
+        // croissance.
+        let texte = toml::to_string(&config).unwrap();
+        let relue: genofauna_core::ConfigMonde = toml::from_str(&texte).unwrap();
+        assert_eq!(relue, config);
+        let proie = lire_genome(&chemin_genome("proies-5a.json")).unwrap();
+        let predateur = lire_genome(&chemin_genome("predateur-amorce.json")).unwrap();
+        let (mut monde, _) =
+            Monde::nouveau_avec_population(config, vec![(proie, 95), (predateur, 5)]).unwrap();
+        let entete: Vec<&str> = ENTETE_STATS.split(',').collect();
+        let mut juveniles_vus = 0;
+        for _ in 0..60 {
+            for _ in 0..30 {
+                monde.pas();
+            }
+            let ligne = Releve::default().ligne(&monde);
+            let valeurs: Vec<&str> = ligne.split(',').collect();
+            assert_eq!(valeurs.len(), entete.len());
+            let entier = |nom: &str| -> u64 {
+                valeurs[entete.iter().position(|c| *c == nom).unwrap()]
+                    .parse()
+                    .unwrap()
+            };
+            assert!(entier("juveniles_herbivores") <= entier("population_herbivores"));
+            assert!(entier("juveniles_carnivores") <= entier("population_carnivores"));
+            assert!(entier("tuees_juveniles") <= entier("morts_tuees"));
+            juveniles_vus += entier("juveniles_herbivores") + entier("juveniles_carnivores");
+        }
+        assert!(juveniles_vus > 0, "des petits naissent juvéniles en 60 s");
     }
 
     #[test]

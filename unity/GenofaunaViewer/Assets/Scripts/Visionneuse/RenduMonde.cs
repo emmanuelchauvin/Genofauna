@@ -139,7 +139,8 @@ namespace Genofauna.Visionneuse
                 if (!vie.DernierEtat.HasValue || vie.PasMort.Value > pas || pas - vie.PasMort.Value >= pasFondu) continue;
                 float alpha = 1f - (float)((pas - vie.PasMort.Value) / pasFondu);
                 EtatCreature d = vie.DernierEtat.Value;
-                DessinerCreature(vie.Description, d.Position, d.Orientation, 0f, null, 0, 0, alpha, taillePixel, e);
+                DessinerCreature(vie.Description, LecteurRejeu.RayonActuel(d, vie.Description), d.Position,
+                    d.Orientation, 0f, null, 0, 0, alpha, taillePixel, e);
             }
 
             // Créatures vivantes.
@@ -149,11 +150,12 @@ namespace Genofauna.Visionneuse
                 if (!rejeu.Vies.TryGetValue(c.Id, out VieCreature vie)) continue;
                 rejeu.PoseCreature(c.Id, numero, fraction, out Vector2 position, out float orientation);
                 float ratio = e.EnergieMaxCreature > 0 ? Mathf.Clamp01((float)c.Energie / e.EnergieMaxCreature) : 0f;
-                DessinerCreature(vie.Description, position, orientation, ratio, image.ValeursCerveau,
+                float rayon = LecteurRejeu.RayonActuel(c, vie.Description);
+                DessinerCreature(vie.Description, rayon, position, orientation, ratio, image.ValeursCerveau,
                     c.DebutSorties, c.NombreSorties, 1f, taillePixel, e);
                 if (c.Id == selection)
                 {
-                    float r = vie.Description.Rayon;
+                    float r = rayon;
                     tampon.Anneau(position, r * 1.5f, 2f * taillePixel, new Color32(255, 255, 255, 230), 32);
                 }
             }
@@ -164,6 +166,13 @@ namespace Genofauna.Visionneuse
             // Limites larges : le maillage n'est jamais écarté par la caméra.
             maillage.bounds = new Bounds(new Vector3(e.Largeur / 2f, e.Hauteur / 2f, 0f),
                 new Vector3(e.Largeur * 4f, e.Hauteur * 4f, 10f));
+        }
+
+        /// <summary>Rapport entre le rayon actuel et celui de la description :
+        /// les positions des organes de la description sont à sa taille.</summary>
+        private static float Echelle(DescriptionCreature d, float rayon)
+        {
+            return d.Rayon > 0f ? rayon / d.Rayon : 1f;
         }
 
         private static Vector2 Tourner(Vector2 v, float angle)
@@ -179,11 +188,14 @@ namespace Genofauna.Visionneuse
         }
 
         /// <summary>Corps, marque de l'avant et organes. Les flammes des déplaceurs
-        /// montrent leur commande (sorties du cerveau).</summary>
-        private void DessinerCreature(DescriptionCreature d, Vector2 position, float orientation, float ratioEnergie,
-            float[] valeurs, int debutSorties, int nombreSorties, float alpha, float taillePixel, EnteteRejeu e)
+        /// montrent leur commande (sorties du cerveau). Le corps est dessiné au
+        /// rayon r donné par le rejeu (un juvénile grandit) ; les organes de la
+        /// description sont mis à la même échelle.</summary>
+        private void DessinerCreature(DescriptionCreature d, float r, Vector2 position, float orientation,
+            float ratioEnergie, float[] valeurs, int debutSorties, int nombreSorties, float alpha, float taillePixel,
+            EnteteRejeu e)
         {
-            float r = d.Rayon;
+            float echelle = Echelle(d, r);
             Color corps;
             switch (Couleur)
             {
@@ -225,7 +237,7 @@ namespace Genofauna.Visionneuse
             int numeroDeplaceur = 0;
             foreach (OrganeRejeu organe in d.Organes)
             {
-                Vector2 p = position + Tourner(organe.Position, orientation);
+                Vector2 p = position + Tourner(organe.Position * echelle, orientation);
                 float direction = orientation + organe.Orientation;
                 Vector2 dir = new Vector2(Mathf.Cos(direction), Mathf.Sin(direction));
                 switch (organe.Type)
@@ -267,6 +279,7 @@ namespace Genofauna.Visionneuse
             if (rang < 0 || !rejeu.Vies.TryGetValue(id, out VieCreature vie)) return;
             rejeu.PoseCreature(id, numero, fraction, out Vector2 position, out float orientation);
             EtatCreature c = image.Creatures[rang];
+            float echelle = Echelle(vie.Description, LecteurRejeu.RayonActuel(c, vie.Description));
             // Entrée du canal nourriture (le premier) de chaque œil.
             int canaux = Reseau.NombreCanaux(vie.Description);
             int numeroOeil = 0;
@@ -275,7 +288,7 @@ namespace Genofauna.Visionneuse
                 if (organe.Type != TypeOrgane.Oeil) continue;
                 int k = numeroOeil * canaux;
                 float vu = k < c.NombreEntrees ? image.ValeursCerveau[c.DebutEntrees + k] : 0f;
-                Vector2 p = position + Tourner(organe.Position, orientation);
+                Vector2 p = position + Tourner(organe.Position * echelle, orientation);
                 var couleur = new Color(1f, 0.9f, 0.3f, 0.07f + 0.30f * Mathf.Clamp01(vu));
                 tampon.Secteur(p, orientation + organe.Orientation, organe.DemiAngle, organe.Portee, couleur, 24);
                 numeroOeil++;
@@ -297,7 +310,12 @@ namespace Genofauna.Visionneuse
                 {
                     if (e.Type != TypeEvenement.Morsure || !rejeu.Vies.TryGetValue(e.Id, out VieCreature vie)) continue;
                     if (!rejeu.PoseCreature(e.Id, numero, fraction, out Vector2 position, out float orientation)) continue;
-                    float r = vie.Description.Rayon;
+                    // Rayon actuel du mordeur, dans l'image affichée.
+                    ImageRejeu affichee = rejeu.Images[numero];
+                    int rang = affichee.RangCreature(e.Id);
+                    float r = rang >= 0
+                        ? LecteurRejeu.RayonActuel(affichee.Creatures[rang], vie.Description)
+                        : vie.Description.Rayon;
                     Vector2 point = position + Tourner(Vector2.right, orientation) * (1.4f * r);
                     tampon.Disque(point, r * (0.3f + 0.5f * force), new Color(1f, 0.95f, 0.55f, 0.85f * force), 12);
                 }

@@ -13,7 +13,9 @@ Avec les colonnes de l'étape 5c (bandes nord, milieu, sud), il trace aussi
 la population des herbivores et des carnivores dans chaque bande, et le
 rayon moyen des herbivores au nord et au sud. Si le monde a des fourrés
 (deuxième passage de la 5c), il trace les herbivores et les granules qui
-sont à l'intérieur.
+sont à l'intérieur. Avec la croissance des petits (quatrième passage de la
+5c), il trace les herbivores et les carnivores juvéniles, et la part des
+créatures tuées qui étaient juvéniles, heure par heure.
 
 Pour chaque grandeur, une figure : une ligne par réplique, une valeur par
 heure simulée (moyenne des relevés de l'heure). Aucune dépendance : la
@@ -59,6 +61,13 @@ GRANDEURS_REFUGES = [
     ("granules_dans_fourres", "Granules dans les fourrés", "granules-dans-fourres.svg"),
 ]
 
+# Étape 5c, croissance des petits : seulement s'il y a des juvéniles
+# (colonne non nulle dans au moins une réplique).
+GRANDEURS_CROISSANCE = [
+    ("juveniles_herbivores", "Herbivores juvéniles", "juveniles-herbivores.svg"),
+    ("juveniles_carnivores", "Carnivores juvéniles", "juveniles-carnivores.svg"),
+]
+
 # Huit teintes bien distinctes (une par réplique).
 COULEURS = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc948", "#b07aa1", "#9c755f"]
 
@@ -87,6 +96,26 @@ def moyennes_par_heure(chemin, colonne):
             sommes[heure] = sommes.get(heure, 0.0) + float(ligne[colonne])
             nombres[heure] = nombres.get(heure, 0) + 1
     return [(h, sommes[h] / nombres[h]) for h in sorted(sommes)]
+
+
+def parts_par_heure(chemin, partie, tout):
+    """Pour deux colonnes cumulées, la part des nouveaux « tout » de chaque
+    heure qui sont aussi des « partie » (heures sans nouveau « tout » : pas
+    de point)."""
+    fin_d_heure = {}
+    with open(chemin, encoding="utf-8") as f:
+        for ligne in csv.DictReader(f):
+            temps = float(ligne["temps_s"])
+            heure = int((temps - 1e-6) // 3600) + 1 if temps > 0 else 0
+            fin_d_heure[heure] = (float(ligne[partie]), float(ligne[tout]))
+    points = []
+    precedent = fin_d_heure.get(0, (0.0, 0.0))
+    for heure in sorted(h for h in fin_d_heure if h > 0):
+        p, t = fin_d_heure[heure]
+        if t > precedent[1]:
+            points.append((heure, (p - precedent[0]) / (t - precedent[1])))
+        precedent = (p, t)
+    return points
 
 
 def figure(series, titre):
@@ -183,10 +212,20 @@ def main():
         colonnes = next(csv.reader(f))
     grandeurs = GRANDEURS + [g for g in GRANDEURS_5B + GRANDEURS_5C if g[0] in colonnes]
     grandeurs += [g for g in GRANDEURS_REFUGES if g[0] in colonnes and colonne_non_nulle(repliques, g[0])]
+    croissance = [g for g in GRANDEURS_CROISSANCE if g[0] in colonnes and colonne_non_nulle(repliques, g[0])]
+    grandeurs += croissance
     for colonne, titre, fichier in grandeurs:
         series = {f"réplique {p.parent.name.split('-')[1]}": moyennes_par_heure(p, colonne) for p in repliques}
         (sortie / fichier).write_text(figure(series, titre), encoding="utf-8")
         print(f"{sortie / fichier}")
+    if croissance and "tuees_juveniles" in colonnes:
+        series = {
+            f"réplique {p.parent.name.split('-')[1]}": parts_par_heure(p, "tuees_juveniles", "morts_tuees")
+            for p in repliques
+        }
+        fichier = sortie / "tuees-juveniles.svg"
+        fichier.write_text(figure(series, "Part des créatures tuées qui étaient juvéniles"), encoding="utf-8")
+        print(f"{fichier}")
     if "regime_0" in colonnes:
         (sortie / "regime-repartition.svg").write_text(carte_regime(repliques), encoding="utf-8")
         print(f"{sortie / 'regime-repartition.svg'}")

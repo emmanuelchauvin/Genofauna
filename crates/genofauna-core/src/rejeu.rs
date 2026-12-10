@@ -24,6 +24,7 @@
 //!
 //! Tout est petit-boutiste ; flottants en f32, énergies en i64 (millièmes).
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::cerveau::{Cable, Cerveau};
@@ -37,8 +38,12 @@ use crate::organes::{Organe, TypeOrgane};
 
 /// Les quatre premiers octets d'un fichier de rejeu.
 pub const SIGNATURE: [u8; 4] = *b"GFRJ";
-/// Version du format écrite par cet encodeur, la seule que lit le décodeur.
-pub const VERSION_FORMAT: u16 = 3;
+/// Version du format écrite par cet encodeur. La version 4 (étape 5c,
+/// croissance) ajoute le rayon actuel de chaque créature dans les images.
+pub const VERSION_FORMAT: u16 = 4;
+/// Versions que lit le décodeur : la 3 aussi, dont les créatures gardent
+/// le rayon de leur naissance.
+pub const VERSIONS_LISIBLES: std::ops::RangeInclusive<u16> = 3..=VERSION_FORMAT;
 /// Une empreinte de contrôle toutes les `IMAGES_PAR_CONTROLE` images.
 pub const IMAGES_PAR_CONTROLE: u64 = 300;
 
@@ -121,6 +126,9 @@ pub struct EtatCreature {
     pub id: Identifiant,
     pub position: Vec2,
     pub orientation: f32,
+    /// Rayon actuel du corps (version 4) : un juvénile grandit (étape 5c,
+    /// croissance). Lu dans une version 3 : le rayon de la naissance.
+    pub rayon: f32,
     /// Énergie de réserve (sans l'énergie du corps).
     pub energie: Energie,
     /// Entrées du cerveau (intensités vues par les yeux).
@@ -168,6 +176,7 @@ impl ImageRejeu {
                 id: c.id,
                 position: c.corps.position,
                 orientation: c.corps.orientation,
+                rayon: c.corps.rayon,
                 energie: c.energie,
                 entrees: c.entrees.clone(),
                 sorties: c.commandes.clone(),
@@ -217,6 +226,9 @@ pub struct FinRejeu {
 /// Un rejeu décodé.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rejeu {
+    /// Version du format lue dans le fichier (3 ou 4). L'encodeur écrit
+    /// toujours `VERSION_FORMAT`.
+    pub version: u16,
     pub entete: EnteteRejeu,
     pub images: Vec<ImageRejeu>,
     pub controles: Vec<EmpreinteControle>,
@@ -379,6 +391,12 @@ pub fn evenements_de_l_etat_present(monde: &Monde) -> Vec<Evenement> {
 
 /// Octets du début du fichier : signature, version, en-tête.
 pub fn encoder_entete(entete: &EnteteRejeu) -> Vec<u8> {
+    encoder_entete_en_version(entete, VERSION_FORMAT)
+}
+
+/// Début du fichier dans une version donnée (la 3 sert aux tests de
+/// lecture des anciens fichiers).
+fn encoder_entete_en_version(entete: &EnteteRejeu, version: u16) -> Vec<u8> {
     let mut contenu = Ecrivain::default();
     contenu.texte(&entete.version_coeur);
     contenu.texte(&entete.config_toml);
@@ -399,7 +417,7 @@ pub fn encoder_entete(entete: &EnteteRejeu) -> Vec<u8> {
 
     let mut sortie = Ecrivain::default();
     sortie.octets.extend_from_slice(&SIGNATURE);
-    sortie.u16(VERSION_FORMAT);
+    sortie.u16(version);
     sortie.u32(contenu.octets.len() as u32);
     sortie.octets.extend_from_slice(&contenu.octets);
     sortie.octets
@@ -407,6 +425,11 @@ pub fn encoder_entete(entete: &EnteteRejeu) -> Vec<u8> {
 
 /// Octets d'un bloc image.
 pub fn encoder_image(image: &ImageRejeu) -> Vec<u8> {
+    encoder_image_en_version(image, VERSION_FORMAT)
+}
+
+/// Bloc image dans une version donnée : sans le rayon en version 3.
+fn encoder_image_en_version(image: &ImageRejeu, version: u16) -> Vec<u8> {
     let mut e = Ecrivain::default();
     e.u64(image.pas);
     e.u32(image.creatures.len() as u32);
@@ -414,6 +437,9 @@ pub fn encoder_image(image: &ImageRejeu) -> Vec<u8> {
         e.u64(c.id);
         e.vec2(c.position);
         e.f32(c.orientation);
+        if version >= 4 {
+            e.f32(c.rayon);
+        }
         e.energie(c.energie);
         e.liste_f32(&c.entrees);
         e.liste_f32(&c.sorties);
@@ -648,12 +674,17 @@ pub fn decoder(octets: &[u8]) -> Result<Rejeu, ErreurRejeu> {
         return Err(pas_un_rejeu());
     }
     let version = l.u16().map_err(|_| pas_un_rejeu())?;
-    if version != VERSION_FORMAT {
+    if !VERSIONS_LISIBLES.contains(&version) {
         return Err(ErreurRejeu(format!(
             "version {version} du format de rejeu non prise en charge \
-             (version lue : {VERSION_FORMAT}) ; refaites le rejeu avec cet atelier"
+             (versions lues : {} à {}) ; refaites le rejeu avec cet atelier",
+            VERSIONS_LISIBLES.start(),
+            VERSIONS_LISIBLES.end()
         )));
     }
+    // Version 3 : rayon de naissance de chaque créature, tiré des
+    // naissances, pour remplir le rayon des images (absent du fichier).
+    let mut rayons_de_naissance: BTreeMap<Identifiant, f32> = BTreeMap::new();
     let entete = l
         .u32()
         .and_then(|n| l.octets(n as usize))
@@ -661,6 +692,7 @@ pub fn decoder(octets: &[u8]) -> Result<Rejeu, ErreurRejeu> {
         .map_err(|_| ErreurRejeu("en-tête du rejeu incomplet ou illisible".to_string()))?;
 
     let mut rejeu = Rejeu {
+        version,
         entete,
         images: Vec::new(),
         controles: Vec::new(),
@@ -696,7 +728,10 @@ pub fn decoder(octets: &[u8]) -> Result<Rejeu, ErreurRejeu> {
         };
         match type_bloc {
             BLOC_IMAGE => {
-                let image = lire_image(&mut c).map_err(|_| illisible("image"))?;
+                let mut image = lire_image(&mut c, version).map_err(|_| illisible("image"))?;
+                if version < 4 {
+                    completer_rayons(&mut image, &mut rayons_de_naissance);
+                }
                 rejeu.images.push(image);
             }
             BLOC_CONTROLE => {
@@ -720,6 +755,23 @@ pub fn decoder(octets: &[u8]) -> Result<Rejeu, ErreurRejeu> {
         }
     }
     Ok(rejeu)
+}
+
+/// Version 3 : donne à chaque créature de l'image le rayon de sa
+/// naissance. Les naissances de l'image (événements survenus depuis la
+/// précédente) sont notées d'abord ; la première image d'un rejeu décrit
+/// toutes les créatures vivantes par une naissance.
+fn completer_rayons(image: &mut ImageRejeu, rayons: &mut BTreeMap<Identifiant, f32>) {
+    for evenement in &image.evenements {
+        if let Evenement::Naissance(d) = evenement {
+            rayons.insert(d.id, d.rayon);
+        }
+    }
+    for creature in &mut image.creatures {
+        if let Some(&rayon) = rayons.get(&creature.id) {
+            creature.rayon = rayon;
+        }
+    }
 }
 
 fn pas_un_rejeu() -> ErreurRejeu {
@@ -826,7 +878,7 @@ fn lire_entete(l: &mut Lecteur) -> Lu<EnteteRejeu> {
     })
 }
 
-fn lire_image(l: &mut Lecteur) -> Lu<ImageRejeu> {
+fn lire_image(l: &mut Lecteur, version: u16) -> Lu<ImageRejeu> {
     let pas = l.u64()?;
     let nombre_creatures = l.u32()?;
     let mut creatures = Vec::with_capacity(nombre_creatures as usize);
@@ -835,6 +887,8 @@ fn lire_image(l: &mut Lecteur) -> Lu<ImageRejeu> {
             id: l.u64()?,
             position: l.vec2()?,
             orientation: l.f32()?,
+            // Absent en version 3 : rempli ensuite par `completer_rayons`.
+            rayon: if version >= 4 { l.f32()? } else { 0.0 },
             energie: l.energie()?,
             entrees: l.liste_f32()?,
             sorties: l.liste_f32()?,
@@ -1001,8 +1055,6 @@ fn lire_fin(l: &mut Lecteur) -> Lu<FinRejeu> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use super::*;
     use crate::config::{ConfigCreatures, ConfigEvolution, ConfigMonde, TypeCerveau};
     use crate::genome::Genome;
@@ -1480,7 +1532,7 @@ mod tests {
         let (mut octets, _) = enregistrer(config_test(), 10, 1);
         // Les anciennes versions 1 et 2 comme une version future sont
         // refusées.
-        for version in [1u16, 2, 4] {
+        for version in [1u16, 2, 5] {
             octets[4..6].copy_from_slice(&version.to_le_bytes());
             let erreur = decoder(&octets).unwrap_err();
             assert!(erreur.0.contains(&format!("version {version}")), "{erreur}");
@@ -1489,5 +1541,82 @@ mod tests {
 
         let erreur = decoder(b"PNG pas un rejeu").unwrap_err();
         assert!(erreur.0.contains("signature GFRJ absente"), "{erreur}");
+    }
+
+    // --- Version 4 : rayon actuel (étape 5c, croissance) ------------------
+
+    /// Le même rejeu, encodé dans l'ancienne version 3 (sans le rayon des
+    /// images).
+    fn encoder_en_version_3(rejeu: &Rejeu) -> Vec<u8> {
+        let mut octets = encoder_entete_en_version(&rejeu.entete, 3);
+        for (numero, image) in rejeu.images.iter().enumerate() {
+            octets.extend(encoder_image_en_version(image, 3));
+            for controle in rejeu.controles.iter().filter(|c| c.image == numero as u64) {
+                octets.extend(encoder_controle(controle));
+            }
+        }
+        if let Some(fin) = &rejeu.fin {
+            octets.extend(encoder_fin(fin));
+        }
+        octets
+    }
+
+    /// Monde d'évolution où les petits naissent à moitié de leur taille et
+    /// deviennent adultes en 10 s.
+    fn config_croissance() -> ConfigMonde {
+        let mut config = config_evolution();
+        config.croissance = crate::config::ConfigCroissance {
+            fraction_naissance: 0.5,
+            duree: 10.0,
+        };
+        config
+    }
+
+    #[test]
+    fn les_images_donnent_le_rayon_actuel_qui_grandit_avec_l_age() {
+        let (octets, monde) = enregistrer(config_croissance(), 1500, 15);
+        let rejeu = decoder(&octets).unwrap();
+        // Dernière image : le rayon de chaque créature est celui du monde.
+        let derniere = rejeu.images.last().unwrap();
+        for (etat, creature) in derniere.creatures.iter().zip(monde.creatures()) {
+            assert_eq!(etat.id, creature.id);
+            assert_eq!(etat.rayon, creature.corps.rayon);
+        }
+        // Un petit naît à son rayon de naissance, puis grandit dans les
+        // images suivantes.
+        let naissances = descriptions(&rejeu);
+        let mut ont_grandi = 0;
+        for image in &rejeu.images {
+            for etat in &image.creatures {
+                let (_, d) = naissances[&etat.id];
+                assert!(etat.rayon >= d.rayon, "un corps ne rapetisse pas");
+                if etat.rayon > d.rayon {
+                    ont_grandi += 1;
+                }
+            }
+        }
+        assert!(ont_grandi > 0, "des juvéniles grandissent");
+        assert_eq!(encoder(&rejeu), octets);
+    }
+
+    #[test]
+    fn un_rejeu_de_version_3_se_lit_avec_le_rayon_de_naissance() {
+        let (octets, _) = enregistrer(config_croissance(), 600, 15);
+        let rejeu = decoder(&octets).unwrap();
+        let ancien = decoder(&encoder_en_version_3(&rejeu)).unwrap();
+        assert_eq!(ancien.version, 3);
+        assert_eq!(rejeu.version, VERSION_FORMAT);
+        assert_eq!(ancien.images.len(), rejeu.images.len());
+        assert_eq!(ancien.fin, rejeu.fin);
+        let naissances = descriptions(&rejeu);
+        for (vieille, image) in ancien.images.iter().zip(&rejeu.images) {
+            assert_eq!(vieille.evenements, image.evenements);
+            for (v, c) in vieille.creatures.iter().zip(&image.creatures) {
+                assert_eq!(v.id, c.id);
+                assert_eq!(v.position, c.position);
+                assert_eq!(v.energie, c.energie);
+                assert_eq!(v.rayon, naissances[&c.id].1.rayon);
+            }
+        }
     }
 }

@@ -80,7 +80,7 @@ duree = 0.0                # secondes pour atteindre la taille adulte
 
 `scripts/bilan-predateurs.py` ajoute, pour chaque période, la part des carnivores morts avant d'être adultes (à partir de l'âge à la mort, déjà dans `bilans-carnivores.csv`). C'est la mesure du risque n° 1 du §8.
 
-Les courbes gagnent `juveniles.svg` (herbivores et carnivores juvéniles) et `tuees-juveniles.svg` (part des proies tuées qui étaient juvéniles).
+Les courbes gagnent `juveniles-herbivores.svg`, `juveniles-carnivores.svg` et `tuees-juveniles.svg` (part des créatures tuées qui étaient juvéniles, heure par heure). `bilans-carnivores.csv` gagne une colonne `juvenile` (encore juvénile au relevé, donc mort avant la taille adulte).
 
 ## 5. Démo (protocole amorcé, critère inchangé)
 

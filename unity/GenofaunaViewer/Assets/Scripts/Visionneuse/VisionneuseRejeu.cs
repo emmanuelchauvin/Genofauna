@@ -274,7 +274,9 @@ namespace Genofauna.Visionneuse
             foreach (EtatCreature c in image.Creatures)
             {
                 if (!rejeu.PoseCreature(c.Id, numero, fraction, out Vector2 position, out _)) continue;
-                float rayon = rejeu.Vies.TryGetValue(c.Id, out VieCreature vie) ? vie.Description.Rayon : 1f;
+                float rayon = rejeu.Vies.TryGetValue(c.Id, out VieCreature vie)
+                    ? LecteurRejeu.RayonActuel(c, vie.Description)
+                    : 1f;
                 float distance = Vector2.Distance(point, position);
                 // Marge : une créature minuscule à l'écran reste cliquable.
                 float portee = Mathf.Max(rayon * 1.5f, 6f * cameraVisionneuse.TaillePixel);
@@ -534,7 +536,8 @@ namespace Genofauna.Visionneuse
                 DessinInterface.Barre(new Rect(x, y, l, 18), c.Energie / max, new Color(0.3f, 0.5f, 0.95f),
                     $"Réserve : {Unites(c.Energie)} / {Unites(rejeu.Entete.EnergieMaxCreature)}");
                 y += 22;
-                GUI.Label(new Rect(x, y, l, 20), $"Énergie du corps : {Unites(d.EnergieCorps)} · rayon {d.Rayon:0.0} · masse {d.Masse:0.0}");
+                GUI.Label(new Rect(x, y, l, 20),
+                    $"Énergie du corps : {Unites(d.EnergieCorps)} · rayon {LecteurRejeu.RayonActuel(c, d):0.00} · masse {d.Masse:0.0}");
                 y += 24;
 
                 GUI.Label(new Rect(x, y, l, 20), "Entrées (yeux)", styleTitre);

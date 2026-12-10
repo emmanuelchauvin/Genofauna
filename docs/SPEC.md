@@ -340,3 +340,5 @@ Le détail et les raisons sont dans `docs/Etape-5c-croissance.md`. Section `[cro
 - Un juvénile ne se reproduit pas.
 - Les statistiques de rayon (`rayon_moyen`, rayons par bande) restent celles du gène.
 - Validation : `f` dans ]0 ; 1], `T` fini et positif ou nul, et strictement positif si `f` < 1.
+- Mesures (aucune règle ne les lit, hors de l'empreinte) : le monde compte les créatures tuées alors qu'elles étaient juvéniles (`morts_tuees_juveniles`) ; le relevé des bilans dit si la créature était juvénile. `stats.csv` gagne `juveniles_herbivores`, `juveniles_carnivores` et `tuees_juveniles` ; `bilans-carnivores.csv` gagne `juvenile` (0 ou 1).
+- Rejeu, format version 4 (`docs/FORMAT-REJEU.md`) : le rayon actuel de chaque créature dans chaque image. La version 3 se lit encore (rayon de la naissance). La visionneuse dessine chaque corps au rayon de l'image, organes mis à l'échelle ; elle ne calcule pas la croissance.

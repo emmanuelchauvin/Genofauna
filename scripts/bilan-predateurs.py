@@ -16,7 +16,9 @@ donne :
 - le premier repas : la part des carnivores morts de faim sans jamais avoir
   mordu une proie, et le temps entre la naissance et la première proie ;
 - les morts de faim : l'âge, le temps depuis la dernière proie, et les
-  proies à portée de vue au moment de la mort.
+  proies à portée de vue au moment de la mort ;
+- avec la croissance des petits (colonne « juvenile », étape 5c) : la part
+  des carnivores morts avant d'avoir atteint leur taille adulte.
 
 Un carnivore est rangé dans la période où il meurt (ou dans « après » s'il
 vit encore à la fin). Aucune dépendance : la bibliothèque standard suffit.
@@ -42,6 +44,7 @@ def lire_repliques(dossier):
         for ligne in lignes:
             for cle, valeur in ligne.items():
                 if cle not in ("fin",):
+                    # Colonne absente des anciens fichiers : None.
                     ligne[cle] = float(valeur) if valeur != "" else None
             ligne["replique"] = numero
         repliques[numero] = lignes
@@ -121,6 +124,14 @@ def decrire(titre, lignes):
         portee = [l["proies_a_portee"] for l in faim]
         print(f"  - proies à portée de vue à la mort : médiane {nombre(mediane(portee))} ; aucune : {pourcent(sum(1 for p in portee if p == 0), len(faim))}")
         print(f"  - réserve de naissance médiane {nombre(mediane(l['energie_naissance'] for l in faim), 1)}")
+
+    # Croissance des petits : morts avant la taille adulte (seulement si
+    # le fichier a la colonne « juvenile »).
+    if lignes[0].get("juvenile") is not None:
+        morts = [l for l in lignes if l["fin"] != "vivante"]
+        juveniles = [l for l in morts if l["juvenile"] == 1]
+        print(f"- Morts avant la taille adulte : {pourcent(len(juveniles), len(morts))} des morts"
+              f" (faim {sum(1 for l in juveniles if l['fin'] == 'faim')}, tués {sum(1 for l in juveniles if l['fin'] == 'tuee')})")
     print()
 
 

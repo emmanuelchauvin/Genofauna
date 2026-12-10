@@ -216,6 +216,9 @@ struct Cumuls {
     morsures: u64,
     /// Créatures mortes tuées (prédation) ; les autres morts sont de faim.
     morts_tuees: u64,
+    /// Parmi elles, celles qui étaient juvéniles (étape 5c, croissance).
+    /// Mesure seulement : hors de l'empreinte.
+    morts_tuees_juveniles: u64,
     /// Énergie assimilée par les mordeurs (morsures et corps des proies).
     energie_predation: Energie,
 }
@@ -225,6 +228,9 @@ struct Cumuls {
 pub struct StatistiquesPredation {
     pub morsures: u64,
     pub morts_tuees: u64,
+    /// Parmi les créatures tuées, celles qui étaient juvéniles (étape 5c,
+    /// croissance).
+    pub morts_tuees_juveniles: u64,
     pub morts_famine: u64,
     /// Énergie assimilée par les mordeurs, en unités.
     pub energie_predation: f64,
@@ -612,6 +618,7 @@ impl Monde {
             descendants: c.descendants,
             reserve: c.energie,
             proies_a_portee,
+            juvenile: c.en_croissance,
             bilan: c.bilan.clone(),
         }
     }
@@ -736,6 +743,7 @@ impl Monde {
         StatistiquesPredation {
             morsures: c.morsures,
             morts_tuees: c.morts_tuees,
+            morts_tuees_juveniles: c.morts_tuees_juveniles,
             morts_famine: c.morts - c.morts_tuees,
             energie_predation: c.energie_predation.en_unites(),
         }
@@ -1400,6 +1408,7 @@ impl Monde {
             let mut reste = creature.energie_totale();
             let age = creature.age;
             let tuee = creature.tuee_par.is_some();
+            let juvenile = creature.en_croissance;
             let mort = Evenement::Mort {
                 id: creature.id,
                 age,
@@ -1431,6 +1440,9 @@ impl Monde {
             self.reservoir += reste;
             if tuee {
                 self.cumuls.morts_tuees += 1;
+                if juvenile {
+                    self.cumuls.morts_tuees_juveniles += 1;
+                }
             }
             self.cumuls.morts += 1;
             self.cumuls.somme_ages_morts += age;
@@ -2783,8 +2795,9 @@ mod tests {
             Evenement::Mort { id, tuee_par: Some(t), .. } if *id == victime && *t == mordeur
         )));
         m.compacter();
-        // Aller-retour par le format de rejeu (version 3).
+        // Aller-retour par le format de rejeu.
         let rejeu = Rejeu {
+            version: crate::rejeu::VERSION_FORMAT,
             entete: EnteteRejeu::de(&m, String::new(), 1),
             images: vec![ImageRejeu::de(&m, evenements.clone())],
             controles: Vec::new(),
@@ -4251,6 +4264,22 @@ mod tests {
         assert!(creature(&m, victime).energie < avant, "juvénile : mordu");
         assert_eq!(m.statistiques_predation().morsures, 1);
         assert_eq!(m.energie_totale_exacte(), total);
+    }
+
+    #[test]
+    fn un_juvenile_tue_est_compte_a_part() {
+        let (mut m, _, victime) = face_a_face(2.0, Vec2::new(102.6, 100.0), 1.0);
+        let v = creature_mut(&mut m, victime);
+        v.prendre_taille(0.5);
+        v.en_croissance = true;
+        let reste = v.energie - Energie(1);
+        v.energie = Energie(1);
+        m.reservoir += reste;
+        m.morsures(0.0333333);
+        m.morts();
+        let stats = m.statistiques_predation();
+        assert_eq!(stats.morts_tuees, 1);
+        assert_eq!(stats.morts_tuees_juveniles, 1);
     }
 
     #[test]

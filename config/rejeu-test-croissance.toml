@@ -1,0 +1,60 @@
+# Petit monde du rejeu de test de la croissance (tests Unity, étape 5c) :
+#   powershell -ExecutionPolicy Bypass -File scripts/generer-rejeu-test.ps1
+# C'est config/rejeu-test.toml avec la croissance des petits : ils naissent
+# à la moitié de leur taille et deviennent adultes en 5 s, pour qu'on les
+# voie grandir pendant la fenêtre de 30 s à 50 s simulées.
+
+graine = 7
+largeur = 60.0
+hauteur = 60.0
+energie_totale_max = 3000.0
+debit_nourriture = 1.0
+granules_initiales = 250
+billes_essai = 3
+
+[creatures]
+energie_initiale = 10.0
+energie_corps = 10.0
+force_deplaceur = 6.0
+
+[evolution]
+actif = true
+seuil_reproduction = 15.0
+age_min_reproduction = 2.0
+cout_reproduction = 2.0
+population_initiale = 8
+population_min = 5
+population_max = 20
+proba_ajouter_cable = 0.9
+proba_inserer_neurone = 0.5
+proba_desactiver_cable = 0.3
+proba_ajouter_yeux = 0.3
+
+[predation]
+actif = true
+proba_ajouter_machoire = 0.6
+proba_retirer_machoire = 0.05
+proba_perturber_regime = 1.0
+ecart_type_regime = 0.4
+# Rapport de taille 1 (au lieu de 0,8 depuis le 2026-12-08) : dans ce petit
+# monde, les créatures ont presque toutes la même taille ; à 0,8, personne
+# ne mordrait, et la visionneuse n'aurait aucune morsure à montrer.
+rapport_taille_max = 1.0
+# Rendement 0,7 (au lieu de 0,9 depuis le 2026-12-08) : à 0,9, ce petit
+# monde très mutant s'éteint avant 90 s et les tests n'ont plus de fenêtre.
+rendement_predation = 0.7
+# Morsure 40 (au lieu de 300 depuis le 2026-12-08) : ce rejeu de test garde
+# ses morsures et ses morts tuées d'origine.
+force_morsure = 40.0
+# Mâchoire à 0,3 (au lieu de 0,1 depuis le 2026-12-08) : ce rejeu de test
+# garde ses morsures et ses morts tuées d'origine.
+cout_machoire = 0.3
+# Sans les charognes (actives par défaut depuis le 2026-12-08) : ce rejeu
+# de test garde ses repas d'origine.
+carcasse_comme_viande = false
+
+# Croissance des petits (étape 5c) : seul changement par rapport à
+# rejeu-test.toml.
+[croissance]
+fraction_naissance = 0.5
+duree = 5.0

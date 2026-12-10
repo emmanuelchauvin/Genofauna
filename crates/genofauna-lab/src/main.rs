@@ -699,7 +699,7 @@ fn info_rejeu(rejeu: &Rejeu, taille: usize) -> String {
     let billes = rejeu.images.first().map_or(0, |i| i.billes.len());
     let mut lignes = vec![
         format!("taille_octets : {taille}"),
-        format!("version_format : {}", rejeu::VERSION_FORMAT),
+        format!("version_format : {}", rejeu.version),
         format!("version_coeur : {}", e.version_coeur),
         format!("graine : {}", e.graine),
         format!("pas_debut : {}", e.pas_debut),

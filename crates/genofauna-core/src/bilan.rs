@@ -121,6 +121,9 @@ pub struct BilanFinal {
     /// `rapport_taille_max` fois le sien), à moins de la portée de son œil
     /// le plus long, centre à centre.
     pub proies_a_portee: u32,
+    /// Encore juvénile au moment du relevé (étape 5c, croissance) : pour
+    /// une créature morte, morte avant d'avoir atteint sa taille adulte.
+    pub juvenile: bool,
     pub bilan: BilanEnergie,
 }
 
