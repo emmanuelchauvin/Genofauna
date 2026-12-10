@@ -91,6 +91,10 @@ pub struct Creature {
     /// Bilan d'énergie depuis la naissance (étape 5c, diagnostic) : mesure
     /// seulement, hors de l'empreinte, lu par aucune règle.
     pub bilan: BilanEnergie,
+    /// Juvénile (étape 5c, croissance) : née d'une reproduction plus petite
+    /// que l'adulte, elle grandit encore. Elle ne se reproduit pas. Faux
+    /// pour une créature adulte, et toujours faux sans croissance.
+    pub en_croissance: bool,
 }
 
 impl Creature {
@@ -153,7 +157,23 @@ impl Creature {
             morte: false,
             // Le pas de naissance est fixé par le monde à l'inscription.
             bilan: BilanEnergie::naissance(0, Energie::depuis_unites(config.energie_initiale)),
+            en_croissance: false,
         })
+    }
+
+    /// Donne au corps la taille `facteur × rayon adulte` (étape 5c,
+    /// croissance) : rayon du corps physique, et organes replacés au bord
+    /// de ce corps. La masse, les coûts et l'énergie du corps restent ceux
+    /// de l'adulte. À `facteur = 1`, le corps est exactement celui de
+    /// l'adulte.
+    pub fn prendre_taille(&mut self, facteur: f32) {
+        let rayon = if facteur >= 1.0 {
+            self.genome.rayon
+        } else {
+            self.genome.rayon * facteur
+        };
+        self.corps.rayon = rayon;
+        self.plan = self.genome.plan_au_rayon(rayon);
     }
 
     /// Crée une créature de l'étape 3, au corps fixe, selon le type de
@@ -237,5 +257,36 @@ mod tests {
         assert_eq!(immobile.pilote, Pilote::Cerveau(Cerveau::vide(2, 2)));
         assert_eq!(hasard.plan, immobile.plan);
         assert_eq!(hasard.genome, immobile.genome);
+    }
+
+    #[test]
+    fn un_juvenile_a_les_organes_au_bord_de_son_corps_et_les_couts_de_l_adulte() {
+        let c = ConfigCreatures::default();
+        let adulte = Creature::depuis_type(
+            1,
+            Vec2::ZERO,
+            0.0,
+            &c,
+            TypeCerveau::Braitenberg,
+            rng::deriver(1, 1),
+        );
+        let mut petit = adulte.clone();
+        petit.prendre_taille(0.5);
+        assert_eq!(petit.corps.rayon, c.rayon * 0.5);
+        let bouche = |cr: &Creature| {
+            cr.plan
+                .organes_de_type(TypeOrgane::Bouche)
+                .next()
+                .unwrap()
+                .position
+        };
+        assert_eq!(bouche(&petit), Vec2::new(c.rayon * 0.5, 0.0));
+        assert_eq!(petit.corps.masse, adulte.corps.masse);
+        assert_eq!(petit.energie_corps, adulte.energie_corps);
+        assert_eq!(petit.cout_corps, adulte.cout_corps);
+        // Adulte de nouveau : exactement le corps de départ.
+        petit.prendre_taille(1.0);
+        assert_eq!(petit.corps, adulte.corps);
+        assert_eq!(petit.plan, adulte.plan);
     }
 }

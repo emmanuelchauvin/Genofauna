@@ -432,9 +432,15 @@ impl Genome {
         .map_err(|e| ErreurGenome(e.0))
     }
 
-    /// Le plan du corps décrit par le génome.
+    /// Le plan du corps décrit par le génome, à la taille adulte.
     pub fn plan(&self) -> PlanCorps {
-        let r = self.rayon;
+        self.plan_au_rayon(self.rayon)
+    }
+
+    /// Le plan du corps pour un corps de rayon `r` (étape 5c, croissance) :
+    /// les déplaceurs et la bouche sont au bord du corps, les yeux au
+    /// centre. À `r = rayon`, c'est le plan adulte.
+    pub fn plan_au_rayon(&self, r: f32) -> PlanCorps {
         let mut organes = Vec::with_capacity(self.nombre_yeux() + 3);
         for paire in &self.paires_yeux {
             for cote in Cote::TOUS {

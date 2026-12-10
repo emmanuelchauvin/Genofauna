@@ -58,6 +58,9 @@ pub struct ConfigMonde {
     pub evolution: ConfigEvolution,
     /// Prédation (section `[predation]`, étape 5b).
     pub predation: ConfigPredation,
+    /// Croissance des petits (section `[croissance]`, étape 5c, choix C) :
+    /// sans effet par défaut, chaque créature naît à sa taille adulte.
+    pub croissance: ConfigCroissance,
     /// Fourrés (sections `[[fourres]]`, étape 5c, deuxième passage) :
     /// enclos à passages étroits, refuges des petites proies. Vide par
     /// défaut : aucun obstacle, comme avant.
@@ -375,6 +378,49 @@ impl ConfigPredation {
     }
 }
 
+/// Croissance des petits (étape 5c, choix C, `docs/Etape-5c-croissance.md`).
+///
+/// Une créature née d'une reproduction a un rayon qui dépend de son âge `a`
+/// (en secondes) : `rayon_adulte × (f + (1 − f) × min(a / T, 1))`, où `f`
+/// est `fraction_naissance` et `T` est `duree`. Les créatures de départ et
+/// réensemencées naissent adultes. Avec `fraction_naissance = 1` (défaut),
+/// tout le monde naît adulte : la règle d'avant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ConfigCroissance {
+    /// Taille de naissance, en fraction de la taille adulte, dans `]0 ; 1]`.
+    pub fraction_naissance: f32,
+    /// Temps pour atteindre la taille adulte, en secondes simulées.
+    pub duree: f32,
+}
+
+impl Default for ConfigCroissance {
+    fn default() -> Self {
+        Self {
+            fraction_naissance: 1.0,
+            duree: 0.0,
+        }
+    }
+}
+
+impl ConfigCroissance {
+    /// La croissance s'applique-t-elle ? Seulement si un petit naît plus
+    /// petit que l'adulte.
+    pub fn active(&self) -> bool {
+        self.fraction_naissance < 1.0
+    }
+
+    /// Facteur de taille à l'âge `age_secondes` : `fraction_naissance` à la
+    /// naissance, puis en ligne droite jusqu'à 1 à `duree`, et 1 ensuite.
+    pub fn facteur(&self, age_secondes: f32) -> f32 {
+        if !self.active() || age_secondes >= self.duree {
+            return 1.0;
+        }
+        let f = self.fraction_naissance;
+        f + (1.0 - f) * (age_secondes / self.duree)
+    }
+}
+
 impl Default for ConfigMonde {
     fn default() -> Self {
         Self {
@@ -396,6 +442,7 @@ impl Default for ConfigMonde {
             creatures: ConfigCreatures::default(),
             evolution: ConfigEvolution::default(),
             predation: ConfigPredation::default(),
+            croissance: ConfigCroissance::default(),
             fourres: Vec::new(),
         }
     }
@@ -535,6 +582,7 @@ impl ConfigMonde {
         }
 
         valider_predation(&mut problemes, &self.predation);
+        valider_croissance(&mut problemes, &self.croissance);
 
         // Fourrés : chacun dans le monde et bien formé, aucun chevauchement.
         for (rang, fourre) in self.fourres.iter().enumerate() {
@@ -591,6 +639,31 @@ fn valider_predation(problemes: &mut Vec<String>, p: &ConfigPredation) {
         problemes.push(format!(
             "predation.rapport_taille_max doit être strictement positif (valeur actuelle : {})",
             p.rapport_taille_max
+        ));
+    }
+}
+
+/// Vérifie la section `[croissance]` : une fraction dans `]0 ; 1]`, une
+/// durée positive ou nulle, et strictement positive si les petits naissent
+/// plus petits que l'adulte (sinon ils ne grandiraient jamais).
+fn valider_croissance(problemes: &mut Vec<String>, c: &ConfigCroissance) {
+    if !(c.fraction_naissance > 0.0 && c.fraction_naissance <= 1.0) {
+        problemes.push(format!(
+            "croissance.fraction_naissance doit être comprise entre 0 (exclu) et 1 (inclus) \
+             (valeur actuelle : {})",
+            c.fraction_naissance
+        ));
+    }
+    if !c.duree.is_finite() || c.duree < 0.0 {
+        problemes.push(format!(
+            "croissance.duree doit être un nombre positif ou nul (valeur actuelle : {})",
+            c.duree
+        ));
+    } else if c.active() && c.duree <= 0.0 {
+        problemes.push(format!(
+            "croissance.duree doit être strictement positive quand \
+             croissance.fraction_naissance est sous 1 (valeurs actuelles : {} et {})",
+            c.duree, c.fraction_naissance
         ));
     }
 }
@@ -851,5 +924,48 @@ mod tests {
             ..ConfigMonde::default()
         };
         assert!(config.valider().unwrap_err().problemes[0].contains("trop petit"));
+    }
+
+    #[test]
+    fn la_croissance_va_de_la_fraction_de_naissance_a_un_en_ligne_droite() {
+        let c = ConfigCroissance {
+            fraction_naissance: 0.5,
+            duree: 30.0,
+        };
+        assert!(c.active());
+        assert_eq!(c.facteur(0.0), 0.5);
+        assert_eq!(c.facteur(15.0), 0.75);
+        assert_eq!(c.facteur(30.0), 1.0);
+        assert_eq!(c.facteur(1000.0), 1.0);
+        // Par défaut : adulte dès la naissance.
+        let defaut = ConfigCroissance::default();
+        assert!(!defaut.active());
+        assert_eq!(defaut.facteur(0.0), 1.0);
+    }
+
+    #[test]
+    fn une_croissance_mal_formee_est_refusee() {
+        let refus = |fraction_naissance: f32, duree: f32| {
+            let config = ConfigMonde {
+                croissance: ConfigCroissance {
+                    fraction_naissance,
+                    duree,
+                },
+                ..ConfigMonde::default()
+            };
+            config.valider().err().map(|e| e.to_string())
+        };
+        assert!(refus(0.0, 30.0).unwrap().contains("fraction_naissance"));
+        assert!(refus(1.2, 30.0).unwrap().contains("fraction_naissance"));
+        assert!(
+            refus(f32::NAN, 30.0)
+                .unwrap()
+                .contains("fraction_naissance")
+        );
+        assert!(refus(0.5, -1.0).unwrap().contains("croissance.duree"));
+        assert!(refus(0.5, 0.0).unwrap().contains("strictement positive"));
+        // Acceptés : la règle d'avant, et les valeurs de la démo.
+        assert_eq!(refus(1.0, 0.0), None);
+        assert_eq!(refus(0.5, 30.0), None);
     }
 }

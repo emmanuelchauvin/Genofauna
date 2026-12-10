@@ -221,7 +221,7 @@ Le cerveau généralisé évalue, dans un ordre topologique calculé à la const
 
 Quand `[evolution] actif = true`, `population_initiale` créatures naissent avec le génome de départ (`creatures.nombre` et `creatures.cerveau` sont ignorés), et deux étapes s'ajoutent à la fin du pas (avant l'incrément du compteur) :
 
-13. **Reproduction** : par identifiant croissant, une créature dont la réserve atteint `seuil_reproduction`, dont l'âge atteint `age_min_reproduction`, alors que la population est sous `population_max`, donne naissance à un petit. Le parent paie tout : l'énergie initiale et l'énergie du corps du petit passent au petit, `cout_reproduction` va au réservoir ; s'il ne peut pas payer, il attend. Il attend aussi tant qu'il ne lui resterait pas au moins `reserve_apres_naissance` (étape 5c, réglage R1 ; 0 par défaut, sans effet). Le petit naît derrière le parent (borné aux murs), même orientation, nouvel identifiant, `parent`, `generation + 1`, même `fondateur` ; il ne se reproduit pas pendant ce pas.
+13. **Reproduction** : par identifiant croissant, une créature dont la réserve atteint `seuil_reproduction`, dont l'âge atteint `age_min_reproduction`, alors que la population est sous `population_max`, donne naissance à un petit. Le parent paie tout : l'énergie initiale et l'énergie du corps du petit passent au petit, `cout_reproduction` va au réservoir ; s'il ne peut pas payer, il attend. Il attend aussi tant qu'il ne lui resterait pas au moins `reserve_apres_naissance` (étape 5c, réglage R1 ; 0 par défaut, sans effet). Un juvénile (étape 5c, croissance) ne se reproduit pas. Le petit naît derrière le parent (borné aux murs), même orientation, nouvel identifiant, `parent`, `generation + 1`, même `fondateur` ; il ne se reproduit pas pendant ce pas.
 14. **Plancher** : tant que la population est sous `population_min` et que le réservoir le permet, une créature naît par **réensemencement**, à une place tirée au hasard, avec un génome tiré dans l'archive (sinon le génome de départ), non muté ; elle est son propre fondateur. Chaque réensemencement est compté.
 
 **Archive** : à chaque mort, le génome entre dans l'archive s'il fait partie des 50 meilleurs selon (descendants directs décroissants, identifiant croissant).
@@ -328,3 +328,15 @@ Le détail et les raisons sont dans `docs/Etape-5c-diagnostic.md`. **Mesure seul
 - À tout instant, au millième : réserve de naissance + gains − pris par les mordeurs − dépenses − versé aux petits = réserve.
 - Sur demande (`activer_bilans_morts`), le monde garde un relevé de chaque créature qui meurt (pas, cause : faim ou tuée, classe, génération, rayon, mâchoire, régime, âge, proies tuées, descendants, bilan) ; l'appelant le prend avec `prendre_bilans_morts`. `bilans_vivantes` donne le même relevé pour les créatures vivantes.
 - Le relevé compte aussi les **proies à portée** : créatures vivantes de rayon au plus `rapport_taille_max` fois celui de la créature, à une distance (centre à centre) au plus égale à la portée de son œil le plus long.
+
+### Croissance des petits (quatrième passage, choix C)
+
+Le détail et les raisons sont dans `docs/Etape-5c-croissance.md`. Section `[croissance]` : `fraction_naissance` (`f`, dans ]0 ; 1], 1 par défaut) et `duree` (`T`, en secondes, 0 par défaut). À `f` = 1, tout le monde naît adulte et le monde est exactement celui d'avant (mêmes tirages, mêmes empreintes).
+
+- Un petit né d'une reproduction est **juvénile** : il naît au rayon `f × rayon_adulte` (le gène `rayon`), placé derrière son parent à ce rayon. Les créatures de départ et réensemencées naissent adultes.
+- **10 bis. Croissance** (après les dépenses, où l'âge avance) : chaque juvénile vivant prend le rayon `rayon_adulte × (f + (1 − f) × min(a / T, 1))`, où `a` est son âge en secondes ; à `a ≥ T`, il a exactement le rayon du gène et n'est plus juvénile.
+- Le rayon actuel vaut pour les collisions, la morsure (comme victime : mordu si son rayon actuel ≤ `rayon_mordeur × rapport_taille_max` ; comme mordeur : selon son rayon actuel), la vue des autres (canaux « petite créature » et « danger »), le disque des carcasses et le relevé des bilans. Les déplaceurs et la bouche sont au bord du corps actuel ; les yeux restent au centre.
+- La masse, les coûts et l'énergie du corps sont ceux de l'adulte dès la naissance : le parent paie le corps entier, et la croissance ne déplace aucune énergie (cycle fermé inchangé). Le moment d'inertie suit le rayon actuel : un juvénile tourne plus vite.
+- Un juvénile ne se reproduit pas.
+- Les statistiques de rayon (`rayon_moyen`, rayons par bande) restent celles du gène.
+- Validation : `f` dans ]0 ; 1], `T` fini et positif ou nul, et strictement positif si `f` < 1.

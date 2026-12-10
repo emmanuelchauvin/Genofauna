@@ -1,6 +1,6 @@
 # Genofauna — Étape 5c, troisième passage : la croissance des petits (choix C)
 
-Document de cadrage, **à valider par le porteur du projet avant tout code**. Il fait suite à `docs/PREUVES-ETAPE-5c.md` (§3.7 et §3.8) et ajoute une règle du monde. Aucun génome ne change de version.
+Document de cadrage, **validé par le porteur du projet le 10 décembre 2026, avec les valeurs proposées** (les quatre premiers choix du §9). Il fait suite à `docs/PREUVES-ETAPE-5c.md` (§3.7 et §3.8) et ajoute une règle du monde. Aucun génome ne change de version.
 
 ## 1. Objectif
 

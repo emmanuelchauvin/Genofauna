@@ -541,6 +541,9 @@ impl Monde {
             self.morsures(dt); // 9 bis
         }
         self.depenses(dt); // 10
+        if self.config.croissance.active() {
+            self.croissance(dt); // 10 bis
+        }
         self.morts(); // 11
         self.compacter(); // 12
         if self.config.evolution.actif {
@@ -1344,6 +1347,29 @@ impl Monde {
         }
     }
 
+    /// 10 bis. Croissance (étape 5c, choix C ; seulement si les petits
+    ///     naissent plus petits que l'adulte). Chaque juvénile encore en vie
+    ///     prend la taille de son âge (vieilli à l'étape 10) :
+    ///     `rayon_adulte × (f + (1 − f) × min(a / T, 1))`. Arrivé à la taille
+    ///     adulte, il cesse d'être juvénile. Aucune énergie ne bouge : le
+    ///     corps a été payé en entier à la naissance.
+    fn croissance(&mut self, dt: f32) {
+        let croissance = &self.config.croissance;
+        for creature in &mut self.creatures {
+            if !creature.en_croissance || creature.morte {
+                continue;
+            }
+            // Âge en secondes, calculé en f64 pour rester exact sur de
+            // longues vies, puis ramené en f32.
+            let age = (creature.age as f64 * f64::from(dt)) as f32;
+            let facteur = croissance.facteur(age);
+            creature.prendre_taille(facteur);
+            if facteur >= 1.0 {
+                creature.en_croissance = false;
+            }
+        }
+    }
+
     /// 11. Morts et carcasses : l'énergie que porte encore la créature
     ///     (réserve + corps) devient des granules d'`energie_par_granule`,
     ///     posées dans un disque de rayon `3 × rayon` autour du corps ; le
@@ -1435,9 +1461,12 @@ impl Monde {
     ///     S'il ne peut pas tout payer en gardant de la réserve, il attend ;
     ///     il attend aussi tant qu'il ne lui resterait pas au moins
     ///     `reserve_apres_naissance` (réglage R1 de l'étape 5c ; 0 par
-    ///     défaut, sans effet). Le petit naît juste derrière le parent, avec la même orientation,
-    ///     en fin de liste (les identifiants restent croissants) ; il ne se
-    ///     reproduit pas pendant ce pas.
+    ///     défaut, sans effet). Un juvénile (croissance, étape 5c) ne se
+    ///     reproduit pas. Le petit naît juste derrière le parent, avec la
+    ///     même orientation, en fin de liste (les identifiants restent
+    ///     croissants) ; il ne se reproduit pas pendant ce pas. Avec la
+    ///     croissance, il naît juvénile, à `fraction_naissance` de sa taille
+    ///     adulte.
     fn reproduction(&mut self) {
         let e = &self.config.evolution;
         let seuil = Energie::depuis_unites(e.seuil_reproduction);
@@ -1453,7 +1482,7 @@ impl Monde {
                 break;
             }
             let parent = &self.creatures[i];
-            if parent.energie < seuil || parent.age < age_min {
+            if parent.energie < seuil || parent.age < age_min || parent.en_croissance {
                 continue;
             }
             // Le petit prendra le prochain identifiant ; son génome est muté
@@ -1477,7 +1506,16 @@ impl Monde {
             if parent.energie - prix < reserve_gardee {
                 continue;
             }
-            let position = self.derriere(parent, genome.rayon);
+            // Taille de naissance : `fraction_naissance` de l'adulte (1 sans
+            // croissance, et le rayon est alors exactement celui du gène).
+            let croissance = &self.config.croissance;
+            let facteur_naissance = croissance.facteur(0.0);
+            let rayon_naissance = if croissance.active() {
+                genome.rayon * facteur_naissance
+            } else {
+                genome.rayon
+            };
+            let position = self.derriere(parent, rayon_naissance);
             let orientation = parent.corps.orientation;
             let (parent_id, generation, fondateur) =
                 (parent.id, parent.generation + 1, parent.fondateur);
@@ -1499,6 +1537,10 @@ impl Monde {
             petit.generation = generation;
             petit.fondateur = fondateur;
             petit.cout_cerveau = cout_cerveau;
+            if self.config.croissance.active() {
+                petit.prendre_taille(facteur_naissance);
+                petit.en_croissance = true;
+            }
             let parent = &mut self.creatures[i];
             parent.energie -= petit.energie_totale() + cout_reproduction;
             parent.bilan.donne_aux_petits += petit.energie_totale() + cout_reproduction;
@@ -4102,5 +4144,163 @@ mod tests {
         }
         assert_eq!(a.empreinte(), b.empreinte());
         assert!(a.prendre_bilans_morts().is_empty(), "pas tenus : vides");
+    }
+
+    // --- Étape 5c : croissance des petits (choix C) ------------------------
+
+    /// Monde d'évolution où les petits naissent à moitié de leur taille et
+    /// deviennent adultes en `duree` secondes.
+    fn config_croissance(population_initiale: u32, duree: f32) -> ConfigMonde {
+        let mut config = config_evolution(population_initiale);
+        config.croissance = crate::config::ConfigCroissance {
+            fraction_naissance: 0.5,
+            duree,
+        };
+        config
+    }
+
+    #[test]
+    fn un_petit_nait_a_moitie_de_sa_taille_et_grandit_en_ligne_droite() {
+        let mut m = monde(config_croissance(1, 1.0));
+        let dt = m.config.pas_de_temps;
+        rendre_feconde(&mut m, 0);
+        let budget = m.energie_totale_exacte();
+        m.reproduction();
+        assert_eq!(m.creatures.len(), 2);
+        let adulte = m.creatures[1].genome.rayon;
+        let petit = &m.creatures[1];
+        assert!(petit.en_croissance);
+        assert_eq!(petit.corps.rayon, adulte * 0.5);
+        // Énergie du corps de l'adulte, payée en entier à la naissance.
+        assert_eq!(
+            petit.energie_corps,
+            petit.genome.energie_corps(&m.config.creatures)
+        );
+        assert_eq!(m.energie_totale_exacte(), budget);
+
+        // À mi-chemin (15 pas de 1/30 s) : trois quarts de la taille adulte.
+        m.creatures[1].age = 15;
+        m.croissance(dt);
+        assert!((m.creatures[1].corps.rayon - adulte * 0.75).abs() < 1e-4);
+        assert!(m.creatures[1].en_croissance);
+
+        // Au-delà d'une seconde : adulte, exactement le rayon du gène.
+        m.creatures[1].age = 31;
+        m.croissance(dt);
+        assert_eq!(m.creatures[1].corps.rayon, adulte);
+        assert_eq!(m.creatures[1].plan, m.creatures[1].genome.plan());
+        assert!(!m.creatures[1].en_croissance);
+        assert_eq!(m.energie_totale_exacte(), budget, "aucune énergie ne bouge");
+    }
+
+    #[test]
+    fn avec_la_croissance_les_creatures_de_depart_et_reensemencees_sont_adultes() {
+        let mut m = monde(config_croissance(10, 30.0));
+        let adultes = |m: &Monde| {
+            m.creatures
+                .iter()
+                .all(|c| !c.en_croissance && c.corps.rayon == c.genome.rayon)
+        };
+        assert_eq!(m.creatures.len(), 10);
+        assert!(adultes(&m), "créatures de départ");
+        m.creatures.clear();
+        m.plancher();
+        assert!(!m.creatures.is_empty());
+        assert!(
+            m.creatures
+                .iter()
+                .all(|c| c.origine == OrigineCreature::Reensemencement)
+        );
+        assert!(adultes(&m), "créatures réensemencées");
+    }
+
+    #[test]
+    fn un_juvenile_ne_se_reproduit_pas() {
+        let mut m = monde(config_croissance(1, 30.0));
+        rendre_feconde(&mut m, 0);
+        m.reproduction();
+        assert_eq!(m.creatures.len(), 2);
+        // Le petit a l'âge et la réserve pour se reproduire, mais il grandit.
+        rendre_feconde(&mut m, 1);
+        m.creatures[0].energie = Energie::depuis_unites(60.0); // le parent non
+        m.reproduction();
+        assert_eq!(m.creatures.len(), 2, "le juvénile attend");
+        m.creatures[1].en_croissance = false;
+        m.reproduction();
+        assert_eq!(m.creatures.len(), 3, "adulte, il se reproduit");
+    }
+
+    #[test]
+    fn un_juvenile_d_une_grosse_espece_se_fait_mordre_tant_qu_il_est_petit() {
+        // Mordeur de rayon 1,5 : il mord jusqu'à 1,2. Victime d'un génome de
+        // rayon 2 : adulte, elle est trop grosse ; juvénile (1,0), non.
+        let position = Vec2::new(102.6, 100.0);
+        let (mut m, _, victime) = face_a_face(2.0, position, 1.0);
+        let avant = creature(&m, victime).energie;
+        m.morsures(0.0333333);
+        assert_eq!(
+            creature(&m, victime).energie,
+            avant,
+            "adulte : hors de portée"
+        );
+
+        let (mut m, _, victime) = face_a_face(2.0, position, 1.0);
+        creature_mut(&mut m, victime).prendre_taille(0.5);
+        let total = m.energie_totale_exacte();
+        m.morsures(0.0333333);
+        assert!(creature(&m, victime).energie < avant, "juvénile : mordu");
+        assert_eq!(m.statistiques_predation().morsures, 1);
+        assert_eq!(m.energie_totale_exacte(), total);
+    }
+
+    #[test]
+    fn un_juvenile_mange_avec_la_bouche_au_bord_de_son_corps() {
+        // Rayon adulte 1,5 ; à 0,4, la bouche est à 0,6 du centre. Une
+        // granule en (100,6 ; 100) est dans sa bouche (capture 0,8), mais à
+        // 0,9 de celle de l'adulte.
+        let manger = |facteur: f32| {
+            let mut m = monde_vide();
+            let id = poser_creature(&mut m, Vec2::new(100.0, 100.0), 0.0, TypeCerveau::Immobile);
+            creature_mut(&mut m, id).prendre_taille(facteur);
+            poser_granule(&mut m, Vec2::new(100.6, 100.0));
+            m.repas();
+            creature(&m, id).granules_mangees
+        };
+        assert_eq!(manger(0.4), 1, "juvénile");
+        assert_eq!(manger(1.0), 0, "adulte");
+    }
+
+    #[test]
+    fn avec_la_croissance_le_monde_reste_deterministe_et_ferme() {
+        let mut config = config_evolution_vivante();
+        config.predation = ConfigPredation {
+            actif: true,
+            proba_ajouter_machoire: 0.5,
+            ..ConfigPredation::default()
+        };
+        let sans_croissance = config.clone();
+        config.croissance = crate::config::ConfigCroissance {
+            fraction_naissance: 0.5,
+            duree: 30.0,
+        };
+        let max = Energie::depuis_unites(8000.0);
+        let mut a = monde(config.clone());
+        let mut b = monde(config);
+        let mut c = monde(sans_croissance);
+        let mut juveniles_vus = 0;
+        for _ in 0..3_000 {
+            a.pas();
+            b.pas();
+            c.pas();
+            assert_eq!(a.energie_totale_exacte(), max, "pas {}", a.nombre_de_pas());
+            for cr in a.creatures().iter().filter(|cr| cr.en_croissance) {
+                juveniles_vus += 1;
+                assert!(cr.corps.rayon < cr.genome.rayon);
+                assert!(cr.corps.rayon >= cr.genome.rayon * 0.5);
+            }
+        }
+        assert!(juveniles_vus > 0, "des petits sont nés juvéniles");
+        assert_eq!(a.empreinte(), b.empreinte());
+        assert_ne!(a.empreinte(), c.empreinte());
     }
 }
