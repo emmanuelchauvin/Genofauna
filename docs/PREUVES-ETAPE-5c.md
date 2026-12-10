@@ -21,6 +21,7 @@ Ce rapport se réfère à `docs/Etape-5c.md` (§6 « Démo et critères », §9 
 | 5 sexies | Choix P (nourriture × 2 et × 3) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8 et 0/8) ; survie médiane 8 et 38 min ; proies tenues par les prédateurs, mais les gains des carnivores montent à peine quand ils se raréfient | §3.7 |
 | 5 septies | Essai de la morsure élargie (× 2, `rapport_taille_max` = 0,95) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8) ; survie médiane 4 min ; course à la taille (herbivores jusqu'à un rayon de 2) | §3.8 |
 | 5 octies | Choix C (croissance des petits, `docs/Etape-5c-croissance.md`) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8) ; survie médiane ~50 min (8 min sans croissance), jusqu'à 4 h 28 ; les gains des carnivores montent quand ils se raréfient, mais deux tiers des carnivores sont tués jeunes | §3.9 |
+| 5 nonies | Mesure : qui tue les jeunes carnivores | ✅ rapporté : des carnivores adultes dans plus de 8 cas sur 10 (cannibalisme), le reste par des omnivores et des herbivores à mâchoire | §3.10 |
 | 6 | Protocole spontané : résultat rapporté | ✅ rapporté : pas de prédation, **pas de spécialisation** nord-sud | §3.2 |
 | 7 | Documents mis à jour | ✅ | §5 |
 | 8 | Rapport avec courbes par bande et captures | ⏳ courbes ici ; captures par le porteur du projet après sa décision (§4) | §3 |
@@ -338,6 +339,24 @@ genofauna-lab evoluer --config config/climat-croissance.toml --duree 72000 --rep
 ![Carnivores juvéniles](preuves-etape-5c/croissance/juveniles-carnivores.svg)
 ![Rayon des herbivores, croissance](preuves-etape-5c/croissance/rayon-herbivores.svg)
 
+### 3.10 Qui tue les jeunes carnivores ?
+
+Mesure choisie par le porteur du projet le 10 décembre 2026, après le §3.9, sans changer de règle : le relevé d'un carnivore tué donne maintenant son tueur (classe, rayon actuel, juvénile ou non). La démo du §3.9 est rejouée telle quelle : ses 8 `stats.csv` sont identiques octet par octet (la mesure ne change rien à la simulation). Bilan complet : `docs/preuves-etape-5c/croissance/bilan-predateurs.md`.
+
+| Carnivores tués juvéniles | Pendant le plancher | Après | 30 dernières minutes |
+| --- | --- | --- | --- |
+| Nombre | 63 258 | 6 053 | 1 810 |
+| … tués par un carnivore | 85 % | 84 % | 83 % |
+| … tués par un omnivore | 10 % | 9 % | 4 % |
+| … tués par un herbivore (à mâchoire) | 5 % | 8 % | 13 % |
+| Tueurs adultes (toutes classes) | 92 % environ | 91 % environ | 90 % environ |
+| Rayon médian d'un tueur carnivore | 1,50 | 1,56 | 1,56 |
+
+- **L'hypothèse du §3.9 est confirmée** : les jeunes carnivores sont tués, dans plus de huit cas sur dix, par des **carnivores adultes** de la taille du prédateur-amorce (rayon médian 1,5 à 1,56). C'est du cannibalisme : un carnivore adulte de 1,5 mord tout ce qui ne dépasse pas 1,2, ses propres petits compris pendant leurs 18 premières secondes.
+- Le reste vient des omnivores et, de plus en plus vers la fin, d'**herbivores à mâchoire** (régime faible, mais mâchoire présente) : 13 % des jeunes carnivores tués dans les 30 dernières minutes.
+- Les carnivores adultes tués sont rares (686 pendant le plancher, 20 après), presque tous par de plus gros carnivores (rayon médian 1,84 à 1,97).
+- **Ce que cela veut dire** : la croissance a rendu les petits des proies accessibles (§3.9), mais elle a fait de même pour les petits des prédateurs, et ce sont les prédateurs eux-mêmes qui les mangent. Rien, dans les règles actuelles, ne distingue un petit de son espèce d'une proie : la vue ne connaît que « petite créature » et « danger ».
+
 ## 4. Hypothèses et choix soumis au porteur du projet
 
 Hypothèses :
@@ -372,4 +391,6 @@ Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R
 | `a1ca28d` | Essai de la morsure élargie : `config/climat-abondance-x2-morsure.toml`, bilans et courbes (`docs/preuves-etape-5c/morsure`), §3.8 ; cadrage `docs/Etape-5c-croissance.md` |
 | `97e76dd` | Croissance des petits dans le cœur (choix C), tests, `SPEC.md`, `GLOSSAIRE.md` |
 | `ef3266f` | Rejeu version 4 (rayon actuel), colonnes et courbes des juvéniles, `config/climat-croissance.toml`, visionneuse et tests Unity |
-| ce commit | Choix C : démo, bilans et courbes (`docs/preuves-etape-5c/croissance`), §3.9 |
+| `749fd18` | Choix C : démo, bilans et courbes (`docs/preuves-etape-5c/croissance`), §3.9 |
+| `45b2ce5` | Mesure du tueur dans les relevés, colonnes de `bilans-carnivores.csv`, `bilan-predateurs.py` |
+| ce commit | Qui tue les jeunes carnivores : démo du §3.9 rejouée, bilan, §3.10 |

@@ -33,6 +33,13 @@
   - proies à portée de vue à la mort : médiane 5 ; aucune : 5 %
   - réserve de naissance médiane 50.0
 - Morts avant la taille adulte : 68 % des morts (faim 1952, tués 63258)
+- Tueurs des carnivores tués juvéniles (63258) :
+  - carnivore : 85 % (adultes 92 %, rayon médian 1.50)
+  - omnivore : 10 % (adultes 94 %, rayon médian 1.50)
+  - herbivore : 5 % (adultes 98 %, rayon médian 1.29)
+- Tueurs des carnivores tués adultes (686) :
+  - carnivore : 93 % (adultes 96 %, rayon médian 1.84)
+  - omnivore : 7 % (adultes 98 %, rayon médian 1.81)
 
 ## Après le plancher
 
@@ -58,6 +65,12 @@
   - proies à portée de vue à la mort : médiane 6 ; aucune : 4 %
   - réserve de naissance médiane 50.0
 - Morts avant la taille adulte : 68 % des morts (faim 354, tués 6053)
+- Tueurs des carnivores tués juvéniles (6053) :
+  - carnivore : 84 % (adultes 91 %, rayon médian 1.56)
+  - omnivore : 9 % (adultes 95 %, rayon médian 1.49)
+  - herbivore : 8 % (adultes 96 %, rayon médian 1.35)
+- Tueurs des carnivores tués adultes (20) :
+  - carnivore : 100 % (adultes 95 %, rayon médian 1.94)
 
 ## Les 30 dernières minutes avant l'extinction
 
@@ -83,4 +96,10 @@
   - proies à portée de vue à la mort : médiane 7 ; aucune : 3 %
   - réserve de naissance médiane 50.0
 - Morts avant la taille adulte : 65 % des morts (faim 139, tués 1810)
+- Tueurs des carnivores tués juvéniles (1810) :
+  - carnivore : 83 % (adultes 89 %, rayon médian 1.56)
+  - omnivore : 4 % (adultes 95 %, rayon médian 1.67)
+  - herbivore : 13 % (adultes 97 %, rayon médian 1.41)
+- Tueurs des carnivores tués adultes (11) :
+  - carnivore : 100 % (adultes 100 %, rayon médian 1.97)
 
