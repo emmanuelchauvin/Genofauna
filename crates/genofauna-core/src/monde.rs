@@ -30,7 +30,7 @@ use std::f32::consts::TAU;
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 
-use crate::bilan::{BilanFinal, Fin};
+use crate::bilan::{BilanFinal, Fin, Tueur};
 use crate::collisions::resoudre_paire;
 use crate::config::{ConfigMonde, ErreurConfig, TypeCerveau};
 use crate::creature::{Creature, OrigineCreature, Pilote};
@@ -604,6 +604,17 @@ impl Monde {
                     && (autre.corps.position - c.corps.position).norme() <= portee
             })
             .count() as u32;
+        // Le mordeur est encore dans la liste (le compactage vient après
+        // les morts), même s'il est mort lui aussi pendant ce pas.
+        let tueur = c.tuee_par.and_then(|id| {
+            let rang = self.creatures.binary_search_by_key(&id, |m| m.id).ok()?;
+            let m = &self.creatures[rang];
+            Some(Tueur {
+                classe: m.genome.classe(),
+                rayon: m.corps.rayon,
+                juvenile: m.en_croissance,
+            })
+        });
         BilanFinal {
             id: c.id,
             pas: self.nombre_de_pas,
@@ -619,6 +630,7 @@ impl Monde {
             reserve: c.energie,
             proies_a_portee,
             juvenile: c.en_croissance,
+            tueur,
             bilan: c.bilan.clone(),
         }
     }
@@ -4280,6 +4292,35 @@ mod tests {
         let stats = m.statistiques_predation();
         assert_eq!(stats.morts_tuees, 1);
         assert_eq!(stats.morts_tuees_juveniles, 1);
+    }
+
+    #[test]
+    fn le_releve_d_une_creature_tuee_nomme_la_classe_et_la_taille_du_tueur() {
+        let (mut m, mordeur, victime) = face_a_face(2.0, Vec2::new(102.6, 100.0), 1.0);
+        m.activer_bilans_morts();
+        let v = creature_mut(&mut m, victime);
+        v.prendre_taille(0.5);
+        v.en_croissance = true;
+        let reste = v.energie - Energie(1);
+        v.energie = Energie(1);
+        m.reservoir += reste;
+        m.morsures(0.0333333);
+        m.morts();
+        let bilans = m.prendre_bilans_morts();
+        assert_eq!(bilans.len(), 1);
+        let releve = &bilans[0];
+        assert_eq!(releve.fin, Fin::Tuee);
+        assert!(releve.juvenile);
+        let tueur = releve.tueur.expect("tuée : le tueur est noté");
+        let m_mordeur = creature(&m, mordeur);
+        assert_eq!(tueur.classe, m_mordeur.genome.classe());
+        assert_eq!(tueur.classe, Classe::Carnivore);
+        assert_eq!(tueur.rayon, 1.5);
+        assert!(!tueur.juvenile);
+        // Une créature vivante n'a pas de tueur (après le compactage, qui
+        // retire la victime, comme à la fin d'un pas).
+        m.compacter();
+        assert!(m.bilans_vivantes().iter().all(|r| r.tueur.is_none()));
     }
 
     #[test]

@@ -64,8 +64,10 @@ const FICHIER_BILANS: &str = "bilans-carnivores.csv";
 /// secondes simulées ; énergies en unités. `fin` : faim, tuee ou vivante.
 /// Les repas de proie absents (jamais mordu avec profit) sont vides.
 /// `juvenile` (étape 5c, croissance) : 1 si la créature grandissait encore
-/// au moment du relevé, 0 sinon.
-const ENTETE_BILANS: &str = "temps_s,id,fin,generation,rayon,machoire,regime,age_s,naissance_s,proies_tuees,descendants,proies_a_portee,reserve,energie_naissance,gagne_proies,gagne_carcasses,gagne_plantes,perdu_morsures,depense_totale,depense_corps,depense_yeux,depense_cerveau,depense_machoire,depense_deplaceurs,donne_aux_petits,premier_repas_proie_s,dernier_repas_proie_s,juvenile";
+/// au moment du relevé, 0 sinon. `tueur_classe`, `tueur_rayon` et
+/// `tueur_juvenile` (étape 5c, qui tue les jeunes carnivores) : le mordeur
+/// d'un carnivore tué, à ce pas ; vides pour les autres fins.
+const ENTETE_BILANS: &str = "temps_s,id,fin,generation,rayon,machoire,regime,age_s,naissance_s,proies_tuees,descendants,proies_a_portee,reserve,energie_naissance,gagne_proies,gagne_carcasses,gagne_plantes,perdu_morsures,depense_totale,depense_corps,depense_yeux,depense_cerveau,depense_machoire,depense_deplaceurs,donne_aux_petits,premier_repas_proie_s,dernier_repas_proie_s,juvenile,tueur_classe,tueur_rayon,tueur_juvenile";
 
 /// Une ligne de `bilans-carnivores.csv`, pour un pas de temps `dt`.
 fn ligne_bilan(r: &BilanFinal, dt: f64) -> String {
@@ -74,7 +76,7 @@ fn ligne_bilan(r: &BilanFinal, dt: f64) -> String {
     let instant = |pas: Option<u64>| pas.map(|p| format!("{:.2}", s(p))).unwrap_or_default();
     let e = |energie: genofauna_core::Energie| format!("{:.3}", energie.en_unites());
     format!(
-        "{:.2},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{},{},{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{},{}",
+        "{:.2},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{},{},{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{},{},{}",
         s(r.pas),
         r.id,
         r.fin.nom(),
@@ -103,7 +105,17 @@ fn ligne_bilan(r: &BilanFinal, dt: f64) -> String {
         instant(b.pas_premier_repas_proie),
         instant(b.pas_dernier_repas_proie),
         u8::from(r.juvenile),
+        colonnes_tueur(r),
     )
+}
+
+/// Les trois colonnes du tueur (classe, rayon, juvénile), séparées par des
+/// virgules ; vides si la créature n'a pas été tuée.
+fn colonnes_tueur(r: &BilanFinal) -> String {
+    match r.tueur {
+        Some(t) => format!("{},{:.4},{}", t.classe.nom(), t.rayon, u8::from(t.juvenile)),
+        None => ",,".to_string(),
+    }
 }
 
 /// Écrit les relevés des carnivores parmi `releves`.
@@ -1380,7 +1392,17 @@ mod tests {
             assert_eq!(champs.len(), colonnes, "{ligne}");
             assert!(["faim", "tuee", "vivante"].contains(&champs[2]), "{ligne}");
             // Sans croissance (rejeu-test.toml), personne n'est juvénile.
-            assert_eq!(champs.last(), Some(&"0"), "{ligne}");
+            let n = champs.len();
+            assert_eq!(champs[n - 4], "0", "{ligne}");
+            // Tueur : noté pour une créature tuée seulement.
+            if champs[2] == "tuee" {
+                assert!(
+                    Classe::TOUTES.iter().any(|c| c.nom() == champs[n - 3]),
+                    "{ligne}"
+                );
+            } else {
+                assert_eq!(&champs[n - 3..], ["", "", ""], "{ligne}");
+            }
             vivants += usize::from(champs[2] == "vivante");
         }
         let derniere = texte_derniere_ligne(&une.join("replique-1").join(FICHIER_STATS));

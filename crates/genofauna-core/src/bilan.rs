@@ -98,6 +98,17 @@ impl Fin {
     }
 }
 
+/// Le mordeur qui a tué une créature, tel qu'il était à ce pas (étape 5c,
+/// mesure de qui tue les jeunes carnivores).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tueur {
+    pub classe: Classe,
+    /// Rayon actuel du mordeur.
+    pub rayon: f32,
+    /// Le mordeur grandissait encore (croissance des petits).
+    pub juvenile: bool,
+}
+
 /// Relevé d'une créature, à sa mort ou encore vivante.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BilanFinal {
@@ -124,6 +135,8 @@ pub struct BilanFinal {
     /// Encore juvénile au moment du relevé (étape 5c, croissance) : pour
     /// une créature morte, morte avant d'avoir atteint sa taille adulte.
     pub juvenile: bool,
+    /// Pour une créature tuée : son mordeur. `None` sinon.
+    pub tueur: Option<Tueur>,
     pub bilan: BilanEnergie,
 }
 

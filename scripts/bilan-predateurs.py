@@ -18,7 +18,10 @@ donne :
 - les morts de faim : l'âge, le temps depuis la dernière proie, et les
   proies à portée de vue au moment de la mort ;
 - avec la croissance des petits (colonne « juvenile », étape 5c) : la part
-  des carnivores morts avant d'avoir atteint leur taille adulte.
+  des carnivores morts avant d'avoir atteint leur taille adulte ;
+- avec les colonnes du tueur (étape 5c) : qui tue les carnivores tués,
+  jeunes et adultes à part (classe du mordeur, adulte ou juvénile, rayon
+  médian).
 
 Un carnivore est rangé dans la période où il meurt (ou dans « après » s'il
 vit encore à la fin). Aucune dépendance : la bibliothèque standard suffit.
@@ -43,7 +46,7 @@ def lire_repliques(dossier):
             lignes = list(csv.DictReader(f))
         for ligne in lignes:
             for cle, valeur in ligne.items():
-                if cle not in ("fin",):
+                if cle not in ("fin", "tueur_classe"):
                     # Colonne absente des anciens fichiers : None.
                     ligne[cle] = float(valeur) if valeur != "" else None
             ligne["replique"] = numero
@@ -132,6 +135,24 @@ def decrire(titre, lignes):
         juveniles = [l for l in morts if l["juvenile"] == 1]
         print(f"- Morts avant la taille adulte : {pourcent(len(juveniles), len(morts))} des morts"
               f" (faim {sum(1 for l in juveniles if l['fin'] == 'faim')}, tués {sum(1 for l in juveniles if l['fin'] == 'tuee')})")
+
+    # Qui tue les carnivores (seulement si le fichier a les colonnes du tueur).
+    if "tueur_classe" in lignes[0]:
+        for titre, victimes in (("juvéniles", [l for l in tues if l.get("juvenile") == 1]),
+                                ("adultes", [l for l in tues if l.get("juvenile") != 1])):
+            if not victimes:
+                continue
+            print(f"- Tueurs des carnivores tués {titre} ({len(victimes)}) :")
+            for classe in ("carnivore", "omnivore", "herbivore"):
+                par = [l for l in victimes if l["tueur_classe"] == classe]
+                if not par:
+                    continue
+                adultes = sum(1 for l in par if l["tueur_juvenile"] == 0)
+                print(f"  - {classe} : {pourcent(len(par), len(victimes))}"
+                      f" (adultes {pourcent(adultes, len(par))}, rayon médian {nombre(mediane(l['tueur_rayon'] for l in par), 2)})")
+            inconnus = sum(1 for l in victimes if not l["tueur_classe"])
+            if inconnus:
+                print(f"  - inconnu : {pourcent(inconnus, len(victimes))}")
     print()
 
 
