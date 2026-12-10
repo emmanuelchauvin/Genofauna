@@ -209,6 +209,52 @@ Choisi par le porteur du projet le 9 décembre 2026. Monde `config/climat-reserv
 
 Les effectifs de carnivores font donc une marche au hasard sans rien qui les ramène, et finissent à zéro. Le grand monde (§3.3 : médiane 1 h 40, jusqu'à près de 6 h) va dans le sens de cette explication : quand les proies sont plus dispersées, la rencontre compte davantage, et la rareté des prédateurs commence à profiter aux survivants.
 
+### 3.7 Choix P : plus de nourriture (× 2 et × 3)
+
+Choisi par le porteur du projet le 9 décembre 2026, pour mettre à l'épreuve l'explication du §3.6 : avec plus de nourriture, les proies devraient être limitées par les prédateurs et non plus par la nourriture, et la rareté des prédateurs devrait profiter aux survivants. Mondes `config/climat-abondance-x2.toml` et `config/climat-abondance-x3.toml` : `config/climat.toml` avec `debit_nourriture = 40` ou `60` (20 dans `climat.toml`) et `population_max = 1000`. Aucune règle changée (R1 n'est pas appliqué). Protocole amorcé du §3.1, 8 répliques de 20 h. Calcul : 72 min (× 2) et 2 h 28 (× 3). Courbes et bilans : `docs/preuves-etape-5c/abondance-x2` et `docs/preuves-etape-5c/abondance-x3`.
+
+Nourriture × 2 :
+
+| Réplique | Carnivores au maximum | Réensemencés (8 h) | Morts tuées | Population finale (H/O/C) | Carnivores seuls après 8 h |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 112 | 440 | 28 039 | 373 / 0 / 0 | 7 min |
+| 2 | 123 | 202 | 43 043 | 261 / 0 / 0 | **86 min** |
+| 3 | 122 | 182 | 37 477 | 351 / 0 / 0 | 10 min |
+| 4 | 127 | 576 | 22 988 | 433 / 0 / 0 | 2 min |
+| 5 | 117 | 227 | 31 444 | 383 / 0 / 0 | 7 min |
+| 6 | 119 | 47 | 46 663 | 311 / 0 / 0 | **85 min** |
+| 7 | 110 | 272 | 42 831 | 283 / 0 / 0 | 1 min |
+| 8 | 114 | 165 | 33 150 | 477 / 0 / 0 | **63 min** |
+
+Nourriture × 3 :
+
+| Réplique | Carnivores au maximum | Réensemencés (8 h) | Morts tuées | Population finale (H/O/C) | Carnivores seuls après 8 h |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 155 | 380 | 68 074 | 534 / 0 / 0 | **83 min** |
+| 2 | 165 | 260 | 59 253 | 627 / 0 / 0 | 49 min |
+| 3 | 143 | 495 | 37 727 | 735 / 0 / 0 | 6 min |
+| 4 | 100 | 487 | 47 973 | 682 / 0 / 0 | 20 min |
+| 5 | 187 | 318 | 48 605 | 445 / 0 / 0 | 21 min |
+| 6 | 175 | 204 | 47 853 | 551 / 0 / 0 | **98 min** |
+| 7 | 160 | 73 | 55 171 | 388 / 0 / 0 | 36 min |
+| 8 | 151 | 698 | 39 396 | 861 / 0 / 0 | 41 min |
+
+| Bilans des carnivores | Diagnostic (§3.5) | × 2, plancher | × 2, après | × 3, plancher | × 3, après | × 3, 30 dernières minutes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Gains par seconde de vie | 1,38 → 1,64 | 1,83 | 1,58 | 2,11 | 2,34 | 2,46 |
+| Âge médian à la mort | 87 s → 66 s | 64 s | 81 s | 53 s | 50 s | 46 s |
+| Petits par carnivore (moyenne) | 1,0 | 0,99 | 1,01 | 0,99 | 1,01 | 1,00 |
+| Sans aucun petit | 48-49 % | 45 % | 45 % | 42 % | 39 % | 40 % |
+| Mort de faim : proies à portée de vue (médiane) | 3 | 4 | 1 | 5 | 8 | 7 |
+
+- **Critère, coexistence : 0 réplique sur 8, dans les deux cas.** Survie des carnivores après le plancher : 1 à 86 min (médiane 8 min) avec × 2, 6 à 98 min (médiane 38 min) avec × 3, contre 40 min au §3.1. Plus de nourriture n'aide pas les prédateurs.
+- **La première condition est remplie : les proies sont maintenant tenues par les prédateurs.** Une fois les carnivores éteints, les herbivores doublent environ (moyenne des 8 répliques, entre 8 h, prédateurs présents, et 20 h, prédateurs éteints : × 2, de 151 à 359 ; × 3, de 226 à 603).
+- **La seconde ne l'est presque pas : la rareté profite peu aux survivants.** Les gains par seconde d'un carnivore montent à peine après le plancher avec × 3 (2,11 → 2,34 → 2,46) et baissent même avec × 2 (1,83 → 1,58). Le nombre moyen de petits reste 1,0.
+- **Les proies grossissent en présence des prédateurs.** Le rayon moyen des herbivores monte entre 1,05 et 1,7 pendant le plancher, et retombe à 1,00 quand les carnivores ont disparu. Grossir protège : un carnivore ne mord qu'une proie d'au plus 0,8 fois sa taille. C'est une réponse évolutive des proies, qui affaiblit d'autant le rappel attendu.
+- **Les omnivores ne s'installent pas** : présents par moments (jusqu'à plus d'une centaine dans une réplique × 3), ils ont disparu de toutes les répliques à la fin.
+
+**Hypothèse (à vérifier, non démontrée).** Les effectifs de carnivores se comportent comme un tirage au hasard sans pente : un petit en moyenne, mais 40 à 47 % sans aucun petit, et une génération par minute environ. Dans un tel jeu, une population de N individus s'éteint en un temps de l'ordre de N générations. Avec les 5 à 80 carnivores restant à la fin du plancher, cela donne quelques minutes à une heure et demie : c'est l'ordre de grandeur de tous les essais (§3.1 à §3.7). Pour durer, il faudrait des populations de prédateurs bien plus grandes, des générations bien plus longues (moins de petits, plus gros, plus tard), ou un rappel nettement plus fort que celui mesuré ici.
+
 ## 4. Hypothèses et choix soumis au porteur du projet
 
 Hypothèses :
@@ -216,7 +262,7 @@ Hypothèses :
 1. **Un refuge pour les proies ne sauve pas les prédateurs.** Les proies survivent déjà ; ce qui manque, c'est un moyen pour les prédateurs de passer les creux. Le gradient aide un peu, parce que les proies du sud, mieux nourries, se reconstituent plus vite, mais pas assez.
 2. **Une différence de quantité de nourriture ne crée pas de spécialisation** : les créatures se répartissent selon la nourriture, et chacune en reçoit autant au nord qu'au sud. Il faudrait un compromis (un trait utile au nord et nuisible au sud), comme le coût du froid.
 
-Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R1 fait, voir §3.6, sans effet sur la coexistence ; R2, R3, Y et Q restent à décider) :
+Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R1 fait, voir §3.6, sans effet sur la coexistence ; P fait, voir §3.7, sans effet sur la coexistence ; R2, R3, Y et Q restent à décider) :
 
 - **X. Gradient dans le grand monde** (fait, §3.3 : pas de coexistence) (200 × 200, même densité, comme le choix W de la 5b) : aucune ligne de code, seulement une configuration ; environ 1 h 30 de calcul. Les deux effets qui ont allongé la survie des prédateurs (grand monde : médiane 1 h 15 ; gradient : × 3) se cumulent peut-être. Recommandé comme étape suivante, la moins chère.
 - **Y. Coût du froid** (règle de Bergmann) : les petits corps paient plus au nord. Vise surtout la spécialisation ; nouvelle règle du monde.
@@ -237,4 +283,5 @@ Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R
 | `ef4ddcb` | Bilan d'énergie des créatures dans le cœur, `Etape-5c-diagnostic.md` |
 | `87d73ef` | `bilans-carnivores.csv`, `scripts/bilan-predateurs.py`, démo du diagnostic, §3.5 |
 | `013c5ef` | Réglage R1 : `reserve_apres_naissance`, `config/climat-reserve.toml` |
-| ce commit | Démo de R1, bilans et courbes (`docs/preuves-etape-5c/reserve`), §3.6 |
+| `1f38270` | Démo de R1, bilans et courbes (`docs/preuves-etape-5c/reserve`), §3.6 |
+| ce commit | Choix P : `config/climat-abondance-x2.toml`, `config/climat-abondance-x3.toml`, démos, bilans et courbes (`docs/preuves-etape-5c/abondance-x2`, `abondance-x3`), §3.7 |
