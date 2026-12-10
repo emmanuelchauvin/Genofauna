@@ -18,6 +18,8 @@ Ce rapport se réfère à `docs/Etape-5c.md` (§6 « Démo et critères », §9 
 | 5 ter | Choix Z (fourrés, `docs/Etape-5c-refuges.md`) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8) ; survie médiane 33 min, pas mieux que le gradient seul | §3.4 |
 | 5 quater | Diagnostic du bilan des prédateurs (`docs/Etape-5c-diagnostic.md`) | ✅ rapporté : ils ne manquent pas de proies ; vie d'environ une minute, 40 s d'autonomie, un petit par carnivore en moyenne | §3.5 |
 | 5 quinquies | Réglage R1 (réserve gardée après une naissance) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8) ; survie médiane 24 min ; carnivores plus vieux mais moins féconds | §3.6 |
+| 5 sexies | Choix P (nourriture × 2 et × 3) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8 et 0/8) ; survie médiane 8 et 38 min ; proies tenues par les prédateurs, mais les gains des carnivores montent à peine quand ils se raréfient | §3.7 |
+| 5 septies | Essai de la morsure élargie (× 2, `rapport_taille_max` = 0,95) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8) ; survie médiane 4 min ; course à la taille (herbivores jusqu'à un rayon de 2) | §3.8 |
 | 6 | Protocole spontané : résultat rapporté | ✅ rapporté : pas de prédation, **pas de spécialisation** nord-sud | §3.2 |
 | 7 | Documents mis à jour | ✅ | §5 |
 | 8 | Rapport avec courbes par bande et captures | ⏳ courbes ici ; captures par le porteur du projet après sa décision (§4) | §3 |
@@ -255,6 +257,44 @@ Nourriture × 3 :
 
 **Hypothèse (à vérifier, non démontrée).** Les effectifs de carnivores se comportent comme un tirage au hasard sans pente : un petit en moyenne, mais 40 à 47 % sans aucun petit, et une génération par minute environ. Dans un tel jeu, une population de N individus s'éteint en un temps de l'ordre de N générations. Avec les 5 à 80 carnivores restant à la fin du plancher, cela donne quelques minutes à une heure et demie : c'est l'ordre de grandeur de tous les essais (§3.1 à §3.7). Pour durer, il faudrait des populations de prédateurs bien plus grandes, des générations bien plus longues (moins de petits, plus gros, plus tard), ou un rappel nettement plus fort que celui mesuré ici.
 
+### 3.8 Essai de la morsure élargie (nourriture × 2, `rapport_taille_max` = 0,95)
+
+Lancé le 10 décembre 2026 au matin, à l'initiative du porteur du projet, pour vérifier si les carnivores s'éteignent parce que les proies grossissent hors de portée (§3.7). Monde `config/climat-abondance-x2-morsure.toml` : `config/climat-abondance-x2.toml` avec `rapport_taille_max = 0.95` au lieu de 0,8 (un carnivore mord une proie jusqu'à 0,95 fois sa taille). Aucune règle changée : c'est un paramètre existant. Protocole amorcé du §3.1, 8 répliques de 20 h. Calcul : 68 min. Courbes et bilans : `docs/preuves-etape-5c/morsure`.
+
+```
+genofauna-lab evoluer --config config/climat-abondance-x2-morsure.toml --duree 72000 --repliques 8 --population-depart genomes/proies-5a.json:95 --population-depart genomes/predateur-amorce.json:5 --sortie target/climat-abondance-x2-morsure
+```
+
+| Réplique | Carnivores au maximum | Réensemencés (8 h) | Morts tuées | Population finale (H/O/C) | Carnivores seuls après 8 h |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 83 | 3 406 | 34 658 | 115 / 0 / 0 | 1 min |
+| 2 | 92 | 2 180 | 49 589 | 129 / 0 / 0 | **181 min** |
+| 3 | 100 | 530 | 49 239 | 116 / 0 / 0 | **55 min** |
+| 4 | 87 | 2 682 | 32 154 | 130 / 0 / 0 | 2 min |
+| 5 | 118 | 4 131 | 39 498 | 123 / 0 / 0 | 0 min |
+| 6 | 84 | 1 136 | 45 153 | 135 / 0 / 0 | 28 min |
+| 7 | 93 | 3 737 | 40 926 | 162 / 0 / 0 | 0 min |
+| 8 | 99 | 910 | 42 991 | 177 / 0 / 0 | 5 min |
+
+| Mesure | × 2, morsure 0,8 (§3.7) | × 2, morsure 0,95 |
+| --- | --- | --- |
+| Survie des carnivores après le plancher | 0 à 85 min, médiane ~8 min | 0 à 181 min, médiane ~4 min |
+| Carnivores réensemencés pendant le plancher | 47 à 576 | 530 à 4 131 |
+| Rayon moyen des herbivores à 8 h | 1,05 à 1,37 | 1,75 à 2,07 |
+| Rayon moyen des herbivores, dernière heure | 1,003 | 1,12 à 2,04 |
+| Herbivores à la fin (20 h) | 261 à 477 | 115 à 177 |
+| Carnivores tués pendant le plancher (bilans) | 1 268 sur 76 741 (2 %) | 15 978 sur 61 809 (26 %) |
+| Petits par carnivore pendant le plancher | 0,99 | 0,71 |
+
+- **Critère, coexistence : 0 réplique sur 8.** Mordre plus gros n'aide pas : la survie médiane baisse (4 min contre 8), et il faut dix fois plus de réensemencements pour tenir le plancher.
+- **Course à la taille** : les herbivores grossissent jusqu'à un rayon de 2 environ (contre 1,5 au plus avec 0,8), et les carnivores suivent (rayon moyen 1,7 à 2,2). Le gène `rayon` est borné à 2,5 : un carnivore de 2,5 ne mord qu'une proie d'au plus 2,375, et la course finit à l'avantage des proies.
+- **Les herbivores restent gros après l'extinction des carnivores** dans 6 répliques sur 8 (1,56 à 2,04 dans la dernière heure), alors qu'ils revenaient à 1,0 avec 0,8. Plus gros, ils sont moins nombreux : 115 à 177 à la fin, contre 261 à 477.
+- **Un quart des carnivores sont tués pendant le plancher** (26 %, contre 2 %) : à 0,95, une créature mord une autre à peine plus petite qu'elle, si bien que les carnivores se mordent probablement entre eux. Ils laissent moins de petits (0,71 en moyenne pendant le plancher).
+- **Ce que cela montre** : la fuite par la taille est réelle dans les mondes riches. Mais la combattre en changeant le seuil de morsure ne fait que déplacer la course, et coûte cher aux prédateurs eux-mêmes. Une proie naît aujourd'hui directement à sa taille adulte : aucun âge de sa vie n'est vulnérable. C'est l'idée du cadrage suivant, la croissance des petits (`docs/Etape-5c-croissance.md`).
+
+![Carnivores, morsure 0,95](preuves-etape-5c/morsure/population-carnivores.svg)
+![Rayon des herbivores, morsure 0,95](preuves-etape-5c/morsure/rayon-herbivores.svg)
+
 ## 4. Hypothèses et choix soumis au porteur du projet
 
 Hypothèses :
@@ -262,11 +302,12 @@ Hypothèses :
 1. **Un refuge pour les proies ne sauve pas les prédateurs.** Les proies survivent déjà ; ce qui manque, c'est un moyen pour les prédateurs de passer les creux. Le gradient aide un peu, parce que les proies du sud, mieux nourries, se reconstituent plus vite, mais pas assez.
 2. **Une différence de quantité de nourriture ne crée pas de spécialisation** : les créatures se répartissent selon la nourriture, et chacune en reçoit autant au nord qu'au sud. Il faudrait un compromis (un trait utile au nord et nuisible au sud), comme le coût du froid.
 
-Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R1 fait, voir §3.6, sans effet sur la coexistence ; P fait, voir §3.7, sans effet sur la coexistence ; R2, R3, Y et Q restent à décider) :
+Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R1 fait, voir §3.6, sans effet sur la coexistence ; P fait, voir §3.7, sans effet sur la coexistence ; morsure élargie faite, voir §3.8, sans effet sur la coexistence ; R2 choisi puis abandonné le 2026-12-10 ; C proposé, cadrage `docs/Etape-5c-croissance.md` à valider ; R3, Y et Q restent à décider) :
 
 - **X. Gradient dans le grand monde** (fait, §3.3 : pas de coexistence) (200 × 200, même densité, comme le choix W de la 5b) : aucune ligne de code, seulement une configuration ; environ 1 h 30 de calcul. Les deux effets qui ont allongé la survie des prédateurs (grand monde : médiane 1 h 15 ; gradient : × 3) se cumulent peut-être. Recommandé comme étape suivante, la moins chère.
 - **Y. Coût du froid** (règle de Bergmann) : les petits corps paient plus au nord. Vise surtout la spécialisation ; nouvelle règle du monde.
 - **Z. Obstacles** (fait, §3.4, sous forme de fourrés : pas de coexistence) (Huffaker) : passages étroits pour les proies. Plus de code (collisions avec des murs intérieurs, vue masquée), et, d'après l'hypothèse 1, un refuge pour les proies risque de ne pas suffire.
+- **C. Croissance des petits** (proposé le 2026-12-10 après le §3.8, cadrage `docs/Etape-5c-croissance.md` à valider) : chaque petit naît à une fraction de sa taille adulte et grandit ; les proies peuvent toujours devenir grosses, mais leurs petits restent à portée des prédateurs. Nouvelle règle du monde.
 - **Q. Plancher permanent de prédateurs** : garder quelques carnivores réensemencés depuis l'archive des prédateurs évolués, sans limite de temps. Pragmatique pour un jeu, mais cela change le critère de coexistence.
 
 ## 5. Commits et documents
@@ -284,4 +325,5 @@ Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R
 | `87d73ef` | `bilans-carnivores.csv`, `scripts/bilan-predateurs.py`, démo du diagnostic, §3.5 |
 | `013c5ef` | Réglage R1 : `reserve_apres_naissance`, `config/climat-reserve.toml` |
 | `1f38270` | Démo de R1, bilans et courbes (`docs/preuves-etape-5c/reserve`), §3.6 |
-| ce commit | Choix P : `config/climat-abondance-x2.toml`, `config/climat-abondance-x3.toml`, démos, bilans et courbes (`docs/preuves-etape-5c/abondance-x2`, `abondance-x3`), §3.7 |
+| `fd2f5b9` | Choix P : `config/climat-abondance-x2.toml`, `config/climat-abondance-x3.toml`, démos, bilans et courbes (`docs/preuves-etape-5c/abondance-x2`, `abondance-x3`), §3.7 |
+| ce commit | Essai de la morsure élargie : `config/climat-abondance-x2-morsure.toml`, bilans et courbes (`docs/preuves-etape-5c/morsure`), §3.8 ; cadrage `docs/Etape-5c-croissance.md` (à valider) |
