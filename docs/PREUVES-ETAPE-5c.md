@@ -20,6 +20,7 @@ Ce rapport se réfère à `docs/Etape-5c.md` (§6 « Démo et critères », §9 
 | 5 quinquies | Réglage R1 (réserve gardée après une naissance) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8) ; survie médiane 24 min ; carnivores plus vieux mais moins féconds | §3.6 |
 | 5 sexies | Choix P (nourriture × 2 et × 3) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8 et 0/8) ; survie médiane 8 et 38 min ; proies tenues par les prédateurs, mais les gains des carnivores montent à peine quand ils se raréfient | §3.7 |
 | 5 septies | Essai de la morsure élargie (× 2, `rapport_taille_max` = 0,95) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8) ; survie médiane 4 min ; course à la taille (herbivores jusqu'à un rayon de 2) | §3.8 |
+| 5 octies | Choix C (croissance des petits, `docs/Etape-5c-croissance.md`) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8) ; survie médiane ~50 min (8 min sans croissance), jusqu'à 4 h 28 ; les gains des carnivores montent quand ils se raréfient, mais deux tiers des carnivores sont tués jeunes | §3.9 |
 | 6 | Protocole spontané : résultat rapporté | ✅ rapporté : pas de prédation, **pas de spécialisation** nord-sud | §3.2 |
 | 7 | Documents mis à jour | ✅ | §5 |
 | 8 | Rapport avec courbes par bande et captures | ⏳ courbes ici ; captures par le porteur du projet après sa décision (§4) | §3 |
@@ -295,6 +296,48 @@ genofauna-lab evoluer --config config/climat-abondance-x2-morsure.toml --duree 7
 ![Carnivores, morsure 0,95](preuves-etape-5c/morsure/population-carnivores.svg)
 ![Rayon des herbivores, morsure 0,95](preuves-etape-5c/morsure/rayon-herbivores.svg)
 
+### 3.9 Choix C : la croissance des petits
+
+Décidé par le porteur du projet le 10 décembre 2026 ; cadrage `docs/Etape-5c-croissance.md`. Nouvelle règle du monde : un petit né d'une reproduction naît à la moitié de sa taille adulte et grandit en ligne droite pendant 30 s ; il ne se reproduit pas avant d'être adulte ; masse, coûts et énergie du corps sont ceux de l'adulte dès la naissance. Monde `config/climat-croissance.toml` : `config/climat-abondance-x2.toml` (§3.7, nourriture × 2, morsure à 0,8) avec la section `[croissance]`, rien d'autre. Protocole amorcé du §3.1, 8 répliques de 20 h. Calcul : 48 min. Courbes et bilans : `docs/preuves-etape-5c/croissance`.
+
+```
+genofauna-lab evoluer --config config/climat-croissance.toml --duree 72000 --repliques 8 --population-depart genomes/proies-5a.json:95 --population-depart genomes/predateur-amorce.json:5 --sortie target/climat-croissance
+```
+
+| Réplique | Carnivores au maximum | Réensemencés (8 h) | Morts tuées | Population finale (H/O/C) | Carnivores seuls après 8 h |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 87 | 537 | 62 172 | 441 / 0 / 0 | 39 min |
+| 2 | 92 | 81 | 55 054 | 386 / 0 / 0 | 15 min |
+| 3 | 68 | 318 | 61 057 | 461 / 0 / 0 | 20 min |
+| 4 | 76 | 39 | 76 275 | 363 / 0 / 0 | **268 min** |
+| 5 | 84 | 277 | 54 529 | 375 / 0 / 0 | **120 min** |
+| 6 | 84 | 109 | 64 137 | 272 / 0 / 0 | **62 min** |
+| 7 | 51 | 452 | 33 939 | 540 / 0 / 0 | 6 min |
+| 8 | 83 | 17 | 81 623 | 210 / 0 / 0 | **132 min** |
+
+| Mesure | × 2 (§3.7) | × 2 + croissance |
+| --- | --- | --- |
+| Survie des carnivores après le plancher | 0 à 85 min, médiane ~8 min | 6 à 268 min, médiane ~50 min |
+| Rayon des herbivores au plus haut, pendant le plancher | 1,45 à 1,68 | 1,29 à 1,45 |
+| Proies tuées qui étaient juvéniles | — | 65 à 82 % |
+| Carnivores : gains par seconde de vie (plancher → après → 30 dernières minutes) | 1,83 → 1,58 → 1,69 | 2,34 → 2,66 → 2,68 |
+| Carnivores : âge médian à la mort | 64 s | 10 s |
+| Carnivores tués (et non morts de faim) | 2 % | 67 % |
+| Carnivores morts avant leur taille adulte | — | 68 % |
+| Petits par carnivore ; sans aucun petit | 1,0 ; 45 % | 1,0 ; 78 % |
+
+- **Critère, coexistence : 0 réplique sur 8.** Les carnivores s'éteignent dans toutes les répliques, au plus tard vers 12 h 30 (réplique 4).
+- **Mais c'est le meilleur résultat dans le monde de 100 × 100** : survie médiane d'environ 50 min (8 min sans la croissance, 40 min au mieux jusqu'ici, §3.1), et 4 h 28 dans la réplique 4 (135 min au mieux jusqu'ici). Seul le grand monde (§3.3) a fait plus long.
+- **Le mécanisme visé fonctionne** : les deux tiers à quatre cinquièmes des proies tuées sont des juvéniles ; les proies grossissent moins (rayon au plus 1,29 à 1,45, contre 1,45 à 1,68) ; les gains d'un carnivore sont plus hauts (2,3 à 2,7 par seconde de vie, contre 1,6 à 1,8) et, pour la première fois, **ils montent quand les carnivores se raréfient** (2,34 pendant le plancher, 2,66 après). C'est la force de rappel qui manquait, mais elle reste faible.
+- **Le prix : les jeunes carnivores se font manger.** Deux tiers des carnivores meurent tués, presque tous avant d'être adultes, et l'âge médian à la mort tombe à 10 s. Seules les créatures à mâchoire mordent, et les omnivores sont rares : ce sont donc, très probablement, d'autres carnivores qui les tuent (non mesuré directement : le bilan ne note pas la classe du mordeur). Un jeune carnivore-amorce (0,75 à la naissance) reste à portée d'un adulte de 1,5 pendant ses 18 premières secondes. Résultat : 78 % des carnivores meurent sans petit, et la minorité qui atteint l'âge adulte en a beaucoup ; la moyenne reste à 1.
+- **Les carnivores restent peu nombreux après le plancher** : dans la réplique 4, ils oscillent entre 0 et 18 de 8 h à 12 h 30 et repartent plusieurs fois de presque rien. Avec si peu d'individus, le hasard finit par les éteindre (hypothèse du §3.7).
+- **Après l'extinction**, les herbivores reviennent à un rayon de 1,00, et doublent ou presque (210 à 540 à 20 h), comme au §3.7.
+
+![Carnivores, croissance](preuves-etape-5c/croissance/population-carnivores.svg)
+![Part des tuées qui étaient juvéniles](preuves-etape-5c/croissance/tuees-juveniles.svg)
+![Carnivores juvéniles](preuves-etape-5c/croissance/juveniles-carnivores.svg)
+![Rayon des herbivores, croissance](preuves-etape-5c/croissance/rayon-herbivores.svg)
+
 ## 4. Hypothèses et choix soumis au porteur du projet
 
 Hypothèses :
@@ -302,12 +345,12 @@ Hypothèses :
 1. **Un refuge pour les proies ne sauve pas les prédateurs.** Les proies survivent déjà ; ce qui manque, c'est un moyen pour les prédateurs de passer les creux. Le gradient aide un peu, parce que les proies du sud, mieux nourries, se reconstituent plus vite, mais pas assez.
 2. **Une différence de quantité de nourriture ne crée pas de spécialisation** : les créatures se répartissent selon la nourriture, et chacune en reçoit autant au nord qu'au sud. Il faudrait un compromis (un trait utile au nord et nuisible au sud), comme le coût du froid.
 
-Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R1 fait, voir §3.6, sans effet sur la coexistence ; P fait, voir §3.7, sans effet sur la coexistence ; morsure élargie faite, voir §3.8, sans effet sur la coexistence ; R2 choisi puis abandonné le 2026-12-10 ; C proposé, cadrage `docs/Etape-5c-croissance.md` à valider ; R3, Y et Q restent à décider) :
+Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R1 fait, voir §3.6, sans effet sur la coexistence ; P fait, voir §3.7, sans effet sur la coexistence ; morsure élargie faite, voir §3.8, sans effet sur la coexistence ; R2 choisi puis abandonné le 2026-12-10 ; C fait, voir §3.9, sans coexistence mais avec la meilleure survie du monde de 100 × 100 ; R3, Y et Q restent à décider) :
 
 - **X. Gradient dans le grand monde** (fait, §3.3 : pas de coexistence) (200 × 200, même densité, comme le choix W de la 5b) : aucune ligne de code, seulement une configuration ; environ 1 h 30 de calcul. Les deux effets qui ont allongé la survie des prédateurs (grand monde : médiane 1 h 15 ; gradient : × 3) se cumulent peut-être. Recommandé comme étape suivante, la moins chère.
 - **Y. Coût du froid** (règle de Bergmann) : les petits corps paient plus au nord. Vise surtout la spécialisation ; nouvelle règle du monde.
 - **Z. Obstacles** (fait, §3.4, sous forme de fourrés : pas de coexistence) (Huffaker) : passages étroits pour les proies. Plus de code (collisions avec des murs intérieurs, vue masquée), et, d'après l'hypothèse 1, un refuge pour les proies risque de ne pas suffire.
-- **C. Croissance des petits** (proposé le 2026-12-10 après le §3.8, cadrage `docs/Etape-5c-croissance.md` à valider) : chaque petit naît à une fraction de sa taille adulte et grandit ; les proies peuvent toujours devenir grosses, mais leurs petits restent à portée des prédateurs. Nouvelle règle du monde.
+- **C. Croissance des petits** (fait, §3.9 : pas de coexistence, survie médiane ~50 min) : chaque petit naît à une fraction de sa taille adulte et grandit ; les proies peuvent toujours devenir grosses, mais leurs petits restent à portée des prédateurs. Nouvelle règle du monde.
 - **Q. Plancher permanent de prédateurs** : garder quelques carnivores réensemencés depuis l'archive des prédateurs évolués, sans limite de temps. Pragmatique pour un jeu, mais cela change le critère de coexistence.
 
 ## 5. Commits et documents
@@ -326,4 +369,7 @@ Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R
 | `013c5ef` | Réglage R1 : `reserve_apres_naissance`, `config/climat-reserve.toml` |
 | `1f38270` | Démo de R1, bilans et courbes (`docs/preuves-etape-5c/reserve`), §3.6 |
 | `fd2f5b9` | Choix P : `config/climat-abondance-x2.toml`, `config/climat-abondance-x3.toml`, démos, bilans et courbes (`docs/preuves-etape-5c/abondance-x2`, `abondance-x3`), §3.7 |
-| ce commit | Essai de la morsure élargie : `config/climat-abondance-x2-morsure.toml`, bilans et courbes (`docs/preuves-etape-5c/morsure`), §3.8 ; cadrage `docs/Etape-5c-croissance.md` (à valider) |
+| `a1ca28d` | Essai de la morsure élargie : `config/climat-abondance-x2-morsure.toml`, bilans et courbes (`docs/preuves-etape-5c/morsure`), §3.8 ; cadrage `docs/Etape-5c-croissance.md` |
+| `97e76dd` | Croissance des petits dans le cœur (choix C), tests, `SPEC.md`, `GLOSSAIRE.md` |
+| `ef3266f` | Rejeu version 4 (rayon actuel), colonnes et courbes des juvéniles, `config/climat-croissance.toml`, visionneuse et tests Unity |
+| ce commit | Choix C : démo, bilans et courbes (`docs/preuves-etape-5c/croissance`), §3.9 |
