@@ -43,7 +43,7 @@ Les noms de types n'ont pas d'accents (`Creature`, `Espece`, `Cable`) ; les comm
 | **Génération** | Nombre d'ancêtres d'une créature jusqu'à son fondateur : 0 pour une créature née au démarrage ou par réensemencement, celle du parent + 1 sinon. | `Creature::generation` |
 | **Parent** | La créature qui a donné naissance à une autre (et payé sa naissance). Aucun pour une créature née au démarrage ou par réensemencement. | `Creature::parent` |
 | **Fondateur** | L'ancêtre le plus ancien d'une créature : celle née au démarrage ou par réensemencement dont elle descend. | `Creature::fondateur` |
-| **Lignée** | Toutes les créatures qui ont le même fondateur. La visionneuse peut leur donner une même couleur. | — |
+| **Lignée** | Toutes les créatures qui ont le même fondateur. La visionneuse peut leur donner une même couleur. Avec la règle « reconnaître les siens » (étape 5c), une créature ne mord pas sa lignée. | `predation.epargner_sa_lignee` |
 | **Archive** | Les génomes des 50 créatures mortes ayant laissé le plus de descendants directs ; le plancher y puise ses génomes. | `Monde::archive()` |
 | **Réensemencement** | Naissance d'une créature sans parent, quand la population passe sous le plancher (`population_min`) ; son génome vient de l'archive. Chaque réensemencement est compté. | `OrigineCreature::Reensemencement` |
 | **Réplique** | Une évolution complète lancée avec sa propre graine ; `evoluer` en lance plusieurs en parallèle, chacune dans son dossier `replique-<graine>`. | `--repliques` |

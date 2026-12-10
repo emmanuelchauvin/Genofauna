@@ -21,7 +21,8 @@ donne :
   des carnivores morts avant d'avoir atteint leur taille adulte ;
 - avec les colonnes du tueur (étape 5c) : qui tue les carnivores tués,
   jeunes et adultes à part (classe du mordeur, adulte ou juvénile, rayon
-  médian).
+  médian) ; avec la colonne « tueur_meme_lignee » (reconnaître les siens),
+  la part des tués par un membre de leur propre lignée.
 
 Un carnivore est rangé dans la période où il meurt (ou dans « après » s'il
 vit encore à la fin). Aucune dépendance : la bibliothèque standard suffit.
@@ -150,6 +151,9 @@ def decrire(titre, lignes):
                 adultes = sum(1 for l in par if l["tueur_juvenile"] == 0)
                 print(f"  - {classe} : {pourcent(len(par), len(victimes))}"
                       f" (adultes {pourcent(adultes, len(par))}, rayon médian {nombre(mediane(l['tueur_rayon'] for l in par), 2)})")
+            if "tueur_meme_lignee" in victimes[0]:
+                famille = sum(1 for l in victimes if l["tueur_meme_lignee"] == 1)
+                print(f"  - tués par leur propre lignée : {pourcent(famille, len(victimes))}")
             inconnus = sum(1 for l in victimes if not l["tueur_classe"])
             if inconnus:
                 print(f"  - inconnu : {pourcent(inconnus, len(victimes))}")

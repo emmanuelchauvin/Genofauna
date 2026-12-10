@@ -67,7 +67,9 @@ const FICHIER_BILANS: &str = "bilans-carnivores.csv";
 /// au moment du relevé, 0 sinon. `tueur_classe`, `tueur_rayon` et
 /// `tueur_juvenile` (étape 5c, qui tue les jeunes carnivores) : le mordeur
 /// d'un carnivore tué, à ce pas ; vides pour les autres fins.
-const ENTETE_BILANS: &str = "temps_s,id,fin,generation,rayon,machoire,regime,age_s,naissance_s,proies_tuees,descendants,proies_a_portee,reserve,energie_naissance,gagne_proies,gagne_carcasses,gagne_plantes,perdu_morsures,depense_totale,depense_corps,depense_yeux,depense_cerveau,depense_machoire,depense_deplaceurs,donne_aux_petits,premier_repas_proie_s,dernier_repas_proie_s,juvenile,tueur_classe,tueur_rayon,tueur_juvenile";
+/// `tueur_meme_lignee` (étape 5c, reconnaître les siens) : 1 si ce mordeur
+/// a le même fondateur que sa victime, 0 sinon ; vide pour les autres fins.
+const ENTETE_BILANS: &str = "temps_s,id,fin,generation,rayon,machoire,regime,age_s,naissance_s,proies_tuees,descendants,proies_a_portee,reserve,energie_naissance,gagne_proies,gagne_carcasses,gagne_plantes,perdu_morsures,depense_totale,depense_corps,depense_yeux,depense_cerveau,depense_machoire,depense_deplaceurs,donne_aux_petits,premier_repas_proie_s,dernier_repas_proie_s,juvenile,tueur_classe,tueur_rayon,tueur_juvenile,tueur_meme_lignee";
 
 /// Une ligne de `bilans-carnivores.csv`, pour un pas de temps `dt`.
 fn ligne_bilan(r: &BilanFinal, dt: f64) -> String {
@@ -109,12 +111,18 @@ fn ligne_bilan(r: &BilanFinal, dt: f64) -> String {
     )
 }
 
-/// Les trois colonnes du tueur (classe, rayon, juvénile), séparées par des
+/// Les quatre colonnes du tueur (classe, rayon, juvénile, même lignée), séparées par des
 /// virgules ; vides si la créature n'a pas été tuée.
 fn colonnes_tueur(r: &BilanFinal) -> String {
     match r.tueur {
-        Some(t) => format!("{},{:.4},{}", t.classe.nom(), t.rayon, u8::from(t.juvenile)),
-        None => ",,".to_string(),
+        Some(t) => format!(
+            "{},{:.4},{},{}",
+            t.classe.nom(),
+            t.rayon,
+            u8::from(t.juvenile),
+            u8::from(t.meme_lignee)
+        ),
+        None => ",,,".to_string(),
     }
 }
 
@@ -1393,15 +1401,16 @@ mod tests {
             assert!(["faim", "tuee", "vivante"].contains(&champs[2]), "{ligne}");
             // Sans croissance (rejeu-test.toml), personne n'est juvénile.
             let n = champs.len();
-            assert_eq!(champs[n - 4], "0", "{ligne}");
+            assert_eq!(champs[n - 5], "0", "{ligne}");
             // Tueur : noté pour une créature tuée seulement.
             if champs[2] == "tuee" {
                 assert!(
-                    Classe::TOUTES.iter().any(|c| c.nom() == champs[n - 3]),
+                    Classe::TOUTES.iter().any(|c| c.nom() == champs[n - 4]),
                     "{ligne}"
                 );
+                assert!(["0", "1"].contains(&champs[n - 1]), "{ligne}");
             } else {
-                assert_eq!(&champs[n - 3..], ["", "", ""], "{ligne}");
+                assert_eq!(&champs[n - 4..], ["", "", "", ""], "{ligne}");
             }
             vivants += usize::from(champs[2] == "vivante");
         }

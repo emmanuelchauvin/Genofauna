@@ -257,6 +257,8 @@ Avec `rapport_taille_max` = 0,8 (défaut depuis le 2026-12-08), une créature de
 - petite créature : toute créature de rayon ≤ `mon rayon × rapport_taille_max` (une créature qu'on pourrait mordre) ;
 - danger : une créature **armée** (avec mâchoire) telle que `mon rayon ≤ son rayon × rapport_taille_max` (une créature qui pourrait me mordre).
 
+Avec `epargner_sa_lignee` (étape 5c, reconnaître les siens), une créature de sa propre lignée n'est ni l'une ni l'autre.
+
 Les positions vues sont celles du début de la perception (copie triée par identifiant).
 
 ### Digestion
@@ -342,3 +344,13 @@ Le détail et les raisons sont dans `docs/Etape-5c-croissance.md`. Section `[cro
 - Validation : `f` dans ]0 ; 1], `T` fini et positif ou nul, et strictement positif si `f` < 1.
 - Mesures (aucune règle ne les lit, hors de l'empreinte) : le monde compte les créatures tuées alors qu'elles étaient juvéniles (`morts_tuees_juveniles`) ; le relevé des bilans dit si la créature était juvénile et, pour une créature tuée, donne son tueur tel qu'il était à ce pas : classe, rayon actuel, juvénile ou non (le mordeur est encore dans la liste au moment du relevé, avant le compactage). `stats.csv` gagne `juveniles_herbivores`, `juveniles_carnivores` et `tuees_juveniles` ; `bilans-carnivores.csv` gagne `juvenile` (0 ou 1).
 - Rejeu, format version 4 (`docs/FORMAT-REJEU.md`) : le rayon actuel de chaque créature dans chaque image. La version 3 se lit encore (rayon de la naissance). La visionneuse dessine chaque corps au rayon de l'image, organes mis à l'échelle ; elle ne calcule pas la croissance.
+
+### Reconnaître les siens (cinquième passage, choix 2)
+
+Le détail et les raisons sont dans `docs/Etape-5c-reconnaitre-les-siens.md`. Champ `predation.epargner_sa_lignee`, faux par défaut (le monde d'avant, mêmes empreintes).
+
+- Quand il est vrai, une créature **ne mord pas** une créature de sa **lignée** (même fondateur), quelle que soit sa classe. Les autres conditions de la morsure ne changent pas.
+- Une seule condition sert à la morsure, aux deux canaux de la vue et au relevé (`ConfigPredation::peut_mordre`) : rayon de la victime ≤ `rayon_mordeur × rapport_taille_max`, et pas de la même lignée quand la règle est active. Une créature de sa lignée n'est donc ni une « petite créature » ni un « danger », ni une proie à portée dans le relevé.
+- Une morsure refusée n'a pas lieu : aucune énergie ne bouge.
+- Mesure (hors de l'empreinte) : le tueur d'une créature tuée dit s'il est de sa lignée ; colonne `tueur_meme_lignee` (0 ou 1) de `bilans-carnivores.csv`.
+- Le format de rejeu ne change pas.

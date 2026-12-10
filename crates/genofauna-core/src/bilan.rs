@@ -107,6 +107,9 @@ pub struct Tueur {
     pub rayon: f32,
     /// Le mordeur grandissait encore (croissance des petits).
     pub juvenile: bool,
+    /// Le mordeur est de la lignée de sa victime (même fondateur ; étape
+    /// 5c, reconnaître les siens).
+    pub meme_lignee: bool,
 }
 
 /// Relevé d'une créature, à sa mort ou encore vivante.

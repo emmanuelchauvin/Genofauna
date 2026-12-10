@@ -587,20 +587,24 @@ impl Monde {
     /// donnée.
     fn relever(&self, rang: usize, fin: Fin) -> BilanFinal {
         let c = &self.creatures[rang];
-        let rapport = self.config.predation.rapport_taille_max;
+        let predation = &self.config.predation;
         let portee = c
             .plan
             .organes_de_type(TypeOrgane::Oeil)
             .map(|o| o.portee)
             .fold(0.0f32, f32::max);
-        let rayon_max_proie = c.corps.rayon * rapport;
         let proies_a_portee = self
             .creatures
             .iter()
             .filter(|autre| {
                 autre.id != c.id
                     && !autre.morte
-                    && autre.corps.rayon <= rayon_max_proie
+                    && predation.peut_mordre(
+                        c.corps.rayon,
+                        c.fondateur,
+                        autre.corps.rayon,
+                        autre.fondateur,
+                    )
                     && (autre.corps.position - c.corps.position).norme() <= portee
             })
             .count() as u32;
@@ -613,6 +617,7 @@ impl Monde {
                 classe: m.genome.classe(),
                 rayon: m.corps.rayon,
                 juvenile: m.en_croissance,
+                meme_lignee: m.fondateur == c.fondateur,
             })
         });
         BilanFinal {
@@ -941,7 +946,6 @@ impl Monde {
     fn percevoir(&mut self) {
         let mut voisins = std::mem::take(&mut self.tampon_voisins);
         let nombre_canaux = self.config.predation.nombre_canaux();
-        let rapport = self.config.predation.rapport_taille_max;
         let mut apercus = std::mem::take(&mut self.tampon_apercus);
         apercus.clear();
         if self.config.predation.actif {
@@ -951,10 +955,13 @@ impl Monde {
                 position: c.corps.position,
                 rayon: c.corps.rayon,
                 arme: c.genome.machoire.is_some(),
+                lignee: c.fondateur,
             }));
         }
+        // Après la grille (qui emprunte tout le monde) : la règle de morsure.
+        let predation = &self.config.predation;
         for creature in &mut self.creatures {
-            let mon_rayon = creature.corps.rayon;
+            let (mon_rayon, ma_lignee) = (creature.corps.rayon, creature.fondateur);
             for (numero_oeil, organe) in creature.plan.organes_de_type(TypeOrgane::Oeil).enumerate()
             {
                 let oeil = Oeil {
@@ -999,9 +1006,16 @@ impl Monde {
                                     .filter(|a| {
                                         a.id != moi
                                             && if danger {
-                                                a.arme && mon_rayon <= a.rayon * rapport
+                                                // Qui pourrait me mordre.
+                                                a.arme
+                                                    && predation.peut_mordre(
+                                                        a.rayon, a.lignee, mon_rayon, ma_lignee,
+                                                    )
                                             } else {
-                                                a.rayon <= mon_rayon * rapport
+                                                // Ce que je pourrais mordre.
+                                                predation.peut_mordre(
+                                                    mon_rayon, ma_lignee, a.rayon, a.lignee,
+                                                )
                                             }
                                     })
                                     .map(|a| a.position),
@@ -1214,7 +1228,9 @@ impl Monde {
     ///     mâchoire est à l'avant du corps (comme la bouche). Une créature
     ///     est mordue si son centre est à moins de
     ///     `rayon_cible + portee_machoire` de la mâchoire et si
-    ///     `rayon_cible ≤ rayon_mordeur × rapport_taille_max` ; toutes celles
+    ///     `rayon_cible ≤ rayon_mordeur × rapport_taille_max` et, avec
+    ///     `epargner_sa_lignee`, si elle n'est pas de la lignée du mordeur
+    ///     (`ConfigPredation::peut_mordre`) ; toutes celles
     ///     qui le sont, par identifiant croissant. Une morsure prend à la
     ///     victime `force_morsure × taille × dt` de sa réserve (au plus ce
     ///     qu'elle a) ; le mordeur en assimile la part
@@ -1228,11 +1244,7 @@ impl Monde {
         // Les corps ont pu bouger pendant les collisions : grille à jour.
         self.reconstruire_grille_corps();
         let p = &self.config.predation;
-        let (portee, rapport, rendement) = (
-            p.portee_machoire,
-            p.rapport_taille_max,
-            p.rendement_predation,
-        );
+        let (portee, rendement) = (p.portee_machoire, p.rendement_predation);
         let force = p.force_morsure;
         let energie_max = self.energie_max_creature;
         let mut voisins = std::mem::take(&mut self.tampon_voisins);
@@ -1245,7 +1257,8 @@ impl Monde {
                 continue;
             }
             let point = mordeur.vers_monde(Vec2::new(mordeur.corps.rayon, 0.0));
-            let (id_mordeur, rayon_mordeur) = (mordeur.id, mordeur.corps.rayon);
+            let (id_mordeur, rayon_mordeur, lignee_mordeur) =
+                (mordeur.id, mordeur.corps.rayon, mordeur.fondateur);
             let fraction = mordeur.genome.regime * rendement;
             let prise = Energie::depuis_unites(force * machoire.taille * dt);
             // Corps dont le disque touche le disque de portée : candidats.
@@ -1257,7 +1270,12 @@ impl Monde {
                 let victime = &self.creatures[j];
                 if j == i
                     || victime.morte
-                    || victime.corps.rayon > rayon_mordeur * rapport
+                    || !self.config.predation.peut_mordre(
+                        rayon_mordeur,
+                        lignee_mordeur,
+                        victime.corps.rayon,
+                        victime.fondateur,
+                    )
                     || (victime.corps.position - point).norme() > victime.corps.rayon + portee
                 {
                     continue;
@@ -2067,6 +2085,8 @@ struct Apercu {
     rayon: f32,
     /// Munie d'une mâchoire.
     arme: bool,
+    /// Fondateur de sa lignée (reconnaître les siens).
+    lignee: Identifiant,
 }
 
 /// Ajoute à l'empreinte tous les gènes d'un génome.
@@ -4372,5 +4392,143 @@ mod tests {
         assert!(juveniles_vus > 0, "des petits sont nés juvéniles");
         assert_eq!(a.empreinte(), b.empreinte());
         assert_ne!(a.empreinte(), c.empreinte());
+    }
+
+    // --- Reconnaître les siens (étape 5c, choix 2 du 2026-12-10) ---
+
+    /// Donne à `id` le fondateur de `parent` : même lignée.
+    fn meme_lignee_que(m: &mut Monde, id: Identifiant, parent: Identifiant) {
+        let fondateur = creature(m, parent).fondateur;
+        creature_mut(m, id).fondateur = fondateur;
+    }
+
+    #[test]
+    fn avec_la_regle_on_ne_mord_pas_sa_lignee_mais_les_autres_oui() {
+        let dt = 0.0333333;
+        // Mordu ? (règle active, même lignée, régime du mordeur)
+        let mordu = |regle: bool, meme: bool, regime: f32| {
+            let (mut m, mordeur, victime) = face_a_face(1.0, Vec2::new(102.6, 100.0), regime);
+            m.config.predation.epargner_sa_lignee = regle;
+            if meme {
+                meme_lignee_que(&mut m, victime, mordeur);
+            }
+            let total = m.energie_totale_exacte();
+            let avant = creature(&m, victime).energie;
+            m.morsures(dt);
+            assert_eq!(m.energie_totale_exacte(), total);
+            let mordu = creature(&m, victime).energie < avant;
+            assert_eq!(m.statistiques_predation().morsures, u64::from(mordu));
+            mordu
+        };
+        // Carnivore pur.
+        assert!(!mordu(true, true, 1.0), "règle : la lignée est épargnée");
+        assert!(
+            mordu(true, false, 1.0),
+            "règle : une autre lignée est mordue"
+        );
+        assert!(
+            mordu(false, true, 1.0),
+            "sans la règle : la lignée est mordue"
+        );
+        // Herbivore à mâchoire : la règle ne dépend pas de la classe.
+        assert!(!mordu(true, true, 0.0));
+        assert!(mordu(true, false, 0.0));
+    }
+
+    #[test]
+    fn avec_la_regle_la_vue_ne_montre_pas_sa_lignee() {
+        // (petite créature, danger) vus par l'observateur (rayon 1,5), pour
+        // une créature posée droit devant.
+        let vu = |rayon: f32, arme: bool, regle: bool, meme: bool| {
+            let mut m = monde_vide_predation();
+            m.config.predation.epargner_sa_lignee = regle;
+            let moi = poser_corps(&mut m, Vec2::new(100.0, 100.0), 1.5, false);
+            let autre = poser_corps(&mut m, Vec2::new(108.0, 100.0), rayon, arme);
+            if meme {
+                meme_lignee_que(&mut m, autre, moi);
+            }
+            m.percevoir();
+            let e = &creature(&m, moi).entrees;
+            (e[1] > 0.0, e[2] > 0.0)
+        };
+        // Un petit : une proie, sauf de sa lignée avec la règle.
+        assert_eq!(vu(1.0, false, true, false), (true, false));
+        assert_eq!(vu(1.0, false, true, true), (false, false));
+        assert_eq!(vu(1.0, false, false, true), (true, false));
+        // Un gros armé : un danger, sauf de sa lignée avec la règle.
+        assert_eq!(vu(2.0, true, true, false), (false, true));
+        assert_eq!(vu(2.0, true, true, true), (false, false));
+        assert_eq!(vu(2.0, true, false, true), (false, true));
+    }
+
+    #[test]
+    fn avec_la_regle_le_releve_ne_compte_pas_sa_lignee_parmi_les_proies() {
+        let compter = |regle: bool| {
+            let mut m = monde_vide_predation();
+            m.config.predation.epargner_sa_lignee = regle;
+            let moi = poser_corps(&mut m, Vec2::new(100.0, 100.0), 1.5, true);
+            poser_corps(&mut m, Vec2::new(103.0, 100.0), 1.0, false);
+            let parent = poser_corps(&mut m, Vec2::new(97.0, 100.0), 1.0, false);
+            meme_lignee_que(&mut m, parent, moi);
+            let releves = m.bilans_vivantes();
+            releves
+                .iter()
+                .find(|r| r.id == moi)
+                .unwrap()
+                .proies_a_portee
+        };
+        assert_eq!(compter(false), 2);
+        assert_eq!(compter(true), 1);
+    }
+
+    #[test]
+    fn le_releve_dit_si_le_tueur_est_de_la_lignee_de_sa_victime() {
+        let tueur = |meme: bool| {
+            let (mut m, mordeur, victime) = face_a_face(1.0, Vec2::new(102.6, 100.0), 1.0);
+            m.activer_bilans_morts();
+            if meme {
+                meme_lignee_que(&mut m, victime, mordeur);
+            }
+            let v = creature_mut(&mut m, victime);
+            let reste = v.energie - Energie(1);
+            v.energie = Energie(1);
+            m.reservoir += reste;
+            m.morsures(0.0333333);
+            m.morts();
+            let bilans = m.prendre_bilans_morts();
+            assert_eq!(bilans.len(), 1);
+            bilans[0].tueur.expect("tuée : le tueur est noté")
+        };
+        // Sans la règle, on peut tuer dans sa lignée : c'est ce qu'on mesure.
+        assert!(tueur(true).meme_lignee);
+        assert!(!tueur(false).meme_lignee);
+    }
+
+    #[test]
+    fn avec_la_regle_le_monde_reste_deterministe_et_ferme() {
+        let mut config = config_evolution_vivante();
+        config.predation = ConfigPredation {
+            actif: true,
+            proba_ajouter_machoire: 0.5,
+            ..ConfigPredation::default()
+        };
+        config.croissance = crate::config::ConfigCroissance {
+            fraction_naissance: 0.5,
+            duree: 30.0,
+        };
+        let sans_regle = config.clone();
+        config.predation.epargner_sa_lignee = true;
+        let max = Energie::depuis_unites(8000.0);
+        let mut a = monde(config.clone());
+        let mut b = monde(config);
+        let mut c = monde(sans_regle);
+        for _ in 0..3_000 {
+            a.pas();
+            b.pas();
+            c.pas();
+            assert_eq!(a.energie_totale_exacte(), max, "pas {}", a.nombre_de_pas());
+        }
+        assert_eq!(a.empreinte(), b.empreinte());
+        assert_ne!(a.empreinte(), c.empreinte(), "la règle change le monde");
     }
 }

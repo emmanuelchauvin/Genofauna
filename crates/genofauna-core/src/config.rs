@@ -7,7 +7,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::entites::RAYON_BILLE;
+use crate::entites::{Identifiant, RAYON_BILLE};
 use crate::obstacles::Fourre;
 
 /// Tous les paramètres qui décrivent un monde.
@@ -320,6 +320,11 @@ pub struct ConfigPredation {
     pub cout_machoire: f32,
     /// Supplément du coût d'un œil par canal au-delà du premier (§4).
     pub cout_canal: f32,
+    /// Reconnaître les siens (étape 5c, choix 2 du 2026-12-10) : une
+    /// créature ne mord pas une créature de sa lignée (même fondateur), et
+    /// ne la voit ni comme « petite créature » ni comme « danger ». Faux par
+    /// défaut : la règle d'avant.
+    pub epargner_sa_lignee: bool,
 
     // --- Mutations (§3.5) ---
     /// Ajouter une mâchoire : probabilité par génome.
@@ -356,6 +361,7 @@ impl Default for ConfigPredation {
             // prédateurs restaient déficitaires une fois les proies raréfiées.
             cout_machoire: 0.1,
             cout_canal: 0.2,
+            epargner_sa_lignee: false,
             proba_ajouter_machoire: 0.01,
             proba_retirer_machoire: 0.01,
             proba_perturber_machoire: 0.1,
@@ -367,6 +373,24 @@ impl Default for ConfigPredation {
 }
 
 impl ConfigPredation {
+    /// Une créature de rayon `rayon_mordeur` et de lignée `lignee_mordeur`
+    /// peut-elle mordre une créature de rayon `rayon_victime` et de lignée
+    /// `lignee_victime` ? Oui si la victime n'est pas plus grosse que
+    /// `rayon_mordeur × rapport_taille_max` et, quand `epargner_sa_lignee`
+    /// est vrai, si elle n'est pas de la même lignée. La mâchoire et la
+    /// distance se vérifient à part. Sert à la morsure, aux canaux
+    /// « petite créature » et « danger » et au relevé des proies à portée.
+    pub fn peut_mordre(
+        &self,
+        rayon_mordeur: f32,
+        lignee_mordeur: Identifiant,
+        rayon_victime: f32,
+        lignee_victime: Identifiant,
+    ) -> bool {
+        rayon_victime <= rayon_mordeur * self.rapport_taille_max
+            && !(self.epargner_sa_lignee && lignee_mordeur == lignee_victime)
+    }
+
     /// Nombre de canaux de chaque œil : 3 avec la prédation (nourriture,
     /// petite créature, danger), 1 sans (nourriture).
     pub fn nombre_canaux(&self) -> usize {
@@ -967,5 +991,20 @@ mod tests {
         // Acceptés : la règle d'avant, et les valeurs de la démo.
         assert_eq!(refus(1.0, 0.0), None);
         assert_eq!(refus(0.5, 30.0), None);
+    }
+
+    #[test]
+    fn peut_mordre_suit_le_rapport_des_tailles_et_la_lignee() {
+        let mut p = ConfigPredation::default();
+        assert!(!p.epargner_sa_lignee, "règle absente par défaut");
+        // Rapport 0,8 : 1,2 se mord par 1,5, pas 1,3.
+        assert!(p.peut_mordre(1.5, 1, 1.2, 2));
+        assert!(!p.peut_mordre(1.5, 1, 1.3, 2));
+        // Sans la règle, la lignée ne compte pas.
+        assert!(p.peut_mordre(1.5, 1, 1.0, 1));
+        p.epargner_sa_lignee = true;
+        assert!(!p.peut_mordre(1.5, 1, 1.0, 1), "même lignée : épargnée");
+        assert!(p.peut_mordre(1.5, 1, 1.0, 2), "autre lignée : mordue");
+        assert!(!p.peut_mordre(1.5, 1, 1.3, 2), "trop grosse, toujours");
     }
 }
