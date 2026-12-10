@@ -22,6 +22,7 @@ Ce rapport se réfère à `docs/Etape-5c.md` (§6 « Démo et critères », §9 
 | 5 septies | Essai de la morsure élargie (× 2, `rapport_taille_max` = 0,95) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8) ; survie médiane 4 min ; course à la taille (herbivores jusqu'à un rayon de 2) | §3.8 |
 | 5 octies | Choix C (croissance des petits, `docs/Etape-5c-croissance.md`) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte** (0/8) ; survie médiane ~50 min (8 min sans croissance), jusqu'à 4 h 28 ; les gains des carnivores montent quand ils se raréfient, mais deux tiers des carnivores sont tués jeunes | §3.9 |
 | 5 nonies | Mesure : qui tue les jeunes carnivores | ✅ rapporté : des carnivores adultes dans plus de 8 cas sur 10 (cannibalisme), le reste par des omnivores et des herbivores à mâchoire | §3.10 |
+| 5 decies | Choix 2 (reconnaître les siens, `docs/Etape-5c-reconnaitre-les-siens.md`) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte**, mais **3/8** (première fois dans le monde de 100 × 100) ; survie médiane ~7 h ; les répliques qui coexistent ont des carnivores petits (rayon 1,0) qui ne mangent que des juvéniles | §3.11 |
 | 6 | Protocole spontané : résultat rapporté | ✅ rapporté : pas de prédation, **pas de spécialisation** nord-sud | §3.2 |
 | 7 | Documents mis à jour | ✅ | §5 |
 | 8 | Rapport avec courbes par bande et captures | ⏳ courbes ici ; captures par le porteur du projet après sa décision (§4) | §3 |
@@ -357,6 +358,51 @@ Mesure choisie par le porteur du projet le 10 décembre 2026, après le §3.9, s
 - Les carnivores adultes tués sont rares (686 pendant le plancher, 20 après), presque tous par de plus gros carnivores (rayon médian 1,84 à 1,97).
 - **Ce que cela veut dire** : la croissance a rendu les petits des proies accessibles (§3.9), mais elle a fait de même pour les petits des prédateurs, et ce sont les prédateurs eux-mêmes qui les mangent. Rien, dans les règles actuelles, ne distingue un petit de son espèce d'une proie : la vue ne connaît que « petite créature » et « danger ».
 
+### 3.11 Choix 2 : reconnaître les siens
+
+Décidé par le porteur du projet le 10 décembre 2026 après le §3.10 ; cadrage `docs/Etape-5c-reconnaitre-les-siens.md`. Nouvelle règle du monde : une créature ne mord pas une créature de sa lignée (même fondateur), et ne la voit ni comme « petite créature » ni comme « danger ». Monde `config/climat-lignee.toml` : `config/climat-croissance.toml` (§3.9) avec `epargner_sa_lignee = true`, rien d'autre. Protocole amorcé du §3.1, 8 répliques de 20 h. Calcul : 72 min (en même temps que le rejeu ci-dessous). Courbes et bilan : `docs/preuves-etape-5c/lignee`.
+
+```
+genofauna-lab evoluer --config config/climat-lignee.toml --duree 72000 --repliques 8 --population-depart genomes/proies-5a.json:95 --population-depart genomes/predateur-amorce.json:5 --sortie target/climat-lignee
+```
+
+**D'abord, la mesure sur le §3.9.** La démo du §3.9 est rejouée avec la nouvelle colonne `tueur_meme_lignee` : ses 8 `stats.csv` sont identiques octet par octet. Sans la règle, **80 % des jeunes carnivores tués pendant le plancher, 92 % après, et 86 % dans les 30 dernières minutes, le sont par leur propre lignée**, omnivores et herbivores à mâchoire compris (eux aussi descendent souvent des prédateurs-amorces). Le cannibalisme du §3.10 est donc presque entièrement familial. Bilan mis à jour : `docs/preuves-etape-5c/croissance/bilan-predateurs.md`.
+
+**Ensuite, la démo avec la règle :**
+
+| Réplique | Carnivores au maximum | Réensemencés (8 h) | Morts tuées | Population finale (H/O/C) | Carnivores seuls après 8 h | Rayon des carnivores à 8 h |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 115 | 5 | 82 754 | 197 / 0 / 27 | **vivants à 20 h** | 1,01 |
+| 2 | 119 | 0 | 107 973 | 176 / 0 / 31 | **vivants à 20 h** | 1,02 |
+| 3 | 98 | 80 | 54 060 | 304 / 0 / 0 | 210 min | 1,56 |
+| 4 | 107 | 24 | 43 971 | 390 / 0 / 0 | 202 min | 1,55 |
+| 5 | 121 | 30 | 35 771 | 509 / 0 / 0 | 19 min | 1,29 |
+| 6 | 139 | 545 | 72 201 | 508 / 0 / 0 | **485 min** | 1,48 |
+| 7 | 114 | 2 | 110 130 | 142 / 0 / 68 | **vivants à 20 h** | 1,00 |
+| 8 | 110 | 81 | 63 473 | 403 / 0 / 0 | **358 min** | 1,41 |
+
+| Mesure | Croissance (§3.9) | Croissance + lignée |
+| --- | --- | --- |
+| Répliques avec des carnivores à 20 h | 0 / 8 | **3 / 8** |
+| Survie des carnivores après le plancher | 6 à 268 min, médiane ~50 min | 19 min à « vivants », médiane ~7 h |
+| Carnivores tués par leur propre lignée (après le plancher) | 92 % des jeunes tués | 0 % |
+| Carnivores tués (et non morts de faim), après le plancher | 64 % | 10 % |
+| Carnivores morts avant leur taille adulte, après le plancher | 68 % | 14 % |
+| Carnivores : âge médian à la mort, après le plancher | 11 s | 77 s |
+| Carnivores : gains par seconde de vie (plancher → après → 30 dernières minutes) | 2,34 → 2,66 → 2,68 | 1,46 → 1,37 → 1,98 |
+| Rayon le plus bas des carnivores, sur la réplique | 1,26 à 1,45 | 1,00 à 1,24 |
+
+- **Critère, coexistence : 3 répliques sur 8.** Non atteint (il en faut 6), mais c'est **la première fois** dans le monde de 100 × 100 que des carnivores tiennent jusqu'à 20 h sans réensemencement, et ils sont nombreux : 27, 31 et 68 à la fin.
+- **Dans ces trois répliques, les populations oscillent et se rétablissent**, sans s'éteindre : de 68 à 14 puis 27 carnivores (réplique 1), de 90 à 38 puis 58 (réplique 2), de 68 à 25 puis 68 (réplique 7), pendant que les herbivores restent entre 125 et 200 environ. Dans les 5 autres, les herbivores montent à 300 à 500 après l'extinction.
+- **La règle fait exactement ce qu'elle visait** : après le plancher, plus aucun carnivore n'est tué par un autre carnivore. Il ne reste comme tueurs que des herbivores à mâchoire adultes (rayon médian 1,0), et les carnivores meurent surtout de faim (90 %). Ils vivent 7 fois plus longtemps (âge médian 77 s), mais gagnent moins par seconde de vie, parce qu'ils sont plus nombreux à se partager les proies.
+- **Effet inattendu : des carnivores petits.** Dans les trois répliques qui coexistent, les carnivores sont descendus au rayon minimal de 1,0 entre 2 h et 8 h, et y restent. Un carnivore de 1,0 ne mord que ce qui ne dépasse pas 0,8 : **il ne mange plus que des petits juvéniles**, puisque les herbivores adultes ont un rayon de 1,0 et que leurs petits naissent à 0,5. Sans la règle, cela n'arrive jamais (rayon le plus bas 1,26 à 1,45) : un petit carnivore était la proie des gros de sa famille. Dans les répliques qui s'éteignent, les carnivores sont restés gros (1,29 à 1,56 à 8 h) ; la réplique 6, où ils ont rapetissé à 1,14 vers 10 h, a tenu 8 h.
+- **Ce que cela veut dire** : la combinaison croissance + lignée a ouvert une niche nouvelle, celle du **petit prédateur de petits**. Il ne peut pas vider la population de proies, puisque les adultes lui échappent, et sa nourriture se reconstitue avec les naissances des proies. C'est une force de rappel structurelle. Mais il faut que les carnivores l'atteignent avant que le hasard ne les éteigne, et ils ne l'ont fait que dans 3 à 4 répliques sur 8.
+- **Après l'extinction**, comme au §3.9, les herbivores reviennent à un rayon de 1,00.
+
+![Carnivores, lignée](preuves-etape-5c/lignee/population-carnivores.svg)
+![Rayon, lignée](preuves-etape-5c/lignee/rayon.svg)
+![Part des tuées qui étaient juvéniles, lignée](preuves-etape-5c/lignee/tuees-juveniles.svg)
+
 ## 4. Hypothèses et choix soumis au porteur du projet
 
 Hypothèses :
@@ -364,7 +410,7 @@ Hypothèses :
 1. **Un refuge pour les proies ne sauve pas les prédateurs.** Les proies survivent déjà ; ce qui manque, c'est un moyen pour les prédateurs de passer les creux. Le gradient aide un peu, parce que les proies du sud, mieux nourries, se reconstituent plus vite, mais pas assez.
 2. **Une différence de quantité de nourriture ne crée pas de spécialisation** : les créatures se répartissent selon la nourriture, et chacune en reçoit autant au nord qu'au sud. Il faudrait un compromis (un trait utile au nord et nuisible au sud), comme le coût du froid.
 
-Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R1 fait, voir §3.6, sans effet sur la coexistence ; P fait, voir §3.7, sans effet sur la coexistence ; morsure élargie faite, voir §3.8, sans effet sur la coexistence ; R2 choisi puis abandonné le 2026-12-10 ; C fait, voir §3.9, sans coexistence mais avec la meilleure survie du monde de 100 × 100 ; R3, Y et Q restent à décider) :
+Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R1 fait, voir §3.6, sans effet sur la coexistence ; P fait, voir §3.7, sans effet sur la coexistence ; morsure élargie faite, voir §3.8, sans effet sur la coexistence ; R2 choisi puis abandonné le 2026-12-10 ; C fait, voir §3.9, sans coexistence mais avec la meilleure survie du monde de 100 × 100 ; « reconnaître les siens » fait, voir §3.11, 3 répliques sur 8 ; R3, Y et Q restent à décider) :
 
 - **X. Gradient dans le grand monde** (fait, §3.3 : pas de coexistence) (200 × 200, même densité, comme le choix W de la 5b) : aucune ligne de code, seulement une configuration ; environ 1 h 30 de calcul. Les deux effets qui ont allongé la survie des prédateurs (grand monde : médiane 1 h 15 ; gradient : × 3) se cumulent peut-être. Recommandé comme étape suivante, la moins chère.
 - **Y. Coût du froid** (règle de Bergmann) : les petits corps paient plus au nord. Vise surtout la spécialisation ; nouvelle règle du monde.
@@ -393,4 +439,6 @@ Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R
 | `ef3266f` | Rejeu version 4 (rayon actuel), colonnes et courbes des juvéniles, `config/climat-croissance.toml`, visionneuse et tests Unity |
 | `749fd18` | Choix C : démo, bilans et courbes (`docs/preuves-etape-5c/croissance`), §3.9 |
 | `45b2ce5` | Mesure du tueur dans les relevés, colonnes de `bilans-carnivores.csv`, `bilan-predateurs.py` |
-| ce commit | Qui tue les jeunes carnivores : démo du §3.9 rejouée, bilan, §3.10 |
+| `a170e5b` | Qui tue les jeunes carnivores : démo du §3.9 rejouée, bilan, §3.10 |
+| `70cc26f` | Reconnaître les siens dans le cœur (`epargner_sa_lignee`), colonne `tueur_meme_lignee`, cadrage `docs/Etape-5c-reconnaitre-les-siens.md` |
+| ce commit | Reconnaître les siens : `config/climat-lignee.toml`, §3.9 rejoué avec la mesure, démo, bilans et courbes (`docs/preuves-etape-5c/lignee`), §3.11 |

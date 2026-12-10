@@ -37,9 +37,11 @@
   - carnivore : 85 % (adultes 92 %, rayon médian 1.50)
   - omnivore : 10 % (adultes 94 %, rayon médian 1.50)
   - herbivore : 5 % (adultes 98 %, rayon médian 1.29)
+  - tués par leur propre lignée : 80 %
 - Tueurs des carnivores tués adultes (686) :
   - carnivore : 93 % (adultes 96 %, rayon médian 1.84)
   - omnivore : 7 % (adultes 98 %, rayon médian 1.81)
+  - tués par leur propre lignée : 84 %
 
 ## Après le plancher
 
@@ -69,8 +71,10 @@
   - carnivore : 84 % (adultes 91 %, rayon médian 1.56)
   - omnivore : 9 % (adultes 95 %, rayon médian 1.49)
   - herbivore : 8 % (adultes 96 %, rayon médian 1.35)
+  - tués par leur propre lignée : 92 %
 - Tueurs des carnivores tués adultes (20) :
   - carnivore : 100 % (adultes 95 %, rayon médian 1.94)
+  - tués par leur propre lignée : 100 %
 
 ## Les 30 dernières minutes avant l'extinction
 
@@ -100,6 +104,8 @@
   - carnivore : 83 % (adultes 89 %, rayon médian 1.56)
   - omnivore : 4 % (adultes 95 %, rayon médian 1.67)
   - herbivore : 13 % (adultes 97 %, rayon médian 1.41)
+  - tués par leur propre lignée : 86 %
 - Tueurs des carnivores tués adultes (11) :
   - carnivore : 100 % (adultes 100 %, rayon médian 1.97)
+  - tués par leur propre lignée : 100 %
 
