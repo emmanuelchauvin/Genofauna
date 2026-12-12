@@ -24,3 +24,7 @@ clap = { version = "4", features = ["derive"] }
 toml = "1"
 cbindgen = "0.29"
 rayon = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

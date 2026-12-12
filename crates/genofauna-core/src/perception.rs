@@ -83,6 +83,95 @@ impl Oeil {
     }
 }
 
+/// Version précalculée d'un [`Oeil`] : boîte englobante serrée du cône de
+/// vision et filtres rapides sans `sqrt` ni `atan2` (rejet hors cône et coupe
+/// par la meilleure intensité déjà trouvée). Résultat identique au bit près à
+/// [`Oeil::visibilite`].
+#[derive(Debug, Clone, Copy)]
+pub struct OeilRapide {
+    pub oeil: Oeil,
+    dir_x: f32,
+    dir_y: f32,
+    cos_demi_angle: f32,
+    seuil_cos_carre: f32,
+    pub min: Vec2,
+    pub max: Vec2,
+}
+
+impl OeilRapide {
+    pub fn new(oeil: Oeil) -> Self {
+        let (dir_y, dir_x) = oeil.direction.sin_cos();
+        let cos_demi_angle = oeil.demi_angle.cos();
+        let seuil_cos = (cos_demi_angle - 1e-4).max(0.0);
+        let seuil_cos_carre = seuil_cos * seuil_cos;
+
+        // Boîte englobante serrée du secteur circulaire : sommet + deux bords
+        // + éventuels points cardinaux contenus dans le cône.
+        let p = oeil.position;
+        let r = oeil.portee;
+        let mut min_x = p.x;
+        let mut max_x = p.x;
+        let mut min_y = p.y;
+        let mut max_y = p.y;
+        let mut inclure = |x: f32, y: f32| {
+            min_x = min_x.min(x);
+            max_x = max_x.max(x);
+            min_y = min_y.min(y);
+            max_y = max_y.max(y);
+        };
+        for angle in [
+            oeil.direction - oeil.demi_angle,
+            oeil.direction + oeil.demi_angle,
+        ] {
+            let (s, c) = angle.sin_cos();
+            inclure(p.x + r * c, p.y + r * s);
+        }
+        for (angle, dx, dy) in [
+            (0.0, r, 0.0),
+            (std::f32::consts::FRAC_PI_2, 0.0, r),
+            (PI, -r, 0.0),
+            (-std::f32::consts::FRAC_PI_2, 0.0, -r),
+        ] {
+            if angle_relatif(angle - oeil.direction).abs() <= oeil.demi_angle + 1e-4 {
+                inclure(p.x + dx, p.y + dy);
+            }
+        }
+        let marge = 1e-3;
+        Self {
+            oeil,
+            dir_x,
+            dir_y,
+            cos_demi_angle,
+            seuil_cos_carre,
+            min: Vec2::new(min_x - marge, min_y - marge),
+            max: Vec2::new(max_x + marge, max_y + marge),
+        }
+    }
+
+    /// Renvoie `meilleur.max(self.oeil.visibilite(cible))`, en sautant `sqrt`
+    /// et `atan2` quand la cible est mathématiquement hors cône ou trop loin
+    /// pour dépasser `meilleur`.
+    #[inline]
+    pub fn visibilite_si_mieux(&self, cible: Vec2, meilleur: f32) -> f32 {
+        let dx = cible.x - self.oeil.position.x;
+        let dy = cible.y - self.oeil.position.y;
+        let d2 = dx * dx + dy * dy;
+        if meilleur > 0.0 {
+            let r_utile = self.oeil.portee * (1.0 - meilleur) + 1e-4;
+            if d2 > r_utile * r_utile {
+                return meilleur;
+            }
+        }
+        if d2 > 0.0 && self.cos_demi_angle > 1e-4 {
+            let proj = dx * self.dir_x + dy * self.dir_y;
+            if proj <= 0.0 || proj * proj < d2 * self.seuil_cos_carre {
+                return meilleur;
+            }
+        }
+        meilleur.max(self.oeil.visibilite(cible))
+    }
+}
+
 /// Ramène un angle dans `[−π, π]`.
 pub fn angle_relatif(angle: f32) -> f32 {
     let a = (angle + PI).rem_euclid(TAU) - PI;

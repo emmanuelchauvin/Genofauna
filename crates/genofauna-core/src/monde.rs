@@ -44,7 +44,7 @@ use crate::grille::GrilleSpatiale;
 use crate::mutation;
 use crate::obstacles::{Rectangle, obstacles_des_fourres, repousser_des_obstacles};
 use crate::organes::{TypeOrgane, produit_vectoriel};
-use crate::perception::{CANAUX, Canal, Oeil, numero_entree};
+use crate::perception::{Oeil, OeilRapide, numero_entree};
 use crate::physique::CorpsPhysique;
 use crate::rng::{self, Generateur};
 
@@ -950,7 +950,6 @@ impl Monde {
     ///    vues par leur centre ; la grille des corps est d'abord refaite,
     ///    car des créatures sont mortes ou nées depuis le pas précédent.
     fn percevoir(&mut self) {
-        let mut voisins = std::mem::take(&mut self.tampon_voisins);
         let nombre_canaux = self.config.predation.nombre_canaux();
         let mut apercus = std::mem::take(&mut self.tampon_apercus);
         apercus.clear();
@@ -958,7 +957,6 @@ impl Monde {
             self.reconstruire_grille_corps();
             apercus.extend(self.creatures.iter().map(|c| Apercu {
                 id: c.id,
-                position: c.corps.position,
                 rayon: c.corps.rayon,
                 arme: c.genome.machoire.is_some(),
                 lignee: c.fondateur,
@@ -967,8 +965,11 @@ impl Monde {
         }
         // Après la grille (qui emprunte tout le monde) : la règle de morsure.
         let predation = &self.config.predation;
+        let grille_granules = &self.grille_granules;
+        let grille_corps = &self.grille_corps;
         for creature in &mut self.creatures {
-            let (mon_rayon, ma_lignee, ma_classe) = (
+            let (moi, mon_rayon, ma_lignee, ma_classe) = (
+                creature.id,
                 creature.corps.rayon,
                 creature.fondateur,
                 creature.genome.classe(),
@@ -982,65 +983,71 @@ impl Monde {
                     portee: organe.portee,
                     demi_angle: organe.demi_angle,
                 };
-                for (numero_canal, canal) in CANAUX[..nombre_canaux].iter().enumerate() {
-                    let intensite = match canal {
-                        Canal::Nourriture => {
-                            self.grille_granules.voisins_dans(
-                                oeil.position,
-                                oeil.portee,
-                                &mut voisins,
+                let oeil_rapide = OeilRapide::new(oeil);
+                // Canal 0 : nourriture (maximum sur les centres des granules,
+                // indépendant de l'ordre : boîte englobante du cône + rejet rapide).
+                let mut intensite_nourriture = 0.0f32;
+                grille_granules.parcourir_dans_boite(
+                    oeil_rapide.min,
+                    oeil_rapide.max,
+                    oeil.position,
+                    oeil.portee,
+                    |pos, _| {
+                        intensite_nourriture =
+                            oeil_rapide.visibilite_si_mieux(pos, intensite_nourriture);
+                    },
+                );
+                creature.entrees[numero_entree(numero_oeil, 0, nombre_canaux)] =
+                    intensite_nourriture;
+
+                if nombre_canaux == 3 {
+                    // Canaux 1 (petite créature) et 2 (danger) en un seul
+                    // parcours de la grille, par accès direct dans `apercus`.
+                    let mut intensite_proie = 0.0f32;
+                    let mut intensite_danger = 0.0f32;
+                    grille_corps.parcourir_dans_boite(
+                        oeil_rapide.min,
+                        oeil_rapide.max,
+                        oeil.position,
+                        oeil.portee,
+                        |pos, rang| {
+                            if rang == u32::MAX {
+                                return; // une bille
+                            }
+                            let a = &apercus[rang as usize];
+                            if a.id == moi {
+                                return;
+                            }
+                            let est_proie = predation.peut_mordre(
+                                mon_rayon, ma_lignee, ma_classe, a.rayon, a.lignee, a.classe,
                             );
-                            let granules = &self.granules;
-                            oeil.intensite(
-                                voisins
-                                    .iter()
-                                    .filter_map(|&id| position_granule(granules, id)),
-                            )
-                        }
-                        Canal::PetiteCreature | Canal::Danger => {
-                            self.grille_corps.voisins_dans(
-                                oeil.position,
-                                oeil.portee,
-                                &mut voisins,
-                            );
-                            let danger = *canal == Canal::Danger;
-                            let moi = creature.id;
-                            oeil.intensite(
-                                voisins
-                                    .iter()
-                                    .filter_map(|&id| {
-                                        // Les billes ne sont pas des créatures.
-                                        let rang =
-                                            apercus.binary_search_by_key(&id, |a| a.id).ok()?;
-                                        Some(&apercus[rang])
-                                    })
-                                    .filter(|a| {
-                                        a.id != moi
-                                            && if danger {
-                                                // Qui pourrait me mordre.
-                                                a.arme
-                                                    && predation.peut_mordre(
-                                                        a.rayon, a.lignee, a.classe, mon_rayon,
-                                                        ma_lignee, ma_classe,
-                                                    )
-                                            } else {
-                                                // Ce que je pourrais mordre.
-                                                predation.peut_mordre(
-                                                    mon_rayon, ma_lignee, ma_classe, a.rayon,
-                                                    a.lignee, a.classe,
-                                                )
-                                            }
-                                    })
-                                    .map(|a| a.position),
-                            )
-                        }
-                    };
-                    creature.entrees[numero_entree(numero_oeil, numero_canal, nombre_canaux)] =
-                        intensite;
+                            let est_danger = a.arme
+                                && predation.peut_mordre(
+                                    a.rayon, a.lignee, a.classe, mon_rayon, ma_lignee, ma_classe,
+                                );
+                            if est_proie && est_danger {
+                                let seuil = intensite_proie.min(intensite_danger);
+                                let vis = oeil_rapide.visibilite_si_mieux(pos, seuil);
+                                if vis > seuil {
+                                    intensite_proie = intensite_proie.max(vis);
+                                    intensite_danger = intensite_danger.max(vis);
+                                }
+                            } else if est_proie {
+                                intensite_proie =
+                                    oeil_rapide.visibilite_si_mieux(pos, intensite_proie);
+                            } else if est_danger {
+                                intensite_danger =
+                                    oeil_rapide.visibilite_si_mieux(pos, intensite_danger);
+                            }
+                        },
+                    );
+                    creature.entrees[numero_entree(numero_oeil, 1, nombre_canaux)] =
+                        intensite_proie;
+                    creature.entrees[numero_entree(numero_oeil, 2, nombre_canaux)] =
+                        intensite_danger;
                 }
             }
         }
-        self.tampon_voisins = voisins;
         self.tampon_apercus = apercus;
     }
 
@@ -1126,9 +1133,10 @@ impl Monde {
     /// 7. Reconstruction de la grille des corps mobiles.
     fn reconstruire_grille_corps(&mut self) {
         self.grille_corps.vider();
-        for creature in &self.creatures {
+        for (rang, creature) in self.creatures.iter().enumerate() {
             let c = &creature.corps;
-            self.grille_corps.inserer(creature.id, c.position, c.rayon);
+            self.grille_corps
+                .inserer_avec_rang(creature.id, c.position, c.rayon, rang as u32);
         }
         for bille in &self.billes {
             let c = &bille.corps;
@@ -2176,19 +2184,11 @@ fn deux_elements_mut<T>(liste: &mut [T], i: usize, j: usize) -> (&mut T, &mut T)
     }
 }
 
-/// Position de la granule `id` si elle est encore présente.
-fn position_granule(granules: &[Granule], id: Identifiant) -> Option<Vec2> {
-    let rang = granules.binary_search_by_key(&id, |g| g.id).ok()?;
-    let granule = &granules[rang];
-    (!granule.retiree).then_some(granule.position)
-}
-
 /// Ce qu'un œil sait d'une autre créature (prédation) : copie prise au
-/// début de la perception, triée par identifiant.
+/// début de la perception, indexée comme `creatures`.
 #[derive(Debug, Clone, Copy)]
 struct Apercu {
     id: Identifiant,
-    position: Vec2,
     rayon: f32,
     /// Munie d'une mâchoire.
     arme: bool,

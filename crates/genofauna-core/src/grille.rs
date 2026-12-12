@@ -13,6 +13,9 @@ struct Entree {
     id: Identifiant,
     position: Vec2,
     rayon: f32,
+    /// Rang direct dans le tableau source (ex. `creatures`), ou `u32::MAX` si
+    /// non renseigné. Évite les recherches binaires dans les boucles chaudes.
+    rang: u32,
 }
 
 /// Grille spatiale couvrant le monde `[0, largeur] × [0, hauteur]`.
@@ -75,12 +78,19 @@ impl GrilleSpatiale {
 
     /// Ajoute une entité (disque de centre `position` et de rayon `rayon`).
     pub fn inserer(&mut self, id: Identifiant, position: Vec2, rayon: f32) {
+        self.inserer_avec_rang(id, position, rayon, u32::MAX);
+    }
+
+    /// Comme `inserer`, en mémorisant aussi le `rang` direct de l'entité dans
+    /// son tableau source (pour éviter une recherche binaire par identifiant).
+    pub fn inserer_avec_rang(&mut self, id: Identifiant, position: Vec2, rayon: f32, rang: u32) {
         let (colonne, ligne) = self.coordonnees(position);
         let indice = self.indice(colonne, ligne);
         self.cellules[indice].push(Entree {
             id,
             position,
             rayon,
+            rang,
         });
         self.rayon_max = self.rayon_max.max(rayon);
     }
@@ -127,6 +137,32 @@ impl GrilleSpatiale {
         }
         // Les identifiants sont uniques : un tri instable est déterministe.
         resultat.sort_unstable();
+    }
+
+    /// Appelle `visiter(position, rang)` pour toute entité dont le **centre**
+    /// est dans la boîte `[min, max]` et à au plus `portee` de `centre` (sans
+    /// tri ni allocation : idéal pour la perception dans un cône).
+    pub fn parcourir_dans_boite(
+        &self,
+        min: Vec2,
+        max: Vec2,
+        centre: Vec2,
+        portee: f32,
+        mut visiter: impl FnMut(Vec2, u32),
+    ) {
+        let portee_carre = portee * portee;
+        let (colonne_min, ligne_min) = self.coordonnees(min);
+        let (colonne_max, ligne_max) = self.coordonnees(max);
+        for ligne in ligne_min..=ligne_max {
+            let debut_ligne = ligne * self.colonnes;
+            for colonne in colonne_min..=colonne_max {
+                for entree in &self.cellules[debut_ligne + colonne] {
+                    if (entree.position - centre).norme_carre() <= portee_carre {
+                        visiter(entree.position, entree.rang);
+                    }
+                }
+            }
+        }
     }
 }
 
