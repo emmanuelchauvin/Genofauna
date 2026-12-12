@@ -47,6 +47,7 @@ actif = true
 epargner_sa_lignee_meme_classe = true
 carcasse_viande_pure = true
 specialisation_digestive = true
+duree_carcasse = 90.0
 
 [croissance]
 fraction_naissance = 0.5

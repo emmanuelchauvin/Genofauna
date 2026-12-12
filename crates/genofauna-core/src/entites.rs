@@ -23,6 +23,8 @@ pub struct Granule {
     /// D'où vient la granule (départ, repousse ou carcasse) : la
     /// visionneuse colore les carcasses autrement.
     pub origine: OrigineGranule,
+    /// Âge de la granule, en pas (utilisé pour le pourrissement des carcasses).
+    pub age: u32,
     /// Marquée pour retrait (mangée pendant le pas) : déjà sortie de la
     /// grille et du décompte d'énergie, elle disparaît du `Vec` lors du
     /// compactage de fin de pas (retraits groupés).

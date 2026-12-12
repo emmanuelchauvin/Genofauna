@@ -552,6 +552,9 @@ impl Monde {
             self.croissance(dt); // 10 bis
         }
         self.morts(); // 11
+        if self.config.predation.duree_carcasse > 0.0 {
+            self.pourrir_carcasses(dt); // 11 bis
+        }
         self.compacter(); // 12
         if self.config.evolution.actif {
             self.reproduction(); // 13
@@ -1211,15 +1214,21 @@ impl Monde {
                         energie: energie_granule,
                     });
                     let carcasse = self.granules[rang].origine == OrigineGranule::Carcasse;
+                    let age_granule = self.granules[rang].age;
                     let mut energie = self.marquer_granule_retiree(rang);
                     if self.config.predation.actif {
                         // Digestion (étape 5b) : `energie × (1 − regime)` est
                         // assimilée, le reste va au réservoir. Une carcasse,
                         // avec les charognes, se digère aussi comme de la
-                        // viande pour la part carnivore du régime.
+                        // viande pour la part carnivore du régime, pondérée
+                        // par sa fraîcheur si le pourrissement est actif.
                         let p = &self.config.predation;
                         let regime = self.creatures[i].genome.regime;
-                        let fraction = p.rendement_granule(regime, carcasse);
+                        let mut fraction = p.rendement_granule(regime, carcasse);
+                        if carcasse && p.duree_carcasse > 0.0 {
+                            fraction *=
+                                p.fraicheur_carcasse(age_granule as f32 * self.config.pas_de_temps);
+                        }
                         let assimilee = energie.part(fraction);
                         self.reservoir += energie - assimilee;
                         energie = assimilee;
@@ -2101,6 +2110,7 @@ impl Monde {
             position,
             energie,
             origine,
+            age: 0,
             retiree: false,
         });
         self.grille_granules
@@ -2112,6 +2122,26 @@ impl Monde {
             energie,
             origine,
         });
+    }
+
+    /// 11 bis. Pourrissement des carcasses (étape 5c) : les granules de
+    ///     carcasse vieillissent à chaque pas et disparaissent quand elles
+    ///     atteignent `predation.duree_carcasse`, en rendant leur énergie au
+    ///     réservoir (cycle fermé).
+    fn pourrir_carcasses(&mut self, dt: f32) {
+        let duree = self.config.predation.duree_carcasse;
+        for rang in 0..self.granules.len() {
+            if self.granules[rang].retiree
+                || self.granules[rang].origine != OrigineGranule::Carcasse
+            {
+                continue;
+            }
+            self.granules[rang].age += 1;
+            if self.granules[rang].age as f32 * dt >= duree {
+                let energie = self.marquer_granule_retiree(rang);
+                self.reservoir += energie;
+            }
+        }
     }
 
     /// Crée une bille d'essai immobile, à une position tirée au hasard.
@@ -4713,5 +4743,45 @@ mod tests {
         }
         assert_eq!(a.empreinte(), b.empreinte(), "déterministe");
         assert_ne!(a.empreinte(), c.empreinte(), "le vieillissement a un effet");
+    }
+
+    #[test]
+    fn les_carcasses_pourrissent_et_rendent_leur_energie_au_reservoir() {
+        let mut config = ConfigMonde::default();
+        config.predation.actif = true;
+        config.predation.duree_carcasse = 1.0; // 1 s = 30 pas
+        config.debit_nourriture = 0.0;
+        config.granules_initiales = 0;
+        config.creatures.nombre = 0;
+        let max = Energie::depuis_unites(config.energie_totale_max);
+        let mut m = monde(config);
+
+        // Pose une plante et une carcasse (énergie prise dans le réservoir).
+        m.reservoir -= m.energie_par_granule;
+        m.creer_granule(Vec2::new(50.0, 50.0), OrigineGranule::Repousse);
+        m.reservoir -= m.energie_par_granule;
+        m.creer_granule(Vec2::new(60.0, 60.0), OrigineGranule::Carcasse);
+        assert_eq!(m.granules.len(), 2);
+        assert_eq!(m.energie_totale_exacte(), max);
+
+        // À mi-vie (15 pas ≈ 0,5 s) : la carcasse est encore là, fraîcheur ≈ 0,5.
+        for _ in 0..15 {
+            m.pas();
+            assert_eq!(m.energie_totale_exacte(), max);
+        }
+        assert_eq!(m.granules.len(), 2);
+        let age_s = m.granules[1].age as f32 * m.config.pas_de_temps;
+        let fraicheur = m.config.predation.fraicheur_carcasse(age_s);
+        assert!((fraicheur - 0.5).abs() < 0.05, "fraîcheur={fraicheur}");
+
+        // Passé 1 s (31 pas au total) : la carcasse a pourri et disparu, la
+        // plante est toujours là, et l'énergie totale reste exacte.
+        for _ in 0..16 {
+            m.pas();
+            assert_eq!(m.energie_totale_exacte(), max);
+        }
+        assert_eq!(m.granules.len(), 1);
+        assert_eq!(m.granules[0].origine, OrigineGranule::Repousse);
+        assert_eq!(m.energie_granules(), m.energie_par_granule);
     }
 }

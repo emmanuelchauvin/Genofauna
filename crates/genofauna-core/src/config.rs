@@ -329,6 +329,11 @@ pub struct ConfigPredation {
     /// l'entre-deux omnivore et favoriser la séparation en deux espèces. Faux
     /// par défaut (digestion linéaire).
     pub specialisation_digestive: bool,
+    /// Durée de vie d'une granule de carcasse avant pourrissement complet, en
+    /// secondes simulées (étape 5c, 2026-12-12). Sa valeur nutritive baisse
+    /// linéairement de 100 % à 0 % sur cette durée, puis la carcasse disparaît
+    /// et son énergie retourne au réservoir. 0 (défaut) : pas de pourrissement.
+    pub duree_carcasse: f32,
     /// Énergie retirée par seconde par une mâchoire de taille 1 (§3.3).
     pub force_morsure: f32,
     /// Distance de morsure au-delà du bord de la cible (§3.3).
@@ -377,6 +382,7 @@ impl Default for ConfigPredation {
             carcasse_comme_viande: true,
             carcasse_viande_pure: false,
             specialisation_digestive: false,
+            duree_carcasse: 0.0,
             // 40 à l'origine ; 300 depuis le choix G du 2026-12-08 : à 40,
             // il fallait environ 2 s de contact pour tuer une proie, et les
             // collisions l'écartaient avant.
@@ -473,6 +479,16 @@ impl ConfigPredation {
         } else {
             self.rendement_plantes(regime)
         }
+    }
+
+    /// Fraîcheur d'une carcasse (dans `[0 ; 1]`) à l'âge `age_secondes` :
+    /// 1 au dépôt, puis décroissance linéaire jusqu'à 0 à `duree_carcasse`.
+    /// Vaut 1 quand le pourrissement est inactif (`duree_carcasse == 0`).
+    pub fn fraicheur_carcasse(&self, age_secondes: f32) -> f32 {
+        if self.duree_carcasse <= 0.0 {
+            return 1.0;
+        }
+        (1.0 - age_secondes / self.duree_carcasse).clamp(0.0, 1.0)
     }
 }
 
@@ -817,6 +833,7 @@ fn valider_predation(problemes: &mut Vec<String>, p: &ConfigPredation) {
         ("predation.cout_canal", p.cout_canal),
         ("predation.ecart_type_machoire", p.ecart_type_machoire),
         ("predation.ecart_type_regime", p.ecart_type_regime),
+        ("predation.duree_carcasse", p.duree_carcasse),
     ] {
         if !valeur.is_finite() || valeur < 0.0 {
             problemes.push(format!(
