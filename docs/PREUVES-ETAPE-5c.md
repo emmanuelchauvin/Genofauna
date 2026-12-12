@@ -428,6 +428,45 @@ genofauna-lab evoluer --config config/climat-lignee.toml --duree 144000 --repliq
 ![Carnivores, lignée, 40 h](preuves-etape-5c/lignee-40h/population-carnivores.svg)
 ![Herbivores, lignée, 40 h](preuves-etape-5c/lignee-40h/population-herbivores.svg)
 
+### 3.13 Grand monde + reconnaître les siens (40 h)
+
+Suite du choix 2 (11 décembre 2026, après le §3.12) : tester si le grand monde de 200 × 200 (`config/climat-grand-lignee.toml`, même densité que `climat-lignee.toml`, 4 fois les populations initiales et le plafond de 4 000) permet aux petits carnivores de passer les creux sans s'éteindre sur 40 h. Calcul : 12 h 05. Courbes et bilan : `docs/preuves-etape-5c/grand-lignee`.
+
+```
+genofauna-lab evoluer --config config/climat-grand-lignee.toml --duree 144000 --repliques 8 --population-depart genomes/proies-5a.json:380 --population-depart genomes/predateur-amorce.json:20 --sortie target/climat-grand-lignee
+```
+
+| Réplique | Carnivores au maximum | Réensemencés (8 h) | Morts tuées | Population finale (H/O/C) | Carnivores seuls après 8 h | Rayon des carnivores à 8 h (min → fin) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 353 | 2 494 | 133 685 | 3 362 / 0 / 0 | 15 min (ext. 8 h 14) | 1,47 (1,35 → —) |
+| 2 | 354 | 2 368 | 148 872 | 3 361 / 0 / 0 | 4 min (ext. 8 h 03) | 1,49 (1,32 → —) |
+| 3 | 416 | 3 | 879 506 | 837 / 0 / **177** | **vivants à 40 h** | 1,38 (1,00 → 1,00) |
+| 4 | 358 | 353 | 168 149 | 2 810 / 0 / 0 | 15 min (ext. 8 h 14) | 1,36 (1,00 → —) |
+| 5 | 311 | 1 663 | 136 198 | 3 352 / 0 / 0 | 4 min (ext. 8 h 03) | 1,46 (1,12 → —) |
+| 6 | 499 | 3 | 920 380 | 759 / 0 / **148** | **vivants à 40 h** | 1,24 (1,00 → 1,02) |
+| 7 | 316 | 1 064 | 258 825 | 2 828 / 0 / 0 | 384 min (ext. 14 h 23) | 1,48 (1,00 → —) |
+| 8 | 476 | 280 | 332 505 | 3 414 / 0 / 0 | **620 min** (ext. 18 h 19) | 1,00 (1,00 → —) |
+
+| Mesure | Lignée 100 × 100, 40 h (§3.12) | Grand monde + lignée, 40 h (§3.13) |
+| --- | --- | --- |
+| Répliques avec des carnivores à 20 h | 3 / 8 | 2 / 8 |
+| Répliques avec des carnivores à 40 h | 0 / 8 | **2 / 8** (répliques 3 et 6) |
+| Carnivores dans les répliques qui tiennent (après 8 h) | ~25 à 80 (extinction 26 h 37 – 29 h 04) | **moyenne 186** (creux min 38 et 56, pics 416 et 447) |
+| Juvéniles herbivores disponibles (après 8 h) | 12 à 28 | **moyenne 65 à 68** (min 27 et 34) |
+| Carnivores tués par leur propre lignée (après 8 h) | 0 % | 0 % |
+| Carnivores tués (et non morts de faim), après 8 h | 9 % | 13 % (99 % des jeunes tués par des herbivores adultes) |
+| Part de l'énergie carnivores dans le cerveau (après 8 h) | 12 % | **16 %** (3 % pendant le plancher) |
+
+- **Critère, coexistence à 40 h : 2 répliques sur 8.** Le critère de 6 répliques sur 8 n'est pas atteint, mais c'est **la première fois** que des carnivores tiennent **40 h complètes** (32 h autonomes après la fin du plancher à 8 h) avec des effectifs élevés : **177** (réplique 3) et **148** (réplique 6) à 40 h.
+- **L'hypothèse du grand monde se vérifie dans les répliques qui s'installent.** Dans les répliques 3 et 6, les carnivores n'ont eu besoin que de 3 réensemencements pendant les 8 premières heures ; après 8 h, ils se stabilisent au rayon minimal (~1,00–1,02) et oscillent sans jamais menacer de s'éteindre : moyenne 186 carnivores (creux minimal 38 en réplique 3 et 56 en réplique 6), face à ~670–705 herbivores et ~65–68 juvéniles herbivores en permanence. Les trois bandes (nord, milieu, sud) sont peuplées à 40 h (réplique 3 : 26 / 63 / 88 carnivores ; réplique 6 : 15 / 41 / 92).
+- **Complexité cérébrale en hausse continue.** Dans les répliques 3 et 6, les câbles actifs moyens passent de 11,5 au départ à **48,6** (réplique 3) et **52,7** (réplique 6) à 40 h (neurones cachés : 6,7 et 9,2), et la dépense cérébrale atteint 16 % du budget énergétique des carnivores après 8 h. À l'inverse, dès que les carnivores disparaissent (ex. réplique 8 après 18 h), les câbles retombent vers ~10,5.
+- **Pourquoi 6 répliques sur 8 échouent encore.** Le goulot d'étranglement s'est déplacé vers la **phase d'établissement** : dans 4 répliques (1, 2, 4, 5), les carnivores ne parviennent pas à prendre pied pendant les 8 h du plancher (353 à 2 494 réensemencements, rayon encore entre 1,36 et 1,49 à 8 h) et disparaissent en 4 à 15 min après 8 h. La réplique 7 rapetisse tardivement et s'éteint à 14 h 23 ; la réplique 8 atteint le rayon 1,00 dès 8 h (183 carnivores) et tient 10 h 20 avant de décliner puis s'éteindre à 18 h 19.
+- **Ce que cela veut dire :** la taille du monde (200 × 200) suffit bien à rendre durable sur 40 h la niche « petit prédateur de petits » une fois établie, mais la transition depuis le prédateur-amorce reste aléatoire (2/8 répliques).
+
+![Carnivores, grand monde + lignée, 40 h](preuves-etape-5c/grand-lignee/population-carnivores.svg)
+![Herbivores, grand monde + lignée, 40 h](preuves-etape-5c/grand-lignee/population-herbivores.svg)
+![Câbles actifs, grand monde + lignée, 40 h](preuves-etape-5c/grand-lignee/cables.svg)
+
 ## 4. Hypothèses et choix soumis au porteur du projet
 
 Hypothèses :
@@ -435,7 +474,7 @@ Hypothèses :
 1. **Un refuge pour les proies ne sauve pas les prédateurs.** Les proies survivent déjà ; ce qui manque, c'est un moyen pour les prédateurs de passer les creux. Le gradient aide un peu, parce que les proies du sud, mieux nourries, se reconstituent plus vite, mais pas assez.
 2. **Une différence de quantité de nourriture ne crée pas de spécialisation** : les créatures se répartissent selon la nourriture, et chacune en reçoit autant au nord qu'au sud. Il faudrait un compromis (un trait utile au nord et nuisible au sud), comme le coût du froid.
 
-Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R1 fait, voir §3.6, sans effet sur la coexistence ; P fait, voir §3.7, sans effet sur la coexistence ; morsure élargie faite, voir §3.8, sans effet sur la coexistence ; R2 choisi puis abandonné le 2026-12-10 ; C fait, voir §3.9, sans coexistence mais avec la meilleure survie du monde de 100 × 100 ; « reconnaître les siens » fait, voir §3.11, 3 répliques sur 8 à 20 h, aucune à 40 h (§3.12) ; R3, Y et Q restent à décider) :
+Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R1 fait, voir §3.6, sans effet sur la coexistence ; P fait, voir §3.7, sans effet sur la coexistence ; morsure élargie faite, voir §3.8, sans effet sur la coexistence ; R2 choisi puis abandonné le 2026-12-10 ; C fait, voir §3.9, sans coexistence mais avec la meilleure survie du monde de 100 × 100 ; « reconnaître les siens » fait, voir §3.11, 3 répliques sur 8 à 20 h, aucune à 40 h (§3.12) ; grand monde + lignée fait, voir §3.13, **2 répliques sur 8 à 40 h** ; R3, Y et Q restent à décider) :
 
 - **X. Gradient dans le grand monde** (fait, §3.3 : pas de coexistence) (200 × 200, même densité, comme le choix W de la 5b) : aucune ligne de code, seulement une configuration ; environ 1 h 30 de calcul. Les deux effets qui ont allongé la survie des prédateurs (grand monde : médiane 1 h 15 ; gradient : × 3) se cumulent peut-être. Recommandé comme étape suivante, la moins chère.
 - **Y. Coût du froid** (règle de Bergmann) : les petits corps paient plus au nord. Vise surtout la spécialisation ; nouvelle règle du monde.
@@ -467,4 +506,5 @@ Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R
 | `a170e5b` | Qui tue les jeunes carnivores : démo du §3.9 rejouée, bilan, §3.10 |
 | `70cc26f` | Reconnaître les siens dans le cœur (`epargner_sa_lignee`), colonne `tueur_meme_lignee`, cadrage `docs/Etape-5c-reconnaitre-les-siens.md` |
 | `a6aa076` | Reconnaître les siens : `config/climat-lignee.toml`, §3.9 rejoué avec la mesure, démo, bilans et courbes (`docs/preuves-etape-5c/lignee`), §3.11 |
-| ce commit | Reconnaître les siens prolongé à 40 h : bilan et courbes (`docs/preuves-etape-5c/lignee-40h`), §3.12 |
+| `ade4c70` | Reconnaître les siens prolongé à 40 h : bilan et courbes (`docs/preuves-etape-5c/lignee-40h`), §3.12 |
+| ce commit | Grand monde + reconnaître les siens (40 h) : `config/climat-grand-lignee.toml`, bilan et courbes (`docs/preuves-etape-5c/grand-lignee`), §3.13 |

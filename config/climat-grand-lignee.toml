@@ -1,0 +1,51 @@
+# Monde de l'étape 5c, suite du choix 2 (2026-12-10, docs/PREUVES-ETAPE-5c.md
+# §3.11 et §3.12) : le monde de 200 × 200 (config/climat-grand.toml, même
+# densité que climat.toml) avec les trois changements de climat-lignee.toml,
+# rien d'autre :
+#   - nourriture × 2 (debit_nourriture 80 → 160), plafond de population
+#     relevé dans la même proportion que climat-abondance-x2.toml
+#     (1600 → 4000, comme 400 → 1000) ;
+#   - croissance des petits (0,5 ; 30 s) ;
+#   - reconnaître les siens (epargner_sa_lignee).
+#   Protocole amorcé (4 fois les nombres du monde de 100 × 100) :
+#     genofauna-lab evoluer --config config/climat-grand-lignee.toml --duree 144000 --repliques 8 \
+#       --population-depart genomes/proies-5a.json:380 --population-depart genomes/predateur-amorce.json:20 \
+#       --sortie target/climat-grand-lignee
+# Les champs absents prennent les valeurs par défaut (config/monde-defaut.toml).
+
+graine = 1
+largeur = 200.0
+hauteur = 200.0
+energie_totale_max = 480000.0
+debit_nourriture = 160.0       # granules qui repoussent par seconde simulée (× 2)
+granules_initiales = 2000      # granules posées au démarrage
+gradient_nord_sud = 0.8
+
+[creatures]
+rayon = 1.5
+masse = 1.0
+energie_initiale = 50.0
+energie_max = 150.0
+energie_corps = 20.0
+cout_base = 0.5
+cout_deplaceur = 0.5
+cout_oeil = 0.05
+force_deplaceur = 3.0
+portee_oeil = 15.0
+demi_angle_oeil = 0.8
+angle_oeil = 0.5
+
+[evolution]
+actif = true
+population_initiale = 400
+population_min = 80
+population_max = 4000
+carnivores_min = 20
+
+[predation]
+actif = true
+epargner_sa_lignee = true
+
+[croissance]
+fraction_naissance = 0.5
+duree = 30.0
