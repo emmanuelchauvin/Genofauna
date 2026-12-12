@@ -1380,6 +1380,8 @@ impl Monde {
         let cout_deplaceur = self.config.creatures.cout_deplaceur;
         let vieillissement_actif = self.config.vieillissement.actif();
         let cout_proportionnel = self.config.croissance.cout_proportionnel;
+        let cout_froid_nord = self.config.cout_froid_nord;
+        let inv_hauteur = 1.0 / self.config.hauteur;
         for creature in &mut self.creatures {
             if creature.morte {
                 // Tuée pendant les morsures (prédation) : rien à dépenser,
@@ -1408,7 +1410,14 @@ impl Monde {
                     .facteur_metabolisme(creature.age as f32 * dt, creature.genome.rayon);
                 facteur_modifie = true;
             }
-            let cout_total_par_s = creature.cout_corps
+            let cout_corps = if cout_froid_nord > 0.0 {
+                let nord = (creature.corps.position.y * inv_hauteur).clamp(0.0, 1.0);
+                let r = creature.genome.rayon;
+                creature.cout_corps + cout_froid_nord * nord / (r * r)
+            } else {
+                creature.cout_corps
+            };
+            let cout_total_par_s = cout_corps
                 + cout_deplaceur * poussee
                 + creature.cout_yeux
                 + creature.cout_cerveau
@@ -1433,7 +1442,7 @@ impl Monde {
                 |valeur: f32| f64::from(valeur) * f64::from(facteur_depense) * f64::from(dt) * part;
             let b = &mut creature.bilan;
             b.depense_totale += preleve;
-            b.depense_corps += poste(creature.cout_corps);
+            b.depense_corps += poste(cout_corps);
             b.depense_yeux += poste(creature.cout_yeux);
             b.depense_cerveau += poste(creature.cout_cerveau);
             b.depense_machoire += poste(creature.cout_machoire);
@@ -4783,5 +4792,42 @@ mod tests {
         assert_eq!(m.granules.len(), 1);
         assert_eq!(m.granules[0].origine, OrigineGranule::Repousse);
         assert_eq!(m.energie_granules(), m.energie_par_granule);
+    }
+
+    #[test]
+    fn le_cout_du_froid_penalise_les_petits_au_nord_et_garde_le_cycle_ferme() {
+        let mut config = ConfigMonde {
+            largeur: 100.0,
+            hauteur: 100.0,
+            cout_froid_nord: 0.8,
+            debit_nourriture: 0.0,
+            granules_initiales: 0,
+            ..ConfigMonde::default()
+        };
+        config.creatures.nombre = 0;
+        let max = Energie::depuis_unites(config.energie_totale_max);
+        let mut m = monde(config);
+
+        // Deux petites créatures (rayon 1,0) : une au sud (y = 5), une au nord (y = 95).
+        let sud = poser_corps(&mut m, Vec2::new(50.0, 5.0), 1.0, false);
+        let nord_petite = poser_corps(&mut m, Vec2::new(50.0, 95.0), 1.0, false);
+        // Une grosse créature (rayon 1,5) au nord (y = 95).
+        let nord_grosse = poser_corps(&mut m, Vec2::new(60.0, 95.0), 1.5, false);
+
+        for _ in 0..30 {
+            m.pas();
+            assert_eq!(m.energie_totale_exacte(), max);
+        }
+        let dep_sud = creature(&m, sud).bilan.depense_totale;
+        let dep_nord_petite = creature(&m, nord_petite).bilan.depense_totale;
+        let dep_nord_grosse = creature(&m, nord_grosse).bilan.depense_totale;
+        assert!(
+            dep_nord_petite > dep_sud,
+            "au nord, une petite dépense plus qu'au sud ({dep_nord_petite} > {dep_sud})"
+        );
+        assert!(
+            dep_nord_petite > dep_nord_grosse,
+            "au nord, avec cout_froid_nord=0.8, une petite (1,0) dépense plus qu'une grosse (1,5) ({dep_nord_petite} > {dep_nord_grosse})"
+        );
     }
 }

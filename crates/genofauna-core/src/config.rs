@@ -40,6 +40,12 @@ pub struct ConfigMonde {
     /// moyenne au sud (`y = 0`) et `1 − g` au nord (`y = hauteur`), en ligne
     /// droite entre les deux. 0 = monde homogène, comme avant l'étape 5c.
     pub gradient_nord_sud: f32,
+    /// Coût du froid au nord (étape 5c, choix Y — règle de Bergmann), par
+    /// seconde pour un corps de rayon 1 au bord nord (`y = hauteur`) :
+    /// `cout_froid_nord × (y / hauteur) / rayon_adulte²`. Les petits corps
+    /// perdent plus de chaleur au nord que les gros ; au sud (`y = 0`), le
+    /// coût est nul. 0 (défaut) : pas de coût du froid.
+    pub cout_froid_nord: f32,
     /// Rayon d'une granule, en unités de monde.
     pub rayon_granule: f32,
     /// Amortissement de la vitesse, par seconde.
@@ -636,6 +642,7 @@ impl Default for ConfigMonde {
             energie_par_granule: 10.0,
             granules_initiales: 200,
             gradient_nord_sud: 0.0,
+            cout_froid_nord: 0.0,
             rayon_granule: 0.5,
             frottement: 2.0,
             frottement_angulaire: 4.0,
@@ -702,6 +709,7 @@ impl ConfigMonde {
         };
         positif_ou_nul("energie_totale_max", self.energie_totale_max);
         positif_ou_nul("debit_nourriture", self.debit_nourriture);
+        positif_ou_nul("cout_froid_nord", self.cout_froid_nord);
         positif_ou_nul("frottement", self.frottement);
         positif_ou_nul("frottement_angulaire", self.frottement_angulaire);
 

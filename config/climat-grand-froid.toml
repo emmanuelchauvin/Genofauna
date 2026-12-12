@@ -1,0 +1,60 @@
+# Monde de l'étape 5c, choix Y — coût du froid au nord (règle de Bergmann,
+# 2026-12-12) : identique à config/climat-grand-lignee-vieillissement.toml,
+# avec en plus `cout_froid_nord = 0.8` :
+#   - au sud (y = 0) : pas de froid, les petits corps (rayon 1,0) sont les plus économes ;
+#   - au nord (y = hauteur) : coût du froid `0.8 / rayon_adulte²`, le minimum énergétique
+#     se déplace vers les gros corps (rayon ~1,4–1,5).
+# Protocole amorcé (run long de nuit, 80 h × 8 répliques, --fenetres non) :
+#   genofauna-lab evoluer --config config/climat-grand-froid.toml --duree 288000 --repliques 8 \
+#     --fenetres non --population-depart genomes/proies-5a.json:380 --population-depart genomes/predateur-amorce.json:20 \
+#     --sortie target/climat-grand-froid
+
+graine = 1
+largeur = 200.0
+hauteur = 200.0
+energie_totale_max = 480000.0
+debit_nourriture = 160.0       # granules qui repoussent par seconde simulée (× 2)
+granules_initiales = 2000      # granules posées au démarrage
+gradient_nord_sud = 0.8
+cout_froid_nord = 0.8          # règle de Bergmann : pénalise les petits corps au nord
+
+[creatures]
+rayon = 1.5
+masse = 1.0
+energie_initiale = 50.0
+energie_max = 150.0
+energie_corps = 20.0
+cout_base = 0.5
+cout_deplaceur = 0.5
+cout_oeil = 0.05
+force_deplaceur = 3.0
+portee_oeil = 15.0
+demi_angle_oeil = 0.8
+angle_oeil = 0.5
+
+[evolution]
+actif = true
+population_initiale = 400
+population_min = 80
+population_max = 4000
+carnivores_min = 20
+lignee_partagee_depart = true
+
+[predation]
+actif = true
+epargner_sa_lignee_meme_classe = true
+carcasse_viande_pure = true
+specialisation_digestive = true
+duree_carcasse = 90.0
+
+[croissance]
+fraction_naissance = 0.5
+duree = 30.0
+cout_proportionnel = true
+
+[vieillissement]
+debut = 180.0
+periode_metabolisme = 120.0
+duree_affaiblissement = 240.0
+force_min = 0.3
+selon_taille = true
