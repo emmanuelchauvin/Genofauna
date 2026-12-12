@@ -1568,6 +1568,7 @@ mod tests {
         config.croissance = crate::config::ConfigCroissance {
             fraction_naissance: 0.5,
             duree: 10.0,
+            ..crate::config::ConfigCroissance::default()
         };
         config
     }

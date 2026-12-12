@@ -1,0 +1,61 @@
+# Monde de l'étape 5c, proposition 2 + vieillissement (2026-12-12) :
+# monde 200 × 200 (nourriture × 2, croissance 0,5 / 30 s), avec :
+#   - `lignee_partagee_depart = true` (amorces et réensemencements partagent la lignée) ;
+#   - `epargner_sa_lignee_meme_classe = true` (proposition 2 : un carnivore épargne les
+#     carnivores de sa lignée mais mord les herbivores même s'ils en descendent, ce qui
+#     ferme la faille des herbivores invulnérables) ;
+#   - `[vieillissement]` : à partir de 180 s (3 min), le métabolisme augmente de +100 %
+#     toutes les 120 s et la force des déplaceurs décroît linéairement jusqu'à 30 % sur
+#     240 s.
+# Protocole amorcé (sans fenêtres de rejeu pour les essais) :
+#   genofauna-lab evoluer --config config/climat-grand-lignee-vieillissement.toml --duree 72000 --repliques 8 \
+#     --fenetres non --population-depart genomes/proies-5a.json:380 --population-depart genomes/predateur-5c.json:20 \
+#     --sortie target/climat-grand-lignee-vieillissement
+
+graine = 1
+largeur = 200.0
+hauteur = 200.0
+energie_totale_max = 480000.0
+debit_nourriture = 160.0       # granules qui repoussent par seconde simulée (× 2)
+granules_initiales = 2000      # granules posées au démarrage
+gradient_nord_sud = 0.8
+
+[creatures]
+rayon = 1.5
+masse = 1.0
+energie_initiale = 50.0
+energie_max = 150.0
+energie_corps = 20.0
+cout_base = 0.5
+cout_deplaceur = 0.5
+cout_oeil = 0.05
+force_deplaceur = 3.0
+portee_oeil = 15.0
+demi_angle_oeil = 0.8
+angle_oeil = 0.5
+
+[evolution]
+actif = true
+population_initiale = 400
+population_min = 80
+population_max = 4000
+carnivores_min = 20
+lignee_partagee_depart = true
+
+[predation]
+actif = true
+epargner_sa_lignee_meme_classe = true
+carcasse_viande_pure = true
+specialisation_digestive = true
+
+[croissance]
+fraction_naissance = 0.5
+duree = 30.0
+cout_proportionnel = true
+
+[vieillissement]
+debut = 180.0
+periode_metabolisme = 120.0
+duree_affaiblissement = 240.0
+force_min = 0.3
+selon_taille = true

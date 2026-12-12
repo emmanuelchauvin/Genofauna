@@ -1,0 +1,48 @@
+# Monde de l'étape 5c, option 2 (2026-12-12) : identique à
+# config/climat-grand-lignee.toml (200 × 200, nourriture × 2, croissance des
+# petits, reconnaître les siens), avec en plus `lignee_partagee_depart = true` :
+# les clones d'un même génome de départ partagent le même fondateur, et les
+# carnivores réensemencés par le plancher héritent de la lignée de l'archive
+# (ou du groupe de départ) au lieu de créer des lignées rivales.
+# Protocole amorcé :
+#   genofauna-lab evoluer --config config/climat-grand-lignee-partagee.toml --duree 144000 --repliques 8 \
+#     --population-depart genomes/proies-5a.json:380 --population-depart genomes/predateur-5c.json:20 \
+#     --sortie target/climat-grand-lignee-partagee
+
+graine = 1
+largeur = 200.0
+hauteur = 200.0
+energie_totale_max = 480000.0
+debit_nourriture = 160.0       # granules qui repoussent par seconde simulée (× 2)
+granules_initiales = 2000      # granules posées au démarrage
+gradient_nord_sud = 0.8
+
+[creatures]
+rayon = 1.5
+masse = 1.0
+energie_initiale = 50.0
+energie_max = 150.0
+energie_corps = 20.0
+cout_base = 0.5
+cout_deplaceur = 0.5
+cout_oeil = 0.05
+force_deplaceur = 3.0
+portee_oeil = 15.0
+demi_angle_oeil = 0.8
+angle_oeil = 0.5
+
+[evolution]
+actif = true
+population_initiale = 400
+population_min = 80
+population_max = 4000
+carnivores_min = 20
+lignee_partagee_depart = true
+
+[predation]
+actif = true
+epargner_sa_lignee = true
+
+[croissance]
+fraction_naissance = 0.5
+duree = 30.0

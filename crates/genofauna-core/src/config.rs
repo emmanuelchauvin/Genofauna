@@ -61,6 +61,9 @@ pub struct ConfigMonde {
     /// Croissance des petits (section `[croissance]`, étape 5c, choix C) :
     /// sans effet par défaut, chaque créature naît à sa taille adulte.
     pub croissance: ConfigCroissance,
+    /// Vieillissement des créatures (section `[vieillissement]`, étape 5c) :
+    /// sans effet par défaut (`debut = 0`).
+    pub vieillissement: ConfigVieillissement,
     /// Fourrés (sections `[[fourres]]`, étape 5c, deuxième passage) :
     /// enclos à passages étroits, refuges des petites proies. Vide par
     /// défaut : aucun obstacle, comme avant.
@@ -257,6 +260,13 @@ pub struct ConfigEvolution {
     /// réensemencement, même si la population totale est au-dessus de
     /// `population_min`. 0 (défaut) : aucun.
     pub carnivores_min: u32,
+    /// Partager la lignée au départ et au plancher des carnivores (étape 5c,
+    /// option 2 du 2026-12-12) : les clones d'un même génome de départ
+    /// reçoivent le même `fondateur` (l'identifiant du premier clone du
+    /// groupe), et un carnivore réensemencé par `carnivores_min` hérite du
+    /// `fondateur` de l'archive (ou du premier carnivore de départ) au lieu
+    /// de créer une lignée rivale. Faux par défaut : comportement d'avant.
+    pub lignee_partagee_depart: bool,
 }
 
 impl Default for ConfigEvolution {
@@ -288,6 +298,7 @@ impl Default for ConfigEvolution {
             cout_cable: 0.005,
             plancher_predateurs_jusqu_a: 0.0,
             carnivores_min: 0,
+            lignee_partagee_depart: false,
         }
     }
 }
@@ -309,6 +320,15 @@ pub struct ConfigPredation {
     /// `energie × ((1 − regime) + regime × rendement_predation)`. Sans cela,
     /// comme une granule ordinaire : `energie × (1 − regime)`.
     pub carcasse_comme_viande: bool,
+    /// Carcasse = viande pure (étape 5c, 2026-12-12) : une granule de carcasse
+    /// se digère uniquement comme de la viande (`rendement_viande(regime)`),
+    /// jamais comme une plante (0 % pour un herbivore pur). Faux par défaut.
+    pub carcasse_viande_pure: bool,
+    /// Spécialisation digestive (étape 5c, 2026-12-12) : met au carré la part
+    /// herbivore `(1 − regime)²` et la part carnivore `regime²` pour pénaliser
+    /// l'entre-deux omnivore et favoriser la séparation en deux espèces. Faux
+    /// par défaut (digestion linéaire).
+    pub specialisation_digestive: bool,
     /// Énergie retirée par seconde par une mâchoire de taille 1 (§3.3).
     pub force_morsure: f32,
     /// Distance de morsure au-delà du bord de la cible (§3.3).
@@ -325,6 +345,12 @@ pub struct ConfigPredation {
     /// ne la voit ni comme « petite créature » ni comme « danger ». Faux par
     /// défaut : la règle d'avant.
     pub epargner_sa_lignee: bool,
+    /// Variante de `epargner_sa_lignee` (étape 5c, proposition 2 du
+    /// 2026-12-12) : une créature n'épargne sa lignée que si l'autre est de
+    /// la **même classe** (herbivore, omnivore ou carnivore). Un descendant
+    /// de carnivore redevenu herbivore redevient donc mangeable. Faux par
+    /// défaut.
+    pub epargner_sa_lignee_meme_classe: bool,
 
     // --- Mutations (§3.5) ---
     /// Ajouter une mâchoire : probabilité par génome.
@@ -349,6 +375,8 @@ impl Default for ConfigPredation {
             // prédateurs dépensaient plus qu'ils ne prenaient).
             rendement_predation: 0.9,
             carcasse_comme_viande: true,
+            carcasse_viande_pure: false,
+            specialisation_digestive: false,
             // 40 à l'origine ; 300 depuis le choix G du 2026-12-08 : à 40,
             // il fallait environ 2 s de contact pour tuer une proie, et les
             // collisions l'écartaient avant.
@@ -362,6 +390,7 @@ impl Default for ConfigPredation {
             cout_machoire: 0.1,
             cout_canal: 0.2,
             epargner_sa_lignee: false,
+            epargner_sa_lignee_meme_classe: false,
             proba_ajouter_machoire: 0.01,
             proba_retirer_machoire: 0.01,
             proba_perturber_machoire: 0.1,
@@ -373,22 +402,32 @@ impl Default for ConfigPredation {
 }
 
 impl ConfigPredation {
-    /// Une créature de rayon `rayon_mordeur` et de lignée `lignee_mordeur`
-    /// peut-elle mordre une créature de rayon `rayon_victime` et de lignée
-    /// `lignee_victime` ? Oui si la victime n'est pas plus grosse que
-    /// `rayon_mordeur × rapport_taille_max` et, quand `epargner_sa_lignee`
-    /// est vrai, si elle n'est pas de la même lignée. La mâchoire et la
-    /// distance se vérifient à part. Sert à la morsure, aux canaux
-    /// « petite créature » et « danger » et au relevé des proies à portée.
+    /// Une créature de rayon `rayon_mordeur`, de lignée `lignee_mordeur` et
+    /// de classe `classe_mordeur` peut-elle mordre une créature de rayon
+    /// `rayon_victime`, de lignée `lignee_victime` et de classe
+    /// `classe_victime` ? Oui si la victime n'est pas plus grosse que
+    /// `rayon_mordeur × rapport_taille_max` et n'est pas épargnée par sa
+    /// lignée (`epargner_sa_lignee` ou `epargner_sa_lignee_meme_classe`). La
+    /// mâchoire et la distance se vérifient à part. Sert à la morsure, aux
+    /// canaux « petite créature » et « danger » et au relevé des proies à
+    /// portée.
     pub fn peut_mordre(
         &self,
         rayon_mordeur: f32,
         lignee_mordeur: Identifiant,
+        classe_mordeur: crate::genome::Classe,
         rayon_victime: f32,
         lignee_victime: Identifiant,
+        classe_victime: crate::genome::Classe,
     ) -> bool {
-        rayon_victime <= rayon_mordeur * self.rapport_taille_max
-            && !(self.epargner_sa_lignee && lignee_mordeur == lignee_victime)
+        let epargnee = if self.epargner_sa_lignee_meme_classe {
+            lignee_mordeur == lignee_victime && classe_mordeur == classe_victime
+        } else if self.epargner_sa_lignee {
+            lignee_mordeur == lignee_victime
+        } else {
+            false
+        };
+        rayon_victime <= rayon_mordeur * self.rapport_taille_max && !epargnee
     }
 
     /// Nombre de canaux de chaque œil : 3 avec la prédation (nourriture,
@@ -398,6 +437,41 @@ impl ConfigPredation {
             crate::perception::CANAUX.len()
         } else {
             1
+        }
+    }
+
+    /// Fraction d'énergie assimilée sur une plante (granule ordinaire).
+    pub fn rendement_plantes(&self, regime: f32) -> f32 {
+        let part = 1.0 - regime;
+        if self.specialisation_digestive {
+            part * part
+        } else {
+            part
+        }
+    }
+
+    /// Fraction d'énergie assimilée sur de la viande (morsure, corps tué, ou
+    /// carcasse en viande pure).
+    pub fn rendement_viande(&self, regime: f32) -> f32 {
+        if self.specialisation_digestive {
+            regime * regime * self.rendement_predation
+        } else {
+            regime * self.rendement_predation
+        }
+    }
+
+    /// Fraction d'énergie assimilée sur une granule (`carcasse` ou plante).
+    pub fn rendement_granule(&self, regime: f32, carcasse: bool) -> f32 {
+        if carcasse {
+            if self.carcasse_viande_pure {
+                self.rendement_viande(regime)
+            } else if self.carcasse_comme_viande {
+                self.rendement_plantes(regime) + self.rendement_viande(regime)
+            } else {
+                self.rendement_plantes(regime)
+            }
+        } else {
+            self.rendement_plantes(regime)
         }
     }
 }
@@ -416,6 +490,10 @@ pub struct ConfigCroissance {
     pub fraction_naissance: f32,
     /// Temps pour atteindre la taille adulte, en secondes simulées.
     pub duree: f32,
+    /// Pendant la croissance, les dépenses d'énergie suivent la taille
+    /// actuelle (`rayon_actuel / rayon_adulte`, de `fraction_naissance` à 1).
+    /// Faux par défaut : un juvénile paie le coût adulte dès la naissance.
+    pub cout_proportionnel: bool,
 }
 
 impl Default for ConfigCroissance {
@@ -423,6 +501,7 @@ impl Default for ConfigCroissance {
         Self {
             fraction_naissance: 1.0,
             duree: 0.0,
+            cout_proportionnel: false,
         }
     }
 }
@@ -442,6 +521,90 @@ impl ConfigCroissance {
         }
         let f = self.fraction_naissance;
         f + (1.0 - f) * (age_secondes / self.duree)
+    }
+}
+
+/// Vieillissement des créatures (étape 5c, sénescence progressive).
+///
+/// Tant que `debut == 0` (défaut), le vieillissement est inactif et les mondes
+/// existants sont inchangés. Passé `debut` secondes simulées :
+/// - le métabolisme (toutes les dépenses d'énergie) est multiplié par
+///   `1 + (age - debut) / periode_metabolisme` si `periode_metabolisme > 0` ;
+/// - la force effective des déplaceurs décroît linéairement de 1 à `force_min`
+///   sur `duree_affaiblissement` secondes si `duree_affaiblissement > 0`.
+///
+/// L'énergie dépensée retourne au réservoir : le cycle fermé est préservé.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ConfigVieillissement {
+    /// Âge (en secondes simulées) à partir duquel la sénescence commence.
+    /// 0 (défaut) : inactif.
+    pub debut: f32,
+    /// Durée (en secondes) pour un doublement (+100 %) du métabolisme après
+    /// `debut`. 0 : pas d'augmentation du métabolisme.
+    pub periode_metabolisme: f32,
+    /// Durée (en secondes) après `debut` sur laquelle la force des déplaceurs
+    /// décroît linéairement de 1 à `force_min`. 0 : pas de perte de force.
+    pub duree_affaiblissement: f32,
+    /// Fraction minimale de force des déplaceurs en fin de vie, dans `]0 ; 1]`.
+    pub force_min: f32,
+    /// Faire varier l'âge de début du vieillissement selon la taille adulte
+    /// (`debut × rayon_adulte²`, soit `debut` pour un rayon 1,0 et 2,25 × `debut`
+    /// pour un rayon 1,5). Faux par défaut : même âge `debut` pour tous.
+    pub selon_taille: bool,
+}
+
+impl Default for ConfigVieillissement {
+    fn default() -> Self {
+        Self {
+            debut: 0.0,
+            periode_metabolisme: 0.0,
+            duree_affaiblissement: 0.0,
+            force_min: 1.0,
+            selon_taille: false,
+        }
+    }
+}
+
+impl ConfigVieillissement {
+    /// Le vieillissement a-t-il au moins un effet actif ?
+    pub fn actif(&self) -> bool {
+        self.debut > 0.0
+            && (self.periode_metabolisme > 0.0
+                || (self.duree_affaiblissement > 0.0 && self.force_min < 1.0))
+    }
+
+    /// Âge de début effectif du vieillissement pour une créature de rayon
+    /// adulte `rayon_adulte`.
+    pub fn debut_effectif(&self, rayon_adulte: f32) -> f32 {
+        if self.selon_taille {
+            self.debut * rayon_adulte * rayon_adulte
+        } else {
+            self.debut
+        }
+    }
+
+    /// Multiplicateur des dépenses énergétiques à l'âge `age_secondes`.
+    pub fn facteur_metabolisme(&self, age_secondes: f32, rayon_adulte: f32) -> f32 {
+        let debut = self.debut_effectif(rayon_adulte);
+        if debut <= 0.0 || self.periode_metabolisme <= 0.0 || age_secondes <= debut {
+            return 1.0;
+        }
+        1.0 + (age_secondes - debut) / self.periode_metabolisme
+    }
+
+    /// Multiplicateur de la force des déplaceurs à l'âge `age_secondes`.
+    pub fn facteur_force(&self, age_secondes: f32, rayon_adulte: f32) -> f32 {
+        let debut = self.debut_effectif(rayon_adulte);
+        if debut <= 0.0
+            || self.duree_affaiblissement <= 0.0
+            || self.force_min >= 1.0
+            || age_secondes <= debut
+        {
+            return 1.0;
+        }
+        let p = ((age_secondes - debut) / self.duree_affaiblissement).min(1.0);
+        1.0 - (1.0 - self.force_min) * p
     }
 }
 
@@ -467,6 +630,7 @@ impl Default for ConfigMonde {
             evolution: ConfigEvolution::default(),
             predation: ConfigPredation::default(),
             croissance: ConfigCroissance::default(),
+            vieillissement: ConfigVieillissement::default(),
             fourres: Vec::new(),
         }
     }
@@ -607,6 +771,7 @@ impl ConfigMonde {
 
         valider_predation(&mut problemes, &self.predation);
         valider_croissance(&mut problemes, &self.croissance);
+        valider_vieillissement(&mut problemes, &self.vieillissement);
 
         // Fourrés : chacun dans le monde et bien formé, aucun chevauchement.
         for (rang, fourre) in self.fourres.iter().enumerate() {
@@ -688,6 +853,38 @@ fn valider_croissance(problemes: &mut Vec<String>, c: &ConfigCroissance) {
             "croissance.duree doit être strictement positive quand \
              croissance.fraction_naissance est sous 1 (valeurs actuelles : {} et {})",
             c.duree, c.fraction_naissance
+        ));
+    }
+}
+
+/// Vérifie la section `[vieillissement]`.
+fn valider_vieillissement(problemes: &mut Vec<String>, v: &ConfigVieillissement) {
+    for (nom, valeur) in [
+        ("vieillissement.debut", v.debut),
+        ("vieillissement.periode_metabolisme", v.periode_metabolisme),
+        (
+            "vieillissement.duree_affaiblissement",
+            v.duree_affaiblissement,
+        ),
+    ] {
+        if !valeur.is_finite() || valeur < 0.0 {
+            problemes.push(format!(
+                "{nom} doit être un nombre positif ou nul (valeur actuelle : {valeur})"
+            ));
+        }
+    }
+    if !(v.force_min > 0.0 && v.force_min <= 1.0) {
+        problemes.push(format!(
+            "vieillissement.force_min doit être comprise entre 0 (exclu) et 1 (inclus) \
+             (valeur actuelle : {})",
+            v.force_min
+        ));
+    }
+    if v.debut > 0.0 && v.force_min < 1.0 && v.duree_affaiblissement <= 0.0 {
+        problemes.push(format!(
+            "vieillissement.duree_affaiblissement doit être strictement positive quand \
+             vieillissement.force_min est sous 1 (valeurs actuelles : {} et {})",
+            v.duree_affaiblissement, v.force_min
         ));
     }
 }
@@ -955,6 +1152,7 @@ mod tests {
         let c = ConfigCroissance {
             fraction_naissance: 0.5,
             duree: 30.0,
+            ..ConfigCroissance::default()
         };
         assert!(c.active());
         assert_eq!(c.facteur(0.0), 0.5);
@@ -974,6 +1172,7 @@ mod tests {
                 croissance: ConfigCroissance {
                     fraction_naissance,
                     duree,
+                    ..ConfigCroissance::default()
                 },
                 ..ConfigMonde::default()
             };
@@ -995,16 +1194,99 @@ mod tests {
 
     #[test]
     fn peut_mordre_suit_le_rapport_des_tailles_et_la_lignee() {
+        use crate::genome::Classe;
         let mut p = ConfigPredation::default();
         assert!(!p.epargner_sa_lignee, "règle absente par défaut");
+        assert!(!p.epargner_sa_lignee_meme_classe);
         // Rapport 0,8 : 1,2 se mord par 1,5, pas 1,3.
-        assert!(p.peut_mordre(1.5, 1, 1.2, 2));
-        assert!(!p.peut_mordre(1.5, 1, 1.3, 2));
+        assert!(p.peut_mordre(1.5, 1, Classe::Carnivore, 1.2, 2, Classe::Herbivore));
+        assert!(!p.peut_mordre(1.5, 1, Classe::Carnivore, 1.3, 2, Classe::Herbivore));
         // Sans la règle, la lignée ne compte pas.
-        assert!(p.peut_mordre(1.5, 1, 1.0, 1));
+        assert!(p.peut_mordre(1.5, 1, Classe::Carnivore, 1.0, 1, Classe::Carnivore));
         p.epargner_sa_lignee = true;
-        assert!(!p.peut_mordre(1.5, 1, 1.0, 1), "même lignée : épargnée");
-        assert!(p.peut_mordre(1.5, 1, 1.0, 2), "autre lignée : mordue");
-        assert!(!p.peut_mordre(1.5, 1, 1.3, 2), "trop grosse, toujours");
+        assert!(
+            !p.peut_mordre(1.5, 1, Classe::Carnivore, 1.0, 1, Classe::Carnivore),
+            "même lignée : épargnée"
+        );
+        assert!(
+            !p.peut_mordre(1.5, 1, Classe::Carnivore, 1.0, 1, Classe::Herbivore),
+            "règle large : même lignée épargnée quelle que soit la classe"
+        );
+        assert!(
+            p.peut_mordre(1.5, 1, Classe::Carnivore, 1.0, 2, Classe::Herbivore),
+            "autre lignée : mordue"
+        );
+        assert!(
+            !p.peut_mordre(1.5, 1, Classe::Carnivore, 1.3, 2, Classe::Herbivore),
+            "trop grosse, toujours"
+        );
+        // Variante même classe : épargne les carnivores de sa lignée, mais mord
+        // les herbivores même s'ils descendent de la même lignée.
+        p.epargner_sa_lignee_meme_classe = true;
+        assert!(
+            !p.peut_mordre(1.5, 1, Classe::Carnivore, 1.0, 1, Classe::Carnivore),
+            "même lignée et même classe : épargnée"
+        );
+        assert!(
+            p.peut_mordre(1.5, 1, Classe::Carnivore, 1.0, 1, Classe::Herbivore),
+            "même lignée mais classe différente : mordue"
+        );
+    }
+
+    #[test]
+    fn le_vieillissement_augmente_le_metabolisme_et_reduit_la_force() {
+        let v = ConfigVieillissement {
+            debut: 180.0,
+            periode_metabolisme: 120.0,
+            duree_affaiblissement: 240.0,
+            force_min: 0.3,
+            selon_taille: false,
+        };
+        assert!(v.actif());
+        assert_eq!(v.facteur_metabolisme(0.0, 1.0), 1.0);
+        assert_eq!(v.facteur_metabolisme(180.0, 1.0), 1.0);
+        assert!((v.facteur_metabolisme(300.0, 1.0) - 2.0).abs() < 1e-6);
+        assert!((v.facteur_metabolisme(420.0, 1.0) - 3.0).abs() < 1e-6);
+        assert_eq!(v.facteur_force(180.0, 1.0), 1.0);
+        assert!((v.facteur_force(300.0, 1.0) - 0.65).abs() < 1e-6);
+        assert!((v.facteur_force(420.0, 1.0) - 0.3).abs() < 1e-6);
+        assert!((v.facteur_force(600.0, 1.0) - 0.3).abs() < 1e-6);
+
+        // Avec `selon_taille`, un gros corps (rayon 1,5) ne commence à vieillir
+        // qu'à 180 × 1,5² = 405 s, alors qu'un petit (rayon 1,0) commence à 180 s.
+        let v_taille = ConfigVieillissement {
+            selon_taille: true,
+            ..v
+        };
+        assert!((v_taille.debut_effectif(1.0) - 180.0).abs() < 1e-6);
+        assert!((v_taille.debut_effectif(1.5) - 405.0).abs() < 1e-6);
+        assert_eq!(v_taille.facteur_metabolisme(300.0, 1.5), 1.0);
+        assert!(v_taille.facteur_metabolisme(300.0, 1.0) > 1.5);
+
+        let defaut = ConfigVieillissement::default();
+        assert!(!defaut.actif());
+        assert_eq!(defaut.facteur_metabolisme(1000.0, 1.0), 1.0);
+        assert_eq!(defaut.facteur_force(1000.0, 1.0), 1.0);
+    }
+
+    #[test]
+    fn carcasse_viande_pure_et_specialisation_digestive_penalisent_les_omnivores() {
+        let p = ConfigPredation {
+            rendement_predation: 0.9,
+            carcasse_viande_pure: true,
+            specialisation_digestive: true,
+            ..ConfigPredation::default()
+        };
+        // Herbivore pur (0) : 100 % plantes, 0 % viande et 0 % carcasse.
+        assert!((p.rendement_granule(0.0, false) - 1.0).abs() < 1e-6);
+        assert_eq!(p.rendement_granule(0.0, true), 0.0);
+        assert_eq!(p.rendement_viande(0.0), 0.0);
+        // Carnivore pur (1) : 0 % plantes, 90 % viande et 90 % carcasse.
+        assert_eq!(p.rendement_granule(1.0, false), 0.0);
+        assert!((p.rendement_granule(1.0, true) - 0.9).abs() < 1e-6);
+        assert!((p.rendement_viande(1.0) - 0.9).abs() < 1e-6);
+        // Omnivore (0,5) : 25 % plantes, 22,5 % viande/carcasse.
+        assert!((p.rendement_granule(0.5, false) - 0.25).abs() < 1e-6);
+        assert!((p.rendement_granule(0.5, true) - 0.225).abs() < 1e-6);
     }
 }

@@ -285,9 +285,10 @@ pub struct Monde {
     /// identifiant croissant ; au plus `TAILLE_ARCHIVE`.
     archive: Vec<EntreeArchive>,
     /// Génomes de la population de départ donnée (`nouveau_avec_population`),
-    /// dans l'ordre : le plancher des carnivores y puise quand l'archive n'a
-    /// aucun carnivore. Vide sinon.
-    genomes_depart: Vec<Genome>,
+    /// dans l'ordre, avec le fondateur partagé de leur groupe quand
+    /// `lignee_partagee_depart` est vrai : le plancher des carnivores y puise
+    /// quand l'archive n'a aucun carnivore. Vide sinon.
+    genomes_depart: Vec<(Genome, Option<Identifiant>)>,
     /// Journal des événements (fichier de rejeu) : `None` quand il n'est
     /// pas tenu. N'influence ni la simulation ni l'empreinte.
     journal: Option<Vec<Evenement>>,
@@ -436,7 +437,7 @@ impl Monde {
             genomes_depart: population
                 .iter()
                 .flatten()
-                .map(|(genome, _)| genome.clone())
+                .map(|(genome, _)| (genome.clone(), None))
                 .collect(),
             journal: None,
             bilans_morts: None,
@@ -602,8 +603,10 @@ impl Monde {
                     && predation.peut_mordre(
                         c.corps.rayon,
                         c.fondateur,
+                        c.genome.classe(),
                         autre.corps.rayon,
                         autre.fondateur,
+                        autre.genome.classe(),
                     )
                     && (autre.corps.position - c.corps.position).norme() <= portee
             })
@@ -956,12 +959,17 @@ impl Monde {
                 rayon: c.corps.rayon,
                 arme: c.genome.machoire.is_some(),
                 lignee: c.fondateur,
+                classe: c.genome.classe(),
             }));
         }
         // Après la grille (qui emprunte tout le monde) : la règle de morsure.
         let predation = &self.config.predation;
         for creature in &mut self.creatures {
-            let (mon_rayon, ma_lignee) = (creature.corps.rayon, creature.fondateur);
+            let (mon_rayon, ma_lignee, ma_classe) = (
+                creature.corps.rayon,
+                creature.fondateur,
+                creature.genome.classe(),
+            );
             for (numero_oeil, organe) in creature.plan.organes_de_type(TypeOrgane::Oeil).enumerate()
             {
                 let oeil = Oeil {
@@ -1009,12 +1017,14 @@ impl Monde {
                                                 // Qui pourrait me mordre.
                                                 a.arme
                                                     && predation.peut_mordre(
-                                                        a.rayon, a.lignee, mon_rayon, ma_lignee,
+                                                        a.rayon, a.lignee, a.classe, mon_rayon,
+                                                        ma_lignee, ma_classe,
                                                     )
                                             } else {
                                                 // Ce que je pourrais mordre.
                                                 predation.peut_mordre(
-                                                    mon_rayon, ma_lignee, a.rayon, a.lignee,
+                                                    mon_rayon, ma_lignee, ma_classe, a.rayon,
+                                                    a.lignee, a.classe,
                                                 )
                                             }
                                     })
@@ -1060,7 +1070,18 @@ impl Monde {
     ///    poussée aléatoire.
     fn appliquer_forces(&mut self) {
         let force_max = self.config.creatures.force_deplaceur;
+        let dt = self.config.pas_de_temps;
+        let vieillissement_actif = self.config.vieillissement.actif();
         for creature in &mut self.creatures {
+            let force_effective = if vieillissement_actif {
+                force_max
+                    * self
+                        .config
+                        .vieillissement
+                        .facteur_force(creature.age as f32 * dt, creature.genome.rayon)
+            } else {
+                force_max
+            };
             let orientation = creature.corps.orientation;
             let mut force = Vec2::ZERO;
             let mut couple = 0.0;
@@ -1069,8 +1090,8 @@ impl Monde {
                 .organes_de_type(TypeOrgane::Deplaceur)
                 .zip(&creature.commandes)
             {
-                let poussee =
-                    Vec2::depuis_angle(organe.orientation) * (commande * force_max * organe.force);
+                let poussee = Vec2::depuis_angle(organe.orientation)
+                    * (commande * force_effective * organe.force);
                 force += poussee.tourner(orientation);
                 couple += produit_vectoriel(organe.position, poussee);
             }
@@ -1198,11 +1219,7 @@ impl Monde {
                         // viande pour la part carnivore du régime.
                         let p = &self.config.predation;
                         let regime = self.creatures[i].genome.regime;
-                        let fraction = if carcasse && p.carcasse_comme_viande {
-                            (1.0 - regime) + regime * p.rendement_predation
-                        } else {
-                            1.0 - regime
-                        };
+                        let fraction = p.rendement_granule(regime, carcasse);
                         let assimilee = energie.part(fraction);
                         self.reservoir += energie - assimilee;
                         energie = assimilee;
@@ -1244,7 +1261,7 @@ impl Monde {
         // Les corps ont pu bouger pendant les collisions : grille à jour.
         self.reconstruire_grille_corps();
         let p = &self.config.predation;
-        let (portee, rendement) = (p.portee_machoire, p.rendement_predation);
+        let portee = p.portee_machoire;
         let force = p.force_morsure;
         let energie_max = self.energie_max_creature;
         let mut voisins = std::mem::take(&mut self.tampon_voisins);
@@ -1257,9 +1274,16 @@ impl Monde {
                 continue;
             }
             let point = mordeur.vers_monde(Vec2::new(mordeur.corps.rayon, 0.0));
-            let (id_mordeur, rayon_mordeur, lignee_mordeur) =
-                (mordeur.id, mordeur.corps.rayon, mordeur.fondateur);
-            let fraction = mordeur.genome.regime * rendement;
+            let (id_mordeur, rayon_mordeur, lignee_mordeur, classe_mordeur) = (
+                mordeur.id,
+                mordeur.corps.rayon,
+                mordeur.fondateur,
+                mordeur.genome.classe(),
+            );
+            let fraction = self
+                .config
+                .predation
+                .rendement_viande(mordeur.genome.regime);
             let prise = Energie::depuis_unites(force * machoire.taille * dt);
             // Corps dont le disque touche le disque de portée : candidats.
             self.grille_corps.voisins_dans(point, portee, &mut voisins);
@@ -1273,8 +1297,10 @@ impl Monde {
                     || !self.config.predation.peut_mordre(
                         rayon_mordeur,
                         lignee_mordeur,
+                        classe_mordeur,
                         victime.corps.rayon,
                         victime.fondateur,
+                        victime.genome.classe(),
                     )
                     || (victime.corps.position - point).norme() > victime.corps.rayon + portee
                 {
@@ -1335,6 +1361,8 @@ impl Monde {
     ///     résultat). Une créature dont la réserve tombe à zéro meurt.
     fn depenses(&mut self, dt: f32) {
         let cout_deplaceur = self.config.creatures.cout_deplaceur;
+        let vieillissement_actif = self.config.vieillissement.actif();
+        let cout_proportionnel = self.config.croissance.cout_proportionnel;
         for creature in &mut self.creatures {
             if creature.morte {
                 // Tuée pendant les morsures (prédation) : rien à dépenser,
@@ -1350,15 +1378,30 @@ impl Monde {
                 .zip(&creature.commandes)
                 .map(|(organe, &commande)| organe.force * commande)
                 .sum();
-            let cout = Energie::depuis_unites(
-                (creature.cout_corps
-                    + cout_deplaceur * poussee
-                    + creature.cout_yeux
-                    + creature.cout_cerveau
-                    // 0 sans prédation : `x + 0` vaut exactement `x`.
-                    + creature.cout_machoire)
-                    * dt,
-            );
+            let mut facteur_depense = 1.0f32;
+            let mut facteur_modifie = false;
+            if cout_proportionnel && creature.en_croissance {
+                facteur_depense *= creature.corps.rayon / creature.genome.rayon;
+                facteur_modifie = true;
+            }
+            if vieillissement_actif {
+                facteur_depense *= self
+                    .config
+                    .vieillissement
+                    .facteur_metabolisme(creature.age as f32 * dt, creature.genome.rayon);
+                facteur_modifie = true;
+            }
+            let cout_total_par_s = creature.cout_corps
+                + cout_deplaceur * poussee
+                + creature.cout_yeux
+                + creature.cout_cerveau
+                // 0 sans prédation : `x + 0` vaut exactement `x`.
+                + creature.cout_machoire;
+            let cout = Energie::depuis_unites(if facteur_modifie {
+                cout_total_par_s * facteur_depense * dt
+            } else {
+                cout_total_par_s * dt
+            });
             let preleve = cout.min(creature.energie);
             creature.energie -= preleve;
             self.reservoir += preleve;
@@ -1369,7 +1412,8 @@ impl Monde {
             } else {
                 0.0
             };
-            let poste = |valeur: f32| f64::from(valeur) * f64::from(dt) * part;
+            let poste =
+                |valeur: f32| f64::from(valeur) * f64::from(facteur_depense) * f64::from(dt) * part;
             let b = &mut creature.bilan;
             b.depense_totale += preleve;
             b.depense_corps += poste(creature.cout_corps);
@@ -1669,19 +1713,24 @@ impl Monde {
         if vivants >= minimum {
             return;
         }
-        let candidats: Vec<Genome> = {
-            let de_l_archive: Vec<Genome> = self
+        let partager = e.lignee_partagee_depart;
+        let candidats: Vec<(Genome, Option<Identifiant>)> = {
+            let de_l_archive: Vec<(Genome, Option<Identifiant>)> = self
                 .archive
                 .iter()
-                .map(|a| &a.genome)
-                .filter(|g| carnivore(g))
-                .cloned()
+                .filter(|a| carnivore(&a.genome))
+                .map(|a| {
+                    (
+                        a.genome.clone(),
+                        if partager { Some(a.fondateur) } else { None },
+                    )
+                })
                 .collect();
             if de_l_archive.is_empty() {
                 self.genomes_depart
                     .iter()
-                    .filter(|g| carnivore(g))
-                    .cloned()
+                    .filter(|(g, _)| carnivore(g))
+                    .map(|(g, f)| (g.clone(), if partager { *f } else { None }))
                     .collect()
             } else {
                 de_l_archive
@@ -1692,7 +1741,7 @@ impl Monde {
         }
         while vivants < minimum {
             let rang = self.generateur.random_range(0..candidats.len() as u32) as usize;
-            let genome = candidats[rang].clone();
+            let (genome, fondateur) = candidats[rang].clone();
             let c = &self.config.creatures;
             let cout = Energie::depuis_unites(c.energie_initiale) + genome.energie_corps(c);
             if self.reservoir < cout {
@@ -1700,13 +1749,16 @@ impl Monde {
             }
             let position = self.position_de_corps_au_hasard(genome.rayon);
             let orientation = self.generateur.random::<f32>() * TAU;
-            let ajoutee = self.ajouter_creature(
-                position,
-                orientation,
-                genome,
-                false,
-                OrigineCreature::Reensemencement,
-            );
+            let ajoutee = self
+                .ajouter_creature_avec_fondateur(
+                    position,
+                    orientation,
+                    genome,
+                    false,
+                    OrigineCreature::Reensemencement,
+                    fondateur,
+                )
+                .is_some();
             debug_assert!(ajoutee, "réservoir vérifié juste avant");
             self.cumuls.reensemencements += 1;
             self.cumuls.reensemencements_par_classe[Classe::Carnivore.rang()] += 1;
@@ -1844,18 +1896,27 @@ impl Monde {
     /// dans l'ordre, à des positions et orientations tirées au hasard.
     /// S'arrête dès que le réservoir ne suffit plus.
     fn placer_clones(&mut self, population: &[(Genome, u32)], hasard: bool) {
-        for (genome, nombre) in population {
+        let partager = self.config.evolution.lignee_partagee_depart;
+        for (rang, (genome, nombre)) in population.iter().enumerate() {
+            let mut fondateur_groupe: Option<Identifiant> = None;
             for _ in 0..*nombre {
                 let position = self.position_de_corps_au_hasard(genome.rayon);
                 let orientation = self.generateur.random::<f32>() * TAU;
-                if !self.ajouter_creature(
+                let Some(id) = self.ajouter_creature_avec_fondateur(
                     position,
                     orientation,
                     genome.clone(),
                     hasard,
                     OrigineCreature::Depart,
-                ) {
+                    if partager { fondateur_groupe } else { None },
+                ) else {
                     return; // réservoir insuffisant
+                };
+                if partager && fondateur_groupe.is_none() {
+                    fondateur_groupe = Some(id);
+                    if let Some(entree) = self.genomes_depart.get_mut(rang) {
+                        entree.1 = Some(id);
+                    }
                 }
             }
         }
@@ -1869,10 +1930,23 @@ impl Monde {
         hasard: bool,
         origine: OrigineCreature,
     ) -> bool {
+        self.ajouter_creature_avec_fondateur(position, orientation, genome, hasard, origine, None)
+            .is_some()
+    }
+
+    fn ajouter_creature_avec_fondateur(
+        &mut self,
+        position: Vec2,
+        orientation: f32,
+        genome: Genome,
+        hasard: bool,
+        origine: OrigineCreature,
+        fondateur: Option<Identifiant>,
+    ) -> Option<Identifiant> {
         let c = &self.config.creatures;
         let cout = Energie::depuis_unites(c.energie_initiale) + genome.energie_corps(c);
         if self.reservoir < cout {
-            return false;
+            return None;
         }
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&genome);
@@ -1888,10 +1962,13 @@ impl Monde {
         )
         .expect("génome validé avant la création de la créature");
         creature.origine = origine;
+        if let Some(f) = fondateur {
+            creature.fondateur = f;
+        }
         creature.cout_cerveau = cout_cerveau;
         self.reservoir -= creature.energie_totale();
         self.inscrire(creature);
-        true
+        Some(id)
     }
 
     /// Où se trouve le corps mobile d'identifiant `id`.
@@ -2087,6 +2164,8 @@ struct Apercu {
     arme: bool,
     /// Fondateur de sa lignée (reconnaître les siens).
     lignee: Identifiant,
+    /// Classe du génome (herbivore, omnivore, carnivore).
+    classe: Classe,
 }
 
 /// Ajoute à l'empreinte tous les gènes d'un génome.
@@ -3896,6 +3975,47 @@ mod tests {
         assert_eq!(a.empreinte(), c.empreinte());
     }
 
+    #[test]
+    fn lignee_partagee_depart_partage_le_fondateur_au_depart_et_au_plancher() {
+        let mut config = config_evolution_vivante();
+        config.predation.actif = true;
+        config.evolution.carnivores_min = 5;
+        config.evolution.plancher_predateurs_jusqu_a = 20.0;
+        config.evolution.lignee_partagee_depart = true;
+        let proie = Genome::braitenberg(&config.creatures);
+        let predateur = predateur_de_test(&config.creatures);
+        let (mut m, _) =
+            Monde::nouveau_avec_population(config, vec![(proie, 9), (predateur, 3)]).unwrap();
+
+        // Au départ : les 9 proies partagent le fondateur de la première (id 1),
+        // et les 3 carnivores partagent le fondateur du premier carnivore (id 10).
+        let fondateur_proies = m.creatures()[0].id;
+        let fondateur_carnivores = m.creatures()[9].id;
+        assert_ne!(fondateur_proies, fondateur_carnivores);
+        for c in &m.creatures()[0..9] {
+            assert_eq!(c.fondateur, fondateur_proies);
+        }
+        for c in &m.creatures()[9..12] {
+            assert_eq!(c.fondateur, fondateur_carnivores);
+        }
+
+        // Au premier pas : 2 carnivores naissent par réensemencement (plancher 5)
+        // et héritent tous du même fondateur carnivore.
+        m.pas();
+        let carns: Vec<_> = m
+            .creatures()
+            .iter()
+            .filter(|c| c.genome.classe() == Classe::Carnivore)
+            .collect();
+        assert!(carns.len() >= 5);
+        for c in &carns {
+            assert_eq!(
+                c.fondateur, fondateur_carnivores,
+                "un carnivore réensemencé ne doit pas créer une lignée rivale"
+            );
+        }
+    }
+
     // ----- Étape 5c : gradient nord-sud de la nourriture -----
 
     /// Part des granules du monde dans chaque tiers de la hauteur :
@@ -4200,6 +4320,7 @@ mod tests {
         config.croissance = crate::config::ConfigCroissance {
             fraction_naissance: 0.5,
             duree,
+            ..crate::config::ConfigCroissance::default()
         };
         config
     }
@@ -4372,6 +4493,7 @@ mod tests {
         config.croissance = crate::config::ConfigCroissance {
             fraction_naissance: 0.5,
             duree: 30.0,
+            ..crate::config::ConfigCroissance::default()
         };
         let max = Energie::depuis_unites(8000.0);
         let mut a = monde(config.clone());
@@ -4515,6 +4637,7 @@ mod tests {
         config.croissance = crate::config::ConfigCroissance {
             fraction_naissance: 0.5,
             duree: 30.0,
+            ..crate::config::ConfigCroissance::default()
         };
         let sans_regle = config.clone();
         config.predation.epargner_sa_lignee = true;
@@ -4530,5 +4653,65 @@ mod tests {
         }
         assert_eq!(a.empreinte(), b.empreinte());
         assert_ne!(a.empreinte(), c.empreinte(), "la règle change le monde");
+    }
+
+    #[test]
+    fn epargner_sa_lignee_meme_classe_epargne_les_carnivores_mais_mord_les_herbivores() {
+        let dt = 0.0333333;
+        // Face-à-face entre un carnivore (1.0) et une victime de même lignée :
+        // si la victime est herbivore, elle est mordue ; si elle est carnivore, elle est épargnée.
+        let mordu = |regime_victime: f32, machoire_victime: bool| {
+            let (mut m, mordeur, victime) = face_a_face(1.0, Vec2::new(102.6, 100.0), 1.0);
+            m.config.predation.epargner_sa_lignee_meme_classe = true;
+            meme_lignee_que(&mut m, victime, mordeur);
+            let v = creature_mut(&mut m, victime);
+            v.genome.regime = regime_victime;
+            v.genome.machoire = if machoire_victime {
+                Some(crate::genome::Machoire { taille: 0.5 })
+            } else {
+                None
+            };
+            let avant = v.energie;
+            m.morsures(dt);
+            creature(&m, victime).energie < avant
+        };
+        assert!(
+            mordu(0.0, false),
+            "herbivore de même lignée : mordu (ferme la faille d'immunité)"
+        );
+        assert!(!mordu(1.0, true), "carnivore de même lignée : épargné");
+    }
+
+    #[test]
+    fn le_vieillissement_augmente_les_depenses_et_garde_le_cycle_ferme() {
+        let mut config = config_evolution_vivante();
+        config.croissance = crate::config::ConfigCroissance {
+            fraction_naissance: 0.5,
+            duree: 30.0,
+            cout_proportionnel: true,
+        };
+        config.vieillissement = crate::config::ConfigVieillissement {
+            debut: 10.0,
+            periode_metabolisme: 10.0,
+            duree_affaiblissement: 20.0,
+            force_min: 0.3,
+            selon_taille: true,
+        };
+        let sans_vieillissement = ConfigMonde {
+            vieillissement: crate::config::ConfigVieillissement::default(),
+            ..config.clone()
+        };
+        let max = Energie::depuis_unites(config.energie_totale_max);
+        let mut a = monde(config.clone());
+        let mut b = monde(config);
+        let mut c = monde(sans_vieillissement);
+        for _ in 0..3_000 {
+            a.pas();
+            b.pas();
+            c.pas();
+            assert_eq!(a.energie_totale_exacte(), max, "pas {}", a.nombre_de_pas());
+        }
+        assert_eq!(a.empreinte(), b.empreinte(), "déterministe");
+        assert_ne!(a.empreinte(), c.empreinte(), "le vieillissement a un effet");
     }
 }
