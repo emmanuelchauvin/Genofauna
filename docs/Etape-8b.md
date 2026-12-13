@@ -11,11 +11,11 @@ L'observation directe du continent en 8a a mis en lumière la cible exacte du **
 
 Pour respecter le principe n°1 (**une démo visible à chaque sous-étape**, jamais de tunnel de plusieurs semaines), l'étape 8b est découpée en **3 sous-étapes autonomes et testables** :
 
-| Sous-étape | Objectif principal | Démo visible |
-| :--- | :--- | :--- |
-| **8b.1 — Grands espaces, relief 3D, eau & jour/nuit** | Agrandir les îlots (`400 × 400`+), terrain 3D déterministe (montagnes/cols, lacs, rivières/gués), cycle jour/nuit et saisons asymétriques | On survole en 3D libre un continent `2 × 2` montagneux et traversé de rivières, avec soleil qui tourne, ombres, nuit et niches diurnes/nocturnes |
-| **8b.2 — Créatures 3D & animation procédurale** | Habillage 3D des créatures dérivé du génome (corps, yeux, mâchoire, pattes/nageoires), IK légère + ressorts secondaires, arbres/rochers 3D | On suit en gros plan 3D ses champions qui marchent, courent, mordent, tournent la tête et traversent des fourrés 3D |
-| **8b.3 — Écologie profonde & émergence sans fin** | Flore diverse (nutritive/pauvre/toxique) + micro-mémoire DeltaNet, carapace/épines + canal allié/cri (meutes & troupeaux), gène terrestre/aquatique | Poissons/amphibiens dans les lacs, troupeaux qui s'alertent, meutes qui encerclent des proies blindées, apprentissage *one-shot* des plantes toxiques |
+| Sous-étape | Statut | Objectif principal | Démo visible |
+| :--- | :---: | :--- | :--- |
+| **8b.1 — Grands espaces, relief 3D, eau & jour/nuit** | ✅ | Agrandir les îlots (`400 × 400`), terrain 3D déterministe (montagnes/cols, lacs, rivières/gués, enclaves naturelles & nourriture en patchs), cycle jour/nuit (compromis diurne/nocturne) et saisons asymétriques | Validé : scène 3D `Planete3D.unity` (173–255 FPS), **4/4 îlots stables à 20 h** (`target/evolution-8b1-20h-v2`, `29 767` migrations, `0` omnivore, `85–100 %` CTRNN, prédateurs diurnes vs proies nocturnes, `276/276` tests Rust + `24/24` Unity) |
+| **8b.2 — Créatures 3D & animation procédurale** | ⏳ | Habillage 3D des créatures dérivé du génome (corps, yeux, mâchoire, pattes/nageoires), IK légère + ressorts secondaires, arbres/rochers 3D | On suit en gros plan 3D ses champions qui marchent, courent, mordent, tournent la tête et traversent des massifs 3D |
+| **8b.3 — Écologie profonde & émergence sans fin** | ⏳ | Flore diverse (nutritive/pauvre/toxique) + micro-mémoire DeltaNet, carapace/épines + canal allié/cri (meutes & troupeaux), gène terrestre/aquatique | Poissons/amphibiens dans les lacs, troupeaux qui s'alertent, meutes qui encerclent des proies blindées, apprentissage *one-shot* des plantes toxiques |
 
 ---
 

@@ -131,6 +131,7 @@ namespace Genofauna.Planete3D
             string[] candidats = grandsEspaces3D
                 ? new[]
                 {
+                    Path.Combine(racineDepot, "target", "evolution-8b1-20h-v2"),
                     Path.Combine(racineDepot, "target", "evolution-8b1-20h"),
                     Path.Combine(racineDepot, "target", "stabilite-8b1-option-b-4h"),
                     Path.Combine(racineDepot, "target", "plan-a-vague2-7b-fix-30h"),

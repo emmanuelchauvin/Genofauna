@@ -508,29 +508,36 @@ fn eval_fertilite(
         return fert_altitude;
     }
 
-    // Bosquets / prairies naturelles par bruit multi-échelle.
+    // Petits bosquets secondaires (plus rares) + berges et enclaves très fertiles
+    // pour former de vrais aimants à troupeaux dans les 4 biomes (comme l'oasis).
     let n_patch = fbm(graine ^ 0x51C3_91B7, u, v, 5.2);
-    let bosquet = smoothstep(0.48, 0.68, n_patch);
-    // Berges proches de l'eau (très fertiles).
-    let berge = 1.0 - smoothstep(0.25, 3.0, au_dessus);
+    let bosquet = smoothstep(0.56, 0.74, n_patch);
+    // Berges proches de l'eau (très fertiles : anneaux autour des lacs, rivière et oasis).
+    let berge = 1.0 - smoothstep(0.25, 4.2, au_dessus);
 
-    // Bonus fort au cœur des enclaves naturelles et oasis de chaque biome.
+    // Bonus fort au cœur des enclaves naturelles, rives et oasis de chaque biome.
     let coeur_enclave = match profil {
         ProfilTerrain::Plat => 0.0,
         ProfilTerrain::SavaneLac => {
-            let d_ile = ((u - 0.35).powi(2) + (v - 0.50).powi(2)).sqrt();
+            let d_lac = ((u - 0.35).powi(2) + (v - 0.50).powi(2)).sqrt();
             let d_criq = ((u - 0.78).powi(2) + (v - 0.75).powi(2)).sqrt();
-            (1.0 - smoothstep(0.04, 0.10, d_ile)).max(1.0 - smoothstep(0.06, 0.11, d_criq))
+            let ile = 1.0 - smoothstep(0.06, 0.11, d_lac);
+            let rive_lac = smoothstep(0.18, 0.23, d_lac) * (1.0 - smoothstep(0.27, 0.34, d_lac));
+            let crique = 1.0 - smoothstep(0.07, 0.13, d_criq);
+            ile.max(rive_lac * 0.95).max(crique)
         }
         ProfilTerrain::ForetRiviere => {
             let d1 = ((u - 0.22).powi(2) + (v - 0.32).powi(2)).sqrt();
             let d2 = ((u - 0.78).powi(2) + (v - 0.68).powi(2)).sqrt();
-            (1.0 - smoothstep(0.06, 0.11, d1)).max(1.0 - smoothstep(0.06, 0.11, d2))
+            (1.0 - smoothstep(0.07, 0.13, d1)).max(1.0 - smoothstep(0.07, 0.13, d2))
         }
         ProfilTerrain::PolaireMontagnes => {
             let d_cirq = ((u - 0.79).powi(2) + (v - 0.78).powi(2)).sqrt();
             let d_lac = ((u - 0.26).powi(2) + (v - 0.24).powi(2)).sqrt();
-            (1.0 - smoothstep(0.06, 0.11, d_cirq)).max(1.0 - smoothstep(0.08, 0.18, d_lac))
+            let d_col = ((u - 0.50).powi(2) + (v - 0.44).powi(2)).sqrt();
+            (1.0 - smoothstep(0.06, 0.12, d_cirq))
+                .max(1.0 - smoothstep(0.10, 0.21, d_lac))
+                .max((1.0 - smoothstep(0.06, 0.14, d_col)) * 0.85)
         }
         ProfilTerrain::ArideOasis => {
             let d_oasis = ((u - 0.50).powi(2) + (v - 0.50).powi(2)).sqrt();
@@ -543,14 +550,11 @@ fn eval_fertilite(
         }
     };
 
-    // Fond très clairsemé (~0,04) hors patchs + zones denses (0,85..1,0) dans les
-    // enclaves, berges, oasis et bosquets pour former de vrais troupeaux.
-    let fond_sec = match profil {
-        ProfilTerrain::ArideOasis => 0.025,
-        _ => 0.045,
-    };
+    // Fond clairsemé (0,025) dans les grandes plaines + zones très riches (0,85..1,0)
+    // dans les enclaves, berges, lacs et oasis.
+    let fond_sec = 0.025;
     let intensite_patch = (fond_sec
-        + (1.0 - fond_sec) * (bosquet * 0.72).max(berge * 0.95).max(coeur_enclave))
+        + (1.0 - fond_sec) * (bosquet * 0.45).max(berge * 0.96).max(coeur_enclave))
     .clamp(0.0, 1.0);
     let fert_patch = intensite_patch * (0.35 + 0.65 * fert_altitude);
     (fert_altitude + (fert_patch - fert_altitude) * patchs).clamp(0.0, 1.0)

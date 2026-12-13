@@ -175,6 +175,10 @@ struct ConfigArchipelToml {
     #[serde(default)]
     climat: Option<ConfigClimat>,
     #[serde(default)]
+    energie_max_creature: Option<f32>,
+    #[serde(default)]
+    duree_carcasse: Option<f32>,
+    #[serde(default)]
     config_base: Option<PathBuf>,
     ilots: Vec<ConfigIlotToml>,
 }
@@ -332,6 +336,12 @@ fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, String> {
         }
         if let Some(ref cl) = brut.climat {
             cfg.climat = cl.clone();
+        }
+        if let Some(v) = brut.energie_max_creature {
+            cfg.creatures.energie_max = v;
+        }
+        if let Some(v) = brut.duree_carcasse {
+            cfg.predation.duree_carcasse = v;
         }
         cfg.valider()
             .map_err(|e| format!("îlot '{}' invalide : {e}", item.nom))?;
