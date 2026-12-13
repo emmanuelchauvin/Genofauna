@@ -83,6 +83,13 @@ Arbitrage technique du 13 décembre 2026 : plutôt qu'une plasticité hebbienne 
   2. **Choc post-migration** dans le continent `2 × 2` comme test grandeur nature d'adaptation à un biome inconnu.
 - **Test d'ablation honnête** : comparaison stricte **7a seul vs 7a + 7b (CTRNN)** sur mêmes graines (survie, modulation, adaptation aux variations rapides et taux de colonisation des migrants).
 
+### 3.1 Résultats validés de l'étape 7b (Plan A : 40 h graines `1–4` + 30 h graines neuves `101–104`)
+
+Voir le dossier complet [`docs/PREUVES-ETAPE-7.md`](PREUVES-ETAPE-7.md) :
+- **Stabilité 4/4 îlots** et **conservation exacte de l'énergie (`1 080 000,0`)** sur les 4 runs (`0` omnivore, jusqu'à `1 198` générations).
+- **Vague 1 (`40 h`)** : après une phase d'exploration (`0–12 h`) et un pic proies (`16–20 h`, `+17,9 %` biomasse), les carnivores adoptent le CTRNN à leur tour (`87–100 %` à `40 h`), stabilisant l'écosystème à `+1,8 %` d'énergie active, `-4,6 %` d'effectifs et `-11 %` de câbles actifs, avec spécialisation nette des constantes de temps (`τ` médian `2,01 s` et `23,8 %` lents `≥ 15 s` chez les herbivores vs `0,62 s` chez les carnivores).
+- **Vague 2 (`30 h`, graines neuves `101–104`)** : parité confirmée en `savane` et `foret`, mais identification d'un gonflement récurrent en `aride` (`23,1` câbles actifs vs `12,8` en `7a`), à corriger en freinant l'ajout de câbles `cache → cache` et en adoucissant leurs poids initiaux (run de contrôle planifié en soirée).
+
 ---
 
 ## 4. Horizon ultérieur — Diversité alimentaire & micro-mémoire associative (DeltaNet)

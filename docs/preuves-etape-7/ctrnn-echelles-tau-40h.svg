@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="420" viewBox="0 0 900 420" font-family="Segoe UI, Arial, sans-serif">
+<rect width="900" height="420" fill="#ffffff"/>
+<text x="78" y="24" font-size="16" font-weight="700" fill="#111827">Spécialisation multi-échelles des constantes de temps τ (Vague 1, t = 40 h)</text>
+<text x="78" y="42" font-size="12" fill="#4b5563">Herbivores : mémoire multi-échelles (τ médian 2.01 s, 24 % lents ≥ 15 s) vs Carnivores : réflexes courts (τ médian 0.62 s)</text>
+<line x1="78" y1="340.0" x2="860" y2="340.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="70" y="344.0" text-anchor="end" font-size="11" fill="#4b5563">0 %</text>
+<line x1="78" y1="284.4" x2="860" y2="284.4" stroke="#e5e7eb" stroke-width="1"/>
+<text x="70" y="288.4" text-anchor="end" font-size="11" fill="#4b5563">15 %</text>
+<line x1="78" y1="228.8" x2="860" y2="228.8" stroke="#e5e7eb" stroke-width="1"/>
+<text x="70" y="232.8" text-anchor="end" font-size="11" fill="#4b5563">30 %</text>
+<line x1="78" y1="173.2" x2="860" y2="173.2" stroke="#e5e7eb" stroke-width="1"/>
+<text x="70" y="177.2" text-anchor="end" font-size="11" fill="#4b5563">45 %</text>
+<line x1="78" y1="117.6" x2="860" y2="117.6" stroke="#e5e7eb" stroke-width="1"/>
+<text x="70" y="121.6" text-anchor="end" font-size="11" fill="#4b5563">60 %</text>
+<line x1="78" y1="62.0" x2="860" y2="62.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="70" y="66.0" text-anchor="end" font-size="11" fill="#4b5563">75 %</text>
+<rect x="138.3" y="184.4" width="64" height="155.6" fill="#16a34a" rx="3"/>
+<text x="170.3" y="178.4" text-anchor="middle" font-size="11.5" font-weight="600" fill="#15803d">42.0 %</text>
+<rect x="214.3" y="140.1" width="64" height="199.9" fill="#dc2626" rx="3"/>
+<text x="246.3" y="134.1" text-anchor="middle" font-size="11.5" font-weight="600" fill="#b91c1c">53.9 %</text>
+<text x="208.3" y="360" text-anchor="middle" font-size="12" font-weight="600" fill="#111827">Réflexes rapides (&lt; 1 s)</text>
+<text x="208.3" y="376" text-anchor="middle" font-size="10.5" fill="#6b7280">Pilotage moteur &amp; poursuite</text>
+<rect x="399.0" y="213.2" width="64" height="126.8" fill="#16a34a" rx="3"/>
+<text x="431.0" y="207.2" text-anchor="middle" font-size="11.5" font-weight="600" fill="#15803d">34.2 %</text>
+<rect x="475.0" y="211.6" width="64" height="128.4" fill="#dc2626" rx="3"/>
+<text x="507.0" y="205.6" text-anchor="middle" font-size="11.5" font-weight="600" fill="#b91c1c">34.6 %</text>
+<text x="469.0" y="360" text-anchor="middle" font-size="12" font-weight="600" fill="#111827">Mémoire de travail (1 – 15 s)</text>
+<text x="469.0" y="376" text-anchor="middle" font-size="10.5" fill="#6b7280">Suivi de banc, fuite &amp; affût</text>
+<rect x="659.7" y="251.7" width="64" height="88.3" fill="#16a34a" rx="3"/>
+<text x="691.7" y="245.7" text-anchor="middle" font-size="11.5" font-weight="600" fill="#15803d">23.8 %</text>
+<rect x="735.7" y="297.6" width="64" height="42.4" fill="#dc2626" rx="3"/>
+<text x="767.7" y="291.6" text-anchor="middle" font-size="11.5" font-weight="600" fill="#b91c1c">11.4 %</text>
+<text x="729.7" y="360" text-anchor="middle" font-size="12" font-weight="600" fill="#111827">Mémoire lente (15 – 120 s)</text>
+<text x="729.7" y="376" text-anchor="middle" font-size="10.5" fill="#6b7280">Échelle des saisons tournantes</text>
+<rect x="78" y="392" width="14" height="12" fill="#16a34a" rx="2"/>
+<text x="98" y="402" font-size="11.5" fill="#1f2937">Herbivores (6821 neurones récurrents actifs)</text>
+<rect x="428" y="392" width="14" height="12" fill="#dc2626" rx="2"/>
+<text x="448" y="402" font-size="11.5" fill="#1f2937">Carnivores (1478 neurones récurrents actifs)</text>
+</svg>

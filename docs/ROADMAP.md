@@ -34,7 +34,7 @@ Architecture retenue :
 | 4. Visionneuse Unity 2D | ✅ | On rejoue et inspecte une simulation enregistrée (`.gfrj`) dans Unity |
 | 5. Évolution et écosystème stable (**Jalon 1**) | ✅ | Proies et prédateurs spécialisés qui évoluent et coexistent durablement (**8/8 sur 40 h**, 0 réensemencement, 0 omnivore) |
 | 6. Continent `2 × 2` & migrations (local) | ✅ | 4 îlots locaux aux biomes variés (savane, forêt à obstacles, froid, aride), migrations hybrides (*Stepping-Stone*), rééquilibrage des réservoirs, différenciation mesurée sur 20 h et export autonome (JSON) |
-| 7. Vie intérieure & apprentissage | ⏳ | **7a ✅** : faim, peur, fatigue + essoufflement (+10 % pop, fuite vs immobilisation selon le biome) ; **7b ⏳** : mémoire récurrente multi-échelles (CTRNN, `τ_i` évolutif) & variations rapides |
+| 7. Vie intérieure & apprentissage | ✅ | **7a ✅** : faim, peur, fatigue + essoufflement (+9,2 % pop dans les 4 biomes, fuite vs immobilisation) ; **7b ✅** : mémoire récurrente multi-échelles (CTRNN, `τ_i` évolutif) validée sur 40 h + graines neuves ([`PREUVES-ETAPE-7.md`](PREUVES-ETAPE-7.md)) |
 | 8a. Temps réel interactif 2D (Unity 6.7) | ⏳ | Branchement FFI temps réel dans Unity 6.7, carte interactive du `2 × 2`, inspection, capture et import/export manuel |
 | 8b. Planète jouable en 3D (**Jalon 2**) | ⏳ | Rendu 3D des biomes et reliefs, habillage 3D des organes et animation procédurale (cinématique inverse, ressorts) |
 | 9. Planète *Cubed Sphere* & monde central | ⏳ | Planète complète (6 faces de cube, pôles/équateur, continents et îlots) et échanges asynchrones avec le serveur central Genofauna |
@@ -55,12 +55,11 @@ Architecture retenue :
 - **Sérialisation autonome :** format d'export JSON léger et versionné (génome, morphologie, lignée, îlot d'origine, champs extensibles pour l'étape 7) utilisé à la fois pour le transit entre îlots et l'import/export manuel de bestiaires.
 - **Démo :** un continent `2 × 2` local tourne en parallèle dans `genofauna-lab archipel`, produit des espèces différenciées selon les biomes, et permet l'import/export manuel d'une créature d'un îlot à l'autre.
 
-### Étape 7 — Vie intérieure & apprentissage
+### Étape 7 — Vie intérieure & apprentissage (✅ validé)
 
-- **7a — États internes (✅ validé) :** faim, peur, fatigue + essoufflement musculaire, ajoutés comme entrées du cerveau pour moduler les comportements (+10 % de population dans les 4 biomes, rythme de croisière sur la fatigue, fuite en savane vs immobilisation en forêt).
-- **7b — Mémoire récurrente multi-échelles (CTRNN) :** neurones cachés récurrents à constante de temps `τ_i` évolutive (`0,05 s` à `120 s`) pour l'adaptation en contexte (*in-context adaptation*) sans dérive des poids, plus légère en CPU et en sérialisation qu'une plasticité synaptique hebbienne ; traces d'éligibilité à 3 facteurs gardées en réserve si l'ablation montre une limite.
-- **Variations intra-vie & ablation (anti effet Baldwin) :** variations environnementales sur une échelle de **1 à 3 min** (déplacement cyclique des zones fertiles, chocs post-migration) et comparaison stricte **7a seul vs 7a + 7b** dans `genofauna-lab`.
-- **Export autonome enrichi :** les états internes (`[faim, peur, fatigue]`) et le vecteur d'états cachés `h(t)` sont préservés dans le format d'export de créature.
+- **7a — États internes (✅ validé) :** faim, peur, fatigue + essoufflement musculaire, ajoutés comme entrées du cerveau pour moduler les comportements (`+9,2 %` de population dans les 4 biomes, rythme de croisière sur la fatigue, fuite en savane vs immobilisation en forêt).
+- **7b — Mémoire récurrente multi-échelles CTRNN (✅ validé) :** neurones cachés récurrents à constante de temps `τ_i` évolutive (`0,05 s` à `120 s`), saisons rapides (`120 s`), sérialisation légère `etats_caches` et ablation complète sur **140 h simulées** (`40 h` graines `1–4` + `30 h` graines neuves `101–104` — voir [`docs/PREUVES-ETAPE-7.md`](PREUVES-ETAPE-7.md)). Stabilité 4/4 et fixation CTRNN (`87–100 %` à 40 h) avec spécialisation des échelles de temps (`τ` longs herbivores vs courts carnivores).
+- **Correctif CTRNN planifié (soirée du 13/12) :** équilibrer la probabilité d'ajout des câbles récurrents `cache → cache` et adoucir leurs poids initiaux pour éviter le gonflement cérébral observé en `aride` (vague 2) et réduire le creux d'exploration `0–12 h`, puis vérifier par un run ciblé.
 
 ### Étape 8a — Temps réel interactif 2D (Unity 6.7)
 
@@ -70,7 +69,8 @@ Architecture retenue :
 ### Étape 8b — Planète jouable en 3D (**Jalon 2**)
 
 - **Passage en 3D :** rendu 3D des îlots et des biomes (relief simple, végétation/obstacles, climat).
-- **Diversité alimentaire & ressources :** prévoir à terme plusieurs types de nourriture selon les biomes et les saisons (plantes variées, baies nourrissantes ou toxiques), ouvrant aussi la voie à une **micro-mémoire associative à règle Delta** (apprentissage *one-shot* déclenché par les événements saillants : repas, intoxication, morsure).
+- **Diversité alimentaire & ressources :** plusieurs espèces de plantes et fruits selon les biomes et les saisons (nutritifs, pauvres, **toxiques**), couplés à une **micro-mémoire associative à règle Delta** (apprentissage *one-shot* déclenché par les événements saillants : repas, intoxication, morsure).
+- **Morphologies défensives & signaux sociaux (émergence permanente) :** compromis défenses/agilité (ex. carapace ou épines coûteuses en poids contre morsures) et organe de signal local (bioluminescence / cri d'alarme) pour déclencher comportements de troupeau, chasse coordonnée, parades et mimétisme.
 - **Créatures expressives :** habillage 3D des organes (pattes, yeux, mâchoire) et animation procédurale (cinématique inverse, ressorts secondaires).
 
 ### Étape 9 — Planète *Cubed Sphere* & monde central
@@ -81,5 +81,12 @@ Architecture retenue :
 ### Étape 10 — L'humain, domestication & mondes virtuels
 
 - **L'humain :** avatar contrôlé par le joueur (nourrir, effrayer), confiance et mémoire individuelle de chaque humain, tempérament hérité.
-- **Domestication :** sélection de lignées par l'humain, croisement génétique (NEAT), lignées sauvages vs adoptées.
+- **Domestication :** sélection de lignées par l'humain, reproduction sexuée et croisement génétique à marques d'innovation (NEAT) pour faire émerger de vraies espèces reproductivement isolées, lignées sauvages vs adoptées.
 - **Diffusion :** runtime Unity gratuit et catalogue de packs d'espèces prêts à peupler les jeux vidéo et les futurs mondes virtuels.
+
+## 5. Pistes d'améliorations en réserve (actées le 13 décembre 2026)
+
+1. **Correctif CTRNN planifié ce soir (13/12) :** freiner la probabilité d'ajout des câbles récurrents `cache → cache` (pour supprimer le gonflement cérébral vu en `aride` vague 2) + initialisation douce des poids récurrents (pour réduire le temps d'exploration initial `0–12 h`), + run de vérification sur graines `101–104` (~35–40 min) ; modulation de gain légère pilotée par les états internes (`peur`, `fatigue`) en bonus ultérieur.
+2. **Flore diverse + mémoire associative DeltaNet (`8b`) :** espèces de plantes nourrissantes/pauvres/toxiques et micro-matrice associative (`8 × 8` ou `16 × 16`) à écriture conditionnée par la surprise (apprentissage en un coup lors d'une intoxication ou après migration).
+3. **Armes/défenses morphologiques & communication locale (`8b`) :** carapace/épines vs vitesse pour entretenir une course aux armements continue (effet Reine Rouge), + signal simple (bioluminescence / cri) pour cris d'alarme, meutes et bluff.
+4. **Reproduction sexuée & spéciation NEAT (`9`–`10`) :** croisement entre créatures proches avec marques d'innovation, pour recombiner les innovations génétiques et faire émerger des espèces reproductivement isolées entre continents.
