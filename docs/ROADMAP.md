@@ -22,7 +22,7 @@ Architecture retenue :
 2. **Déterminisme.** Chaque simulation part d'une graine aléatoire fixe. Une même graine donne exactement le même résultat.
 3. **Mesurer dès le départ.** Vitesse de simulation, population par espèce et par îlot, énergie, taille des cerveaux : tout est enregistré.
 4. **Simplicité d'abord (local avant réseau).** Chaque brique commence en solo local sur PC, avec des interfaces propres (files d'attente abstraites, sérialisation JSON autonome) qui préparent le distribué sans dette prématurée.
-5. **Cycle fermé de l'énergie par îlot.** Chaque îlot conserve exactement son budget d'énergie, y compris lors des migrations et des imports manuels.
+5. **Conservation de l'énergie.** Lors des migrations naturelles, chaque créature emporte son énergie (conservation exacte au niveau du continent/archipel) ; lors des imports manuels depuis un fichier, l'énergie est prélevée dans le `reservoir` tampon de l'îlot d'accueil (avec garde-fou pour ne jamais affamer les résidents).
 
 ## 3. Vue d'ensemble
 
@@ -32,10 +32,11 @@ Architecture retenue :
 | 2. Monde 2D minimal | ✅ | Un monde 2D à énergie fermée, nourriture, physique et collisions qui tourne seul |
 | 3. Créature faite à la main | ✅ | Une créature câblée à la main (Braitenberg) va vers la nourriture |
 | 4. Visionneuse Unity 2D | ✅ | On rejoue et inspecte une simulation enregistrée (`.gfrj`) dans Unity |
-| 5. Évolution et écosystème stable (**Jalon 1**) | 🔄 *(en clôture)* | Proies et prédateurs spécialisés qui évoluent et coexistent durablement (croissance, vieillissement, carcasses, cerveaux équilibrés) |
+| 5. Évolution et écosystème stable (**Jalon 1**) | ✅ | Proies et prédateurs spécialisés qui évoluent et coexistent durablement (**8/8 sur 40 h**, 0 réensemencement, 0 omnivore) |
 | 6. Continent `2 × 2` & migrations (local) | ⏳ | 4 îlots locaux aux biomes variés (savane, forêt à obstacles, froid, aride), migrations hybrides (*Stepping-Stone*) et export autonome de créatures (JSON) |
 | 7. Vie intérieure & apprentissage | ⏳ | États internes (faim, peur, fatigue) et plasticité pendant la vie pour s'adapter aux saisons et aux nouveaux biomes |
-| 8. Planète jouable en 3D temps réel (**Jalon 2**) | ⏳ | Simulation temps réel dans Unity 6.7, rendu 3D des biomes et animation procédurale des créatures, carte interactive des îlots, import/export manuel |
+| 8a. Temps réel interactif 2D (Unity 6.7) | ⏳ | Branchement FFI temps réel dans Unity 6.7, carte interactive du `2 × 2`, inspection, capture et import/export manuel |
+| 8b. Planète jouable en 3D (**Jalon 2**) | ⏳ | Rendu 3D des biomes et reliefs, habillage 3D des organes et animation procédurale (cinématique inverse, ressorts) |
 | 9. Planète *Cubed Sphere* & monde central | ⏳ | Planète complète (6 faces de cube, pôles/équateur, continents et îlots) et échanges asynchrones avec le serveur central Genofauna |
 | 10. L'humain, domestication & mondes virtuels | ⏳ | Avatar humain (confiance, mémoire), domestication et croisements (NEAT), runtime gratuit et packs d'espèces pour les futurs mondes virtuels |
 
@@ -47,10 +48,10 @@ Architecture retenue :
 
 - **Topologie générique par arêtes :** chaque îlot possède 4 bords (Nord, Sud, Est, Ouest) reliés à `(ilot_voisin, bord_arrivee)` — fonctionne pour un continent `2 × 2` plat en V1 et préparé sans refonte pour la *Cubed Sphere* de l'étape 9.
 - **Biomes variés :** savane ouverte, forêt avec fourrés/obstacles (`[[fourres]]`), zone froide (`cout_froid_nord`), zone aride (nourriture rare).
-- **Migrations physiques hybrides (*Stepping-Stone*) :**
-  - *Intra-continental :* bordures ouvertes sur toute la longueur pour un flux fluide entre cases d'un même continent.
-  - *Inter-continental / îlots :* passages localisés (cols, ponts de glace, bancs de sable) à ouverture cyclique (saisons, marées), avec *cooldown* individuel (anti ping-pong) et débit plafonné.
-  - Files d'attente (*queues*) abstraites en mémoire entre îlots ; cycle fermé de l'énergie respecté sur chaque îlot.
+- **Migrations physiques hybrides (*Stepping-Stone*) :** testées dès le `2 × 2` grâce à une grille mixte (pas de code mort) :
+  - *Bords ouverts (2 frontières, ex. Savane ↔ Forêt) :* passage libre sur toute la longueur pour un flux fluide intra-continental.
+  - *Passages localisés cycliques (2 frontières, ex. pont de glace vers l'îlot Polaire, gué saisonnier vers l'îlot Aride) :* ouverture cyclique (saisons, marées), avec *cooldown* individuel (anti ping-pong) et débit plafonné.
+  - Files d'attente (*queues*) abstraites en mémoire entre îlots ; conservation stricte de l'énergie au niveau du continent en migration naturelle, et prélèvement sur le `reservoir` tampon en import manuel.
 - **Sérialisation autonome :** format d'export JSON léger et versionné (génome, morphologie, lignée, îlot d'origine, champs extensibles pour l'étape 7) utilisé à la fois pour le transit entre îlots et l'import/export manuel de bestiaires.
 - **Démo :** un continent `2 × 2` local tourne en parallèle dans `genofauna-lab archipel`, produit des espèces différenciées selon les biomes, et permet l'import/export manuel d'une créature d'un îlot à l'autre.
 
@@ -58,14 +59,18 @@ Architecture retenue :
 
 - **États internes :** faim, peur, fatigue — ajoutés comme entrées du cerveau pour moduler les comportements.
 - **Apprentissage pendant la vie :** plasticité hebbienne neuromodulée (signaux de récompense quand la faim baisse, stress quand la peur monte ou lors d'une morsure), avec règles réglées par l'évolution.
-- **Saisons / variations locales :** récompensent la capacité d'adaptation rapide dans un biome changeant ou après une migration vers un nouvel îlot.
+- **Variations intra-vie & ablation (anti effet Baldwin) :** les variations environnementales (déplacement des zones de nourriture, chocs post-migration) évoluent sur une échelle de **1 à 3 min** (inférieure ou comparable à l'espérance de vie d'un individu) pour éviter que l'évolution ne fige tout dans les poids innés ; une **comparaison avec vs sans plasticité** dans `genofauna-lab` vérifie le gain réel.
 - **Export autonome enrichi :** les états internes et la plasticité apprise sont préservés dans le format d'export de créature.
 
-### Étape 8 — Planète jouable en 3D temps réel (**Jalon 2**)
+### Étape 8a — Temps réel interactif 2D (Unity 6.7)
 
-- **Temps réel dans Unity 6.7 LTS :** branchement direct d'Unity sur `genofauna-ffi` pour simuler en direct sans passer par des fichiers `.gfrj`.
-- **Passage en 3D :** rendu 3D des îlots et des biomes (relief simple, végétation/obstacles, climat), habillage 3D des organes (pattes, yeux, mâchoire) et animation procédurale (cinématique inverse, ressorts secondaires).
-- **Interaction du propriétaire :** vue carte du continent `2 × 2`, zoom sur un îlot, inspection d'une créature, capture et transfert manuel entre îlots, import/export de fichiers bestiaires.
+- **Temps réel dans Unity 6.7 LTS :** branchement direct d'Unity sur `genofauna-ffi` pour simuler le `2 × 2` en direct sans passer par des fichiers `.gfrj`.
+- **Boucle de jeu complète en 2D :** vue carte du continent `2 × 2`, zoom sur un îlot, inspection d'une créature, capture et transfert manuel entre îlots, import/export de fichiers bestiaires.
+
+### Étape 8b — Planète jouable en 3D (**Jalon 2**)
+
+- **Passage en 3D :** rendu 3D des îlots et des biomes (relief simple, végétation/obstacles, climat).
+- **Créatures expressives :** habillage 3D des organes (pattes, yeux, mâchoire) et animation procédurale (cinématique inverse, ressorts secondaires).
 
 ### Étape 9 — Planète *Cubed Sphere* & monde central
 

@@ -467,6 +467,43 @@ genofauna-lab evoluer --config config/climat-grand-lignee.toml --duree 144000 --
 ![Herbivores, grand monde + lignée, 40 h](preuves-etape-5c/grand-lignee/population-herbivores.svg)
 ![Câbles actifs, grand monde + lignée, 40 h](preuves-etape-5c/grand-lignee/cables.svg)
 
+### 3.14 Coexistence 8/8 sur 40 h — écosystème équilibré (clôture de la 5c)
+
+Aboutissement des essais des 12 et 13 décembre 2026 (`config/climat-grand-equilibre.toml`, voir `docs/DECISIONS.md` pour le détail des essais intermédiaires : `predateur-5c`, `lignee_partagee_depart`, vieillissement v1/v2, et `cout_froid_nord`). L'écosystème combine six règles naturelles (toutes inactives par défaut, empreintes antérieures inchangées) :
+
+- **Lignée même classe + lignée partagée au départ** (`epargner_sa_lignee_meme_classe = true`, `lignee_partagee_depart = true`) : supprime la guerre entre lignées au démarrage et ferme la faille d'immunité des descendants redevenus herbivores.
+- **Vieillissement progressif selon la taille** (`debut = 180 s` à rayon 1,0 ; `405 s` à rayon 1,5 ; métabolisme croissant et perte de force jusqu'à 30 %) : renouvelle continuellement les herbivores.
+- **Croissance à coût proportionnel** (`croissance.cout_proportionnel = true`) : un juvénile paie de 50 % à 100 % des dépenses adultes pendant ses 30 s de croissance.
+- **Carcasses en viande pure + pourrissement sur 90 s + spécialisation digestive** (`carcasse_viande_pure = true`, `duree_carcasse = 90.0`, `specialisation_digestive = true`) : supprime l'envahissement par les omnivores et renvoie l'énergie des carcasses non mangées au réservoir.
+- **Mutations de câbles équilibrées** (`proba_ajouter_cable = 0.05`, `proba_desactiver_cable = 0.05`, `proba_inserer_neurone = 0.01`) : stoppe le gonflement mécanique des cerveaux qui étouffait les carnivores au-delà de 25 h.
+
+Calcul : 3 h 55 (avec le moteur optimisé ×4,02, `--fenetres non`). Courbes et bilan : `docs/preuves-etape-5c/grand-equilibre`.
+
+```
+genofauna-lab evoluer --config config/climat-grand-equilibre.toml --duree 144000 --repliques 8 --fenetres non --population-depart genomes/proies-5a.json:380 --population-depart genomes/predateur-amorce.json:20 --sortie target/climat-grand-equilibre
+```
+
+| Réplique | Carnivores max | Réens. (8 h) | Moy. carn. après 8 h (min – max) | Population à 40 h (H / O / C) | Rayon carn. (40 h) | Câbles / neurones (40 h) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 573 | **0** | 268 (42 – 501) | 402 / 0 / **273** | 1,00 | 16,4 / 8,6 |
+| 2 | 479 | **0** | 237 (12 – 468) | 657 / 0 / **88** | 1,00 | 24,2 / 11,5 |
+| 3 | 475 | **0** | 241 (63 – 472) | 374 / 0 / **321** | 1,06 | 15,7 / 7,5 |
+| 4 | 505 | **0** | 294 (124 – 505) | 538 / 0 / **199** | 1,27 | 23,6 / 12,5 |
+| 5 | 497 | **0** | 268 (58 – 472) | 474 / 0 / **278** | 1,16 | 22,2 / 8,7 |
+| 6 | 525 | **0** | 209 (8 – 448) | 637 / 0 / **102** | 1,00 | 18,7 / 6,7 |
+| 7 | 613 | **0** | 194 (38 – 431) | 582 / 0 / **131** | 1,01 | 20,5 / 7,5 |
+| 8 | 574 | **0** | 276 (57 – 574) | 495 / 0 / **228** | 1,26 | 18,5 / 10,4 |
+
+- **Critère, coexistence : 8 répliques sur 8 à 20 h et 8 répliques sur 8 à 40 h** (32 h autonomes sans aucune aide ; seuil demandé : 6/8 à 20 h). **Étape 5 (Jalon 1) officiellement validée.**
+- **Aucune béquille nécessaire :** **0 réensemencement carnivore** sur les 8 répliques, même pendant les 8 premières heures ; **0 omnivore** à 40 h (deux espèces pures et stables, 1 620 carnivores vivants au total à 40 h).
+- **Force de rappel démontrée :** même lorsqu'une réplique descend bas (`R6` à 8 carnivores, `R2` à 12), elle rebondit durablement (102 et 88 à 40 h).
+- **Cerveaux sobres et efficaces :** après ~1 500 générations, les cerveaux restent stabilisés entre 15,7 et 24,2 câbles actifs (4 % seulement des dépenses carnivores après 8 h, dépenses totales 1,06 /s pour 1,48 /s de gains, 43 % donné aux petits, 0 % de cannibalisme).
+- **Spécialisation nord/sud (essai `climat-grand-froid`, 80 h) :** dans un monde d'un seul tenant, même avec `cout_froid_nord = 0.8`, le brassage depuis le sud (4× plus peuplé) efface l'écart de taille nord/sud (`1,00–1,01` partout). La différenciation régionale sera traitée par séparation géographique à l'**Étape 6 (Continent `2 × 2` & migrations)**.
+
+![Carnivores, écosystème équilibré, 40 h](preuves-etape-5c/grand-equilibre/population-carnivores.svg)
+![Herbivores, écosystème équilibré, 40 h](preuves-etape-5c/grand-equilibre/population-herbivores.svg)
+![Câbles actifs, écosystème équilibré, 40 h](preuves-etape-5c/grand-equilibre/cables.svg)
+
 ## 4. Hypothèses et choix soumis au porteur du projet
 
 Hypothèses :
@@ -474,7 +511,7 @@ Hypothèses :
 1. **Un refuge pour les proies ne sauve pas les prédateurs.** Les proies survivent déjà ; ce qui manque, c'est un moyen pour les prédateurs de passer les creux. Le gradient aide un peu, parce que les proies du sud, mieux nourries, se reconstituent plus vite, mais pas assez.
 2. **Une différence de quantité de nourriture ne crée pas de spécialisation** : les créatures se répartissent selon la nourriture, et chacune en reçoit autant au nord qu'au sud. Il faudrait un compromis (un trait utile au nord et nuisible au sud), comme le coût du froid.
 
-Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R1 fait, voir §3.6, sans effet sur la coexistence ; P fait, voir §3.7, sans effet sur la coexistence ; morsure élargie faite, voir §3.8, sans effet sur la coexistence ; R2 choisi puis abandonné le 2026-12-10 ; C fait, voir §3.9, sans coexistence mais avec la meilleure survie du monde de 100 × 100 ; « reconnaître les siens » fait, voir §3.11, 3 répliques sur 8 à 20 h, aucune à 40 h (§3.12) ; grand monde + lignée fait, voir §3.13, **2 répliques sur 8 à 40 h** ; R3, Y et Q restent à décider) :
+Choix (étape 5c close au §3.14 avec **8/8 répliques en coexistence sur 40 h** et 0 réensemencement ; X fait §3.3 ; Z fait §3.4 ; diagnostic §3.5 ; R1 §3.6 ; P §3.7 ; morsure §3.8 ; C §3.9 ; tueur §3.10 ; lignée §3.11–§3.12 ; grand monde + lignée §3.13 ; Y coût du froid testé sur 80 h sans écart nord/sud à cause du brassage → suite en îlots à l'étape 6) :
 
 - **X. Gradient dans le grand monde** (fait, §3.3 : pas de coexistence) (200 × 200, même densité, comme le choix W de la 5b) : aucune ligne de code, seulement une configuration ; environ 1 h 30 de calcul. Les deux effets qui ont allongé la survie des prédateurs (grand monde : médiane 1 h 15 ; gradient : × 3) se cumulent peut-être. Recommandé comme étape suivante, la moins chère.
 - **Y. Coût du froid** (règle de Bergmann) : les petits corps paient plus au nord. Vise surtout la spécialisation ; nouvelle règle du monde.
@@ -507,4 +544,9 @@ Choix (X fait, voir §3.3 ; Z fait, voir §3.4 ; diagnostic fait, voir §3.5 ; R
 | `70cc26f` | Reconnaître les siens dans le cœur (`epargner_sa_lignee`), colonne `tueur_meme_lignee`, cadrage `docs/Etape-5c-reconnaitre-les-siens.md` |
 | `a6aa076` | Reconnaître les siens : `config/climat-lignee.toml`, §3.9 rejoué avec la mesure, démo, bilans et courbes (`docs/preuves-etape-5c/lignee`), §3.11 |
 | `ade4c70` | Reconnaître les siens prolongé à 40 h : bilan et courbes (`docs/preuves-etape-5c/lignee-40h`), §3.12 |
-| ce commit | Grand monde + reconnaître les siens (40 h) : `config/climat-grand-lignee.toml`, bilan et courbes (`docs/preuves-etape-5c/grand-lignee`), §3.13 |
+| `2ba4cf6` | Grand monde + reconnaître les siens (40 h) : `config/climat-grand-lignee.toml`, bilan et courbes (`docs/preuves-etape-5c/grand-lignee`), §3.13 |
+| `7ada0ea` | Lignée même classe, vieillissement selon la taille, coût juvénile proportionnel, carcasses viande pure et spécialisation digestive |
+| `7cc8dff` | Pourrissement des carcasses (`predation.duree_carcasse`) |
+| `8582442` | Optimisation perception/grille et profil release (×4,02, bit-à-bit identique) |
+| `7bc7737` | Choix Y : coût du froid au nord (`cout_froid_nord`, `config/climat-grand-froid.toml`) |
+| ce commit | Clôture de l'étape 5c (8/8 sur 40 h) : bilan et courbes (`docs/preuves-etape-5c/grand-equilibre`), §3.14, `ROADMAP.md` mis à jour |
