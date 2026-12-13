@@ -42,11 +42,11 @@ use crate::evenements::{DescriptionCreature, Evenement, OrigineGranule};
 use crate::export::CreatureExportee;
 use crate::genome::{Classe, Cote, Genome, RefNeurone};
 use crate::geometrie::Vec2;
-use crate::grille::GrilleSpatiale;
+use crate::grille::{EntreeCorps, GrillePlate, GrilleSpatiale};
 use crate::mutation;
 use crate::obstacles::{Rectangle, obstacles_des_fourres, repousser_des_obstacles};
 use crate::organes::{TypeOrgane, produit_vectoriel};
-use crate::perception::{Oeil, OeilRapide, numero_entree};
+use crate::perception::{OeilRapide, numero_entree};
 use crate::physique::CorpsPhysique;
 use crate::rng::{self, Generateur};
 
@@ -273,10 +273,17 @@ pub struct Monde {
     billes: Vec<BilleEssai>,
     cumuls: Cumuls,
     grille_granules: GrilleSpatiale,
-    /// Créatures et billes, reconstruite à chaque pas.
-    grille_corps: GrilleSpatiale,
+    /// Vue plate (CSR de positions `Vec2`, 8 octets/granule) des granules pour
+    /// la perception, reconstruite paresseusement dès qu'une granule apparaît
+    /// ou disparaît.
+    grille_granules_vue: GrillePlate<Vec2>,
+    granules_vue_sale: bool,
+    /// Créatures et billes en grille plate CSR (mémoire contiguë L1).
+    grille_corps: GrillePlate<EntreeCorps>,
+    grille_corps_a_jour: bool,
     /// Mémoires réutilisées d'un pas à l'autre (évitent des allocations).
     tampon_voisins: Vec<Identifiant>,
+    tampon_voisins_rangs: Vec<(Identifiant, u32)>,
     /// Tampon des autres créatures vues (perception, prédation).
     tampon_apercus: Vec<Apercu>,
     ordre_corps: Vec<(Identifiant, Place)>,
@@ -413,7 +420,10 @@ impl Monde {
         config.valider()?;
         let grille_granules =
             GrilleSpatiale::new(config.largeur, config.hauteur, config.taille_cellule_grille);
-        let grille_corps = grille_granules.clone();
+        let grille_granules_vue =
+            GrillePlate::new(config.largeur, config.hauteur, config.taille_cellule_grille);
+        let grille_corps =
+            GrillePlate::new(config.largeur, config.hauteur, config.taille_cellule_grille);
         let mut monde = Self {
             generateur: rng::creer(config.graine),
             nombre_de_pas: 0,
@@ -430,8 +440,12 @@ impl Monde {
             billes: Vec::new(),
             cumuls: Cumuls::default(),
             grille_granules,
+            grille_granules_vue,
+            granules_vue_sale: true,
             grille_corps,
+            grille_corps_a_jour: false,
             tampon_voisins: Vec::new(),
+            tampon_voisins_rangs: Vec::new(),
             tampon_apercus: Vec::new(),
             ordre_corps: Vec::new(),
             tampon_neurones: Vec::new(),
@@ -539,7 +553,7 @@ impl Monde {
     pub fn pas(&mut self) {
         let dt = self.config.pas_de_temps;
         self.repousse(dt); // 1
-        self.percevoir(); // 2
+        self.percevoir_interne(self.journal.is_some()); // 2
         self.decider(); // 3
         self.appliquer_forces(); // 4
         self.integrer_et_contraindre(dt); // 5 et 6
@@ -962,17 +976,35 @@ impl Monde {
         }
     }
 
-    /// 2. Perception : chaque œil, avec sa propre portée et sa propre
-    ///    ouverture, remplit ses entrées du cerveau, canal par canal (un
-    ///    seul canal sans prédation). Avec la prédation, les créatures sont
-    ///    vues par leur centre ; la grille des corps est d'abord refaite,
-    ///    car des créatures sont mortes ou nées depuis le pas précédent.
+    /// 2. Perception : remplit toutes les entrées des yeux (utilisée par les
+    ///    tests unitaires et lors de l'enregistrement d'un rejeu).
+    #[allow(dead_code)]
     fn percevoir(&mut self) {
+        self.percevoir_interne(true);
+    }
+
+    /// 2. Perception interne : si `tous_canaux` est faux (simulation sans
+    ///    journal de rejeu), saute les yeux et canaux qu'aucun câble actif
+    ///    relié aux sorties n'écoute (résultat strictement identique bit à bit).
+    fn percevoir_interne(&mut self, tous_canaux: bool) {
         let nombre_canaux = self.config.predation.nombre_canaux();
+        if self.granules_vue_sale {
+            let rayon_g = self.config.rayon_granule;
+            self.grille_granules_vue.reconstruire(
+                rayon_g,
+                self.granules
+                    .iter()
+                    .filter(|g| !g.retiree)
+                    .map(|g| (g.position, g.position)),
+            );
+            self.granules_vue_sale = false;
+        }
         let mut apercus = std::mem::take(&mut self.tampon_apercus);
         apercus.clear();
         if self.config.predation.actif {
-            self.reconstruire_grille_corps();
+            if !self.grille_corps_a_jour {
+                self.reconstruire_grille_corps();
+            }
             apercus.extend(self.creatures.iter().map(|c| Apercu {
                 id: c.id,
                 rayon: c.corps.rayon,
@@ -981,88 +1013,103 @@ impl Monde {
                 classe: c.genome.classe(),
             }));
         }
-        // Après la grille (qui emprunte tout le monde) : la règle de morsure.
         let predation = &self.config.predation;
-        let grille_granules = &self.grille_granules;
+        let grille_granules = &self.grille_granules_vue;
         let grille_corps = &self.grille_corps;
         for creature in &mut self.creatures {
+            let masque = if tous_canaux {
+                u64::MAX
+            } else {
+                match &creature.pilote {
+                    Pilote::Cerveau(cerveau) => cerveau.masque_entrees_lues(),
+                    Pilote::Hasard => 0,
+                }
+            };
+            if masque == 0 {
+                continue;
+            }
             let (moi, mon_rayon, ma_lignee, ma_classe) = (
                 creature.id,
                 creature.corps.rayon,
                 creature.fondateur,
                 creature.genome.classe(),
             );
-            for (numero_oeil, organe) in creature.plan.organes_de_type(TypeOrgane::Oeil).enumerate()
-            {
-                let oeil = Oeil {
-                    position: creature.corps.position
-                        + organe.position.tourner(creature.corps.orientation),
-                    direction: creature.corps.orientation + organe.orientation,
-                    portee: organe.portee,
-                    demi_angle: organe.demi_angle,
+            let pos_corps = creature.corps.position;
+            let ori_corps = creature.corps.orientation;
+            let (sin_corps, cos_corps) = ori_corps.sin_cos();
+            let est_lu = |idx: usize| idx >= 64 || (masque & (1u64 << idx)) != 0;
+
+            for (numero_oeil, pre) in creature.yeux_precalcules.iter().enumerate() {
+                let idx_nour = numero_entree(numero_oeil, 0, nombre_canaux);
+                let lire_nour = est_lu(idx_nour);
+                let (lire_proie, lire_danger) = if nombre_canaux == 3 {
+                    (
+                        est_lu(numero_entree(numero_oeil, 1, nombre_canaux)),
+                        est_lu(numero_entree(numero_oeil, 2, nombre_canaux)),
+                    )
+                } else {
+                    (false, false)
                 };
-                let oeil_rapide = OeilRapide::new(oeil);
-                // Canal 0 : nourriture (maximum sur les centres des granules,
-                // indépendant de l'ordre : boîte englobante du cône + rejet rapide).
-                let mut intensite_nourriture = 0.0f32;
-                grille_granules.parcourir_dans_boite(
-                    oeil_rapide.min,
-                    oeil_rapide.max,
-                    oeil.position,
-                    oeil.portee,
-                    |pos, _| {
+                if !lire_nour && !lire_proie && !lire_danger {
+                    continue;
+                }
+
+                let oeil_rapide =
+                    OeilRapide::depuis_precalcule(pre, pos_corps, ori_corps, sin_corps, cos_corps);
+
+                if lire_nour {
+                    let mut intensite_nourriture = 0.0f32;
+                    grille_granules.parcourir_boite(oeil_rapide.min, oeil_rapide.max, |&pos| {
                         intensite_nourriture =
                             oeil_rapide.visibilite_si_mieux(pos, intensite_nourriture);
-                    },
-                );
-                creature.entrees[numero_entree(numero_oeil, 0, nombre_canaux)] =
-                    intensite_nourriture;
+                    });
+                    creature.entrees[idx_nour] = intensite_nourriture;
+                }
 
-                if nombre_canaux == 3 {
-                    // Canaux 1 (petite créature) et 2 (danger) en un seul
-                    // parcours de la grille, par accès direct dans `apercus`.
+                if lire_proie || lire_danger {
                     let mut intensite_proie = 0.0f32;
                     let mut intensite_danger = 0.0f32;
-                    grille_corps.parcourir_dans_boite(
-                        oeil_rapide.min,
-                        oeil_rapide.max,
-                        oeil.position,
-                        oeil.portee,
-                        |pos, rang| {
-                            if rang == u32::MAX {
-                                return; // une bille
-                            }
-                            let a = &apercus[rang as usize];
-                            if a.id == moi {
-                                return;
-                            }
-                            let est_proie = predation.peut_mordre(
+                    grille_corps.parcourir_boite(oeil_rapide.min, oeil_rapide.max, |entree| {
+                        let rang = entree.rang;
+                        if rang == u32::MAX {
+                            return; // une bille
+                        }
+                        let a = &apercus[rang as usize];
+                        if a.id == moi {
+                            return;
+                        }
+                        let est_proie = lire_proie
+                            && predation.peut_mordre(
                                 mon_rayon, ma_lignee, ma_classe, a.rayon, a.lignee, a.classe,
                             );
-                            let est_danger = a.arme
-                                && predation.peut_mordre(
-                                    a.rayon, a.lignee, a.classe, mon_rayon, ma_lignee, ma_classe,
-                                );
-                            if est_proie && est_danger {
-                                let seuil = intensite_proie.min(intensite_danger);
-                                let vis = oeil_rapide.visibilite_si_mieux(pos, seuil);
-                                if vis > seuil {
-                                    intensite_proie = intensite_proie.max(vis);
-                                    intensite_danger = intensite_danger.max(vis);
-                                }
-                            } else if est_proie {
-                                intensite_proie =
-                                    oeil_rapide.visibilite_si_mieux(pos, intensite_proie);
-                            } else if est_danger {
-                                intensite_danger =
-                                    oeil_rapide.visibilite_si_mieux(pos, intensite_danger);
+                        let est_danger = lire_danger
+                            && a.arme
+                            && predation.peut_mordre(
+                                a.rayon, a.lignee, a.classe, mon_rayon, ma_lignee, ma_classe,
+                            );
+                        if est_proie && est_danger {
+                            let seuil = intensite_proie.min(intensite_danger);
+                            let vis = oeil_rapide.visibilite_si_mieux(entree.position, seuil);
+                            if vis > seuil {
+                                intensite_proie = intensite_proie.max(vis);
+                                intensite_danger = intensite_danger.max(vis);
                             }
-                        },
-                    );
-                    creature.entrees[numero_entree(numero_oeil, 1, nombre_canaux)] =
-                        intensite_proie;
-                    creature.entrees[numero_entree(numero_oeil, 2, nombre_canaux)] =
-                        intensite_danger;
+                        } else if est_proie {
+                            intensite_proie =
+                                oeil_rapide.visibilite_si_mieux(entree.position, intensite_proie);
+                        } else if est_danger {
+                            intensite_danger =
+                                oeil_rapide.visibilite_si_mieux(entree.position, intensite_danger);
+                        }
+                    });
+                    if lire_proie {
+                        creature.entrees[numero_entree(numero_oeil, 1, nombre_canaux)] =
+                            intensite_proie;
+                    }
+                    if lire_danger {
+                        creature.entrees[numero_entree(numero_oeil, 2, nombre_canaux)] =
+                            intensite_danger;
+                    }
                 }
             }
         }
@@ -1146,58 +1193,116 @@ impl Monde {
             corps.contraindre_aux_murs(c.largeur, c.hauteur, c.restitution_murs);
             repousser_des_obstacles(corps, &self.obstacles, c.restitution_murs);
         }
+        self.grille_corps_a_jour = false;
     }
 
-    /// 7. Reconstruction de la grille des corps mobiles.
+    /// 7. Reconstruction de la grille plate des corps mobiles.
     fn reconstruire_grille_corps(&mut self) {
-        self.grille_corps.vider();
-        for (rang, creature) in self.creatures.iter().enumerate() {
+        let mut rayon_max = 0.0f32;
+        for c in &self.creatures {
+            rayon_max = rayon_max.max(c.corps.rayon);
+        }
+        for b in &self.billes {
+            rayon_max = rayon_max.max(b.corps.rayon);
+        }
+        let creatures_iter = self.creatures.iter().enumerate().map(|(rang, creature)| {
             let c = &creature.corps;
-            self.grille_corps
-                .inserer_avec_rang(creature.id, c.position, c.rayon, rang as u32);
-        }
-        for bille in &self.billes {
+            (
+                c.position,
+                EntreeCorps {
+                    id: creature.id,
+                    position: c.position,
+                    rayon: c.rayon,
+                    rang: rang as u32,
+                },
+            )
+        });
+        let billes_iter = self.billes.iter().map(|bille| {
             let c = &bille.corps;
-            self.grille_corps.inserer(bille.id, c.position, c.rayon);
-        }
+            (
+                c.position,
+                EntreeCorps {
+                    id: bille.id,
+                    position: c.position,
+                    rayon: c.rayon,
+                    rang: u32::MAX,
+                },
+            )
+        });
+        self.grille_corps
+            .reconstruire(rayon_max, creatures_iter.chain(billes_iter));
+        self.grille_corps_a_jour = true;
     }
 
     /// 8. Collisions entre corps (créatures et billes mélangées) : tous les
     ///    corps par identifiant croissant ; chaque paire une seule fois, la
     ///    plus petite identité d'abord ; voisins trouvés par la grille.
     fn collisions_entre_corps(&mut self) {
-        let mut ordre = std::mem::take(&mut self.ordre_corps);
-        ordre.clear();
-        ordre.extend(
-            self.creatures
-                .iter()
-                .enumerate()
-                .map(|(rang, c)| (c.id, Place::Creature(rang))),
-        );
-        ordre.extend(
-            self.billes
-                .iter()
-                .enumerate()
-                .map(|(rang, b)| (b.id, Place::Bille(rang))),
-        );
-        ordre.sort_unstable_by_key(|&(id, _)| id);
+        let mut voisins = std::mem::take(&mut self.tampon_voisins_rangs);
+        let mut collision = false;
 
-        let mut voisins = std::mem::take(&mut self.tampon_voisins);
-        for &(id, place) in &ordre {
-            let (position, rayon) = {
-                let c = self.corps_a(place);
-                (c.position, c.rayon)
-            };
-            self.grille_corps
-                .voisins_dans(position, rayon, &mut voisins);
-            for &autre in voisins.iter().filter(|&&autre| autre > id) {
-                let place_autre = self.place(autre);
-                let (a, b) = self.deux_corps_mut(place, place_autre);
-                resoudre_paire(a, b);
+        if self.billes.is_empty() {
+            // Chemin rapide : `creatures` est déjà trié par `id` croissant et
+            // chaque voisin fournit son `rang` direct sans recherche binaire.
+            for i in 0..self.creatures.len() {
+                let (id, position, rayon) = {
+                    let c = &self.creatures[i];
+                    (c.id, c.corps.position, c.corps.rayon)
+                };
+                self.grille_corps
+                    .voisins_rangs_dans(position, rayon, &mut voisins);
+                for &(autre_id, rang_autre) in &voisins {
+                    if autre_id > id {
+                        let (a, b) = deux_elements_mut(&mut self.creatures, i, rang_autre as usize);
+                        resoudre_paire(&mut a.corps, &mut b.corps);
+                        collision = true;
+                    }
+                }
             }
+        } else {
+            let mut ordre = std::mem::take(&mut self.ordre_corps);
+            ordre.clear();
+            ordre.extend(
+                self.creatures
+                    .iter()
+                    .enumerate()
+                    .map(|(rang, c)| (c.id, Place::Creature(rang))),
+            );
+            ordre.extend(
+                self.billes
+                    .iter()
+                    .enumerate()
+                    .map(|(rang, b)| (b.id, Place::Bille(rang))),
+            );
+            ordre.sort_unstable_by_key(|&(id, _)| id);
+
+            for &(id, place) in &ordre {
+                let (position, rayon) = {
+                    let c = self.corps_a(place);
+                    (c.position, c.rayon)
+                };
+                self.grille_corps
+                    .voisins_rangs_dans(position, rayon, &mut voisins);
+                for &(autre_id, rang_autre) in &voisins {
+                    if autre_id > id {
+                        let place_autre = if rang_autre != u32::MAX {
+                            Place::Creature(rang_autre as usize)
+                        } else {
+                            self.place(autre_id)
+                        };
+                        let (a, b) = self.deux_corps_mut(place, place_autre);
+                        resoudre_paire(a, b);
+                        collision = true;
+                    }
+                }
+            }
+            self.ordre_corps = ordre;
         }
-        self.tampon_voisins = voisins;
-        self.ordre_corps = ordre;
+
+        if collision {
+            self.grille_corps_a_jour = false;
+        }
+        self.tampon_voisins_rangs = voisins;
     }
 
     /// 9. Repas : créatures par identifiant croissant ; chacune mange,
@@ -1209,8 +1314,14 @@ impl Monde {
         let capture = self.config.rayon_granule + MARGE_CAPTURE_BOUCHE;
         let mut voisins = std::mem::take(&mut self.tampon_voisins);
         for i in 0..self.creatures.len() {
+            if self.creatures[i].energie >= self.energie_max_creature {
+                continue;
+            }
             let nombre_bouches = self.creatures[i].plan.nombre(TypeOrgane::Bouche);
             for numero_bouche in 0..nombre_bouches {
+                if self.creatures[i].energie >= self.energie_max_creature {
+                    break;
+                }
                 let bouche = {
                     let c = &self.creatures[i];
                     let organe = c
@@ -1294,12 +1405,14 @@ impl Monde {
     ///     devient une carcasse à l'étape 11.
     fn morsures(&mut self, dt: f32) {
         // Les corps ont pu bouger pendant les collisions : grille à jour.
-        self.reconstruire_grille_corps();
+        if !self.grille_corps_a_jour {
+            self.reconstruire_grille_corps();
+        }
         let p = &self.config.predation;
         let portee = p.portee_machoire;
         let force = p.force_morsure;
         let energie_max = self.energie_max_creature;
-        let mut voisins = std::mem::take(&mut self.tampon_voisins);
+        let mut voisins = std::mem::take(&mut self.tampon_voisins_rangs);
         for i in 0..self.creatures.len() {
             let mordeur = &self.creatures[i];
             let Some(machoire) = mordeur.genome.machoire else {
@@ -1320,12 +1433,14 @@ impl Monde {
                 .predation
                 .rendement_viande(mordeur.genome.regime);
             let prise = Energie::depuis_unites(force * machoire.taille * dt);
-            // Corps dont le disque touche le disque de portée : candidats.
-            self.grille_corps.voisins_dans(point, portee, &mut voisins);
-            for &id in &voisins {
-                let Ok(j) = self.creatures.binary_search_by_key(&id, |c| c.id) else {
+            // Corps dont le disque touche le disque de portée : candidats (rang direct).
+            self.grille_corps
+                .voisins_rangs_dans(point, portee, &mut voisins);
+            for &(id, rang) in &voisins {
+                if rang == u32::MAX {
                     continue; // une bille
-                };
+                }
+                let j = rang as usize;
                 let victime = &self.creatures[j];
                 if j == i
                     || victime.morte
@@ -1370,7 +1485,7 @@ impl Monde {
                 self.morts_en_attente = true;
             }
         }
-        self.tampon_voisins = voisins;
+        self.tampon_voisins_rangs = voisins;
     }
 
     /// Donne au mordeur `i` ce qu'il peut absorber de `energie` (sa réserve
@@ -1493,6 +1608,7 @@ impl Monde {
             let age = (creature.age as f64 * f64::from(dt)) as f32;
             let facteur = croissance.facteur(age);
             creature.prendre_taille(facteur);
+            self.grille_corps_a_jour = false;
             if facteur >= 1.0 {
                 creature.en_croissance = false;
             }
@@ -1580,6 +1696,7 @@ impl Monde {
         if self.morts_en_attente {
             self.creatures.retain(|c| !c.morte);
             self.morts_en_attente = false;
+            self.grille_corps_a_jour = false;
         }
     }
 
@@ -1860,6 +1977,7 @@ impl Monde {
         creature.bilan.energie_naissance = creature.energie;
         self.noter(|| Evenement::Naissance(DescriptionCreature::de(&creature)));
         self.creatures.push(creature);
+        self.grille_corps_a_jour = false;
         self.cumuls.nees += 1;
     }
 
@@ -2084,6 +2202,7 @@ impl Monde {
         granule.retiree = true;
         let (id, energie) = (granule.id, granule.energie);
         self.grille_granules.retirer(id, granule.position);
+        self.granules_vue_sale = true;
         self.energie_granules -= energie;
         self.retraits_en_attente = true;
         self.noter(|| Evenement::RetraitGranule { id });
@@ -2158,6 +2277,7 @@ impl Monde {
         });
         self.grille_granules
             .inserer(id, position, self.config.rayon_granule);
+        self.granules_vue_sale = true;
         self.energie_granules += energie;
         self.noter(|| Evenement::ApparitionGranule {
             id,
@@ -2196,6 +2316,7 @@ impl Monde {
             corps: CorpsPhysique::new(position, MASSE_BILLE, RAYON_BILLE),
             generateur: rng::deriver(self.config.graine, id),
         });
+        self.grille_corps_a_jour = false;
     }
 
     /// Marque l'îlot d'origine de toutes les créatures vivantes (utilisé à

@@ -10,6 +10,7 @@ use crate::entites::Identifiant;
 use crate::genome::{ErreurGenome, Genome};
 use crate::geometrie::Vec2;
 use crate::organes::{PlanCorps, TypeOrgane};
+use crate::perception::OeilPrecalcule;
 use crate::physique::CorpsPhysique;
 use crate::rng::Generateur;
 
@@ -101,6 +102,9 @@ pub struct Creature {
     /// Code numérique de l'îlot d'origine de la lignée (étape 6 ; 0 hors
     /// archipel). Propagé aux descendants pour suivre la colonisation.
     pub ilot_origine: u16,
+    /// Paramètres trigonométriques précalculés des yeux (hors empreinte,
+    /// dérivés du plan du corps à la naissance).
+    pub(crate) yeux_precalcules: Vec<OeilPrecalcule>,
 }
 
 impl Creature {
@@ -130,6 +134,10 @@ impl Creature {
         corps.orientation = orientation;
         let entrees = vec![0.0; plan.nombre(TypeOrgane::Oeil) * predation.nombre_canaux()];
         let commandes = vec![0.0; plan.nombre(TypeOrgane::Deplaceur)];
+        let yeux_precalcules = plan
+            .organes_de_type(TypeOrgane::Oeil)
+            .map(|o| OeilPrecalcule::nouveau(o.position, o.orientation, o.portee, o.demi_angle))
+            .collect();
         let pilote = if hasard {
             Pilote::Hasard
         } else {
@@ -166,6 +174,7 @@ impl Creature {
             en_croissance: false,
             cooldown_migration: 0,
             ilot_origine: 0,
+            yeux_precalcules,
         })
     }
 
@@ -182,6 +191,13 @@ impl Creature {
         };
         self.corps.rayon = rayon;
         self.plan = self.genome.plan_au_rayon(rayon);
+        for (pre, o) in self
+            .yeux_precalcules
+            .iter_mut()
+            .zip(self.plan.organes_de_type(TypeOrgane::Oeil))
+        {
+            pre.position = o.position;
+        }
     }
 
     /// Crée une créature de l'étape 3, au corps fixe, selon le type de

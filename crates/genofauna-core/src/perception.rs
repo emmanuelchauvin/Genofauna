@@ -83,6 +83,41 @@ impl Oeil {
     }
 }
 
+/// Paramètres trigonométriques précalculés d'un œil (constants pendant toute
+/// la vie de la créature) : évite les appels `sin`/`cos` redondants à chaque
+/// pas de perception.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OeilPrecalcule {
+    pub position: Vec2,
+    pub orientation: f32,
+    pub portee: f32,
+    pub demi_angle: f32,
+    sin_ori: f32,
+    cos_ori: f32,
+    sin_da: f32,
+    cos_da: f32,
+    seuil_cos_carre: f32,
+}
+
+impl OeilPrecalcule {
+    pub fn nouveau(position: Vec2, orientation: f32, portee: f32, demi_angle: f32) -> Self {
+        let (sin_ori, cos_ori) = orientation.sin_cos();
+        let (sin_da, cos_da) = demi_angle.sin_cos();
+        let seuil_cos = (cos_da - 1e-4).max(0.0);
+        Self {
+            position,
+            orientation,
+            portee,
+            demi_angle,
+            sin_ori,
+            cos_ori,
+            sin_da,
+            cos_da,
+            seuil_cos_carre: seuil_cos * seuil_cos,
+        }
+    }
+}
+
 /// Version précalculée d'un [`Oeil`] : boîte englobante serrée du cône de
 /// vision et filtres rapides sans `sqrt` ni `atan2` (rejet hors cône et coupe
 /// par la meilleure intensité déjà trouvée). Résultat identique au bit près à
@@ -90,6 +125,7 @@ impl Oeil {
 #[derive(Debug, Clone, Copy)]
 pub struct OeilRapide {
     pub oeil: Oeil,
+    portee_carre: f32,
     dir_x: f32,
     dir_y: f32,
     cos_demi_angle: f32,
@@ -99,6 +135,85 @@ pub struct OeilRapide {
 }
 
 impl OeilRapide {
+    /// Construit un [`OeilRapide`] sans aucun appel `sin`/`cos` supplémentaire,
+    /// en réutilisant `(sin_corps, cos_corps)` calculé une fois par créature.
+    #[inline]
+    pub fn depuis_precalcule(
+        pre: &OeilPrecalcule,
+        pos_corps: Vec2,
+        ori_corps: f32,
+        sin_corps: f32,
+        cos_corps: f32,
+    ) -> Self {
+        let position = if pre.position.x == 0.0 && pre.position.y == 0.0 {
+            pos_corps
+        } else {
+            Vec2::new(
+                pos_corps.x + pre.position.x * cos_corps - pre.position.y * sin_corps,
+                pos_corps.y + pre.position.x * sin_corps + pre.position.y * cos_corps,
+            )
+        };
+        let direction = ori_corps + pre.orientation;
+        let dir_x = cos_corps * pre.cos_ori - sin_corps * pre.sin_ori;
+        let dir_y = sin_corps * pre.cos_ori + cos_corps * pre.sin_ori;
+        let r = pre.portee;
+
+        // Deux bords du cône via identités trigonométriques (0 appel sin/cos).
+        let g_x = dir_x * pre.cos_da - dir_y * pre.sin_da;
+        let g_y = dir_y * pre.cos_da + dir_x * pre.sin_da;
+        let d_x = dir_x * pre.cos_da + dir_y * pre.sin_da;
+        let d_y = dir_y * pre.cos_da - dir_x * pre.sin_da;
+
+        let mut min_x = position
+            .x
+            .min(position.x + r * g_x)
+            .min(position.x + r * d_x);
+        let mut max_x = position
+            .x
+            .max(position.x + r * g_x)
+            .max(position.x + r * d_x);
+        let mut min_y = position
+            .y
+            .min(position.y + r * g_y)
+            .min(position.y + r * d_y);
+        let mut max_y = position
+            .y
+            .max(position.y + r * g_y)
+            .max(position.y + r * d_y);
+
+        // Points cardinaux contenus dans le cône (test par produit scalaire).
+        let seuil_cardinal = pre.cos_da - 1e-4;
+        if dir_x >= seuil_cardinal {
+            max_x = max_x.max(position.x + r);
+        }
+        if -dir_x >= seuil_cardinal {
+            min_x = min_x.min(position.x - r);
+        }
+        if dir_y >= seuil_cardinal {
+            max_y = max_y.max(position.y + r);
+        }
+        if -dir_y >= seuil_cardinal {
+            min_y = min_y.min(position.y - r);
+        }
+
+        let marge = 1e-3;
+        Self {
+            oeil: Oeil {
+                position,
+                direction,
+                portee: r,
+                demi_angle: pre.demi_angle,
+            },
+            portee_carre: r * r,
+            dir_x,
+            dir_y,
+            cos_demi_angle: pre.cos_da,
+            seuil_cos_carre: pre.seuil_cos_carre,
+            min: Vec2::new(min_x - marge, min_y - marge),
+            max: Vec2::new(max_x + marge, max_y + marge),
+        }
+    }
+
     pub fn new(oeil: Oeil) -> Self {
         let (dir_y, dir_x) = oeil.direction.sin_cos();
         let cos_demi_angle = oeil.demi_angle.cos();
@@ -139,6 +254,7 @@ impl OeilRapide {
         let marge = 1e-3;
         Self {
             oeil,
+            portee_carre: r * r,
             dir_x,
             dir_y,
             cos_demi_angle,
@@ -156,6 +272,9 @@ impl OeilRapide {
         let dx = cible.x - self.oeil.position.x;
         let dy = cible.y - self.oeil.position.y;
         let d2 = dx * dx + dy * dy;
+        if d2 > self.portee_carre {
+            return meilleur;
+        }
         if meilleur > 0.0 {
             let r_utile = self.oeil.portee * (1.0 - meilleur) + 1e-4;
             if d2 > r_utile * r_utile {

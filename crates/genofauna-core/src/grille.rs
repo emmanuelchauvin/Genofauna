@@ -18,10 +18,156 @@ struct Entree {
     rang: u32,
 }
 
+/// Entrée d'un corps mobile stockée dans une [`GrillePlate`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct EntreeCorps {
+    pub id: Identifiant,
+    pub position: Vec2,
+    pub rayon: f32,
+    /// Rang direct dans `creatures`, ou `u32::MAX` pour une bille.
+    pub rang: u32,
+}
+
+/// Grille spatiale plate (stockage contigu CSR) : reconstruite en bloc en O(N)
+/// sans aucun `Vec` par cellule ni allocation après le premier pas. Idéale
+/// pour la mémoire cache L1 dans les boucles chaudes de perception et de
+/// collisions.
+#[derive(Debug, Clone)]
+pub(crate) struct GrillePlate<T: Copy> {
+    inv_taille_cellule: f32,
+    colonnes: usize,
+    lignes: usize,
+    rayon_max: f32,
+    compteurs: Vec<u32>,
+    debuts: Vec<u32>,
+    tampon: Vec<(u32, T)>,
+    entrees: Vec<T>,
+}
+
+impl<T: Copy> GrillePlate<T> {
+    pub fn new(largeur: f32, hauteur: f32, taille_cellule: f32) -> Self {
+        let colonnes = ((largeur / taille_cellule).ceil() as usize).max(1);
+        let lignes = ((hauteur / taille_cellule).ceil() as usize).max(1);
+        let nb = colonnes * lignes;
+        Self {
+            inv_taille_cellule: 1.0 / taille_cellule,
+            colonnes,
+            lignes,
+            rayon_max: 0.0,
+            compteurs: vec![0; nb],
+            debuts: vec![0; nb + 1],
+            tampon: Vec::new(),
+            entrees: Vec::new(),
+        }
+    }
+
+    #[inline]
+    fn coordonnees(&self, position: Vec2) -> (usize, usize) {
+        let borner = |valeur: f32, max: usize| -> usize {
+            let indice = (valeur * self.inv_taille_cellule).floor();
+            if indice.is_nan() || indice < 0.0 {
+                0
+            } else {
+                (indice as usize).min(max - 1)
+            }
+        };
+        (
+            borner(position.x, self.colonnes),
+            borner(position.y, self.lignes),
+        )
+    }
+
+    /// Reconstruit la grille en bloc à partir d'un itérateur `(position, valeur)`.
+    pub fn reconstruire(&mut self, rayon_max: f32, elements: impl Iterator<Item = (Vec2, T)>) {
+        self.rayon_max = rayon_max;
+        self.compteurs.fill(0);
+        self.tampon.clear();
+
+        let colonnes = self.colonnes;
+        for (pos, val) in elements {
+            let (col, lig) = self.coordonnees(pos);
+            let cell = lig * colonnes + col;
+            self.compteurs[cell] += 1;
+            self.tampon.push((cell as u32, val));
+        }
+
+        let mut cumul = 0u32;
+        for (i, &c) in self.compteurs.iter().enumerate() {
+            self.debuts[i] = cumul;
+            cumul += c;
+        }
+        self.debuts[self.compteurs.len()] = cumul;
+
+        let total = cumul as usize;
+        if total == 0 {
+            self.entrees.clear();
+            return;
+        }
+        let premier = self.tampon[0].1;
+        self.entrees.resize(total, premier);
+        let nb_cellules = self.compteurs.len();
+        self.compteurs.copy_from_slice(&self.debuts[..nb_cellules]);
+
+        for &(cell, val) in &self.tampon {
+            let c = cell as usize;
+            let pos = self.compteurs[c] as usize;
+            self.entrees[pos] = val;
+            self.compteurs[c] = (pos + 1) as u32;
+        }
+    }
+
+    /// Parcourt toutes les entrées situées dans les cellules touchant la boîte
+    /// `[min ; max]`, en lecture séquentielle contiguë.
+    #[inline]
+    pub fn parcourir_boite(&self, min: Vec2, max: Vec2, mut visiter: impl FnMut(&T)) {
+        if self.entrees.is_empty() {
+            return;
+        }
+        let (colonne_min, ligne_min) = self.coordonnees(min);
+        let (colonne_max, ligne_max) = self.coordonnees(max);
+        let colonnes = self.colonnes;
+        for ligne in ligne_min..=ligne_max {
+            let debut_ligne = ligne * colonnes;
+            let i_debut = self.debuts[debut_ligne + colonne_min] as usize;
+            let i_fin = self.debuts[debut_ligne + colonne_max + 1] as usize;
+            for entree in &self.entrees[i_debut..i_fin] {
+                visiter(entree);
+            }
+        }
+    }
+}
+
+impl GrillePlate<EntreeCorps> {
+    /// Collecte `(id, rang)` des corps mobiles dont le disque touche le disque
+    /// `(position, rayon)`, triés par `id` croissant.
+    #[inline]
+    pub fn voisins_rangs_dans(
+        &self,
+        position: Vec2,
+        rayon: f32,
+        resultat: &mut Vec<(Identifiant, u32)>,
+    ) {
+        resultat.clear();
+        if self.entrees.is_empty() {
+            return;
+        }
+        let portee = rayon + self.rayon_max;
+        let min = position - Vec2::new(portee, portee);
+        let max = position + Vec2::new(portee, portee);
+        self.parcourir_boite(min, max, |entree| {
+            let contact = rayon + entree.rayon;
+            if (entree.position - position).norme_carre() <= contact * contact {
+                resultat.push((entree.id, entree.rang));
+            }
+        });
+        resultat.sort_unstable_by_key(|&(id, _)| id);
+    }
+}
+
 /// Grille spatiale couvrant le monde `[0, largeur] × [0, hauteur]`.
 #[derive(Debug, Clone)]
 pub struct GrilleSpatiale {
-    taille_cellule: f32,
+    inv_taille_cellule: f32,
     colonnes: usize,
     lignes: usize,
     cellules: Vec<Vec<Entree>>,
@@ -39,7 +185,7 @@ impl GrilleSpatiale {
         let colonnes = ((largeur / taille_cellule).ceil() as usize).max(1);
         let lignes = ((hauteur / taille_cellule).ceil() as usize).max(1);
         Self {
-            taille_cellule,
+            inv_taille_cellule: 1.0 / taille_cellule,
             colonnes,
             lignes,
             cellules: vec![Vec::new(); colonnes * lignes],
@@ -49,9 +195,10 @@ impl GrilleSpatiale {
 
     /// Indice (colonne, ligne) de la cellule qui contient `position`. Une
     /// position hors du monde est ramenée dans la cellule de bord la plus proche.
+    #[inline]
     fn coordonnees(&self, position: Vec2) -> (usize, usize) {
         let borner = |valeur: f32, max: usize| -> usize {
-            let indice = (valeur / self.taille_cellule).floor();
+            let indice = (valeur * self.inv_taille_cellule).floor();
             if indice.is_nan() || indice < 0.0 {
                 0
             } else {
@@ -103,7 +250,7 @@ impl GrilleSpatiale {
         let cellule = &mut self.cellules[indice];
         match cellule.iter().position(|entree| entree.id == id) {
             Some(rang) => {
-                cellule.remove(rang);
+                cellule.swap_remove(rang);
                 true
             }
             None => false,

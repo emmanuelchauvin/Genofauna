@@ -45,6 +45,10 @@ pub struct Cerveau {
     etapes: Vec<Etape>,
     /// Câbles entrants actifs `(source, poids)`, rangés par neurone cible.
     liens: Vec<(usize, f32)>,
+    /// Masque de bits des entrées (0..64) qui atteignent au moins une sortie
+    /// via des câbles actifs (permet de sauter les capteurs inutilisés hors
+    /// enregistrement de rejeu).
+    masque_entrees_lues: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -121,6 +125,30 @@ impl Cerveau {
                 fin: liens.len(),
             });
         }
+        // Seules les entrées qui atteignent au moins une sortie par des câbles
+        // actifs peuvent influencer les commandes.
+        let mut utile = vec![false; total];
+        for u in &mut utile[nombre_entrees..nombre_entrees + nombre_sorties] {
+            *u = true;
+        }
+        for &neurone in ordre.iter().rev() {
+            if utile[neurone] {
+                for &(source, _) in &entrants[neurone] {
+                    utile[source] = true;
+                }
+            }
+        }
+        let mut masque_entrees_lues = 0u64;
+        for (i, &est_utile) in utile.iter().take(nombre_entrees).enumerate() {
+            if est_utile {
+                if i < 64 {
+                    masque_entrees_lues |= 1u64 << i;
+                } else {
+                    masque_entrees_lues = u64::MAX;
+                }
+            }
+        }
+
         Ok(Self {
             nombre_entrees,
             nombre_sorties,
@@ -129,6 +157,7 @@ impl Cerveau {
             biais,
             etapes,
             liens,
+            masque_entrees_lues,
         })
     }
 
@@ -219,6 +248,13 @@ impl Cerveau {
     /// Nombre de câbles actifs.
     pub fn nombre_cables_actifs(&self) -> usize {
         self.cables.iter().filter(|c| c.actif).count()
+    }
+
+    /// Masque de bits des entrées (0..64) qui peuvent influencer au moins une
+    /// sortie via des câbles actifs (`u64::MAX` si une entrée ≥ 64 est lue).
+    #[inline]
+    pub fn masque_entrees_lues(&self) -> u64 {
+        self.masque_entrees_lues
     }
 }
 
