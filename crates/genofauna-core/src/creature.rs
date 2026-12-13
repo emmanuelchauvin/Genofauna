@@ -95,6 +95,12 @@ pub struct Creature {
     /// que l'adulte, elle grandit encore. Elle ne se reproduit pas. Faux
     /// pour une créature adulte, et toujours faux sans croissance.
     pub en_croissance: bool,
+    /// Délai restant (en pas) avant que la créature puisse migrer de nouveau
+    /// entre îlots (étape 6, anti ping-pong). Toujours 0 hors archipel.
+    pub cooldown_migration: u32,
+    /// Code numérique de l'îlot d'origine de la lignée (étape 6 ; 0 hors
+    /// archipel). Propagé aux descendants pour suivre la colonisation.
+    pub ilot_origine: u16,
 }
 
 impl Creature {
@@ -158,6 +164,8 @@ impl Creature {
             // Le pas de naissance est fixé par le monde à l'inscription.
             bilan: BilanEnergie::naissance(0, Energie::depuis_unites(config.energie_initiale)),
             en_croissance: false,
+            cooldown_migration: 0,
+            ilot_origine: 0,
         })
     }
 

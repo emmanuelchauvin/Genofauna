@@ -466,7 +466,7 @@ pub(crate) fn ecrire_json<T: Serialize + ?Sized>(chemin: &Path, valeur: &T) -> R
 
 /// Les créatures vivantes, au format de l'archive (pour
 /// `population-final.json`), par identifiant croissant.
-fn entrees_de_la_population(monde: &Monde) -> Vec<EntreeArchive> {
+pub(crate) fn entrees_de_la_population(monde: &Monde) -> Vec<EntreeArchive> {
     monde
         .creatures()
         .iter()

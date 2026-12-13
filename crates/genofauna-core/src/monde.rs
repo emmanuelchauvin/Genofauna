@@ -30,6 +30,7 @@ use std::f32::consts::TAU;
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 
+use crate::archipel::{Bord, MigrantExtrait, RegleSortie};
 use crate::bilan::{BilanFinal, Fin, Tueur};
 use crate::collisions::resoudre_paire;
 use crate::config::{ConfigMonde, ErreurConfig, TypeCerveau};
@@ -38,6 +39,7 @@ use crate::empreinte::Empreinte;
 use crate::energie::Energie;
 use crate::entites::{BilleEssai, FORCE_BILLES, Granule, Identifiant, MASSE_BILLE, RAYON_BILLE};
 use crate::evenements::{DescriptionCreature, Evenement, OrigineGranule};
+use crate::export::CreatureExportee;
 use crate::genome::{Classe, Cote, Genome, RefNeurone};
 use crate::geometrie::Vec2;
 use crate::grille::GrilleSpatiale;
@@ -678,6 +680,11 @@ impl Monde {
     /// Nombre de pas effectués depuis la création du monde.
     pub fn nombre_de_pas(&self) -> u64 {
         self.nombre_de_pas
+    }
+
+    /// Temps simulé écoulé depuis la création du monde, en secondes.
+    pub fn temps_simule(&self) -> f64 {
+        self.nombre_de_pas as f64 * f64::from(self.config.pas_de_temps)
     }
 
     /// Configuration avec laquelle le monde a été créé.
@@ -1448,6 +1455,9 @@ impl Monde {
             b.depense_machoire += poste(creature.cout_machoire);
             b.depense_deplaceurs += poste(cout_deplaceur * poussee);
             creature.age += 1;
+            if creature.cooldown_migration > 0 {
+                creature.cooldown_migration -= 1;
+            }
             if creature.energie <= Energie::ZERO {
                 creature.morte = true;
                 self.morts_en_attente = true;
@@ -1629,8 +1639,12 @@ impl Monde {
             };
             let position = self.derriere(parent, rayon_naissance);
             let orientation = parent.corps.orientation;
-            let (parent_id, generation, fondateur) =
-                (parent.id, parent.generation + 1, parent.fondateur);
+            let (parent_id, generation, fondateur, ilot_origine) = (
+                parent.id,
+                parent.generation + 1,
+                parent.fondateur,
+                parent.ilot_origine,
+            );
             let cout_cerveau = self.prix_cerveau(&genome);
             let id = self.nouvel_identifiant();
             let mut petit = Creature::depuis_genome(
@@ -1648,6 +1662,7 @@ impl Monde {
             petit.parent = Some(parent_id);
             petit.generation = generation;
             petit.fondateur = fondateur;
+            petit.ilot_origine = ilot_origine;
             petit.cout_cerveau = cout_cerveau;
             if self.config.croissance.active() {
                 petit.prendre_taille(facteur_naissance);
@@ -2170,6 +2185,227 @@ impl Monde {
             corps: CorpsPhysique::new(position, MASSE_BILLE, RAYON_BILLE),
             generateur: rng::deriver(self.config.graine, id),
         });
+    }
+
+    /// Marque l'îlot d'origine de toutes les créatures vivantes (utilisé à
+    /// l'initialisation d'un archipel).
+    pub fn definir_ilot_origine_tous(&mut self, code: u16) {
+        for creature in &mut self.creatures {
+            creature.ilot_origine = code;
+        }
+    }
+
+    /// Exporte une créature vivante par son identifiant dans le format autonome
+    /// versionné (migrations et import/export manuel).
+    pub fn exporter_creature(&self, id: Identifiant, nom_ilot: &str) -> Option<CreatureExportee> {
+        let rang = self.creatures.binary_search_by_key(&id, |c| c.id).ok()?;
+        let creature = &self.creatures[rang];
+        if creature.morte {
+            return None;
+        }
+        Some(CreatureExportee::depuis_creature(
+            creature,
+            nom_ilot.to_string(),
+        ))
+    }
+
+    /// Importe manuellement une créature depuis son format autonome.
+    ///
+    /// L'énergie (`energie_initiale + energie_corps`) est prélevée dans le
+    /// `reservoir` tampon de ce monde, pour préserver son cycle fermé sans
+    /// affamer les créatures déjà vivantes. Échoue proprement si le génome est
+    /// invalide, si la population maximale est atteinte ou si le réservoir est
+    /// insuffisant.
+    pub fn importer_creature_manuelle(
+        &mut self,
+        export: &CreatureExportee,
+    ) -> Result<Identifiant, String> {
+        export.valider()?;
+        if self.config.evolution.actif
+            && self.creatures.len() >= self.config.evolution.population_max as usize
+        {
+            return Err("population maximale atteinte dans cet îlot".to_string());
+        }
+        let c = &self.config.creatures;
+        let cout = Energie::depuis_unites(c.energie_initiale) + export.genome.energie_corps(c);
+        if self.reservoir < cout {
+            return Err(format!(
+                "réservoir tampon insuffisant ({:.1} disponible, {:.1} requis)",
+                self.reservoir.en_unites(),
+                cout.en_unites()
+            ));
+        }
+        let position = self.position_de_corps_au_hasard(export.genome.rayon);
+        let id = self.nouvel_identifiant();
+        let cout_cerveau = self.prix_cerveau(&export.genome);
+        let mut creature = Creature::depuis_genome(
+            id,
+            position,
+            export.orientation,
+            export.genome.clone(),
+            false,
+            &self.config.creatures,
+            &self.config.predation,
+            rng::deriver(self.config.graine, id),
+        )
+        .map_err(|e| format!("génome invalide : {e}"))?;
+        creature.origine = OrigineCreature::Depart;
+        creature.generation = export.generation;
+        if export.fondateur != 0 {
+            creature.fondateur = export.fondateur;
+        }
+        creature.ilot_origine = export.code_ilot_origine;
+        creature.cout_cerveau = cout_cerveau;
+        self.reservoir -= creature.energie_totale();
+        self.inscrire(creature);
+        Ok(id)
+    }
+
+    /// Extrait les créatures vivantes prêtes à migrer (sans cooldown) qui se
+    /// trouvent dans la bande frontière d'une règle active et s'orientent vers
+    /// l'extérieur. Les migrants emportent leur énergie exacte hors du monde.
+    pub(crate) fn extraire_migrants(
+        &mut self,
+        nom_ilot: &str,
+        regles: &mut [RegleSortie],
+        cooldown_pas: u32,
+    ) -> Vec<MigrantExtrait> {
+        const MARGE_BANDE: f32 = 2.0;
+        let largeur = self.config.largeur;
+        let hauteur = self.config.hauteur;
+        let mut extraits = Vec::new();
+
+        for creature in &mut self.creatures {
+            if creature.morte || creature.cooldown_migration > 0 {
+                continue;
+            }
+            let pos = creature.corps.position;
+            let vel = creature.corps.vitesse;
+            let dir = Vec2::depuis_angle(creature.corps.orientation);
+            let bande = creature.corps.rayon + MARGE_BANDE;
+
+            let mut choix: Option<(usize, f32)> = None;
+            for regle in regles.iter_mut() {
+                if regle.debit_restant == 0 {
+                    continue;
+                }
+                let dans_bord = match regle.bord {
+                    Bord::Nord => {
+                        pos.y >= hauteur - bande && (dir.y > 0.0 || vel.y > 0.0) && {
+                            let t = (pos.x / largeur).clamp(0.0, 1.0);
+                            t >= regle.t_min && t <= regle.t_max
+                        }
+                    }
+                    Bord::Sud => {
+                        pos.y <= bande && (dir.y < 0.0 || vel.y < 0.0) && {
+                            let t = (pos.x / largeur).clamp(0.0, 1.0);
+                            t >= regle.t_min && t <= regle.t_max
+                        }
+                    }
+                    Bord::Est => {
+                        pos.x >= largeur - bande && (dir.x > 0.0 || vel.x > 0.0) && {
+                            let t = (pos.y / hauteur).clamp(0.0, 1.0);
+                            t >= regle.t_min && t <= regle.t_max
+                        }
+                    }
+                    Bord::Ouest => {
+                        pos.x <= bande && (dir.x < 0.0 || vel.x < 0.0) && {
+                            let t = (pos.y / hauteur).clamp(0.0, 1.0);
+                            t >= regle.t_min && t <= regle.t_max
+                        }
+                    }
+                };
+                if dans_bord {
+                    let t = match regle.bord {
+                        Bord::Nord | Bord::Sud => (pos.x / largeur).clamp(0.0, 1.0),
+                        Bord::Est | Bord::Ouest => (pos.y / hauteur).clamp(0.0, 1.0),
+                    };
+                    regle.debit_restant -= 1;
+                    choix = Some((regle.rang_lien, t));
+                    break;
+                }
+            }
+
+            if let Some((rang_lien, t)) = choix {
+                let mut migrant = CreatureExportee::depuis_creature(creature, nom_ilot.to_string());
+                migrant.cooldown_migration = cooldown_pas;
+                creature.morte = true;
+                self.morts_en_attente = true;
+                extraits.push(MigrantExtrait {
+                    rang_lien,
+                    t,
+                    migrant,
+                });
+            }
+        }
+
+        if !extraits.is_empty() {
+            self.compacter();
+        }
+        extraits
+    }
+
+    /// Accueille un migrant naturel depuis une file de passage. Le migrant
+    /// apporte son énergie exacte (`energie + energie_corps`) sans toucher au
+    /// réservoir. Renvoie `Err(Box<migrant>)` si l'îlot est déjà à
+    /// `population_max`.
+    pub(crate) fn accueillir_migrant(
+        &mut self,
+        migrant: CreatureExportee,
+        position: Vec2,
+        orientation: f32,
+        vitesse: Vec2,
+    ) -> Result<Identifiant, Box<CreatureExportee>> {
+        if self.config.evolution.actif
+            && self.creatures.len() >= self.config.evolution.population_max as usize
+        {
+            return Err(Box::new(migrant));
+        }
+        let pos_effective = if self.touche_un_obstacle(position, migrant.genome.rayon) {
+            self.position_de_corps_au_hasard(migrant.genome.rayon)
+        } else {
+            position
+        };
+        let id = self.nouvel_identifiant();
+        let cout_cerveau = self.prix_cerveau(&migrant.genome);
+        let Ok(mut creature) = Creature::depuis_genome(
+            id,
+            pos_effective,
+            orientation,
+            migrant.genome.clone(),
+            false,
+            &self.config.creatures,
+            &self.config.predation,
+            rng::deriver(self.config.graine, id),
+        ) else {
+            return Err(Box::new(migrant));
+        };
+        creature.origine = OrigineCreature::Depart;
+        creature.generation = migrant.generation;
+        creature.age = migrant.age;
+        creature.fondateur = if migrant.fondateur != 0 {
+            migrant.fondateur
+        } else {
+            id
+        };
+        creature.ilot_origine = migrant.code_ilot_origine;
+        creature.cooldown_migration = migrant.cooldown_migration;
+        creature.cout_cerveau = cout_cerveau;
+        creature.energie = Energie(migrant.energie_milliemes);
+        creature.energie_corps = Energie(migrant.energie_corps_milliemes);
+        creature.corps.vitesse = vitesse;
+        if self.config.croissance.active() {
+            let facteur = self
+                .config
+                .croissance
+                .facteur(migrant.age as f32 * self.config.pas_de_temps);
+            if facteur < 1.0 {
+                creature.prendre_taille(facteur);
+                creature.en_croissance = true;
+            }
+        }
+        self.inscrire(creature);
+        Ok(id)
     }
 }
 

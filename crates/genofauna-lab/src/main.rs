@@ -41,6 +41,7 @@ use genofauna_core::{
 };
 use rayon::prelude::*;
 
+mod archipel;
 mod evolution;
 mod predation;
 
@@ -200,6 +201,53 @@ enum Commande {
     RejeuVerifier {
         /// Fichier de rejeu (.gfrj).
         fichier: PathBuf,
+    },
+    /// Fait évoluer un continent / archipel de plusieurs îlots avec migrations
+    /// locales (étape 6).
+    Archipel {
+        /// Fichier de configuration de l'archipel (TOML).
+        #[arg(long, default_value = "config/archipel-2x2.toml")]
+        config: PathBuf,
+        /// Temps simulé, en secondes.
+        #[arg(long)]
+        duree: f64,
+        /// Dossier de sortie (un sous-dossier par îlot + migrations.csv).
+        #[arg(long)]
+        sortie: PathBuf,
+        /// Population de départ appliquée à chaque îlot (`fichier.json:N`,
+        /// répétable).
+        #[arg(long = "population-depart", value_name = "FICHIER:N", value_parser = lire_population_depart)]
+        population_depart: Vec<(PathBuf, u32)>,
+        /// Exécute les îlots en séquentiel au lieu d'utiliser rayon en parallèle.
+        #[arg(long)]
+        sequentiel: bool,
+    },
+    /// Exporte manuellement une créature au format autonome JSON (étape 6).
+    ExporterCreature {
+        /// Fichier `population-final.json` (ou `archive-final.json`).
+        #[arg(long)]
+        population: PathBuf,
+        /// Fichier JSON de sortie (`CreatureExportee`).
+        #[arg(long)]
+        sortie: PathBuf,
+        /// Identifiant de la créature à exporter (sinon : la plus prolifique).
+        #[arg(long)]
+        id: Option<u64>,
+        /// Nom de l'îlot d'origine inscrit dans le fichier.
+        #[arg(long, default_value = "")]
+        ilot: String,
+    },
+    /// Importe manuellement une créature JSON autonome dans un îlot (étape 6).
+    ImporterCreature {
+        /// Fichier JSON d'une créature exportée (`CreatureExportee`).
+        #[arg(long)]
+        creature: PathBuf,
+        /// Configuration TOML de l'îlot d'accueil.
+        #[arg(long)]
+        config: PathBuf,
+        /// Écrit optionnellement la population résultante dans ce fichier JSON.
+        #[arg(long)]
+        sortie: Option<PathBuf>,
     },
 }
 
@@ -1195,6 +1243,26 @@ fn main() -> ExitCode {
         }),
         Commande::RejeuInfo { fichier } => lancer_rejeu_info(&fichier),
         Commande::RejeuVerifier { fichier } => lancer_rejeu_verifier(&fichier),
+        Commande::Archipel {
+            config,
+            duree,
+            sortie,
+            population_depart,
+            sequentiel,
+        } => archipel::commande_archipel(&config, duree, &sortie, &population_depart, sequentiel)
+            .map(|()| true),
+        Commande::ExporterCreature {
+            population,
+            sortie,
+            id,
+            ilot,
+        } => archipel::commande_exporter_creature(&population, &sortie, id, &ilot).map(|()| true),
+        Commande::ImporterCreature {
+            creature,
+            config,
+            sortie,
+        } => archipel::commande_importer_creature(&creature, &config, sortie.as_deref())
+            .map(|()| true),
     };
     match resultat {
         Ok(true) => ExitCode::SUCCESS,

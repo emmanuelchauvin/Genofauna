@@ -1,0 +1,707 @@
+//! Continent `2 × 2` & migrations dans l'atelier (étape 6) :
+//! - `genofauna-lab archipel` : fait tourner un archipel d'îlots (en parallèle
+//!   via `rayon` entre deux synchronisations de frontières, ou en séquentiel),
+//!   vérifie la conservation exacte de l'énergie globale, écrit les `stats.csv`
+//!   et `population-final.json` de chaque îlot ainsi que `migrations.csv` ;
+//! - `genofauna-lab exporter-creature` / `importer-creature` : import/export
+//!   manuel de créatures au format autonome `CreatureExportee` (JSON v1).
+
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use genofauna_core::archipel::{
+    Archipel, ConfigArchipel, ConfigIlot, ConfigLienFrontiere, EvenementMigration, Ilot,
+};
+use genofauna_core::export::{CreatureExportee, VERSION_EXPORT};
+use genofauna_core::genome::Classe;
+use genofauna_core::obstacles::Fourre;
+use genofauna_core::{ConfigMonde, Genome, Monde};
+use rayon::prelude::*;
+use serde::Deserialize;
+
+use crate::charger_config;
+use crate::evolution::{ecrire_json, entrees_de_la_population, lire_entrees, lire_genome};
+
+const SECONDES_PAR_RELEVE: f64 = 60.0;
+const SECONDES_PAR_BILAN: f64 = 3600.0;
+
+const ENTETE_STATS_ILOT: &str = "temps_s,pas,population,herbivores,omnivores,carnivores,\
+rayon_moyen,rayon_herbivores,rayon_carnivores,cables_actifs_moyens,generation_moyenne,\
+migrations_sortantes,migrations_entrantes,natifs,migrants_presents,energie_ilot,reservoir";
+
+const ENTETE_MIGRATIONS: &str =
+    "temps_s,depuis_ilot,vers_ilot,classe,rayon,generation,code_ilot_origine";
+
+#[derive(Debug, Deserialize)]
+struct ConfigArchipelToml {
+    #[serde(default = "pas_synchro_defaut")]
+    pas_synchronisation: u32,
+    #[serde(default = "cooldown_defaut")]
+    cooldown_migration: f32,
+    #[serde(default)]
+    config_base: Option<PathBuf>,
+    ilots: Vec<ConfigIlotToml>,
+}
+
+fn pas_synchro_defaut() -> u32 {
+    30
+}
+
+fn cooldown_defaut() -> f32 {
+    30.0
+}
+
+#[derive(Debug, Deserialize)]
+struct ConfigIlotToml {
+    nom: String,
+    #[serde(default)]
+    config: Option<PathBuf>,
+    #[serde(default)]
+    graine: Option<u64>,
+    #[serde(default)]
+    largeur: Option<f32>,
+    #[serde(default)]
+    hauteur: Option<f32>,
+    #[serde(default)]
+    energie_totale_max: Option<f32>,
+    #[serde(default)]
+    debit_nourriture: Option<f32>,
+    #[serde(default)]
+    granules_initiales: Option<u32>,
+    #[serde(default)]
+    gradient_nord_sud: Option<f32>,
+    #[serde(default)]
+    cout_froid_nord: Option<f32>,
+    #[serde(default)]
+    population_initiale: Option<u32>,
+    #[serde(default)]
+    population_min: Option<u32>,
+    #[serde(default)]
+    population_max: Option<u32>,
+    #[serde(default)]
+    carnivores_min: Option<u32>,
+    #[serde(default)]
+    fourres: Option<Vec<Fourre>>,
+    #[serde(default)]
+    liens: Vec<ConfigLienFrontiere>,
+}
+
+fn resoudre_chemin_config(base_fichier: &Path, cible: &Path) -> PathBuf {
+    if cible.is_absolute() || cible.exists() {
+        return cible.to_path_buf();
+    }
+    if let Some(parent) = base_fichier.parent() {
+        let relatif = parent.join(cible);
+        if relatif.exists() {
+            return relatif;
+        }
+        if let Some(grand_parent) = parent.parent() {
+            let depuis_racine = grand_parent.join(cible);
+            if depuis_racine.exists() {
+                return depuis_racine;
+            }
+        }
+    }
+    cible.to_path_buf()
+}
+
+/// Charge un fichier TOML d'archipel et résout la configuration de chaque îlot.
+pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, String> {
+    let texte = std::fs::read_to_string(chemin).map_err(|erreur| {
+        format!(
+            "impossible de lire le fichier d'archipel « {} » : {erreur}",
+            chemin.display()
+        )
+    })?;
+    let brut: ConfigArchipelToml = toml::from_str(&texte).map_err(|erreur| {
+        format!(
+            "le fichier d'archipel « {} » est invalide :\n{erreur}",
+            chemin.display()
+        )
+    })?;
+
+    let base_commune = match &brut.config_base {
+        Some(c) => charger_config(&resoudre_chemin_config(chemin, c))?,
+        None => ConfigMonde::default(),
+    };
+
+    let mut ilots = Vec::with_capacity(brut.ilots.len());
+    for entree in brut.ilots {
+        let mut cfg = match &entree.config {
+            Some(c) => charger_config(&resoudre_chemin_config(chemin, c))?,
+            None => base_commune.clone(),
+        };
+        if let Some(v) = entree.graine {
+            cfg.graine = v;
+        }
+        if let Some(v) = entree.largeur {
+            cfg.largeur = v;
+        }
+        if let Some(v) = entree.hauteur {
+            cfg.hauteur = v;
+        }
+        if let Some(v) = entree.energie_totale_max {
+            cfg.energie_totale_max = v;
+        }
+        if let Some(v) = entree.debit_nourriture {
+            cfg.debit_nourriture = v;
+        }
+        if let Some(v) = entree.granules_initiales {
+            cfg.granules_initiales = v;
+        }
+        if let Some(v) = entree.gradient_nord_sud {
+            cfg.gradient_nord_sud = v;
+        }
+        if let Some(v) = entree.cout_froid_nord {
+            cfg.cout_froid_nord = v;
+        }
+        if let Some(v) = entree.population_initiale {
+            cfg.evolution.population_initiale = v;
+        }
+        if let Some(v) = entree.population_min {
+            cfg.evolution.population_min = v;
+        }
+        if let Some(v) = entree.population_max {
+            cfg.evolution.population_max = v;
+        }
+        if let Some(v) = entree.carnivores_min {
+            cfg.evolution.carnivores_min = v;
+        }
+        if let Some(v) = entree.fourres {
+            cfg.fourres = v;
+        }
+        ilots.push(ConfigIlot {
+            nom: entree.nom,
+            config: cfg,
+            liens: entree.liens,
+        });
+    }
+
+    Ok(ConfigArchipel {
+        pas_synchronisation: brut.pas_synchronisation,
+        cooldown_migration: brut.cooldown_migration,
+        ilots,
+    })
+}
+
+fn ligne_stats_ilot(ilot: &Ilot) -> String {
+    let creatures = ilot.monde.creatures();
+    let n = creatures.len() as u64;
+    let mut nb_classe = [0u64; 3];
+    let mut sum_rayon_total = 0.0f64;
+    let mut sum_rayon_classe = [0.0f64; 3];
+    let mut sum_cables = 0.0f64;
+    let mut sum_gen = 0.0f64;
+    let mut natifs = 0u64;
+    let mut migrants_presents = 0u64;
+
+    for c in creatures {
+        let k = c.genome.classe().rang();
+        nb_classe[k] += 1;
+        sum_rayon_total += f64::from(c.genome.rayon);
+        sum_rayon_classe[k] += f64::from(c.genome.rayon);
+        sum_cables += c.genome.cables.iter().filter(|cb| cb.actif).count() as f64;
+        sum_gen += f64::from(c.generation);
+        if c.ilot_origine == ilot.code {
+            natifs += 1;
+        } else {
+            migrants_presents += 1;
+        }
+    }
+    let moy = |s: f64, c: u64| if c > 0 { s / c as f64 } else { 0.0 };
+    format!(
+        "{:.2},{},{},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{:.3},{:.3}",
+        ilot.monde.temps_simule(),
+        ilot.monde.nombre_de_pas(),
+        n,
+        nb_classe[Classe::Herbivore.rang()],
+        nb_classe[Classe::Omnivore.rang()],
+        nb_classe[Classe::Carnivore.rang()],
+        moy(sum_rayon_total, n),
+        moy(
+            sum_rayon_classe[Classe::Herbivore.rang()],
+            nb_classe[Classe::Herbivore.rang()]
+        ),
+        moy(
+            sum_rayon_classe[Classe::Carnivore.rang()],
+            nb_classe[Classe::Carnivore.rang()]
+        ),
+        moy(sum_cables, n),
+        moy(sum_gen, n),
+        ilot.migrations_sortantes,
+        ilot.migrations_entrantes,
+        natifs,
+        migrants_presents,
+        ilot.monde.energie_totale_exacte().en_unites(),
+        ilot.monde.reservoir().en_unites(),
+    )
+}
+
+fn ecrire_migration(sortie: &mut impl Write, ev: &EvenementMigration) -> std::io::Result<()> {
+    writeln!(
+        sortie,
+        "{:.2},{},{},{},{:.4},{},{}",
+        ev.temps_s,
+        ev.depuis_ilot,
+        ev.vers_ilot,
+        ev.classe.nom(),
+        ev.rayon,
+        ev.generation,
+        ev.code_ilot_origine,
+    )
+}
+
+fn afficher_resume_archipel(archipel: &Archipel, total_migrations: u64) {
+    let t_s = archipel
+        .ilots
+        .first()
+        .map_or(0.0, |i| i.monde.temps_simule());
+    println!(
+        "--- t = {:.0} s ({:.2} h) | migrations cumulées : {} | énergie globale : {:.1} / {:.1} ---",
+        t_s,
+        t_s / 3600.0,
+        total_migrations,
+        archipel.energie_totale_exacte().en_unites(),
+        archipel.budget_energie_exact().en_unites(),
+    );
+    for (rang, ilot) in archipel.ilots.iter().enumerate() {
+        let mut herb = 0u64;
+        let mut carn = 0u64;
+        let mut r_herb = 0.0f64;
+        let mut r_carn = 0.0f64;
+        let mut migrants = 0u64;
+        for c in ilot.monde.creatures() {
+            match c.genome.classe() {
+                Classe::Herbivore => {
+                    herb += 1;
+                    r_herb += f64::from(c.genome.rayon);
+                }
+                Classe::Carnivore => {
+                    carn += 1;
+                    r_carn += f64::from(c.genome.rayon);
+                }
+                Classe::Omnivore => {}
+            }
+            if c.ilot_origine != ilot.code {
+                migrants += 1;
+            }
+        }
+        let rh = if herb > 0 { r_herb / herb as f64 } else { 0.0 };
+        let rc = if carn > 0 { r_carn / carn as f64 } else { 0.0 };
+        println!(
+            "  {:10} | pop {:4} (H:{:4} r={:.2}, C:{:3} r={:.2}) | mig +{:4}/-{:<4} (ext:{:3}, file:{:2})",
+            ilot.nom,
+            ilot.monde.creatures().len(),
+            herb,
+            rh,
+            carn,
+            rc,
+            ilot.migrations_entrantes,
+            ilot.migrations_sortantes,
+            migrants,
+            archipel.files[rang].len(),
+        );
+    }
+}
+
+/// Exécute la commande `genofauna-lab archipel`.
+pub(crate) fn commande_archipel(
+    chemin_config: &Path,
+    duree_s: f64,
+    sortie: &Path,
+    population_depart: &[(PathBuf, u32)],
+    sequentiel: bool,
+) -> Result<(), String> {
+    if !duree_s.is_finite() || duree_s <= 0.0 {
+        return Err("la durée doit être strictement positive".to_string());
+    }
+    let mut config = charger_config_archipel(chemin_config)?;
+    let nb_ilots = config.ilots.len();
+
+    let populations: Option<Vec<Vec<(Genome, u32)>>> = if population_depart.is_empty() {
+        None
+    } else {
+        for ilot in &mut config.ilots {
+            if ilot.config.evolution.plancher_predateurs_jusqu_a == 0.0 {
+                ilot.config.evolution.plancher_predateurs_jusqu_a = 28_800.0;
+            }
+        }
+        let mut base = Vec::with_capacity(population_depart.len());
+        for (fichier, nombre) in population_depart {
+            base.push((lire_genome(fichier)?, *nombre));
+        }
+        Some(vec![base; nb_ilots])
+    };
+
+    let mut archipel = Archipel::nouveau(config, populations)?;
+    let budget = archipel.budget_energie_exact();
+    let dt = f64::from(archipel.ilots[0].monde.config().pas_de_temps);
+    let pas_synchro = u64::from(archipel.pas_synchronisation);
+    let total_pas = (duree_s / dt).round() as u64;
+    let total_tranches = total_pas.div_ceil(pas_synchro).max(1);
+
+    // Préparer les dossiers et les fichiers CSV.
+    std::fs::create_dir_all(sortie).map_err(|e| {
+        format!(
+            "impossible de créer le dossier « {} » : {e}",
+            sortie.display()
+        )
+    })?;
+    let mut csv_ilots = Vec::with_capacity(nb_ilots);
+    for ilot in &archipel.ilots {
+        let dir = sortie.join(&ilot.nom);
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("impossible de créer « {} » : {e}", dir.display()))?;
+        let chemin_csv = dir.join("stats.csv");
+        let mut w = BufWriter::new(
+            File::create(&chemin_csv)
+                .map_err(|e| format!("impossible de créer « {} » : {e}", chemin_csv.display()))?,
+        );
+        writeln!(w, "{ENTETE_STATS_ILOT}")
+            .and_then(|()| writeln!(w, "{}", ligne_stats_ilot(ilot)))
+            .map_err(|e| format!("erreur d'écriture dans « {} » : {e}", chemin_csv.display()))?;
+        csv_ilots.push(w);
+    }
+
+    let chemin_mig = sortie.join("migrations.csv");
+    let mut csv_mig = BufWriter::new(
+        File::create(&chemin_mig)
+            .map_err(|e| format!("impossible de créer « {} » : {e}", chemin_mig.display()))?,
+    );
+    writeln!(csv_mig, "{ENTETE_MIGRATIONS}")
+        .map_err(|e| format!("erreur d'écriture dans « {} » : {e}", chemin_mig.display()))?;
+
+    println!(
+        "Archipel : {} îlots, durée = {:.0} s ({} tranches de {} pas), mode = {}",
+        nb_ilots,
+        duree_s,
+        total_tranches,
+        pas_synchro,
+        if sequentiel {
+            "séquentiel"
+        } else {
+            "parallèle (rayon)"
+        }
+    );
+    afficher_resume_archipel(&archipel, 0);
+
+    let chrono = Instant::now();
+    let mut prochain_releve = SECONDES_PAR_RELEVE;
+    let mut prochain_bilan = SECONDES_PAR_BILAN;
+    let mut total_migrations = 0u64;
+
+    for tranche in 1..=total_tranches {
+        let evenements = if sequentiel {
+            archipel.avancer_tranche()
+        } else {
+            let n = archipel.pas_synchronisation;
+            archipel.avancer_tranche_avec(|ilots| {
+                ilots.par_iter_mut().for_each(|ilot| {
+                    for _ in 0..n {
+                        ilot.monde.pas();
+                    }
+                });
+            })
+        };
+
+        for ev in &evenements {
+            ecrire_migration(&mut csv_mig, ev)
+                .map_err(|e| format!("erreur d'écriture migrations : {e}"))?;
+        }
+        total_migrations += evenements.len() as u64;
+
+        let t_s = archipel.ilots[0].monde.temps_simule();
+        if t_s + 1e-6 >= prochain_releve || tranche == total_tranches {
+            for (ilot, w) in archipel.ilots.iter().zip(&mut csv_ilots) {
+                writeln!(w, "{}", ligne_stats_ilot(ilot))
+                    .map_err(|e| format!("erreur d'écriture stats îlot '{}' : {e}", ilot.nom))?;
+            }
+            while prochain_releve <= t_s + 1e-6 {
+                prochain_releve += SECONDES_PAR_RELEVE;
+            }
+        }
+        if t_s + 1e-6 >= prochain_bilan {
+            afficher_resume_archipel(&archipel, total_migrations);
+            while prochain_bilan <= t_s + 1e-6 {
+                prochain_bilan += SECONDES_PAR_BILAN;
+            }
+        }
+    }
+
+    for w in &mut csv_ilots {
+        w.flush()
+            .map_err(|e| format!("erreur de fermeture CSV : {e}"))?;
+    }
+    csv_mig
+        .flush()
+        .map_err(|e| format!("erreur de fermeture migrations.csv : {e}"))?;
+
+    // Sauvegarder la population finale et l'archive de chaque îlot.
+    for ilot in &archipel.ilots {
+        let dir = sortie.join(&ilot.nom);
+        ecrire_json(
+            &dir.join("population-final.json"),
+            &entrees_de_la_population(&ilot.monde),
+        )?;
+        ecrire_json(&dir.join("archive-final.json"), ilot.monde.archive())?;
+    }
+
+    let energie_finale = archipel.energie_totale_exacte();
+    if energie_finale != budget {
+        return Err(format!(
+            "rupture de conservation de l'énergie globale : {} != {}",
+            energie_finale, budget
+        ));
+    }
+
+    afficher_resume_archipel(&archipel, total_migrations);
+    println!(
+        "Terminé en {:.2} s (empreinte archipel : {:016x}, énergie globale exacte : OK)",
+        chrono.elapsed().as_secs_f64(),
+        archipel.empreinte(),
+    );
+    Ok(())
+}
+
+/// Exporte manuellement une créature depuis un fichier `population-final.json`
+/// (ou `archive-final.json`) vers un fichier JSON autonome `CreatureExportee`.
+pub(crate) fn commande_exporter_creature(
+    population: &Path,
+    sortie: &Path,
+    id: Option<u64>,
+    ilot: &str,
+) -> Result<(), String> {
+    let entrees = lire_entrees(population)?;
+    if entrees.is_empty() {
+        return Err(format!(
+            "le fichier « {} » ne contient aucune créature",
+            population.display()
+        ));
+    }
+    let choix = match id {
+        Some(cible) => entrees
+            .iter()
+            .find(|e| e.id == cible)
+            .ok_or_else(|| format!("aucune créature d'identifiant {cible} dans le fichier"))?,
+        None => entrees
+            .iter()
+            .max_by_key(|e| (e.descendants, e.generation))
+            .unwrap(),
+    };
+    let export = CreatureExportee {
+        version: VERSION_EXPORT,
+        genome: choix.genome.clone(),
+        ilot_origine: ilot.to_string(),
+        code_ilot_origine: 0,
+        fondateur: choix.fondateur,
+        generation: choix.generation,
+        age: 0,
+        energie_milliemes: 0,
+        energie_corps_milliemes: 0,
+        orientation: 0.0,
+        vitesse: genofauna_core::geometrie::Vec2::ZERO,
+        cooldown_migration: 0,
+        etats_internes: None,
+    };
+    export.valider()?;
+    ecrire_json(sortie, &export)?;
+    println!(
+        "Créature #{} ({}, rayon {:.2}, gén. {}, fondateur #{}) exportée vers « {} ».",
+        choix.id,
+        choix.genome.classe().nom(),
+        choix.genome.rayon,
+        choix.generation,
+        choix.fondateur,
+        sortie.display(),
+    );
+    Ok(())
+}
+
+/// Importe manuellement une créature JSON autonome (`CreatureExportee`) dans
+/// un monde chargé depuis `config`, en prélevant son énergie dans le réservoir
+/// tampon, et vérifie la conservation exacte de l'énergie.
+pub(crate) fn commande_importer_creature(
+    fichier_creature: &Path,
+    chemin_config: &Path,
+    sortie_population: Option<&Path>,
+) -> Result<(), String> {
+    let texte = std::fs::read_to_string(fichier_creature).map_err(|e| {
+        format!(
+            "impossible de lire « {} » : {e}",
+            fichier_creature.display()
+        )
+    })?;
+    let export: CreatureExportee = serde_json::from_str(&texte).map_err(|e| {
+        format!(
+            "le fichier « {} » n'est pas une créature exportée valide : {e}",
+            fichier_creature.display()
+        )
+    })?;
+    export.valider()?;
+
+    let config = charger_config(chemin_config)?;
+    let mut monde = Monde::nouveau(config).map_err(|e| format!("configuration invalide : {e}"))?;
+    let energie_avant = monde.energie_totale_exacte();
+    let reservoir_avant = monde.reservoir();
+
+    let nouvel_id = monde.importer_creature_manuelle(&export)?;
+    let energie_apres = monde.energie_totale_exacte();
+    let preleve = reservoir_avant - monde.reservoir();
+
+    if energie_avant != energie_apres {
+        return Err(format!(
+            "conservation d'énergie violée à l'import : {energie_avant} != {energie_apres}"
+        ));
+    }
+
+    if let Some(chemin_pop) = sortie_population {
+        ecrire_json(chemin_pop, &entrees_de_la_population(&monde))?;
+    }
+
+    println!(
+        "Créature importée (#{nouvel_id}, {}, origine '{}', rayon {:.2}) : {:.1} prélevées dans le réservoir tampon (énergie monde intacte : {:.1}).",
+        export.genome.classe().nom(),
+        if export.ilot_origine.is_empty() {
+            "inconnue"
+        } else {
+            &export.ilot_origine
+        },
+        export.genome.rayon,
+        preleve.en_unites(),
+        energie_apres.en_unites(),
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use genofauna_core::archipel::{Bord, ModeFrontiere};
+
+    fn config_test(graine: u64) -> ConfigMonde {
+        let mut c = ConfigMonde {
+            graine,
+            largeur: 60.0,
+            hauteur: 60.0,
+            energie_totale_max: 20_000.0,
+            debit_nourriture: 20.0,
+            granules_initiales: 150,
+            ..ConfigMonde::default()
+        };
+        c.evolution.actif = true;
+        c.evolution.population_initiale = 25;
+        c.evolution.population_min = 10;
+        c.evolution.population_max = 120;
+        c.predation.actif = true;
+        c
+    }
+
+    fn archipel_test() -> Archipel {
+        let lien = |bord_depart, vers: &str, mode| ConfigLienFrontiere {
+            bord_depart,
+            vers: vers.to_string(),
+            bord_arrivee: None,
+            inverser: false,
+            mode,
+        };
+        let ouverte = ModeFrontiere::Ouverte { debit_max: 0 };
+        let cyclique = |phase| ModeFrontiere::PassageCyclique {
+            centre: 0.5,
+            demi_largeur: 0.25,
+            periode: 20.0,
+            duree_ouverture: 10.0,
+            phase,
+            debit_max: 3,
+        };
+        let cfg = ConfigArchipel {
+            pas_synchronisation: 15,
+            cooldown_migration: 10.0,
+            ilots: vec![
+                ConfigIlot {
+                    nom: "savane".into(),
+                    config: config_test(1),
+                    liens: vec![
+                        lien(Bord::Est, "foret", ouverte.clone()),
+                        lien(Bord::Nord, "polaire", cyclique(0.0)),
+                    ],
+                },
+                ConfigIlot {
+                    nom: "foret".into(),
+                    config: config_test(2),
+                    liens: vec![
+                        lien(Bord::Ouest, "savane", ouverte.clone()),
+                        lien(Bord::Nord, "aride", ouverte.clone()),
+                    ],
+                },
+                ConfigIlot {
+                    nom: "polaire".into(),
+                    config: config_test(3),
+                    liens: vec![
+                        lien(Bord::Sud, "savane", cyclique(0.0)),
+                        lien(Bord::Est, "aride", cyclique(10.0)),
+                    ],
+                },
+                ConfigIlot {
+                    nom: "aride".into(),
+                    config: config_test(4),
+                    liens: vec![
+                        lien(Bord::Sud, "foret", ouverte),
+                        lien(Bord::Ouest, "polaire", cyclique(10.0)),
+                    ],
+                },
+            ],
+        };
+        Archipel::nouveau(cfg, None).unwrap()
+    }
+
+    #[test]
+    fn archipel_parallele_rayon_donne_exactement_la_meme_empreinte_que_sequentiel() {
+        let mut seq = archipel_test();
+        let mut par = archipel_test();
+        let n = par.pas_synchronisation;
+
+        for _ in 0..40 {
+            let ev_seq = seq.avancer_tranche();
+            let ev_par = par.avancer_tranche_avec(|ilots| {
+                ilots.par_iter_mut().for_each(|ilot| {
+                    for _ in 0..n {
+                        ilot.monde.pas();
+                    }
+                });
+            });
+            assert_eq!(ev_seq, ev_par);
+        }
+        assert_eq!(seq.empreinte(), par.empreinte());
+        assert_eq!(par.energie_totale_exacte(), par.budget_energie_exact());
+    }
+
+    #[test]
+    fn aller_retour_json_creature_exportee() {
+        let a = archipel_test();
+        let id = a.ilots[0].monde.creatures()[0].id;
+        let export = a.exporter_creature("savane", id).unwrap();
+        let json = serde_json::to_string_pretty(&export).unwrap();
+        let relu: CreatureExportee = serde_json::from_str(&json).unwrap();
+        assert_eq!(relu, export);
+        relu.valider().unwrap();
+    }
+
+    #[test]
+    fn chargement_config_archipel_2x2_valide() {
+        let racine = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let chemin = racine.join("config/archipel-2x2.toml");
+        let cfg = charger_config_archipel(&chemin).expect("config/archipel-2x2.toml valide");
+        assert_eq!(cfg.ilots.len(), 4);
+        let archipel = Archipel::nouveau(cfg, None).expect("Archipel 2x2 instanciable");
+        assert_eq!(
+            archipel.energie_totale_exacte(),
+            archipel.budget_energie_exact()
+        );
+    }
+}
