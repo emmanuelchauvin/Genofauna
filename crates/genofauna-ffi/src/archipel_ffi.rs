@@ -29,7 +29,7 @@ use genofauna_core::export::CreatureExportee;
 use genofauna_core::genome::{Classe, Genome, RefNeurone};
 use genofauna_core::obstacles::{Fourre, obstacles_des_fourres};
 use genofauna_core::organes::TypeOrgane;
-use genofauna_core::{ConfigMonde, ConfigVieInterieure};
+use genofauna_core::{ConfigClimat, ConfigMonde, ConfigTerrain, ConfigVieInterieure};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -83,6 +83,15 @@ pub struct GfStatIlot {
     pub peur_moy: f32,
     pub fatigue_moy: f32,
     pub pct_recurrent: f32,
+    /// Éclairement ambiant courant dans `[lumiere_nuit_min ; 1.0]` (`1.0` sans cycle jour/nuit).
+    pub lumiere: f32,
+    /// Phase du cycle jour/nuit dans `[0 ; 1[` (`0.0` aube, `0.25` midi, `0.5` crépuscule, `0.75` minuit).
+    pub phase_jour: f32,
+    /// Multiplicateur saisonnier courant du débit végétal (`1.0` si symétrique).
+    pub saison_facteur: f32,
+    /// Moyenne du gène `vision_nocturne` dans la population vivante (`[0 ; 1]`).
+    pub vision_nocturne_moy: f32,
+    pub _pad_fin: u32,
 }
 
 /// État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -130,6 +139,11 @@ pub struct GfCreature {
     pub nb_yeux: u8,
     pub ilot_origine: u16,
     pub nb_cables_actifs: u16,
+    /// Altitude 3D du sol sous la créature (`0.0` sur terrain plat).
+    pub altitude: f32,
+    /// Gène de vision nocturne dans `[0 ; 1]` (`0` diurne, `1` nocturne).
+    pub vision_nocturne: f32,
+    pub _pad_fin: u32,
 }
 
 /// Instantané plat d'une granule (plante ou carcasse).
@@ -138,6 +152,7 @@ pub struct GfCreature {
 pub struct GfGranule {
     pub x: f32,
     pub y: f32,
+    pub altitude: f32,
     pub fraicheur: f32,
     pub est_carcasse: u8,
     pub _pad: [u8; 3],
@@ -157,6 +172,8 @@ struct ConfigArchipelToml {
     taux_reequilibrage_reservoir: f32,
     #[serde(default)]
     vie_interieure: Option<ConfigVieInterieure>,
+    #[serde(default)]
+    climat: Option<ConfigClimat>,
     #[serde(default)]
     config_base: Option<PathBuf>,
     ilots: Vec<ConfigIlotToml>,
@@ -184,6 +201,8 @@ struct ConfigIlotToml {
     #[serde(default)]
     hauteur: Option<f32>,
     #[serde(default)]
+    taille_cellule_grille: Option<f32>,
+    #[serde(default)]
     energie_totale_max: Option<f32>,
     #[serde(default)]
     debit_nourriture: Option<f32>,
@@ -205,6 +224,8 @@ struct ConfigIlotToml {
     carnivores_min: Option<u32>,
     #[serde(default)]
     fourres: Option<Vec<Fourre>>,
+    #[serde(default)]
+    terrain: Option<ConfigTerrain>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -267,6 +288,9 @@ fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, String> {
         if let Some(v) = item.hauteur {
             cfg.hauteur = v;
         }
+        if let Some(v) = item.taille_cellule_grille {
+            cfg.taille_cellule_grille = v;
+        }
         if let Some(v) = item.energie_totale_max {
             cfg.energie_totale_max = v;
         }
@@ -300,8 +324,14 @@ fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, String> {
         if let Some(f) = item.fourres {
             cfg.fourres = f;
         }
+        if let Some(t) = item.terrain {
+            cfg.terrain = t;
+        }
         if let Some(ref vi) = brut.vie_interieure {
             cfg.vie_interieure = vi.clone();
+        }
+        if let Some(ref cl) = brut.climat {
+            cfg.climat = cl.clone();
         }
         cfg.valider()
             .map_err(|e| format!("îlot '{}' invalide : {e}", item.nom))?;
@@ -445,6 +475,8 @@ struct DetailCreatureJson {
     peur: f32,
     fatigue: f32,
     effort: f32,
+    altitude: f32,
+    vision_nocturne: f32,
     est_recurrent: bool,
     nb_yeux: usize,
     nb_canaux: usize,
@@ -564,6 +596,8 @@ fn construire_detail_creature(
         peur: creature.peur,
         fatigue: creature.fatigue,
         effort,
+        altitude: ilot.monde.altitude(creature.corps.position),
+        vision_nocturne: creature.genome.vision_nocturne,
         est_recurrent,
         nb_yeux,
         nb_canaux,
@@ -877,6 +911,7 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
         let mut sum_faim = 0.0f32;
         let mut sum_peur = 0.0f32;
         let mut sum_fat = 0.0f32;
+        let mut sum_noct = 0.0f32;
         for cr in creatures {
             match cr.genome.classe() {
                 Classe::Herbivore => h += 1,
@@ -896,6 +931,7 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             sum_faim += cr.faim;
             sum_peur += cr.peur;
             sum_fat += cr.fatigue;
+            sum_noct += cr.genome.vision_nocturne;
         }
         let n = creatures.len() as f32;
         let stats = GfStatIlot {
@@ -933,6 +969,11 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             } else {
                 0.0
             },
+            lumiere: ilot.monde.lumiere_ambiante(),
+            phase_jour: ilot.monde.phase_jour(),
+            saison_facteur: ilot.monde.facteur_saison_debit(),
+            vision_nocturne_moy: if n > 0.0 { sum_noct / n } else { 0.0 },
+            _pad_fin: 0,
         };
         // SAFETY : sortie est non nul et valide (contrat).
         unsafe { *sortie = stats };
@@ -972,6 +1013,72 @@ pub unsafe extern "C" fn gf_archipel_obstacles_ilot(
             for (j, &v) in rect.iter().enumerate() {
                 unsafe { *sortie.add(4 * i + j) = v };
             }
+        }
+        n
+    }))
+    .unwrap_or(-1)
+}
+
+/// Carte d'altitude 3D de l'îlot `rang_ilot` (étape 8b.1).
+///
+/// Renvoie le nombre de sommets `(resolution + 1)²` si le terrain 3D est actif,
+/// `0` si l'îlot est plat (terrain inactif), ou `-1` si hors bornes.
+/// Les pointeurs `out_resolution`, `out_niveau_eau` et `out_hauteur_max` sont
+/// optionnels (peuvent être nuls). Si `out_hauteurs` est non nul et
+/// `capacite >= (resolution + 1)²`, les altitudes y sont copiées en ligne par
+/// ligne `iy * (resolution + 1) + ix` (`x` ouest→est, `y` sud→nord).
+///
+/// # Safety
+///
+/// Les pointeurs non nuls doivent pointer vers de la mémoire modifiable valide.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_terrain_ilot(
+    archipel: *const ArchipelFfi,
+    rang_ilot: u32,
+    out_hauteurs: *mut f32,
+    capacite: u32,
+    out_resolution: *mut u32,
+    out_niveau_eau: *mut f32,
+    out_hauteur_max: *mut f32,
+) -> i32 {
+    if archipel.is_null() {
+        return -1;
+    }
+    let etat = unsafe { &*archipel };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(ilot) = etat.archipel.ilots.get(rang_ilot as usize) else {
+            return -1;
+        };
+        let Some(terrain) = ilot.monde.terrain() else {
+            if !out_resolution.is_null() {
+                unsafe { *out_resolution = 0 };
+            }
+            if !out_niveau_eau.is_null() {
+                unsafe { *out_niveau_eau = 0.0 };
+            }
+            if !out_hauteur_max.is_null() {
+                unsafe { *out_hauteur_max = 0.0 };
+            }
+            return 0;
+        };
+        if !out_resolution.is_null() {
+            unsafe { *out_resolution = terrain.resolution() };
+        }
+        if !out_niveau_eau.is_null() {
+            unsafe { *out_niveau_eau = terrain.niveau_eau() };
+        }
+        if !out_hauteur_max.is_null() {
+            unsafe { *out_hauteur_max = terrain.hauteur_max() };
+        }
+        let hauteurs = terrain.hauteurs();
+        let Ok(n) = i32::try_from(hauteurs.len()) else {
+            return -1;
+        };
+        if out_hauteurs.is_null() || (capacite as usize) < hauteurs.len() {
+            return n;
+        }
+        unsafe {
+            std::ptr::copy_nonoverlapping(hauteurs.as_ptr(), out_hauteurs, hauteurs.len());
         }
         n
     }))
@@ -1113,6 +1220,9 @@ pub unsafe extern "C" fn gf_archipel_creatures_ilot(
                 nb_yeux: c.plan.nombre(TypeOrgane::Oeil).min(255) as u8,
                 ilot_origine: c.ilot_origine,
                 nb_cables_actifs: nb_actifs,
+                altitude: ilot.monde.altitude(c.corps.position),
+                vision_nocturne: c.genome.vision_nocturne,
+                _pad_fin: 0,
             };
             unsafe { *sortie.add(i) = item };
         }
@@ -1161,6 +1271,7 @@ pub unsafe extern "C" fn gf_archipel_granules_ilot(
             let item = GfGranule {
                 x: g.position.x,
                 y: g.position.y,
+                altitude: ilot.monde.altitude(g.position),
                 fraicheur,
                 est_carcasse: u8::from(est_carcasse),
                 _pad: [0; 3],
@@ -1414,6 +1525,91 @@ mod tests {
             // Transfert direct de savane (0) vers polaire (2).
             let id_trans = gf_archipel_transferer_creature(a, 0, id, 2);
             assert!(id_trans > 0);
+            assert!((gf_archipel_energie_globale(a) - budget).abs() < 1e-3);
+
+            gf_archipel_detruire(a);
+        }
+    }
+
+    #[test]
+    fn archipel_ffi_expose_terrain_3d_et_climat_8b1() {
+        let racine = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let cfg = CString::new(
+            racine
+                .join("config")
+                .join("archipel-2x2-8b-relief.toml")
+                .to_str()
+                .unwrap(),
+        )
+        .unwrap();
+        let spec =
+            CString::new("genomes/proies-5a.json:12;genomes/predateur-amorce.json:3").unwrap();
+        unsafe {
+            let a = gf_archipel_creer(cfg.as_ptr(), std::ptr::null(), spec.as_ptr());
+            assert!(
+                !a.is_null(),
+                "erreur : {:?}",
+                CStr::from_ptr(gf_archipel_derniere_erreur())
+            );
+            assert_eq!(gf_archipel_nombre_ilots(a), 4);
+            let budget = gf_archipel_budget_global(a);
+            assert!((budget - 1_280_000.0).abs() < 1e-3);
+
+            // Chaque îlot 8b.1 possède un terrain 65×65 avec relief et eau.
+            for rang in 0..4u32 {
+                let mut res = 0u32;
+                let mut eau = 0.0f32;
+                let mut hmax = 0.0f32;
+                let n = gf_archipel_terrain_ilot(
+                    a,
+                    rang,
+                    std::ptr::null_mut(),
+                    0,
+                    &mut res,
+                    &mut eau,
+                    &mut hmax,
+                );
+                assert_eq!(res, 64);
+                assert_eq!(n, 65 * 65);
+                let mut h = vec![0.0f32; n as usize];
+                let n2 = gf_archipel_terrain_ilot(
+                    a,
+                    rang,
+                    h.as_mut_ptr(),
+                    n as u32,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                );
+                assert_eq!(n2, n);
+                assert!(
+                    h.iter().any(|&v| v < eau),
+                    "îlot {rang} doit avoir de l'eau"
+                );
+                assert!(
+                    h.iter().copied().fold(f32::NEG_INFINITY, f32::max) > 6.0,
+                    "îlot {rang} doit avoir du relief"
+                );
+            }
+
+            // Avance d'un quart de jour (45 s à 30 pas/s = 1350 pas) pour vérifier le cycle lumineux.
+            let mut st0 = GfStatIlot::default();
+            assert_eq!(gf_archipel_stats_ilot(a, 0, &mut st0), 0);
+            assert!((st0.largeur - 400.0).abs() < 1e-3);
+            gf_archipel_avancer(a, 1350);
+            let mut st1 = GfStatIlot::default();
+            assert_eq!(gf_archipel_stats_ilot(a, 0, &mut st1), 0);
+            assert!(
+                (st1.lumiere - st0.lumiere).abs() > 0.35,
+                "la lumière doit varier entre aube ({}) et midi ({})",
+                st0.lumiere,
+                st1.lumiere
+            );
             assert!((gf_archipel_energie_globale(a) - budget).abs() < 1e-3);
 
             gf_archipel_detruire(a);

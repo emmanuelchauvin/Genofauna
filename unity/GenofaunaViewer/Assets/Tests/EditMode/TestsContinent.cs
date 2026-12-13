@@ -71,5 +71,61 @@ namespace Genofauna.Tests
             Assert.Greater(idTrans, 0UL, errTr);
             Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
         }
+
+        [Test]
+        public void ArchipelNatif8b1Relief400x400EtClimat()
+        {
+            string config = Path.Combine(RacineDepot(), "config", "archipel-2x2-8b-relief.toml");
+            Assert.IsTrue(File.Exists(config), $"Config absente : {config}");
+
+            using var archipel = ArchipelNatif.Creer(
+                config,
+                null,
+                "genomes/proies-5a.json:12;genomes/predateur-amorce.json:3",
+                out string erreur);
+            Assert.IsNotNull(archipel, $"Création archipel 8b.1 échouée : {erreur}");
+            Assert.AreEqual(4, archipel.NombreIlots);
+
+            double budget = archipel.BudgetGlobal();
+            Assert.AreEqual(1_280_000.0, budget, 1e-2);
+            Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
+
+            // Les 4 îlots doivent exposer une grille 65×65 avec eau et relief.
+            for (int r = 0; r < 4; r++)
+            {
+                TerrainIlot t = archipel.TerrainsParIlot[r];
+                Assert.IsNotNull(t);
+                Assert.IsTrue(t.Actif, $"Terrain inactif sur îlot {r}");
+                Assert.AreEqual(64, t.Resolution);
+                Assert.AreEqual(65 * 65, t.Hauteurs.Length);
+                bool aEau = false;
+                float maxH = float.NegativeInfinity;
+                for (int i = 0; i < t.Hauteurs.Length; i++)
+                {
+                    if (t.Hauteurs[i] < t.NiveauEau) aEau = true;
+                    if (t.Hauteurs[i] > maxH) maxH = t.Hauteurs[i];
+                }
+                Assert.IsTrue(aEau, $"Îlot {r} doit avoir de l'eau");
+                Assert.Greater(maxH, 6f, $"Îlot {r} doit avoir du relief");
+            }
+
+            Assert.IsTrue(archipel.StatsIlot(0, out GfStatIlot st0));
+            Assert.AreEqual(400f, st0.Largeur, 1e-3f);
+
+            // Avance d'un quart de jour (45 s = 1350 pas) : lumière monte de l'aube vers midi.
+            archipel.Avancer(1350);
+            Assert.IsTrue(archipel.StatsIlot(0, out GfStatIlot st1));
+            Assert.Greater(Mathf.Abs(st1.Lumiere - st0.Lumiere), 0.35f);
+            Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
+
+            // Les créatures terrestres doivent rester hors eau (`Altitude >= NiveauEau`).
+            GfCreature[] creatures = null;
+            int nb = archipel.LireCreatures(0, ref creatures);
+            Assert.Greater(nb, 0);
+            for (int i = 0; i < nb; i++)
+            {
+                Assert.GreaterOrEqual(creatures[i].Altitude, archipel.TerrainsParIlot[0].NiveauEau - 0.05f);
+            }
+        }
     }
 }

@@ -49,6 +49,7 @@ use crate::organes::{TypeOrgane, produit_vectoriel};
 use crate::perception::{OeilRapide, numero_entree};
 use crate::physique::CorpsPhysique;
 use crate::rng::{self, Generateur};
+use crate::terrain::Terrain;
 
 /// Nombre maximal de nouveaux tirages pour placer une granule sans
 /// chevauchement, après le premier essai.
@@ -308,6 +309,9 @@ pub struct Monde {
     /// Obstacles (étape 5c, deuxième passage) : les murs des fourrés de la
     /// configuration, calculés une fois pour toutes. Vide sans fourré.
     obstacles: Vec<Rectangle>,
+    /// Terrain 3D et hydrologie (étape 8b.1) : `None` tant que `terrain.actif`
+    /// est faux (empreintes 1–8a inchangées).
+    terrain: Option<Terrain>,
 }
 
 impl Monde {
@@ -478,6 +482,16 @@ impl Monde {
             journal: None,
             bilans_morts: None,
             obstacles: obstacles_des_fourres(&config.fourres),
+            terrain: if config.terrain.actif {
+                Some(Terrain::generer(
+                    config.graine,
+                    config.largeur,
+                    config.hauteur,
+                    &config.terrain,
+                ))
+            } else {
+                None
+            },
             config,
         };
 
@@ -724,6 +738,37 @@ impl Monde {
     /// Configuration avec laquelle le monde a été créé.
     pub fn config(&self) -> &ConfigMonde {
         &self.config
+    }
+
+    /// Terrain 3D de ce monde, s'il est actif (étape 8b.1).
+    pub fn terrain(&self) -> Option<&Terrain> {
+        self.terrain.as_ref()
+    }
+
+    /// Altitude au point `pos` (`0.0` sans terrain actif).
+    #[inline]
+    pub fn altitude(&self, pos: Vec2) -> f32 {
+        self.terrain.as_ref().map_or(0.0, |t| t.hauteur(pos))
+    }
+
+    /// Éclairement ambiant courant dans `[lumiere_nuit_min ; 1.0]` (`1.0` sans cycle jour/nuit).
+    #[inline]
+    pub fn lumiere_ambiante(&self) -> f32 {
+        self.config.climat.lumiere(self.temps_simule())
+    }
+
+    /// Phase du jour dans `[0 ; 1[` (`0.25` = midi si cycle jour/nuit inactif).
+    #[inline]
+    pub fn phase_jour(&self) -> f32 {
+        self.config.climat.phase_jour(self.temps_simule())
+    }
+
+    /// Multiplicateur saisonnier courant du débit de nourriture (`1.0` si symétrique).
+    #[inline]
+    pub fn facteur_saison_debit(&self) -> f32 {
+        self.config
+            .climat
+            .facteur_saison_debit(self.temps_simule(), self.config.periode_saison_nourriture)
     }
 
     /// Granules présentes, triées par identifiant.
@@ -999,10 +1044,18 @@ impl Monde {
 
     // --- Étapes d'un pas ---------------------------------------------------
 
-    /// 1. Repousse : l'accumulateur reçoit `debit × dt` ; une granule naît
-    ///    par unité accumulée, tant que le réservoir le permet.
+    /// 1. Repousse : l'accumulateur reçoit `debit × dt` (modulé par la saison
+    ///    asymétrique si configurée) ; une granule naît par unité accumulée,
+    ///    tant que le réservoir le permet.
     fn repousse(&mut self, dt: f32) {
-        self.accumulateur_repousse += self.config.debit_nourriture * dt;
+        let debit = if self.config.climat.amplitude_saison_debit > 0.0
+            && self.config.periode_saison_nourriture > 0.0
+        {
+            self.config.debit_nourriture * self.facteur_saison_debit()
+        } else {
+            self.config.debit_nourriture
+        };
+        self.accumulateur_repousse += debit * dt;
         while self.accumulateur_repousse >= 1.0 {
             // Réservoir insuffisant, ou aucune place trouvée : on plafonne
             // l'accumulateur à 1 pour éviter une rafale de repousse plus tard.
@@ -1061,6 +1114,13 @@ impl Monde {
             0.0
         };
         let inv_energie_max = 1.0 / (self.energie_max_creature.milliemes().max(1) as f32);
+        let jour_actif = self.config.climat.duree_jour > 0.0;
+        let lumiere = if jour_actif {
+            self.config.climat.lumiere(self.temps_simule())
+        } else {
+            1.0
+        };
+        let climat = &self.config.climat;
         let grille_granules = &self.grille_granules_vue;
         let grille_corps = &self.grille_corps;
         for creature in &mut self.creatures {
@@ -1096,6 +1156,11 @@ impl Monde {
             let pos_corps = creature.corps.position;
             let ori_corps = creature.corps.orientation;
             let (sin_corps, cos_corps) = ori_corps.sin_cos();
+            let facteur_portee = if jour_actif {
+                climat.facteur_vue(lumiere, creature.genome.vision_nocturne)
+            } else {
+                1.0
+            };
             let est_lu = |idx: usize| idx >= 64 || (masque & (1u64 << idx)) != 0;
 
             for (numero_oeil, pre) in creature.yeux_precalcules.iter().enumerate() {
@@ -1113,8 +1178,14 @@ impl Monde {
                     continue;
                 }
 
-                let oeil_rapide =
-                    OeilRapide::depuis_precalcule(pre, pos_corps, ori_corps, sin_corps, cos_corps);
+                let oeil_rapide = OeilRapide::depuis_precalcule_echelle(
+                    pre,
+                    pos_corps,
+                    ori_corps,
+                    sin_corps,
+                    cos_corps,
+                    facteur_portee,
+                );
 
                 if lire_nour {
                     let mut intensite_nourriture = 0.0f32;
@@ -1240,6 +1311,10 @@ impl Monde {
             if vie_interieure_actif {
                 force_effective *= self.config.vie_interieure.facteur_force(creature.fatigue);
             }
+            if let Some(terrain) = &self.terrain {
+                force_effective *=
+                    terrain.facteur_pente(creature.corps.position, creature.corps.orientation);
+            }
             let orientation = creature.corps.orientation;
             let mut force = Vec2::ZERO;
             let mut couple = 0.0;
@@ -1271,10 +1346,15 @@ impl Monde {
             .iter_mut()
             .map(|cr| &mut cr.corps)
             .chain(self.billes.iter_mut().map(|b| &mut b.corps));
+        let terrain = self.terrain.as_ref();
         for corps in corps {
+            let pos_avant = corps.position;
             corps.integrer(dt, c.frottement, c.frottement_angulaire);
             corps.contraindre_aux_murs(c.largeur, c.hauteur, c.restitution_murs);
             repousser_des_obstacles(corps, &self.obstacles, c.restitution_murs);
+            if let Some(t) = terrain {
+                t.contraindre_corps(corps, pos_avant, c.restitution_murs);
+            }
         }
         self.grille_corps_a_jour = false;
     }
@@ -1601,6 +1681,16 @@ impl Monde {
         let cout_proportionnel = self.config.croissance.cout_proportionnel;
         let cout_froid_nord = self.config.cout_froid_nord;
         let inv_hauteur = 1.0 / self.config.hauteur;
+        let jour_actif = self.config.climat.duree_jour > 0.0;
+        let (froid_nuit_effectif, cout_vision_nocturne) = if jour_actif {
+            let lum = self.config.climat.lumiere(self.temps_simule());
+            (
+                self.config.climat.froid_nuit * (1.0 - lum),
+                self.config.climat.cout_vision_nocturne,
+            )
+        } else {
+            (0.0, 0.0)
+        };
         for creature in &mut self.creatures {
             if creature.morte {
                 // Tuée pendant les morsures (prédation) : rien à dépenser,
@@ -1629,16 +1719,25 @@ impl Monde {
                     .facteur_metabolisme(creature.age as f32 * dt, creature.genome.rayon);
                 facteur_modifie = true;
             }
-            let cout_corps = if cout_froid_nord > 0.0 {
+            let mut cout_corps = if cout_froid_nord > 0.0 {
                 let nord = (creature.corps.position.y * inv_hauteur).clamp(0.0, 1.0);
                 let r = creature.genome.rayon;
                 creature.cout_corps + cout_froid_nord * nord / (r * r)
             } else {
                 creature.cout_corps
             };
+            if froid_nuit_effectif > 0.0 {
+                let r = creature.genome.rayon;
+                cout_corps += froid_nuit_effectif / (r * r);
+            }
+            let cout_yeux = if jour_actif && cout_vision_nocturne > 0.0 {
+                creature.cout_yeux * (1.0 + cout_vision_nocturne * creature.genome.vision_nocturne)
+            } else {
+                creature.cout_yeux
+            };
             let cout_total_par_s = cout_corps
                 + cout_deplaceur * poussee
-                + creature.cout_yeux
+                + cout_yeux
                 + creature.cout_cerveau
                 // 0 sans prédation : `x + 0` vaut exactement `x`.
                 + creature.cout_machoire;
@@ -1662,7 +1761,7 @@ impl Monde {
             let b = &mut creature.bilan;
             b.depense_totale += preleve;
             b.depense_corps += poste(cout_corps);
-            b.depense_yeux += poste(creature.cout_yeux);
+            b.depense_yeux += poste(cout_yeux);
             b.depense_cerveau += poste(creature.cout_cerveau);
             b.depense_machoire += poste(creature.cout_machoire);
             b.depense_deplaceurs += poste(cout_deplaceur * poussee);
@@ -1842,11 +1941,12 @@ impl Monde {
             // avec son propre générateur.
             let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
             let mut genome = parent.genome.clone();
-            mutation::muter_avec_internes(
+            mutation::muter_complet(
                 &mut genome,
                 &self.config.evolution,
                 &self.config.predation,
                 &self.config.vie_interieure,
+                &self.config.climat,
                 &mut generateur,
             );
             let prix =
@@ -2066,14 +2166,20 @@ impl Monde {
     }
 
     /// Place d'un petit de rayon `rayon` : juste derrière son parent (corps
-    /// contre corps), ramenée dans le monde.
+    /// contre corps), ramenée dans le monde et hors zone impraticable du terrain.
     fn derriere(&self, parent: &Creature, rayon: f32) -> Vec2 {
         let recul = Vec2::depuis_angle(parent.corps.orientation) * (parent.corps.rayon + rayon);
         let p = parent.corps.position - recul;
-        Vec2::new(
+        let candidat = Vec2::new(
             p.x.clamp(rayon, self.config.largeur - rayon),
             p.y.clamp(rayon, self.config.hauteur - rayon),
-        )
+        );
+        if let Some(terrain) = &self.terrain
+            && !terrain.est_praticable(candidat)
+        {
+            return parent.corps.position;
+        }
+        candidat
     }
 
     /// Inscrit une créature qui vient de naître : journal, liste, cumuls.
@@ -2132,8 +2238,13 @@ impl Monde {
     }
 
     /// Un disque de centre `position` et de rayon `rayon` touche-t-il un
-    /// obstacle ?
+    /// obstacle (mur de fourré ou zone impraticable du terrain 3D) ?
     fn touche_un_obstacle(&self, position: Vec2, rayon: f32) -> bool {
+        if let Some(terrain) = &self.terrain
+            && !terrain.est_praticable(position)
+        {
+            return true;
+        }
         self.obstacles
             .iter()
             .any(|o| o.touche_disque(position, rayon))
@@ -2340,6 +2451,15 @@ impl Monde {
         let r = self.config.rayon_granule;
         for _ in 0..=NOUVEAUX_TIRAGES_GRANULE {
             let position = self.position_de_granule_au_hasard(r);
+            if let Some(terrain) = &self.terrain {
+                if !terrain.granule_autorisee(position) {
+                    continue;
+                }
+                let fert = terrain.fertilite(position);
+                if fert < 1.0 && self.generateur.random::<f32>() > fert {
+                    continue;
+                }
+            }
             if self.position_libre_pour_granule(position) {
                 self.reservoir -= self.energie_par_granule;
                 self.creer_granule(position, origine);
@@ -5689,6 +5809,81 @@ mod tests {
             a.empreinte(),
             b.empreinte(),
             "CTRNN + saisons rapides : déterministe et invariant au journal"
+        );
+    }
+
+    #[test]
+    fn terrain_et_climat_conservent_l_energie_et_restent_deterministes() {
+        use crate::config::ConfigClimat;
+        use crate::terrain::{ConfigTerrain, ProfilTerrain};
+
+        let make = || {
+            let mut c = ConfigMonde {
+                graine: 77,
+                largeur: 200.0,
+                hauteur: 200.0,
+                energie_totale_max: 40_000.0,
+                debit_nourriture: 35.0,
+                granules_initiales: 250,
+                gradient_nord_sud: 0.7,
+                periode_saison_nourriture: 180.0,
+                terrain: ConfigTerrain {
+                    actif: true,
+                    profil: ProfilTerrain::ForetRiviere,
+                    resolution: 48,
+                    ..ConfigTerrain::default()
+                },
+                climat: ConfigClimat {
+                    duree_jour: 120.0,
+                    lumiere_nuit_min: 0.20,
+                    froid_nuit: 0.35,
+                    cout_vision_nocturne: 0.35,
+                    amplitude_saison_debit: 0.35,
+                    ..ConfigClimat::default()
+                },
+                ..ConfigMonde::default()
+            };
+            c.evolution.actif = true;
+            c.evolution.population_initiale = 40;
+            c.evolution.population_min = 12;
+            c.evolution.population_max = 150;
+            c.predation.actif = true;
+            c.vie_interieure.actif = true;
+            c.vie_interieure.memoire_recurrente = true;
+            c
+        };
+        let mut a = Monde::nouveau(make()).unwrap();
+        let mut b = Monde::nouveau(make()).unwrap();
+        let budget = Energie::depuis_unites(40_000.0);
+        let terrain = a.terrain().expect("terrain actif").clone();
+        // Aucune créature ne démarre dans l'eau.
+        assert!(
+            a.creatures()
+                .iter()
+                .all(|cr| !terrain.est_dans_l_eau(cr.corps.position))
+        );
+        // Aucune granule ne démarre dans l'eau.
+        assert!(
+            a.granules()
+                .iter()
+                .all(|g| !terrain.est_dans_l_eau(g.position))
+        );
+
+        for _ in 0..300 {
+            a.pas();
+            b.pas();
+            assert_eq!(a.energie_totale_exacte(), budget);
+        }
+        assert_eq!(
+            a.empreinte(),
+            b.empreinte(),
+            "terrain + climat déterministe"
+        );
+        assert!(
+            a.creatures()
+                .iter()
+                .all(|cr| !terrain.est_dans_l_eau(cr.corps.position)),
+            "aucune créature terrestre ne doit finir dans l'eau"
         );
     }
 }

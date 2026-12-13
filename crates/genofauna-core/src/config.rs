@@ -82,6 +82,12 @@ pub struct ConfigMonde {
     /// enclos à passages étroits, refuges des petites proies. Vide par
     /// défaut : aucun obstacle, comme avant.
     pub fourres: Vec<Fourre>,
+    /// Terrain 3D et hydrologie (section `[terrain]`, étape 8b.1) : relief
+    /// (montagnes/cols, lacs, rivières/gués). Inactif par défaut.
+    pub terrain: crate::terrain::ConfigTerrain,
+    /// Cycle jour/nuit et saisons asymétriques (section `[climat]`, étape 8b.1).
+    /// Inactif par défaut (`duree_jour = 0`, `amplitude_saison_debit = 0`).
+    pub climat: ConfigClimat,
 }
 
 /// Cerveau des créatures créées au démarrage.
@@ -728,6 +734,86 @@ impl ConfigVieInterieure {
     }
 }
 
+/// Cycle jour/nuit et saisons asymétriques (section `[climat]`, étape 8b.1).
+///
+/// Inactif par défaut (`duree_jour = 0.0`, `amplitude_saison_debit = 0.0`) :
+/// les empreintes des étapes 1 à 8a restent strictement inchangées.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ConfigClimat {
+    /// Durée d'un cycle jour/nuit complet, en secondes simulées (0 = inactif).
+    pub duree_jour: f32,
+    /// Éclairement minimal à minuit, dans `]0 ; 1]` (défaut : 0,20).
+    /// Un individu purement diurne voit sa portée réduite à ce facteur la nuit.
+    pub lumiere_nuit_min: f32,
+    /// Coût métabolique supplémentaire de froid à minuit (comme `cout_froid_nord`,
+    /// modulé par `1 / r²`, défaut : 0,35).
+    pub froid_nuit: f32,
+    /// Surcoût métabolique fractionnaire des yeux pour `vision_nocturne = 1`
+    /// (défaut : 0,35, soit +35 % sur le coût des yeux).
+    pub cout_vision_nocturne: f32,
+    /// Probabilité de muter `vision_nocturne` quand `duree_jour > 0` (défaut : 0,10).
+    pub proba_perturber_vision_nocturne: f32,
+    /// Écart-type gaussien de mutation de `vision_nocturne` (défaut : 0,08).
+    pub ecart_type_vision_nocturne: f32,
+    /// Amplitude de modulation saisonnière du débit de nourriture dans `[0 ; 0,9]`
+    /// (0 = saisons symétriques ; ex. 0,35 → de 65 % en hiver à 135 % en été).
+    pub amplitude_saison_debit: f32,
+}
+
+impl Default for ConfigClimat {
+    fn default() -> Self {
+        Self {
+            duree_jour: 0.0,
+            lumiere_nuit_min: 0.20,
+            froid_nuit: 0.35,
+            cout_vision_nocturne: 0.35,
+            proba_perturber_vision_nocturne: 0.10,
+            ecart_type_vision_nocturne: 0.08,
+            amplitude_saison_debit: 0.0,
+        }
+    }
+}
+
+impl ConfigClimat {
+    /// Phase dans `[0 ; 1[` du cycle jour/nuit (`0.0` = aube, `0.25` = midi,
+    /// `0.5` = crépuscule, `0.75` = minuit). Renvoie `0.25` (plein jour) si inactif.
+    #[inline]
+    pub fn phase_jour(&self, temps_s: f64) -> f32 {
+        if self.duree_jour <= 0.0 {
+            return 0.25;
+        }
+        (temps_s / f64::from(self.duree_jour)).rem_euclid(1.0) as f32
+    }
+
+    /// Éclairement ambiant dans `[lumiere_nuit_min ; 1.0]` (`1.0` si inactif).
+    #[inline]
+    pub fn lumiere(&self, temps_s: f64) -> f32 {
+        if self.duree_jour <= 0.0 {
+            return 1.0;
+        }
+        let phase = self.phase_jour(temps_s);
+        let onde = 0.5 * (1.0 + (phase * std::f32::consts::TAU).sin());
+        self.lumiere_nuit_min + (1.0 - self.lumiere_nuit_min) * onde
+    }
+
+    /// Facteur de portée effective d'un œil pour un gène `vision_nocturne ∈ [0 ; 1]`.
+    #[inline]
+    pub fn facteur_vue(&self, lumiere: f32, vision_nocturne: f32) -> f32 {
+        (lumiere + (1.0 - lumiere) * vision_nocturne.clamp(0.0, 1.0)).clamp(0.05, 1.0)
+    }
+
+    /// Facteur multiplicatif du débit de nourriture selon la saison (`1.0` si inactif).
+    #[inline]
+    pub fn facteur_saison_debit(&self, temps_s: f64, periode_saison: f32) -> f32 {
+        if self.amplitude_saison_debit <= 0.0 || periode_saison <= 0.0 {
+            return 1.0;
+        }
+        let phase = (temps_s / f64::from(periode_saison)).rem_euclid(1.0) as f32;
+        (1.0 + self.amplitude_saison_debit * (phase * std::f32::consts::TAU).sin()).max(0.05)
+    }
+}
+
 impl Default for ConfigMonde {
     fn default() -> Self {
         Self {
@@ -755,6 +841,8 @@ impl Default for ConfigMonde {
             vieillissement: ConfigVieillissement::default(),
             vie_interieure: ConfigVieInterieure::default(),
             fourres: Vec::new(),
+            terrain: crate::terrain::ConfigTerrain::default(),
+            climat: ConfigClimat::default(),
         }
     }
 }
@@ -903,6 +991,8 @@ impl ConfigMonde {
         valider_croissance(&mut problemes, &self.croissance);
         valider_vieillissement(&mut problemes, &self.vieillissement);
         valider_vie_interieure(&mut problemes, &self.vie_interieure);
+        valider_terrain(&mut problemes, &self.terrain);
+        valider_climat(&mut problemes, &self.climat);
 
         // Fourrés : chacun dans le monde et bien formé, aucun chevauchement.
         for (rang, fourre) in self.fourres.iter().enumerate() {
@@ -985,6 +1075,77 @@ fn valider_vie_interieure(problemes: &mut Vec<String>, v: &ConfigVieInterieure) 
         problemes.push(format!(
             "vie_interieure.poids_initial_recurrent_max doit être positif ou nul (valeur actuelle : {})",
             v.poids_initial_recurrent_max
+        ));
+    }
+}
+
+fn valider_terrain(problemes: &mut Vec<String>, t: &crate::terrain::ConfigTerrain) {
+    if t.resolution < 8 || t.resolution > 256 {
+        problemes.push(format!(
+            "terrain.resolution doit être comprise entre 8 et 256 (valeur actuelle : {})",
+            t.resolution
+        ));
+    }
+    if !t.hauteur_max.is_finite() || t.hauteur_max <= 0.0 {
+        problemes.push(format!(
+            "terrain.hauteur_max doit être strictement positif (valeur actuelle : {})",
+            t.hauteur_max
+        ));
+    }
+    if !t.niveau_eau.is_finite() {
+        problemes.push("terrain.niveau_eau doit être un nombre fini".to_string());
+    }
+    if !t.seuil_pente_bloquant.is_finite() || t.seuil_pente_bloquant <= 0.0 {
+        problemes.push(format!(
+            "terrain.seuil_pente_bloquant doit être strictement positif (valeur actuelle : {})",
+            t.seuil_pente_bloquant
+        ));
+    }
+    if !t.cout_pente.is_finite() || t.cout_pente < 0.0 {
+        problemes.push(format!(
+            "terrain.cout_pente doit être positif ou nul (valeur actuelle : {})",
+            t.cout_pente
+        ));
+    }
+}
+
+fn valider_climat(problemes: &mut Vec<String>, c: &ConfigClimat) {
+    if !c.duree_jour.is_finite() || c.duree_jour < 0.0 {
+        problemes.push(format!(
+            "climat.duree_jour doit être positif ou nul (valeur actuelle : {})",
+            c.duree_jour
+        ));
+    }
+    if !(c.lumiere_nuit_min > 0.0 && c.lumiere_nuit_min <= 1.0) {
+        problemes.push(format!(
+            "climat.lumiere_nuit_min doit être dans ]0 ; 1] (valeur actuelle : {})",
+            c.lumiere_nuit_min
+        ));
+    }
+    for (nom, val) in [
+        ("climat.froid_nuit", c.froid_nuit),
+        ("climat.cout_vision_nocturne", c.cout_vision_nocturne),
+        (
+            "climat.ecart_type_vision_nocturne",
+            c.ecart_type_vision_nocturne,
+        ),
+    ] {
+        if !val.is_finite() || val < 0.0 {
+            problemes.push(format!(
+                "{nom} doit être positif ou nul (valeur actuelle : {val})"
+            ));
+        }
+    }
+    if !(0.0..=1.0).contains(&c.proba_perturber_vision_nocturne) {
+        problemes.push(format!(
+            "climat.proba_perturber_vision_nocturne doit être entre 0 et 1 (valeur actuelle : {})",
+            c.proba_perturber_vision_nocturne
+        ));
+    }
+    if !(0.0..=0.9).contains(&c.amplitude_saison_debit) {
+        problemes.push(format!(
+            "climat.amplitude_saison_debit doit être entre 0 et 0,9 (valeur actuelle : {})",
+            c.amplitude_saison_debit
         ));
     }
 }

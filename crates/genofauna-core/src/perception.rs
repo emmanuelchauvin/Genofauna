@@ -145,6 +145,20 @@ impl OeilRapide {
         sin_corps: f32,
         cos_corps: f32,
     ) -> Self {
+        Self::depuis_precalcule_echelle(pre, pos_corps, ori_corps, sin_corps, cos_corps, 1.0)
+    }
+
+    /// Comme [`Self::depuis_precalcule`], en multipliant la portée de l'œil par
+    /// `facteur_portee` (cycle jour/nuit de l'étape 8b.1 ; `1.0` en plein jour).
+    #[inline]
+    pub fn depuis_precalcule_echelle(
+        pre: &OeilPrecalcule,
+        pos_corps: Vec2,
+        ori_corps: f32,
+        sin_corps: f32,
+        cos_corps: f32,
+        facteur_portee: f32,
+    ) -> Self {
         let position = if pre.position.x == 0.0 && pre.position.y == 0.0 {
             pos_corps
         } else {
@@ -156,7 +170,11 @@ impl OeilRapide {
         let direction = ori_corps + pre.orientation;
         let dir_x = cos_corps * pre.cos_ori - sin_corps * pre.sin_ori;
         let dir_y = sin_corps * pre.cos_ori + cos_corps * pre.sin_ori;
-        let r = pre.portee;
+        let r = if facteur_portee == 1.0 {
+            pre.portee
+        } else {
+            pre.portee * facteur_portee
+        };
 
         // Deux bords du cône via identités trigonométriques (0 appel sin/cos).
         let g_x = dir_x * pre.cos_da - dir_y * pre.sin_da;

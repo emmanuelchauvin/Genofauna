@@ -1,0 +1,1148 @@
+// Contrôleur principal de la scène 3D interactive Planete3D (étape 8b.1).
+//
+// Fonctionnalités :
+// - Grands espaces 400 × 400 (7,1× plus vastes) avec 4 profils géographiques
+//   (lac de savane, rivière à gués de forêt, chaîne alpine polaire à col,
+//   mesas et oasis aride) ;
+// - Cycle jour/nuit (3 min simulées) et saisons asymétriques (6 min) ;
+// - Caméra 3D orbitale libre + suivi fluide d'une créature en 3D ;
+// - Top 10 Champions + recherche #ID + filtre espèces nocturnes ;
+// - Inspecteur temps réel (énergie, faim, peur, fatigue, effort, vision
+//   nocturne, cerveau CTRNN vivant, transfert inter-îlots, bestiaire JSON).
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Genofauna.Continent;
+using Genofauna.Visionneuse;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace Genofauna.Planete3D
+{
+    public class PlaneteTempsReel3D : MonoBehaviour
+    {
+        private static readonly float[] Vitesses = { 0.5f, 1f, 2f, 5f, 10f, 25f, 50f };
+        private const float PasParSecondeSimulee = 30f;
+        private const float HauteurDeReference = 720f;
+        private const string CleTailleInterface = "Genofauna.Planete3D.TailleInterface";
+        private const int MaxPointsTrace = 240;
+
+        public RenduTerrain3D terrain3D;
+        public RenduMonde3D monde3D;
+        public Camera3D camera3D;
+
+        private ArchipelNatif archipel;
+        private EtatIlot3D[] ilots;
+        private GfLienFrontiere[][] liensTampon;
+        private int[] nbLiensTampon;
+
+        private string racineDepot;
+        private string dossierBestiaire;
+        private string[] fichiersBestiaire = Array.Empty<string>();
+
+        // Simulation temps réel.
+        private bool lecture = true;
+        private int indiceVitesse = 1; // ×1
+        private double accumulateurPas;
+        private ulong migrationsSession;
+        private bool modeGrandsEspaces = true;
+
+        // Navigation & sélection.
+        private int ilotActif = -1;
+        private int ilotSelection = -1;
+        private ulong idSelection;
+        private DetailCreature detailSelection;
+        private readonly List<Vector3> traceSelection = new List<Vector3>(MaxPointsTrace);
+        private float tempsDernierDetail;
+
+        // Retour utilisateur & FPS.
+        private string message = "";
+        private bool messageEstErreur;
+        private int imagesFenetre;
+        private float debutFenetre;
+        private float fps;
+
+        // Interface IMGUI.
+        private readonly List<Rect> zonesInterface = new List<Rect>();
+        private float echelle = 1f;
+        private float tailleInterface = 1f;
+        private Vector2 scrollBestiaire;
+        private GUIStyle styleTitre;
+        private GUIStyle stylePetit;
+        private GUIStyle styleEtiquetteBiome;
+
+        // Onglet gauche & Top 10 Champions.
+        private enum CritereChampion { Descendants, Age, Taille, Generation, Cerveau, Nocturne }
+        private enum FiltreChampion { Tous, Herbivores, Carnivores, Migrants, Ctrnn, Nocturnes }
+        private struct EntreeChampion
+        {
+            public int RangIlot;
+            public GfCreature Creature;
+            public float Score;
+        }
+        private bool ongletTop10;
+        private CritereChampion critereChampion = CritereChampion.Descendants;
+        private FiltreChampion filtreChampion = FiltreChampion.Tous;
+        private int filtreIlotChampion = -1;
+        private bool figerTop10;
+        private string rechercheIdTexte = "";
+        private readonly List<EntreeChampion> topChampions = new List<EntreeChampion>(10);
+        private float tempsDernierTop10 = -10f;
+
+        private void Start()
+        {
+            if (camera3D != null) camera3D.SourisSurInterface = SourisSurInterface;
+            tailleInterface = Mathf.Clamp(PlayerPrefs.GetFloat(CleTailleInterface, 1f), 0.6f, 2.5f);
+            racineDepot = TrouverRacineDepot();
+            dossierBestiaire = Path.Combine(racineDepot, "bestiaire");
+            Directory.CreateDirectory(dossierBestiaire);
+            RafraichirBestiaire();
+
+            string dossierChampions = TrouverDossierChampions();
+            ChargerMonde(true, dossierChampions != null);
+        }
+
+        private void OnDestroy()
+        {
+            archipel?.Dispose();
+            archipel = null;
+        }
+
+        private static string TrouverRacineDepot()
+        {
+            string candidat = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", ".."));
+            if (File.Exists(Path.Combine(candidat, "config", "archipel-2x2-8b-relief.toml")))
+                return candidat;
+            string dir = Application.dataPath;
+            for (int i = 0; i < 6; i++)
+            {
+                string parent = Path.GetDirectoryName(dir);
+                if (string.IsNullOrEmpty(parent)) break;
+                if (File.Exists(Path.Combine(parent, "config", "archipel-2x2-8b-relief.toml")))
+                    return parent;
+                dir = parent;
+            }
+            return candidat;
+        }
+
+        private string TrouverDossierChampions()
+        {
+            // Préfère les champions équilibrés 30 h (vague 2 CTRNN), sinon vague 1 (40 h).
+            string[] candidats =
+            {
+                Path.Combine(racineDepot, "target", "plan-a-vague2-7b-fix-30h"),
+                Path.Combine(racineDepot, "target", "plan-a-vague1-7b-40h"),
+            };
+            foreach (string d in candidats)
+            {
+                if (Directory.Exists(Path.Combine(d, "savane"))) return d;
+            }
+            return null;
+        }
+
+        private void ChargerMonde(bool grandsEspaces3D, bool chargerChampions)
+        {
+            archipel?.Dispose();
+            archipel = null;
+            Deselectionner();
+            accumulateurPas = 0.0;
+            migrationsSession = 0;
+            modeGrandsEspaces = grandsEspaces3D;
+
+            string fichierCfg = grandsEspaces3D
+                ? "archipel-2x2-8b-relief.toml"
+                : "archipel-2x2-7b-ctrnn.toml";
+            string configToml = Path.Combine(racineDepot, "config", fichierCfg);
+
+            string dossierPop = chargerChampions ? TrouverDossierChampions() : null;
+            string specDepart = dossierPop != null
+                ? null
+                : "genomes/proies-5a.json:210;genomes/predateur-amorce.json:15";
+
+            archipel = ArchipelNatif.Creer(configToml, dossierPop, specDepart, out string erreur);
+            if (archipel == null)
+            {
+                AfficherMessage("Erreur chargement : " + erreur, true);
+                ilots = null;
+                if (terrain3D != null) terrain3D.Effacer();
+                if (monde3D != null) monde3D.Effacer();
+                return;
+            }
+
+            int n = archipel.NombreIlots;
+            ilots = new EtatIlot3D[n];
+            liensTampon = new GfLienFrontiere[n][];
+            nbLiensTampon = new int[n];
+            var statsInit = new GfStatIlot[n];
+
+            for (int i = 0; i < n; i++)
+            {
+                ilots[i] = new EtatIlot3D
+                {
+                    Rang = i,
+                    Nom = archipel.NomsIlots[i],
+                    Terrain = archipel.TerrainsParIlot[i],
+                };
+                archipel.StatsIlot(i, out statsInit[i]);
+            }
+
+            if (terrain3D != null)
+            {
+                terrain3D.ConstruireContinent(archipel, statsInit);
+            }
+
+            LireEtatComplet();
+            CadrerContinent(true);
+
+            string etiquette = grandsEspaces3D ? "Planète 3D 400×400 (relief + jour/nuit)" : "Continent 150×150 (plat)";
+            string popLbl = dossierPop != null ? "champions CTRNN" : "départ neuf";
+            AfficherMessage($"{etiquette} · {popLbl} chargé.", false);
+        }
+
+        private void LireEtatComplet()
+        {
+            if (archipel == null || ilots == null) return;
+            for (int i = 0; i < ilots.Length; i++)
+            {
+                EtatIlot3D il = ilots[i];
+                archipel.StatsIlot(i, out il.Stats);
+                il.NbLiens = archipel.LireLiens(i, ref il.Liens);
+                il.NbCreatures = archipel.LireCreatures(i, ref il.Creatures);
+                il.NbGranules = archipel.LireGranules(i, ref il.Granules);
+                liensTampon[i] = il.Liens;
+                nbLiensTampon[i] = il.NbLiens;
+            }
+
+            if (terrain3D != null)
+            {
+                terrain3D.MettreAJourPonts(liensTampon, nbLiensTampon);
+                if (ilots.Length > 0)
+                {
+                    terrain3D.MettreAJourAtmosphere(
+                        camera3D != null ? camera3D.CameraUnity : Camera.main,
+                        ilots[0].Stats.PhaseJour,
+                        ilots[0].Stats.Lumiere);
+                }
+            }
+
+            MettreAJourSelectionApresPas();
+
+            if (monde3D != null)
+            {
+                monde3D.MettreAJour(terrain3D, ilots, ilotSelection, idSelection, detailSelection, traceSelection);
+            }
+        }
+
+        private void Update()
+        {
+            imagesFenetre++;
+            float maintenant = Time.unscaledTime;
+            if (maintenant - debutFenetre >= 0.5f)
+            {
+                fps = imagesFenetre / (maintenant - debutFenetre);
+                imagesFenetre = 0;
+                debutFenetre = maintenant;
+            }
+
+            GererRaccourcis();
+            GererClicSelection();
+
+            if (archipel == null || ilots == null) return;
+
+            if (lecture)
+            {
+                float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+                accumulateurPas += dt * PasParSecondeSimulee * Vitesses[indiceVitesse];
+                int nbPas = (int)accumulateurPas;
+                if (nbPas > 0)
+                {
+                    int cap = Mathf.Min(nbPas, 120);
+                    accumulateurPas -= cap;
+                    migrationsSession += archipel.Avancer((uint)cap);
+                    LireEtatComplet();
+                }
+            }
+            else if (terrain3D != null && ilots.Length > 0)
+            {
+                // Garde le rendu/sélection réactif même en pause.
+                if (monde3D != null)
+                    monde3D.MettreAJour(terrain3D, ilots, ilotSelection, idSelection, detailSelection, traceSelection);
+            }
+        }
+
+        private void GererRaccourcis()
+        {
+            var cl = Keyboard.current;
+            if (cl == null || GUIUtility.keyboardControl != 0) return;
+
+            if (cl.spaceKey.wasPressedThisFrame) lecture = !lecture;
+            if (cl.digit0Key.wasPressedThisFrame || cl.numpad0Key.wasPressedThisFrame) CadrerContinent(false);
+            if (cl.digit1Key.wasPressedThisFrame || cl.numpad1Key.wasPressedThisFrame) CadrerIlot(0);
+            if (cl.digit2Key.wasPressedThisFrame || cl.numpad2Key.wasPressedThisFrame) CadrerIlot(1);
+            if (cl.digit3Key.wasPressedThisFrame || cl.numpad3Key.wasPressedThisFrame) CadrerIlot(2);
+            if (cl.digit4Key.wasPressedThisFrame || cl.numpad4Key.wasPressedThisFrame) CadrerIlot(3);
+            if (cl.fKey.wasPressedThisFrame) CadrerContinent(false);
+            if (cl.tKey.wasPressedThisFrame) ongletTop10 = !ongletTop10;
+            if (cl.escapeKey.wasPressedThisFrame) Deselectionner();
+
+            if (cl.equalsKey.wasPressedThisFrame || cl.numpadPlusKey.wasPressedThisFrame)
+                ChangerTailleInterface(0.1f);
+            if (cl.minusKey.wasPressedThisFrame || cl.numpadMinusKey.wasPressedThisFrame)
+                ChangerTailleInterface(-0.1f);
+        }
+
+        private void ChangerTailleInterface(float delta)
+        {
+            tailleInterface = Mathf.Clamp(tailleInterface + delta, 0.6f, 2.5f);
+            PlayerPrefs.SetFloat(CleTailleInterface, tailleInterface);
+        }
+
+        private void GererClicSelection()
+        {
+            var souris = Mouse.current;
+            if (souris == null || !souris.leftButton.wasPressedThisFrame) return;
+            Vector2 posEcran = souris.position.ReadValue();
+            if (SourisSurInterface(posEcran)) return;
+            if (archipel == null || ilots == null || monde3D == null || camera3D == null) return;
+
+            Ray rayon = camera3D.CameraUnity.ScreenPointToRay(posEcran);
+            if (monde3D.TrouverCreatureSousRayon(terrain3D, ilots, rayon, camera3D.Distance, out int rang, out ulong id))
+            {
+                Selectionner(rang, id, false);
+            }
+            else
+            {
+                Deselectionner();
+            }
+        }
+
+        private void Selectionner(int rang, ulong id, bool cadrerCamera)
+        {
+            if (archipel == null || ilots == null || rang < 0 || rang >= ilots.Length) return;
+            ilotSelection = rang;
+            idSelection = id;
+            traceSelection.Clear();
+            detailSelection = archipel.DetailCreature(rang, id);
+            tempsDernierDetail = Time.unscaledTime;
+
+            if (TrouverPositionCreature(rang, id, out Vector3 pos))
+            {
+                traceSelection.Add(pos + Vector3.up * 0.65f);
+                if (cadrerCamera && camera3D != null)
+                {
+                    camera3D.ZoomerSur(pos, 52f);
+                    camera3D.Suivre = true;
+                }
+            }
+            if (monde3D != null)
+                monde3D.MettreAJour(terrain3D, ilots, ilotSelection, idSelection, detailSelection, traceSelection);
+        }
+
+        private void Deselectionner()
+        {
+            ilotSelection = -1;
+            idSelection = 0;
+            detailSelection = null;
+            traceSelection.Clear();
+            if (camera3D != null) camera3D.Suivre = false;
+        }
+
+        private void MettreAJourSelectionApresPas()
+        {
+            if (idSelection == 0 || ilotSelection < 0 || ilots == null) return;
+            if (!TrouverPositionCreature(ilotSelection, idSelection, out Vector3 pos))
+            {
+                AfficherMessage($"Créature #{idSelection} disparue (morte ou migrée).", false);
+                Deselectionner();
+                return;
+            }
+
+            Vector3 pt = pos + Vector3.up * 0.65f;
+            if (traceSelection.Count == 0 || (traceSelection[traceSelection.Count - 1] - pt).sqrMagnitude > 0.25f)
+            {
+                if (traceSelection.Count >= MaxPointsTrace) traceSelection.RemoveAt(0);
+                traceSelection.Add(pt);
+            }
+
+            if (camera3D != null && camera3D.Suivre)
+                camera3D.MettreAJourSuivi(pos);
+
+            if (Time.unscaledTime - tempsDernierDetail >= 0.15f)
+            {
+                detailSelection = archipel.DetailCreature(ilotSelection, idSelection);
+                tempsDernierDetail = Time.unscaledTime;
+            }
+        }
+
+        private bool TrouverPositionCreature(int rang, ulong id, out Vector3 pos)
+        {
+            pos = Vector3.zero;
+            if (ilots == null || terrain3D == null || rang < 0 || rang >= ilots.Length) return false;
+            Vector3 orig = terrain3D.OrigineIlot(rang);
+            EtatIlot3D il = ilots[rang];
+            for (int k = 0; k < il.NbCreatures; k++)
+            {
+                if (il.Creatures[k].Id == id)
+                {
+                    pos = new Vector3(orig.x + il.Creatures[k].X, il.Creatures[k].Altitude + il.Creatures[k].Rayon * 0.5f, orig.z + il.Creatures[k].Y);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void CadrerContinent(bool instantane)
+        {
+            if (terrain3D == null || camera3D == null) return;
+            ilotActif = -1;
+            Bounds b = terrain3D.LimitesContinent();
+            camera3D.ConfigurerLimites(b);
+            float dist = Mathf.Max(b.size.x, b.size.z) * 0.96f;
+            camera3D.Cadrer(b.center, dist, 46f, 0f, instantane);
+        }
+
+        private void CadrerIlot(int rang)
+        {
+            if (terrain3D == null || camera3D == null || ilots == null || rang < 0 || rang >= ilots.Length) return;
+            ilotActif = rang;
+            Vector3 orig = terrain3D.OrigineIlot(rang);
+            float l = ilots[rang].Stats.Largeur;
+            float h = ilots[rang].Stats.Hauteur;
+            Vector3 centre = new Vector3(orig.x + l * 0.5f, 4f, orig.z + h * 0.5f);
+            camera3D.Cadrer(centre, Mathf.Max(l, h) * 0.92f, 40f, camera3D.LacetDeg, false);
+        }
+
+        private void TransfererSelection(int versRang)
+        {
+            if (archipel == null || idSelection == 0 || ilotSelection < 0) return;
+            ulong nouvelId = archipel.TransfererCreature(ilotSelection, idSelection, versRang, out string err);
+            if (nouvelId == 0)
+            {
+                AfficherMessage("Transfert impossible : " + err, true);
+                return;
+            }
+            string de = ilots[ilotSelection].Nom;
+            string vers = ilots[versRang].Nom;
+            LireEtatComplet();
+            Selectionner(versRang, nouvelId, true);
+            AfficherMessage($"Transféré de {de} vers {vers} (#{nouvelId}, énergie conservée).", false);
+        }
+
+        private void ExporterSelection()
+        {
+            if (archipel == null || idSelection == 0 || ilotSelection < 0) return;
+            string json = archipel.ExporterCreatureJson(ilotSelection, idSelection, out string err);
+            if (string.IsNullOrEmpty(json))
+            {
+                AfficherMessage("Export impossible : " + err, true);
+                return;
+            }
+            string nom = $"{ilots[ilotSelection].Nom}-{idSelection}.json";
+            string chemin = Path.Combine(dossierBestiaire, nom);
+            File.WriteAllText(chemin, json);
+            RafraichirBestiaire();
+            AfficherMessage($"Exporté dans bestiaire/{nom}.", false);
+        }
+
+        private void ImporterBestiaire(string chemin, int versRang)
+        {
+            if (archipel == null || !File.Exists(chemin)) return;
+            string json = File.ReadAllText(chemin);
+            ulong nouvelId = archipel.ImporterCreatureJson(versRang, json, out string err);
+            if (nouvelId == 0)
+            {
+                AfficherMessage("Import refusé : " + err, true);
+                return;
+            }
+            LireEtatComplet();
+            Selectionner(versRang, nouvelId, true);
+            AfficherMessage($"Importé {Path.GetFileName(chemin)} dans {ilots[versRang].Nom} (#{nouvelId}).", false);
+        }
+
+        private void RafraichirBestiaire()
+        {
+            if (string.IsNullOrEmpty(dossierBestiaire) || !Directory.Exists(dossierBestiaire))
+            {
+                fichiersBestiaire = Array.Empty<string>();
+                return;
+            }
+            fichiersBestiaire = Directory.GetFiles(dossierBestiaire, "*.json");
+            Array.Sort(fichiersBestiaire, StringComparer.OrdinalIgnoreCase);
+        }
+
+        private void AfficherMessage(string texte, bool erreur)
+        {
+            message = texte;
+            messageEstErreur = erreur;
+        }
+
+        private bool SourisSurInterface(Vector2 posEcranUnity)
+        {
+            float x = posEcranUnity.x / echelle;
+            float y = (Screen.height - posEcranUnity.y) / echelle;
+            var p = new Vector2(x, y);
+            for (int i = 0; i < zonesInterface.Count; i++)
+            {
+                if (zonesInterface[i].Contains(p)) return true;
+            }
+            return false;
+        }
+
+        // -------------------------------------------------------------------
+        // Interface IMGUI complète (barre haute, îlots / Top 10, inspecteur)
+        // -------------------------------------------------------------------
+
+        private void InitialiserStyles()
+        {
+            if (styleTitre != null) return;
+            styleTitre = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, fontSize = 13 };
+            stylePetit = new GUIStyle(GUI.skin.label) { fontSize = 11 };
+            styleEtiquetteBiome = new GUIStyle(GUI.skin.label)
+            {
+                fontStyle = FontStyle.Bold,
+                fontSize = 12,
+                alignment = TextAnchor.MiddleCenter,
+            };
+        }
+
+        private void OnGUI()
+        {
+            InitialiserStyles();
+            echelle = Mathf.Clamp((Screen.height / HauteurDeReference) * tailleInterface, 0.7f, 2.6f);
+            float W = Screen.width / echelle;
+            float H = Screen.height / echelle;
+
+            Matrix4x4 anc = GUI.matrix;
+            GUI.matrix = Matrix4x4.Scale(new Vector3(echelle, echelle, 1f));
+            zonesInterface.Clear();
+
+            DessinerEtiquettesBiomes3D(W, H);
+            DessinerBarreHaut(W);
+            DessinerPanneauGauche(H);
+            if (detailSelection != null) DessinerInspecteurDroit(W, H);
+            DessinerBarreBas(W, H);
+
+            GUI.matrix = anc;
+        }
+
+        private void DessinerEtiquettesBiomes3D(float W, float H)
+        {
+            if (ilots == null || terrain3D == null || camera3D == null) return;
+            if (camera3D.Distance < 140f) return;
+            Camera cam = camera3D.CameraUnity;
+            for (int i = 0; i < ilots.Length; i++)
+            {
+                Vector3 orig = terrain3D.OrigineIlot(i);
+                Vector3 posMonde = new Vector3(
+                    orig.x + ilots[i].Stats.Largeur * 0.5f,
+                    26f,
+                    orig.z + ilots[i].Stats.Hauteur * 0.92f);
+                Vector3 ecran = cam.WorldToScreenPoint(posMonde);
+                if (ecran.z <= 0f) continue;
+                float gx = ecran.x / echelle;
+                float gy = (Screen.height - ecran.y) / echelle;
+                if (gx < 220f || gx > W - 220f || gy < 46f || gy > H - 40f) continue;
+                Rect r = new Rect(gx - 58f, gy - 11f, 116f, 22f);
+                DessinInterface.Rectangle(r, new Color(0.06f, 0.08f, 0.12f, 0.72f));
+                Color anc = GUI.contentColor;
+                GUI.contentColor = new Color(0.95f, 0.97f, 1f, 0.95f);
+                GUI.Label(r, ilots[i].Nom.ToUpperInvariant(), styleEtiquetteBiome);
+                GUI.contentColor = anc;
+            }
+        }
+
+        private void DessinerBarreHaut(float W)
+        {
+            Rect barre = new Rect(8f, 8f, W - 16f, 36f);
+            zonesInterface.Add(barre);
+            GUI.Box(barre, GUIContent.none);
+
+            float x = barre.x + 8f;
+            float y = barre.y + 6f;
+
+            if (GUI.Button(new Rect(x, y, 56f, 24f), lecture ? "Pause" : "Jouer")) lecture = !lecture;
+            x += 60f;
+            if (GUI.Button(new Rect(x, y, 22f, 24f), "-")) indiceVitesse = Mathf.Max(0, indiceVitesse - 1);
+            x += 24f;
+            GUI.Label(new Rect(x, y + 3f, 36f, 20f), $"×{Vitesses[indiceVitesse]:0.#}", styleTitre);
+            x += 36f;
+            if (GUI.Button(new Rect(x, y, 22f, 24f), "+")) indiceVitesse = Mathf.Min(Vitesses.Length - 1, indiceVitesse + 1);
+            x += 28f;
+
+            if (GUI.Button(new Rect(x, y, 108f, 24f), modeGrandsEspaces ? "▶ 3D 400×400" : "3D 400×400"))
+                ChargerMonde(true, TrouverDossierChampions() != null);
+            x += 112f;
+            if (GUI.Button(new Rect(x, y, 78f, 24f), "Départ neuf"))
+                ChargerMonde(modeGrandsEspaces, false);
+            x += 82f;
+            if (GUI.Button(new Rect(x, y, 76f, 24f), !modeGrandsEspaces ? "▶ 150×150" : "150×150"))
+                ChargerMonde(false, TrouverDossierChampions() != null);
+            x += 82f;
+
+            if (monde3D != null)
+            {
+                string nomMode = NomModeCouleur(monde3D.modeCouleur);
+                if (GUI.Button(new Rect(x, y, 102f, 24f), "Coul: " + nomMode))
+                {
+                    int nb = Enum.GetValues(typeof(ModeCouleur3D)).Length;
+                    monde3D.modeCouleur = (ModeCouleur3D)(((int)monde3D.modeCouleur + 1) % nb);
+                    if (!lecture) LireEtatComplet();
+                }
+                x += 106f;
+                monde3D.afficherSaisons = GUI.Toggle(new Rect(x, y + 3f, 68f, 20f), monde3D.afficherSaisons, "Saisons");
+                x += 72f;
+            }
+
+            if (GUI.Button(new Rect(x, y, 68f, 24f), ongletTop10 ? "▶ Top 10" : "★ Top 10"))
+                ongletTop10 = !ongletTop10;
+            x += 74f;
+
+            if (archipel != null && ilots != null && ilots.Length > 0)
+            {
+                uint popTot = 0;
+                for (int i = 0; i < ilots.Length; i++) popTot += ilots[i].Stats.Population;
+                double eTot = archipel.EnergieGlobale();
+                double bud = archipel.BudgetGlobal();
+                GfStatIlot st0 = ilots[0].Stats;
+                string momentJour = LibelleMomentJour(st0.PhaseJour, st0.Lumiere);
+                string saison = st0.SaisonFacteur > 1.05f ? $"Été {st0.SaisonFacteur * 100f:0}%"
+                    : (st0.SaisonFacteur < 0.95f ? $"Hiver {st0.SaisonFacteur * 100f:0}%" : "Équinoxe");
+                string info = $"{momentJour} · {saison}  |  {FormaterTemps(st0.TempsS)}  |  Pop {popTot}  |  E {eTot:0}/{bud:0}  |  {fps:0} FPS";
+                GUI.Label(new Rect(x, y + 3f, Mathf.Max(120f, barre.xMax - x - 8f), 20f), info, stylePetit);
+            }
+        }
+
+        private void DessinerPanneauGauche(float H)
+        {
+            float w = 232f;
+            Rect zone = new Rect(8f, 52f, w, H - 92f);
+            zonesInterface.Add(zone);
+            GUI.Box(zone, GUIContent.none);
+
+            float x = zone.x + 8f;
+            float y = zone.y + 8f;
+            float iw = w - 16f;
+
+            float ongW = (iw - 4f) * 0.5f;
+            if (GUI.Button(new Rect(x, y, ongW, 24f), !ongletTop10 ? "▶ Biomes 3D" : "Biomes 3D"))
+                ongletTop10 = false;
+            if (GUI.Button(new Rect(x + ongW + 4f, y, ongW, 24f), ongletTop10 ? "▶ ★ Top 10" : "★ Top 10"))
+                ongletTop10 = true;
+            y += 28f;
+
+            if (ongletTop10)
+            {
+                DessinerOngletTop10(zone, x, y, iw);
+                return;
+            }
+
+            if (GUI.Button(new Rect(x, y, iw, 24f), ilotActif < 0 ? "▶ Vue planète [0]" : "Vue planète [0]"))
+                CadrerContinent(false);
+            y += 28f;
+
+            string[] sousTitres = { "Lac", "Rivière", "Monts", "Oasis" };
+            if (ilots != null)
+            {
+                for (int i = 0; i < ilots.Length; i++)
+                {
+                    EtatIlot3D il = ilots[i];
+                    GfStatIlot st = il.Stats;
+                    bool pontOuvert = false;
+                    for (int k = 0; k < il.NbLiens; k++)
+                        if (il.Liens[k].Cyclique != 0 && il.Liens[k].Ouvert != 0) pontOuvert = true;
+
+                    Rect carte = new Rect(x, y, iw, 68f);
+                    DessinInterface.Rectangle(carte, ilotActif == i
+                        ? new Color(0.16f, 0.28f, 0.38f, 0.90f)
+                        : new Color(0.10f, 0.12f, 0.16f, 0.80f));
+
+                    string tagGeo = i < sousTitres.Length && modeGrandsEspaces ? $" ({sousTitres[i]})" : "";
+                    string entete = $"[{i + 1}] {il.Nom.ToUpperInvariant()}{tagGeo}" + (pontOuvert ? " • PONT" : "");
+                    if (GUI.Button(new Rect(x + 4f, y + 4f, iw - 8f, 20f), entete))
+                        CadrerIlot(i);
+
+                    string l1 = $"Pop {st.Population} (H:{st.Herbivores} C:{st.Carnivores})  Mig:{st.MigrantsPresents}";
+                    string l2 = $"CTRNN {st.PctRecurrent:0}%  |  Noct {st.VisionNocturneMoy * 100f:0}%  |  Rés {st.Reservoir / 1000f:0.0}k";
+                    GUI.Label(new Rect(x + 6f, y + 26f, iw - 12f, 18f), l1, stylePetit);
+                    GUI.Label(new Rect(x + 6f, y + 44f, iw - 12f, 18f), l2, stylePetit);
+                    y += 72f;
+                }
+            }
+
+            // Bestiaire (.json).
+            y += 4f;
+            int cibleImport = ilotActif >= 0 ? ilotActif : 0;
+            string nomCible = (ilots != null && cibleImport < ilots.Length) ? ilots[cibleImport].Nom : "savane";
+            GUI.Label(new Rect(x, y, iw - 46f, 20f), $"Bestiaire → {nomCible}", styleTitre);
+            if (GUI.Button(new Rect(x + iw - 44f, y - 1f, 44f, 20f), "Actu.")) RafraichirBestiaire();
+            y += 24f;
+
+            float hautRestante = Mathf.Max(50f, zone.yMax - y - 8f);
+            if (fichiersBestiaire.Length == 0)
+            {
+                GUI.Label(new Rect(x, y, iw, hautRestante),
+                    "Aucun fichier dans bestiaire/.\nSélectionnez une créature puis « Exporter ».", stylePetit);
+            }
+            else
+            {
+                Rect vue = new Rect(x, y, iw, hautRestante);
+                Rect contenu = new Rect(0f, 0f, iw - 18f, fichiersBestiaire.Length * 24f);
+                scrollBestiaire = GUI.BeginScrollView(vue, scrollBestiaire, contenu);
+                for (int i = 0; i < fichiersBestiaire.Length; i++)
+                {
+                    string nomFichier = Path.GetFileNameWithoutExtension(fichiersBestiaire[i]);
+                    if (GUI.Button(new Rect(0f, i * 24f, contenu.width, 22f), "+ " + nomFichier))
+                        ImporterBestiaire(fichiersBestiaire[i], cibleImport);
+                }
+                GUI.EndScrollView();
+            }
+        }
+
+        private void DessinerOngletTop10(Rect zone, float x, float y, float iw)
+        {
+            GUI.Label(new Rect(x, y + 2f, 34f, 20f), "ID #", stylePetit);
+            rechercheIdTexte = GUI.TextField(new Rect(x + 34f, y, iw - 82f, 22f), rechercheIdTexte, 12);
+            bool valider = GUI.Button(new Rect(x + iw - 44f, y, 44f, 22f), "Aller");
+            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Return && !string.IsNullOrEmpty(rechercheIdTexte))
+                valider = true;
+            if (valider) RechercherParId(rechercheIdTexte);
+            y += 26f;
+
+            // Filtre biome.
+            string[] lblIlots = { "Tous", "Sav", "For", "Pol", "Ari" };
+            float bw5 = (iw - 8f) / 5f;
+            for (int k = 0; k < 5; k++)
+            {
+                int cible = k - 1;
+                string txt = filtreIlotChampion == cible ? $"[{lblIlots[k]}]" : lblIlots[k];
+                if (GUI.Button(new Rect(x + k * (bw5 + 2f), y, bw5, 20f), txt))
+                {
+                    filtreIlotChampion = cible;
+                    tempsDernierTop10 = -10f;
+                }
+            }
+            y += 23f;
+
+            // Filtre type (2 lignes de 3 boutons pour tout lire nettement).
+            string[] lblFiltres = { "Tous", "Herb.", "Carn.", "Mig.", "CTRNN", "Noct." };
+            float bw3 = (iw - 4f) / 3f;
+            for (int k = 0; k < 6; k++)
+            {
+                int col = k % 3;
+                int lig = k / 3;
+                bool actif = (int)filtreChampion == k;
+                if (GUI.Button(new Rect(x + col * (bw3 + 2f), y + lig * 21f, bw3, 19f), actif ? $"[{lblFiltres[k]}]" : lblFiltres[k]))
+                {
+                    filtreChampion = (FiltreChampion)k;
+                    tempsDernierTop10 = -10f;
+                }
+            }
+            y += 46f;
+
+            GUI.Label(new Rect(x, y, iw - 64f, 18f), "Classer par :", stylePetit);
+            if (GUI.Button(new Rect(x + iw - 62f, y - 1f, 62f, 19f), figerTop10 ? "Figé ✓" : "Figer"))
+                figerTop10 = !figerTop10;
+            y += 21f;
+
+            string[] lblCrit = { "Desc.", "Âge", "Taille", "Gén.", "Cerveau", "Noct." };
+            for (int k = 0; k < 6; k++)
+            {
+                int col = k % 3;
+                int lig = k / 3;
+                bool actif = (int)critereChampion == k;
+                if (GUI.Button(new Rect(x + col * (bw3 + 2f), y + lig * 21f, bw3, 19f), actif ? $"▶ {lblCrit[k]}" : lblCrit[k]))
+                {
+                    critereChampion = (CritereChampion)k;
+                    tempsDernierTop10 = -10f;
+                }
+            }
+            y += 48f;
+
+            if (!figerTop10 && Time.unscaledTime - tempsDernierTop10 >= 0.45f)
+            {
+                RecalculerTop10();
+                tempsDernierTop10 = Time.unscaledTime;
+            }
+
+            if (topChampions.Count == 0)
+            {
+                GUI.Label(new Rect(x, y, iw, 40f), "Aucune créature pour ce filtre.", stylePetit);
+                return;
+            }
+
+            float hautLigne = Mathf.Clamp((zone.yMax - y - 8f) / 10f, 22f, 34f);
+            for (int i = 0; i < topChampions.Count; i++)
+            {
+                EntreeChampion e = topChampions[i];
+                bool estSel = e.RangIlot == ilotSelection && e.Creature.Id == idSelection;
+                Rect r = new Rect(x, y + i * hautLigne, iw, hautLigne - 2f);
+                Color pastille = e.Creature.Classe == 2 ? new Color(0.92f, 0.28f, 0.24f)
+                    : (e.Creature.Classe == 1 ? new Color(0.94f, 0.66f, 0.22f) : new Color(0.26f, 0.84f, 0.48f));
+                DessinInterface.Rectangle(new Rect(r.x, r.y + 2f, 4f, r.height - 4f), pastille);
+                if (estSel) DessinInterface.Rectangle(r, new Color(0.95f, 0.85f, 0.30f, 0.22f));
+
+                string rec = e.Creature.EstRecurrent != 0 ? "★" : "";
+                string noct = e.Creature.VisionNocturne >= 0.45f ? "☾" : "";
+                string txt = $"{i + 1}. #{e.Creature.Id}{rec}{noct} ({AbrevIlot(e.RangIlot)}) — {LibelleScoreChampion(in e.Creature)}";
+                if (GUI.Button(new Rect(r.x + 6f, r.y, r.width - 6f, r.height), txt))
+                {
+                    Selectionner(e.RangIlot, e.Creature.Id, true);
+                    AfficherMessage($"Caméra 3D sur #{e.Creature.Id} ({ilots[e.RangIlot].Nom}).", false);
+                }
+            }
+        }
+
+        private void RechercherParId(string texte)
+        {
+            if (ilots == null) return;
+            string propre = (texte ?? "").Trim().TrimStart('#');
+            if (!ulong.TryParse(propre, out ulong cible) || cible == 0)
+            {
+                AfficherMessage("Saisissez un numéro d'identifiant valide (ex. 42).", true);
+                return;
+            }
+            for (int r = 0; r < ilots.Length; r++)
+            {
+                EtatIlot3D il = ilots[r];
+                for (int k = 0; k < il.NbCreatures; k++)
+                {
+                    if (il.Creatures[k].Id == cible)
+                    {
+                        Selectionner(r, cible, true);
+                        AfficherMessage($"Créature #{cible} trouvée dans {il.Nom}.", false);
+                        return;
+                    }
+                }
+            }
+            AfficherMessage($"Créature #{cible} introuvable (morte ou inexistante).", true);
+        }
+
+        private void RecalculerTop10()
+        {
+            topChampions.Clear();
+            if (ilots == null) return;
+            for (int r = 0; r < ilots.Length; r++)
+            {
+                if (filtreIlotChampion >= 0 && r != filtreIlotChampion) continue;
+                EtatIlot3D il = ilots[r];
+                ushort code = il.Stats.CodeIlot;
+                for (int k = 0; k < il.NbCreatures; k++)
+                {
+                    GfCreature c = il.Creatures[k];
+                    if (!PasseFiltreChampion(in c, code)) continue;
+                    float score = ScoreChampion(in c);
+                    if (topChampions.Count < 10 || score > topChampions[topChampions.Count - 1].Score)
+                    {
+                        int pos = topChampions.Count;
+                        while (pos > 0 && score > topChampions[pos - 1].Score) pos--;
+                        topChampions.Insert(pos, new EntreeChampion { RangIlot = r, Creature = c, Score = score });
+                        if (topChampions.Count > 10) topChampions.RemoveAt(10);
+                    }
+                }
+            }
+        }
+
+        private bool PasseFiltreChampion(in GfCreature c, ushort codeIlot)
+        {
+            switch (filtreChampion)
+            {
+                case FiltreChampion.Herbivores: return c.Classe == 0;
+                case FiltreChampion.Carnivores: return c.Classe == 2;
+                case FiltreChampion.Migrants: return c.IlotOrigine != codeIlot;
+                case FiltreChampion.Ctrnn: return c.EstRecurrent != 0;
+                case FiltreChampion.Nocturnes: return c.VisionNocturne >= 0.35f;
+                default: return true;
+            }
+        }
+
+        private float ScoreChampion(in GfCreature c)
+        {
+            switch (critereChampion)
+            {
+                case CritereChampion.Descendants: return c.Descendants + c.AgePas * 1e-6f;
+                case CritereChampion.Age: return c.AgePas + c.Descendants * 1e-3f;
+                case CritereChampion.Taille: return c.Rayon;
+                case CritereChampion.Generation: return c.Generation + c.Descendants * 1e-4f;
+                case CritereChampion.Cerveau: return c.NbCablesActifs + (c.EstRecurrent != 0 ? 0.5f : 0f);
+                case CritereChampion.Nocturne: return c.VisionNocturne + c.AgePas * 1e-7f;
+                default: return 0f;
+            }
+        }
+
+        private string LibelleScoreChampion(in GfCreature c)
+        {
+            switch (critereChampion)
+            {
+                case CritereChampion.Descendants: return $"{c.Descendants} desc.";
+                case CritereChampion.Age: return $"{c.AgePas / PasParSecondeSimulee:0} s";
+                case CritereChampion.Taille: return $"r={c.Rayon:0.00}";
+                case CritereChampion.Generation: return $"gén.{c.Generation}";
+                case CritereChampion.Cerveau: return $"{c.NbCablesActifs} câb.";
+                case CritereChampion.Nocturne: return $"{c.VisionNocturne * 100f:0} %";
+                default: return "";
+            }
+        }
+
+        private void DessinerInspecteurDroit(float W, float H)
+        {
+            float w = 310f;
+            Rect zone = new Rect(W - w - 8f, 52f, w, H - 92f);
+            zonesInterface.Add(zone);
+            GUI.Box(zone, GUIContent.none);
+
+            DetailCreature d = detailSelection;
+            float x = zone.x + 10f;
+            float y = zone.y + 8f;
+            float iw = w - 20f;
+
+            string titre = $"#{d.id} · {NomClasse(d.classe)} ({d.ilot})";
+            GUI.Label(new Rect(x, y, iw - 92f, 22f), titre, styleTitre);
+            if (camera3D != null)
+            {
+                if (GUI.Button(new Rect(x + iw - 90f, y - 2f, 62f, 22f), camera3D.Suivre ? "Suivi ✓" : "Suivre"))
+                    camera3D.Suivre = !camera3D.Suivre;
+            }
+            if (GUI.Button(new Rect(x + iw - 24f, y - 2f, 24f, 22f), "×")) Deselectionner();
+            y += 24f;
+
+            string orig = NomOrigine(d.ilot_origine);
+            bool native = ilotSelection >= 0 && ilots[ilotSelection].Stats.CodeIlot == d.ilot_origine;
+            string lBio = $"Gén. {d.generation} | Âge {d.age_s:0.0}s | r={d.rayon:0.00} | Alt {d.altitude:0.0}m | Desc. {d.descendants}";
+            string lOrig = (native ? $"Native ({orig})" : $"Migrante de {orig}")
+                + (d.est_recurrent ? "  |  CTRNN actif" : "  |  Réactif");
+            GUI.Label(new Rect(x, y, iw, 18f), lBio, stylePetit);
+            y += 18f;
+            GUI.Label(new Rect(x, y, iw, 18f), lOrig, stylePetit);
+            y += 24f;
+
+            float ratioE = d.energie_max > 0f ? Mathf.Clamp01(d.energie / d.energie_max) : 0f;
+            DessinInterface.Barre(new Rect(x, y, iw, 17f), ratioE, new Color(0.25f, 0.55f, 0.95f),
+                $"Énergie : {d.energie:0.0} / {d.energie_max:0}");
+            y += 20f;
+            DessinInterface.Barre(new Rect(x, y, iw, 17f), d.faim, new Color(0.85f, 0.60f, 0.15f),
+                $"Faim : {d.faim * 100f:0} %");
+            y += 20f;
+            DessinInterface.Barre(new Rect(x, y, iw, 17f), d.peur, new Color(0.68f, 0.25f, 0.85f),
+                $"Peur : {d.peur * 100f:0} %");
+            y += 20f;
+            DessinInterface.Barre(new Rect(x, y, iw, 17f), d.fatigue, new Color(0.90f, 0.35f, 0.20f),
+                $"Fatigue : {d.fatigue * 100f:0} %");
+            y += 20f;
+            Rect rEff = new Rect(x, y, iw, 17f);
+            DessinInterface.Barre(rEff, d.effort, new Color(0.15f, 0.72f, 0.58f), $"Effort : {d.effort:0.00}");
+            float xSeuil = rEff.x + rEff.width * 0.5f;
+            DessinInterface.Rectangle(new Rect(xSeuil - 1f, rEff.y, 2f, rEff.height), Color.white);
+            GUI.Label(new Rect(xSeuil + 4f, rEff.y - 1f, 68f, 17f), "seuil 0,50", stylePetit);
+            y += 20f;
+            string etiquetteNoct = d.vision_nocturne >= 0.60f ? "Nocturne" : (d.vision_nocturne >= 0.25f ? "Crépusculaire" : "Diurne");
+            DessinInterface.Barre(new Rect(x, y, iw, 17f), d.vision_nocturne, new Color(0.32f, 0.52f, 0.96f),
+                $"Vision nocturne : {d.vision_nocturne * 100f:0} % ({etiquetteNoct})");
+            y += 23f;
+
+            GUI.Label(new Rect(x, y, iw, 18f), "Transférer vers un autre îlot :", styleTitre);
+            y += 20f;
+            if (ilots != null)
+            {
+                float bw = (iw - 8f) / 3f;
+                float bx = x;
+                for (int r = 0; r < ilots.Length; r++)
+                {
+                    if (r == ilotSelection) continue;
+                    if (GUI.Button(new Rect(bx, y, bw, 23f), "→ " + ilots[r].Nom))
+                    {
+                        TransfererSelection(r);
+                        return;
+                    }
+                    bx += bw + 4f;
+                }
+                y += 26f;
+            }
+            if (GUI.Button(new Rect(x, y, iw, 23f), "Exporter dans bestiaire/ (.json)"))
+                ExporterSelection();
+            y += 28f;
+
+            GUI.Label(new Rect(x, y, iw, 18f),
+                $"Cerveau ({d.neurones_caches?.Length ?? 0} cachés, {CompterCablesActifs(d)} câbles)", styleTitre);
+            y += 20f;
+            float hautCerveau = Mathf.Max(100f, zone.yMax - y - 8f);
+            DessinerCerveauCtrnn(new Rect(x, y, iw, hautCerveau), d);
+        }
+
+        private void DessinerCerveauCtrnn(Rect zone, DetailCreature d)
+        {
+            DessinInterface.Rectangle(zone, new Color(0.05f, 0.06f, 0.09f, 0.85f));
+            int nEntrees = d.nb_entrees;
+            int nSorties = d.nb_sorties;
+            int nCaches = d.neurones_caches != null ? d.neurones_caches.Length : 0;
+            int total = nEntrees + nSorties + nCaches;
+            if (total == 0) return;
+
+            var visible = new bool[total];
+            for (int n = nEntrees; n < total; n++) visible[n] = true;
+            if (d.cables != null)
+            {
+                foreach (DetailCable cb in d.cables)
+                    if (cb.actif && cb.source >= 0 && cb.source < nEntrees) visible[cb.source] = true;
+            }
+            var colEntrees = new List<int>();
+            var colCaches = new List<int>();
+            var colSorties = new List<int>();
+            for (int i = 0; i < nEntrees; i++) if (visible[i]) colEntrees.Add(i);
+            for (int i = 0; i < nCaches; i++) colCaches.Add(nEntrees + nSorties + i);
+            for (int i = 0; i < nSorties; i++) colSorties.Add(nEntrees + i);
+
+            var pos = new Vector2[total];
+            PlacerColonne(colEntrees, zone.x + 56f, zone.y + 14f, zone.yMax - 14f, pos);
+            PlacerColonne(colCaches, zone.x + zone.width * 0.54f, zone.y + 16f, zone.yMax - 16f, pos);
+            PlacerColonne(colSorties, zone.xMax - 42f, zone.y + 34f, zone.yMax - 34f, pos);
+
+            if (d.cables != null)
+            {
+                foreach (DetailCable cb in d.cables)
+                {
+                    if (!cb.actif || cb.source < 0 || cb.source >= total || cb.cible < 0 || cb.cible >= total) continue;
+                    float ep = Mathf.Clamp(0.8f + Mathf.Abs(cb.poids) * 0.7f, 0.8f, 3.2f);
+                    Color col = cb.recurrent
+                        ? (cb.poids >= 0f ? new Color(1f, 0.78f, 0.20f, 0.92f) : new Color(1f, 0.42f, 0.15f, 0.92f))
+                        : (cb.poids >= 0f ? new Color(0.30f, 0.85f, 0.45f, 0.78f) : new Color(0.92f, 0.30f, 0.30f, 0.78f));
+                    if (cb.source == cb.cible)
+                    {
+                        Vector2 p = pos[cb.source];
+                        DessinInterface.Rond(p + new Vector2(0f, -10f), 7f, col);
+                        DessinInterface.Rond(p + new Vector2(0f, -10f), 4.5f, new Color(0.05f, 0.06f, 0.09f, 1f));
+                    }
+                    else
+                    {
+                        DessinInterface.Trait(pos[cb.source], pos[cb.cible], ep, col);
+                    }
+                }
+            }
+
+            foreach (int idx in colEntrees)
+            {
+                float v = (d.entrees != null && idx < d.entrees.Length) ? Mathf.Clamp01(d.entrees[idx]) : 0f;
+                bool estInterne = idx >= d.nb_yeux * d.nb_canaux;
+                Color c = estInterne
+                    ? Color.Lerp(new Color(0.35f, 0.25f, 0.50f), new Color(0.95f, 0.65f, 1f), v)
+                    : Color.Lerp(new Color(0.22f, 0.30f, 0.38f), new Color(0.45f, 0.95f, 0.55f), v);
+                DessinInterface.Rond(pos[idx], 5.5f, c);
+                GUI.Label(new Rect(zone.x + 4f, pos[idx].y - 8f, 48f, 16f), NomEntreeCourt(d, idx), stylePetit);
+            }
+
+            for (int k = 0; k < nCaches; k++)
+            {
+                int idx = nEntrees + nSorties + k;
+                DetailNeuroneCache nc = d.neurones_caches[k];
+                float h = Mathf.Clamp(nc.etat, -1f, 1f);
+                Color c = h >= 0f
+                    ? Color.Lerp(new Color(0.25f, 0.28f, 0.34f), new Color(1f, 0.85f, 0.25f), h)
+                    : Color.Lerp(new Color(0.25f, 0.28f, 0.34f), new Color(0.25f, 0.65f, 1f), -h);
+                DessinInterface.Rond(pos[idx], 6.5f, c);
+                string tauLbl = nc.tau > 0f
+                    ? (nc.tau >= 10f ? $"{nc.tau:0}s" : (nc.tau >= 1f ? $"{nc.tau:0.0}s" : $"{nc.tau:0.00}s"))
+                    : "inst.";
+                float dxLbl = (nCaches > 6 && (k % 2 == 1)) ? -42f : 9f;
+                GUI.Label(new Rect(pos[idx].x + dxLbl, pos[idx].y - 8f, 40f, 16f), tauLbl, stylePetit);
+            }
+
+            string[] nomsSorties = { "Mot G", "Mot D" };
+            for (int k = 0; k < nSorties; k++)
+            {
+                int idx = nEntrees + k;
+                float v = (d.commandes != null && k < d.commandes.Length) ? Mathf.Clamp01(d.commandes[k]) : 0f;
+                Color c = Color.Lerp(new Color(0.22f, 0.25f, 0.30f), new Color(0.20f, 0.90f, 0.85f), v);
+                DessinInterface.Rond(pos[idx], 7f, c);
+                GUI.Label(new Rect(pos[idx].x + 9f, pos[idx].y - 8f, 36f, 16f), k < nomsSorties.Length ? nomsSorties[k] : $"S{k}", stylePetit);
+            }
+        }
+
+        private void DessinerBarreBas(float W, float H)
+        {
+            Rect zone = new Rect(8f, H - 32f, W - 16f, 24f);
+            zonesInterface.Add(zone);
+            GUI.Box(zone, GUIContent.none);
+            Color anc = GUI.contentColor;
+            GUI.contentColor = messageEstErreur ? new Color(1f, 0.45f, 0.40f) : new Color(0.88f, 0.94f, 0.98f);
+            string aide = string.IsNullOrEmpty(message)
+                ? "Clic droit : orbiter 3D · WASD/Flèches ou Clic milieu : déplacer · Molette : zoom · Clic gauche : inspecter · 0–4 : biomes · T : Top 10"
+                : message;
+            GUI.Label(new Rect(zone.x + 8f, zone.y + 3f, zone.width - 16f, 20f), aide, stylePetit);
+            GUI.contentColor = anc;
+        }
+
+        private static void PlacerColonne(List<int> indices, float x, float yMin, float yMax, Vector2[] pos)
+        {
+            int n = indices.Count;
+            if (n == 0) return;
+            for (int i = 0; i < n; i++)
+                pos[indices[i]] = new Vector2(x, Mathf.Lerp(yMin, yMax, n == 1 ? 0.5f : (float)i / (n - 1)));
+        }
+
+        private static string LibelleMomentJour(float phase, float lumiere)
+        {
+            int pct = Mathf.RoundToInt(lumiere * 100f);
+            if (phase < 0.12f || phase >= 0.88f) return $"◐ Aube ({pct}%)";
+            if (phase < 0.38f) return $"☀ Jour ({pct}%)";
+            if (phase < 0.62f) return $"◑ Crépusc. ({pct}%)";
+            return $"☾ Nuit ({pct}%)";
+        }
+
+        private static string NomModeCouleur(ModeCouleur3D m)
+        {
+            switch (m)
+            {
+                case ModeCouleur3D.Energie: return "Énergie";
+                case ModeCouleur3D.Peur: return "Peur";
+                case ModeCouleur3D.Fatigue: return "Fatigue";
+                case ModeCouleur3D.Nocturne: return "Nocturne";
+                case ModeCouleur3D.Origine: return "Origine";
+                default: return "Régime";
+            }
+        }
+
+        private string AbrevIlot(int rang)
+        {
+            if (ilots == null || rang < 0 || rang >= ilots.Length) return "?";
+            string n = ilots[rang].Nom;
+            return n.Length >= 3 ? n.Substring(0, 3) : n;
+        }
+
+        private string NomOrigine(int code)
+        {
+            if (ilots != null && code >= 1 && code <= ilots.Length) return ilots[code - 1].Nom;
+            return $"#{code}";
+        }
+
+        private static int CompterCablesActifs(DetailCreature d)
+        {
+            if (d.cables == null) return 0;
+            int n = 0;
+            foreach (DetailCable cb in d.cables) if (cb.actif) n++;
+            return n;
+        }
+
+        private static string NomEntreeCourt(DetailCreature d, int idx)
+        {
+            int nYeux = d.nb_yeux * d.nb_canaux;
+            if (idx >= nYeux)
+            {
+                int r = idx - nYeux;
+                return r == 0 ? "Faim" : (r == 1 ? "Peur" : "Fatig.");
+            }
+            int oeil = idx / Math.Max(1, d.nb_canaux);
+            int canal = idx % Math.Max(1, d.nb_canaux);
+            string cote = (oeil % 2 == 0) ? "G" : "D";
+            string c = canal == 0 ? "nr" : (canal == 1 ? "pr" : "dg");
+            return $"{cote}{oeil / 2 + 1}.{c}";
+        }
+
+        private static string NomClasse(int c) => c == 2 ? "Carnivore" : (c == 1 ? "Omnivore" : "Herbivore");
+
+        private static string FormaterTemps(double s)
+        {
+            int tot = (int)s;
+            return $"{tot / 3600:00}:{(tot % 3600) / 60:00}:{tot % 60:00}";
+        }
+    }
+}

@@ -42,6 +42,11 @@ namespace Genofauna.Continent
         public float PeurMoy;
         public float FatigueMoy;
         public float PctRecurrent;
+        public float Lumiere;
+        public float PhaseJour;
+        public float SaisonFacteur;
+        public float VisionNocturneMoy;
+        public uint _padFin;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -87,6 +92,9 @@ namespace Genofauna.Continent
         public byte NbYeux;
         public ushort IlotOrigine;
         public ushort NbCablesActifs;
+        public float Altitude;
+        public float VisionNocturne;
+        public uint _padFin;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -94,11 +102,42 @@ namespace Genofauna.Continent
     {
         public float X;
         public float Y;
+        public float Altitude;
         public float Fraicheur;
         public byte EstCarcasse;
         public byte _pad0;
         public byte _pad1;
         public byte _pad2;
+    }
+
+    /// <summary>Carte d'altitude 3D d'un îlot, lue une fois depuis le cœur Rust.</summary>
+    public sealed class TerrainIlot
+    {
+        public int Resolution;
+        public float NiveauEau;
+        public float HauteurMax;
+        public float[] Hauteurs;
+        public bool Actif => Resolution > 0 && Hauteurs != null && Hauteurs.Length == (Resolution + 1) * (Resolution + 1);
+
+        /// <summary>Altitude interpolée bilinéairement aux coordonnées locales (x, y) de l'îlot.</summary>
+        public float Hauteur(float x, float y, float largeur, float hauteur)
+        {
+            if (!Actif || largeur <= 0f || hauteur <= 0f) return 0f;
+            float fx = Mathf.Clamp(x / largeur * Resolution, 0f, Resolution);
+            float fy = Mathf.Clamp(y / hauteur * Resolution, 0f, Resolution);
+            int ix = Math.Min((int)Mathf.Floor(fx), Resolution - 1);
+            int iy = Math.Min((int)Mathf.Floor(fy), Resolution - 1);
+            float tx = fx - ix;
+            float ty = fy - iy;
+            int cote = Resolution + 1;
+            float h00 = Hauteurs[iy * cote + ix];
+            float h10 = Hauteurs[iy * cote + ix + 1];
+            float h01 = Hauteurs[(iy + 1) * cote + ix];
+            float h11 = Hauteurs[(iy + 1) * cote + ix + 1];
+            float a = h00 + (h10 - h00) * tx;
+            float b = h01 + (h11 - h01) * tx;
+            return a + (b - a) * ty;
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -156,6 +195,8 @@ namespace Genofauna.Continent
         public float peur;
         public float fatigue;
         public float effort;
+        public float altitude;
+        public float vision_nocturne;
         public bool est_recurrent;
         public int nb_yeux;
         public int nb_canaux;
@@ -207,6 +248,11 @@ namespace Genofauna.Continent
         private static extern int gf_archipel_obstacles_ilot(IntPtr archipel, uint rangIlot, float[] sortie, uint capacite);
 
         [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int gf_archipel_terrain_ilot(
+            IntPtr archipel, uint rangIlot, float[] outHauteurs, uint capacite,
+            out uint outResolution, out float outNiveauEau, out float outHauteurMax);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
         private static extern int gf_archipel_liens_ilot(IntPtr archipel, uint rangIlot, [Out] GfLienFrontiere[] sortie, uint capacite);
 
         [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
@@ -234,6 +280,7 @@ namespace Genofauna.Continent
         public int NombreIlots { get; }
         public string[] NomsIlots { get; }
         public float[][] ObstaclesParIlot { get; }
+        public TerrainIlot[] TerrainsParIlot { get; }
 
         private ArchipelNatif(IntPtr poignee)
         {
@@ -241,10 +288,12 @@ namespace Genofauna.Continent
             NombreIlots = (int)gf_archipel_nombre_ilots(poignee);
             NomsIlots = new string[NombreIlots];
             ObstaclesParIlot = new float[NombreIlots][];
+            TerrainsParIlot = new TerrainIlot[NombreIlots];
             for (int i = 0; i < NombreIlots; i++)
             {
                 NomsIlots[i] = LireNomIlot(i);
                 ObstaclesParIlot[i] = LireObstacles(i);
+                TerrainsParIlot[i] = LireTerrain(i);
             }
         }
 
@@ -381,6 +430,28 @@ namespace Genofauna.Continent
             var buf = new float[4 * n];
             if (gf_archipel_obstacles_ilot(poignee, (uint)rang, buf, (uint)n) != n) return Array.Empty<float>();
             return buf;
+        }
+
+        private TerrainIlot LireTerrain(int rang)
+        {
+            int n = gf_archipel_terrain_ilot(
+                poignee, (uint)rang, null, 0,
+                out uint res, out float eau, out float hmax);
+            if (n <= 0 || res == 0)
+                return new TerrainIlot { Resolution = 0, NiveauEau = 0f, HauteurMax = 0f, Hauteurs = Array.Empty<float>() };
+            var buf = new float[n];
+            int lu = gf_archipel_terrain_ilot(
+                poignee, (uint)rang, buf, (uint)n,
+                out res, out eau, out hmax);
+            if (lu != n)
+                return new TerrainIlot { Resolution = 0, NiveauEau = 0f, HauteurMax = 0f, Hauteurs = Array.Empty<float>() };
+            return new TerrainIlot
+            {
+                Resolution = (int)res,
+                NiveauEau = eau,
+                HauteurMax = hmax,
+                Hauteurs = buf
+            };
         }
 
         public void Dispose()

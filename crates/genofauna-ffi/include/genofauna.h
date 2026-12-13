@@ -42,6 +42,15 @@ typedef struct GfStatIlot {
   float peur_moy;
   float fatigue_moy;
   float pct_recurrent;
+  // Éclairement ambiant courant dans `[lumiere_nuit_min ; 1.0]` (`1.0` sans cycle jour/nuit).
+  float lumiere;
+  // Phase du cycle jour/nuit dans `[0 ; 1[` (`0.0` aube, `0.25` midi, `0.5` crépuscule, `0.75` minuit).
+  float phase_jour;
+  // Multiplicateur saisonnier courant du débit végétal (`1.0` si symétrique).
+  float saison_facteur;
+  // Moyenne du gène `vision_nocturne` dans la population vivante (`[0 ; 1]`).
+  float vision_nocturne_moy;
+  uint32_t _pad_fin;
 } GfStatIlot;
 
 // État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -85,12 +94,18 @@ typedef struct GfCreature {
   uint8_t nb_yeux;
   uint16_t ilot_origine;
   uint16_t nb_cables_actifs;
+  // Altitude 3D du sol sous la créature (`0.0` sur terrain plat).
+  float altitude;
+  // Gène de vision nocturne dans `[0 ; 1]` (`0` diurne, `1` nocturne).
+  float vision_nocturne;
+  uint32_t _pad_fin;
 } GfCreature;
 
 // Instantané plat d'une granule (plante ou carcasse).
 typedef struct GfGranule {
   float x;
   float y;
+  float altitude;
   float fraicheur;
   uint8_t est_carcasse;
   uint8_t _pad[3];
@@ -255,6 +270,26 @@ int32_t gf_archipel_obstacles_ilot(const struct ArchipelFfi *archipel,
                                    uint32_t rang_ilot,
                                    float *sortie,
                                    uint32_t capacite);
+
+// Carte d'altitude 3D de l'îlot `rang_ilot` (étape 8b.1).
+//
+// Renvoie le nombre de sommets `(resolution + 1)²` si le terrain 3D est actif,
+// `0` si l'îlot est plat (terrain inactif), ou `-1` si hors bornes.
+// Les pointeurs `out_resolution`, `out_niveau_eau` et `out_hauteur_max` sont
+// optionnels (peuvent être nuls). Si `out_hauteurs` est non nul et
+// `capacite >= (resolution + 1)²`, les altitudes y sont copiées en ligne par
+// ligne `iy * (resolution + 1) + ix` (`x` ouest→est, `y` sud→nord).
+//
+// # Safety
+//
+// Les pointeurs non nuls doivent pointer vers de la mémoire modifiable valide.
+int32_t gf_archipel_terrain_ilot(const struct ArchipelFfi *archipel,
+                                 uint32_t rang_ilot,
+                                 float *out_hauteurs,
+                                 uint32_t capacite,
+                                 uint32_t *out_resolution,
+                                 float *out_niveau_eau,
+                                 float *out_hauteur_max);
 
 // État temps réel des liens frontaliers de l'îlot `rang_ilot`. Renvoie le
 // nombre de liens (ou `-1`).

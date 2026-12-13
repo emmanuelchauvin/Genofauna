@@ -17,7 +17,9 @@ use genofauna_core::archipel::{
 use genofauna_core::export::{CreatureExportee, VERSION_EXPORT};
 use genofauna_core::genome::{Classe, EtatInterne, RefNeurone};
 use genofauna_core::obstacles::Fourre;
-use genofauna_core::{ConfigMonde, ConfigVieInterieure, Genome, Monde};
+use genofauna_core::{
+    ConfigClimat, ConfigMonde, ConfigTerrain, ConfigVieInterieure, Genome, Monde,
+};
 use rayon::prelude::*;
 use serde::Deserialize;
 
@@ -47,6 +49,8 @@ struct ConfigArchipelToml {
     #[serde(default)]
     vie_interieure: Option<ConfigVieInterieure>,
     #[serde(default)]
+    climat: Option<ConfigClimat>,
+    #[serde(default)]
     config_base: Option<PathBuf>,
     ilots: Vec<ConfigIlotToml>,
 }
@@ -75,6 +79,8 @@ struct ConfigIlotToml {
     #[serde(default)]
     hauteur: Option<f32>,
     #[serde(default)]
+    taille_cellule_grille: Option<f32>,
+    #[serde(default)]
     energie_totale_max: Option<f32>,
     #[serde(default)]
     debit_nourriture: Option<f32>,
@@ -96,6 +102,8 @@ struct ConfigIlotToml {
     carnivores_min: Option<u32>,
     #[serde(default)]
     fourres: Option<Vec<Fourre>>,
+    #[serde(default)]
+    terrain: Option<ConfigTerrain>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -154,6 +162,9 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
         if let Some(v) = entree.hauteur {
             cfg.hauteur = v;
         }
+        if let Some(v) = entree.taille_cellule_grille {
+            cfg.taille_cellule_grille = v;
+        }
         if let Some(v) = entree.energie_totale_max {
             cfg.energie_totale_max = v;
         }
@@ -187,9 +198,17 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
         if let Some(v) = entree.fourres {
             cfg.fourres = v;
         }
+        if let Some(v) = entree.terrain {
+            cfg.terrain = v;
+        }
         if let Some(ref vi) = brut.vie_interieure {
             cfg.vie_interieure = vi.clone();
         }
+        if let Some(ref cl) = brut.climat {
+            cfg.climat = cl.clone();
+        }
+        cfg.valider()
+            .map_err(|e| format!("îlot « {} » invalide : {e}", entree.nom))?;
         ilots.push(ConfigIlot {
             nom: entree.nom,
             config: cfg,

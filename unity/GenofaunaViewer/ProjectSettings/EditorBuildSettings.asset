@@ -6,6 +6,9 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/Scenes/Planete3D.unity
+    guid: a2ef7afc774652d4bb6a42cc1214dd2a
+  - enabled: 1
     path: Assets/Scenes/Continent.unity
     guid: 53825cbaae9152047b88f0fe6e098b77
   - enabled: 1

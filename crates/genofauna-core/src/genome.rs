@@ -226,6 +226,11 @@ pub struct Genome {
     /// défaut, et dans un génome en version 1.
     #[serde(default)]
     pub regime: f32,
+    /// Vision nocturne (étape 8b.1) dans `[0 ; 1]` : 0 = purement diurne
+    /// (yeux économiques), 1 = voit autant la nuit que le jour (yeux plus
+    /// coûteux). 0 par défaut (rétrocompatible).
+    #[serde(default)]
+    pub vision_nocturne: f32,
 }
 
 /// Ce que donne un génome : le corps, le cerveau, et les grandeurs qui en
@@ -282,6 +287,7 @@ impl Genome {
             prochain_id: 3,
             machoire: None,
             regime: 0.0,
+            vision_nocturne: 0.0,
         }
     }
 
@@ -670,6 +676,7 @@ impl Genome {
             );
         }
         dans("regime", self.regime, REGIME_MIN, REGIME_MAX);
+        dans("vision_nocturne", self.vision_nocturne, 0.0, 1.0);
         if self.paires_yeux.is_empty() || self.paires_yeux.len() > PAIRES_YEUX_MAX {
             problemes.push(format!(
                 "{} paires d'yeux (de 1 à {PAIRES_YEUX_MAX})",

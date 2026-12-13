@@ -34,7 +34,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rand::RngExt;
 
-use crate::config::{ConfigEvolution, ConfigPredation, ConfigVieInterieure};
+use crate::config::{ConfigClimat, ConfigEvolution, ConfigPredation, ConfigVieInterieure};
 use crate::genome::{
     ANGLE_OEIL_MAX, ANGLE_OEIL_MIN, CableGene, DEMI_ANGLE_MAX, DEMI_ANGLE_MIN, FORCE_MAX,
     FORCE_MIN, Genome, Machoire, NeuroneCache, PAIRES_YEUX_MAX, PORTEE_MAX, PORTEE_MIN, PaireYeux,
@@ -114,6 +114,24 @@ pub fn muter_avec_internes(
     }
     if p.actif {
         muter_predation(genome, p, g);
+    }
+}
+
+/// Comme [`muter_avec_internes`], en mutant aussi le gène `vision_nocturne`
+/// lorsque le cycle jour/nuit est actif (`climat.duree_jour > 0`, étape 8b.1).
+/// Sans cycle jour/nuit, aucun tirage supplémentaire n'est consommé.
+pub fn muter_complet(
+    genome: &mut Genome,
+    e: &ConfigEvolution,
+    p: &ConfigPredation,
+    v: &ConfigVieInterieure,
+    climat: &ConfigClimat,
+    g: &mut Generateur,
+) {
+    muter_avec_internes(genome, e, p, v, g);
+    if climat.duree_jour > 0.0 && tirer(g, climat.proba_perturber_vision_nocturne) {
+        let bruit = gaussienne(g, climat.ecart_type_vision_nocturne);
+        genome.vision_nocturne = (genome.vision_nocturne + bruit).clamp(0.0, 1.0);
     }
 }
 

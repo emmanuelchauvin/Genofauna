@@ -27,10 +27,12 @@ pub mod perception;
 pub mod physique;
 pub mod rejeu;
 pub mod rng;
+pub mod terrain;
 pub mod version;
 
 pub use config::{
-    ConfigCreatures, ConfigEvolution, ConfigMonde, ConfigVieInterieure, ErreurConfig, TypeCerveau,
+    ConfigClimat, ConfigCreatures, ConfigEvolution, ConfigMonde, ConfigVieInterieure, ErreurConfig,
+    TypeCerveau,
 };
 pub use creature::Creature;
 pub use energie::Energie;
@@ -40,4 +42,5 @@ pub use geometrie::Vec2;
 pub use monde::{
     BilanCreatures, EntreeArchive, Monde, RapportDemarrage, Statistiques, StatistiquesEvolution,
 };
+pub use terrain::{ConfigTerrain, ProfilTerrain, Terrain};
 pub use version::version;
