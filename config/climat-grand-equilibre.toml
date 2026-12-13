@@ -1,0 +1,64 @@
+# Monde de l'étape 5c, mutations de câbles équilibrées (2026-12-13) :
+# identique à config/climat-grand-lignee-vieillissement.toml (qui a donné
+# 8/8 à 20 h et 2/8 à 40 h, mais avec des cerveaux gonflant jusqu'à 110–180
+# câbles à 40 h et 270–350 câbles à 80 h), avec uniquement les mutations
+# structurelles du cerveau équilibrées pour stopper la dérive (bloat) :
+#   - proba_ajouter_cable = 0.05 (au lieu de 0.15)
+#   - proba_desactiver_cable = 0.05 (au lieu de 0.03)
+#   - proba_inserer_neurone = 0.01 (au lieu de 0.03)
+# Protocole amorcé (40 h × 8 répliques, --fenetres non) :
+#   genofauna-lab evoluer --config config/climat-grand-equilibre.toml --duree 144000 --repliques 8 \
+#     --fenetres non --population-depart genomes/proies-5a.json:380 --population-depart genomes/predateur-amorce.json:20 \
+#     --sortie target/climat-grand-equilibre
+
+graine = 1
+largeur = 200.0
+hauteur = 200.0
+energie_totale_max = 480000.0
+debit_nourriture = 160.0       # granules qui repoussent par seconde simulée (× 2)
+granules_initiales = 2000      # granules posées au démarrage
+gradient_nord_sud = 0.8
+
+[creatures]
+rayon = 1.5
+masse = 1.0
+energie_initiale = 50.0
+energie_max = 150.0
+energie_corps = 20.0
+cout_base = 0.5
+cout_deplaceur = 0.5
+cout_oeil = 0.05
+force_deplaceur = 3.0
+portee_oeil = 15.0
+demi_angle_oeil = 0.8
+angle_oeil = 0.5
+
+[evolution]
+actif = true
+population_initiale = 400
+population_min = 80
+population_max = 4000
+carnivores_min = 20
+lignee_partagee_depart = true
+proba_ajouter_cable = 0.05
+proba_desactiver_cable = 0.05
+proba_inserer_neurone = 0.01
+
+[predation]
+actif = true
+epargner_sa_lignee_meme_classe = true
+carcasse_viande_pure = true
+specialisation_digestive = true
+duree_carcasse = 90.0
+
+[croissance]
+fraction_naissance = 0.5
+duree = 30.0
+cout_proportionnel = true
+
+[vieillissement]
+debut = 180.0
+periode_metabolisme = 120.0
+duree_affaiblissement = 240.0
+force_min = 0.3
+selon_taille = true

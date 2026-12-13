@@ -1,180 +1,79 @@
 # Genofauna — Feuille de route
 
-Version : 6 décembre 2026
+Version : 13 décembre 2026 *(refonte orientée planète 3D jouable ; ancienne version archivée dans [`docs/ROADMAP_OLD.md`](ROADMAP_OLD.md))*
 Porteur : Emmanuel (idées, pilotage) — code écrit par des outils de codage IA
 
 ## 1. Rappel du projet
 
-Genofauna est un moteur de faune virtuelle évolutive : des créatures crédibles, surprenantes et peu coûteuses, destinées aux jeux vidéo puis aux mondes virtuels. Chaque créature est décrite par un génome (corps + cerveau). Les espèces sont créées par évolution dans un atelier hors ligne, puis livrées sous forme de petits cerveaux légers qui continuent d'apprendre au contact des humains.
+Genofauna est un moteur de faune virtuelle évolutive : des créatures crédibles, surprenantes et légères, décrites par un génome (corps + cerveau).
+
+- **Objectif à court et moyen terme :** construire **la planète Genofauna**, un écosystème vivant, simulable et **jouable en 3D sur un PC local**, organisé en **îlots et continents** aux biomes variés, avec migrations naturelles (*Stepping-Stone*) et échanges de créatures (d'abord par fichiers en solo, puis avec un monde central Genofauna).
+- **Horizon final (inchangé) :** fournir des espèces légères et crédibles capables de peupler les futurs mondes virtuels, ainsi que les interactions avec l'humain et la domestication (reportées après la planète 3D jouable).
 
 Architecture retenue :
 
-- **Atelier d'évolution** : simulateur 2D sans rendu, écrit en Rust, qui fait tourner l'évolution en accéléré sur CPU.
-- **Cœur partagé** : le génome, le cerveau et les règles du monde sont écrits une seule fois en Rust, puis compilés en bibliothèque native appelée par Unity. Le même code tourne dans l'atelier et dans le jeu.
-- **Unity** : rendu, interaction avec l'humain, exécution finale.
+- **Cœur partagé (`crates/genofauna-core`)** : génome, cerveau, physique, écologie, îlots et migrations — écrit une seule fois en Rust pur (sans entrées-sorties), compilé en bibliothèque native appelée par Unity.
+- **Atelier d'évolution (`crates/genofauna-lab`)** : simulateur hors ligne en ligne de commande pour faire tourner l'évolution en accéléré sur CPU (en parallèle) et mesurer les écosystèmes.
+- **Pont C (`crates/genofauna-ffi`)** et **Unity 6.7 LTS (`unity/GenofaunaViewer`)** : rendu 2D puis 3D, visualisation temps réel, interaction du propriétaire avec ses îlots.
 
 ## 2. Principes de travail
 
 1. **Une démo visible à la fin de chaque étape.** On ne passe pas à l'étape suivante sans une démo qui marche.
-2. **Déterminisme.** Chaque simulation part d'une graine aléatoire fixe. Une même graine donne exactement le même résultat, pour pouvoir rejouer un comportement étonnant.
-3. **Mesurer dès le départ.** Vitesse de simulation, population, énergie moyenne, taille des cerveaux : tout est enregistré.
-4. **Simplicité d'abord.** 2D, déplacements simplifiés, corps contraints, reproduction asexuée. La complexité arrive seulement quand une limite est démontrée.
-5. **Priorité au cœur relationnel.** L'apprentissage et la relation à l'humain font la différence du projet : ils arrivent dès le printemps-été 2027.
+2. **Déterminisme.** Chaque simulation part d'une graine aléatoire fixe. Une même graine donne exactement le même résultat.
+3. **Mesurer dès le départ.** Vitesse de simulation, population par espèce et par îlot, énergie, taille des cerveaux : tout est enregistré.
+4. **Simplicité d'abord (local avant réseau).** Chaque brique commence en solo local sur PC, avec des interfaces propres (files d'attente abstraites, sérialisation JSON autonome) qui préparent le distribué sans dette prématurée.
+5. **Cycle fermé de l'énergie par îlot.** Chaque îlot conserve exactement son budget d'énergie, y compris lors des migrations et des imports manuels.
 
 ## 3. Vue d'ensemble
 
-| Période | Étape | Démo de fin |
+| Étape | Statut | Démo de fin |
 | --- | --- | --- |
-| Déc. 2026 | 1. Fondations | Le projet compile, Unity charge la bibliothèque Rust |
-| Déc. 2026 – janv. 2027 | 2. Monde 2D minimal | Un monde avec nourriture et énergie qui tourne seul |
-| Janv. 2027 | 3. Créature faite à la main | Une créature câblée à la main va vers la nourriture |
-| Janv. 2027 | 4. Visionneuse Unity | On regarde une partie enregistrée dans Unity |
-| Févr. – mars 2027 | 5. Évolution et prédateur | **Jalon 1** : une espèce qui mange, fuit et explore sans avoir été programmée pour |
-| Avr. – juin 2027 | 6. Vie intérieure | États internes et apprentissage pendant la vie |
-| Été 2027 | 7. L'humain | **Jalon 2** : des créatures qui apprennent à faire confiance ou à se méfier |
-| Automne 2027 | 8. Domestication | L'humain croise et sélectionne ses propres lignées |
-| Hiver 2027 – 2028 | 9. Passage en 3D | Rendu 3D, animation procédurale, premières espèces en catalogue |
-| 2028 | 10. Diffusion | Runtime Unity gratuit, premiers packs d'espèces |
+| 1. Fondations | ✅ | Le projet Rust + Unity compile, Unity charge la bibliothèque native Rust |
+| 2. Monde 2D minimal | ✅ | Un monde 2D à énergie fermée, nourriture, physique et collisions qui tourne seul |
+| 3. Créature faite à la main | ✅ | Une créature câblée à la main (Braitenberg) va vers la nourriture |
+| 4. Visionneuse Unity 2D | ✅ | On rejoue et inspecte une simulation enregistrée (`.gfrj`) dans Unity |
+| 5. Évolution et écosystème stable (**Jalon 1**) | 🔄 *(en clôture)* | Proies et prédateurs spécialisés qui évoluent et coexistent durablement (croissance, vieillissement, carcasses, cerveaux équilibrés) |
+| 6. Continent `2 × 2` & migrations (local) | ⏳ | 4 îlots locaux aux biomes variés (savane, forêt à obstacles, froid, aride), migrations hybrides (*Stepping-Stone*) et export autonome de créatures (JSON) |
+| 7. Vie intérieure & apprentissage | ⏳ | États internes (faim, peur, fatigue) et plasticité pendant la vie pour s'adapter aux saisons et aux nouveaux biomes |
+| 8. Planète jouable en 3D temps réel (**Jalon 2**) | ⏳ | Simulation temps réel dans Unity 6.7, rendu 3D des biomes et animation procédurale des créatures, carte interactive des îlots, import/export manuel |
+| 9. Planète *Cubed Sphere* & monde central | ⏳ | Planète complète (6 faces de cube, pôles/équateur, continents et îlots) et échanges asynchrones avec le serveur central Genofauna |
+| 10. L'humain, domestication & mondes virtuels | ⏳ | Avatar humain (confiance, mémoire), domestication et croisements (NEAT), runtime gratuit et packs d'espèces pour les futurs mondes virtuels |
 
-## 4. Détail des étapes jusqu'au jalon 1
+## 4. Détail des prochaines étapes (6 à 10)
 
-### Étape 1 — Fondations (1 à 2 semaines)
+### Étape 6 — Continent `2 × 2` & migrations (local)
 
-**Objectif** : poser une structure propre que l'outil de codage pourra faire grandir sans se perdre.
+**Objectif :** faire tourner un premier continent local de 4 îlots aux biomes distincts et prouver la spéciation locale + la recolonisation naturelle entre îlots adjacents.
 
-- Dépôt Git unique contenant l'espace de travail Rust et le projet Unity.
-- Espace de travail Rust en trois crates :
-  - `genofauna-core` : génome, cerveau, règles du monde (bibliothèque pure, sans entrées-sorties).
-  - `genofauna-lab` : l'atelier, exécutable en ligne de commande qui lance les simulations.
-  - `genofauna-ffi` : le pont vers Unity (bibliothèque native à interface C).
-- Projet Unity vide qui charge la bibliothèque native et affiche sa version.
-- Documents de référence : spécifications du monde, glossaire, conventions de code.
+- **Topologie générique par arêtes :** chaque îlot possède 4 bords (Nord, Sud, Est, Ouest) reliés à `(ilot_voisin, bord_arrivee)` — fonctionne pour un continent `2 × 2` plat en V1 et préparé sans refonte pour la *Cubed Sphere* de l'étape 9.
+- **Biomes variés :** savane ouverte, forêt avec fourrés/obstacles (`[[fourres]]`), zone froide (`cout_froid_nord`), zone aride (nourriture rare).
+- **Migrations physiques hybrides (*Stepping-Stone*) :**
+  - *Intra-continental :* bordures ouvertes sur toute la longueur pour un flux fluide entre cases d'un même continent.
+  - *Inter-continental / îlots :* passages localisés (cols, ponts de glace, bancs de sable) à ouverture cyclique (saisons, marées), avec *cooldown* individuel (anti ping-pong) et débit plafonné.
+  - Files d'attente (*queues*) abstraites en mémoire entre îlots ; cycle fermé de l'énergie respecté sur chaque îlot.
+- **Sérialisation autonome :** format d'export JSON léger et versionné (génome, morphologie, lignée, îlot d'origine, champs extensibles pour l'étape 7) utilisé à la fois pour le transit entre îlots et l'import/export manuel de bestiaires.
+- **Démo :** un continent `2 × 2` local tourne en parallèle dans `genofauna-lab archipel`, produit des espèces différenciées selon les biomes, et permet l'import/export manuel d'une créature d'un îlot à l'autre.
 
-**Démo** : `cargo test` passe, l'atelier affiche sa version, Unity affiche la version lue dans la bibliothèque Rust.
+### Étape 7 — Vie intérieure & apprentissage
 
-Détail complet : voir `Etape-1.md`.
+- **États internes :** faim, peur, fatigue — ajoutés comme entrées du cerveau pour moduler les comportements.
+- **Apprentissage pendant la vie :** plasticité hebbienne neuromodulée (signaux de récompense quand la faim baisse, stress quand la peur monte ou lors d'une morsure), avec règles réglées par l'évolution.
+- **Saisons / variations locales :** récompensent la capacité d'adaptation rapide dans un biome changeant ou après une migration vers un nouvel îlot.
+- **Export autonome enrichi :** les états internes et la plasticité apprise sont préservés dans le format d'export de créature.
 
-### Étape 2 — Monde 2D minimal (1 semaine)
+### Étape 8 — Planète jouable en 3D temps réel (**Jalon 2**)
 
-**Objectif** : un monde qui tourne seul, sans créatures intelligentes.
+- **Temps réel dans Unity 6.7 LTS :** branchement direct d'Unity sur `genofauna-ffi` pour simuler en direct sans passer par des fichiers `.gfrj`.
+- **Passage en 3D :** rendu 3D des îlots et des biomes (relief simple, végétation/obstacles, climat), habillage 3D des organes (pattes, yeux, mâchoire) et animation procédurale (cinématique inverse, ressorts secondaires).
+- **Interaction du propriétaire :** vue carte du continent `2 × 2`, zoom sur un îlot, inspection d'une créature, capture et transfert manuel entre îlots, import/export de fichiers bestiaires.
 
-- Plan 2D continu, fermé par des murs, de taille configurable.
-- Nourriture : des granules qui apparaissent et repoussent lentement, selon un débit configurable. La quantité totale d'énergie dans le monde est limitée.
-- Physique simplifiée : position, vitesse, orientation, inertie, frottement. Pas de moteur physique.
-- Collisions simples par cercles.
-- Pas de temps fixe (par exemple 1/30 de seconde simulé).
-- Recherche de voisins efficace (grille spatiale) pour que la perception reste rapide avec des centaines d'entités.
-- Fichier de configuration (TOML) pour tous les paramètres du monde.
+### Étape 9 — Planète *Cubed Sphere* & monde central
 
-**Démo** : l'atelier fait tourner 100 000 pas de simulation et affiche des statistiques (nourriture totale, vitesse en pas par seconde).
+- **Planète complète :** grille carrée sur les 6 faces d'un cube (*Cubed Sphere*, sans distorsion aux pôles), pôles froids, équateur chaud, continents de `2 × 2` îlots et îlots isolés.
+- **Échanges asynchrones en réseau :** connexion optionnelle des files d'attente frontalières vers un monde central tournant sur le serveur Genofauna (échanges automatiques ou manuels entre propriétaires de mondes).
 
-**Critères** : simulation déterministe (même graine, même résultat), vitesse mesurée et notée.
+### Étape 10 — L'humain, domestication & mondes virtuels
 
-### Étape 3 — Créature faite à la main (1 semaine)
-
-**Objectif** : valider le monde et les règles avant toute évolution.
-
-- Une créature au corps fixe : un tronc, deux yeux (gauche et droit), deux déplaceurs (gauche et droit), une bouche.
-- Les yeux perçoivent la nourriture dans un cône ; chaque œil renvoie une intensité selon la distance et l'angle.
-- Les déplaceurs produisent une poussée ; la différence entre gauche et droite fait tourner la créature.
-- Cerveau câblé à la main, façon véhicule de Braitenberg : œil gauche vers déplaceur droit, œil droit vers déplaceur gauche.
-- Énergie : bouger coûte, manger rapporte, la créature meurt à zéro.
-
-**Démo** : la créature se dirige vers la nourriture et survit nettement plus longtemps qu'une créature au hasard.
-
-**Critère** : si une créature câblée à la main n'arrive pas à se nourrir, on corrige le monde avant d'aller plus loin.
-
-### Étape 4 — Visionneuse Unity (1 semaine)
-
-**Objectif** : voir ce qui se passe.
-
-- L'atelier enregistre une partie dans un fichier de rejeu (positions, orientations, énergie, événements : naissance, mort, repas).
-- Unity lit ce fichier et rejoue la partie en vue de dessus : créatures, nourriture, murs.
-- Commandes : lecture, pause, vitesse ×1 à ×32, avance image par image, clic sur une créature pour voir son énergie et son cerveau.
-- Le branchement direct d'Unity sur la bibliothèque Rust en temps réel viendra plus tard (étape 7).
-
-**Démo** : on rejoue dans Unity la partie de l'étape 3.
-
-### Étape 5 — Évolution, puis prédateur (4 à 5 semaines)
-
-**Objectif** : laisser l'évolution trouver seule des comportements crédibles. **Jalon 1.**
-
-Génome (version 1) :
-
-- Corps : morphologie contrainte, symétrie bilatérale imposée. Le génome choisit le nombre et la position des yeux et des déplaceurs, la taille du tronc, la taille de la bouche, dans des bornes fixées.
-- Cerveau : liste de neurones (capteurs, cachés, actions) et de câbles pondérés. Les entrées et sorties découlent du corps : ajouter un œil ajoute une entrée.
-- Inspiration NEAT, sans bibliothèque externe : départ minimal (capteurs reliés directement aux actions), puis mutations de croissance.
-
-Mutations :
-
-- Modifier un poids (petite perturbation).
-- Ajouter un câble entre deux neurones existants.
-- Insérer un neurone au milieu d'un câble existant.
-- Ajouter ou retirer un organe, dans les bornes du gabarit.
-- Modifier un paramètre du corps.
-
-Reproduction :
-
-- Asexuée : quand une créature dépasse un seuil d'énergie, elle donne naissance à un petit muté et lui transmet une partie de son énergie.
-- Pas de score explicite : est sélectionné ce qui survit et se reproduit dans le monde.
-- Le croisement entre deux créatures est reporté à l'étape 8 (domestication).
-
-Prédateur :
-
-- Une seconde espèce dont la bouche ne mange que les créatures de la première espèce.
-- Les créatures perçoivent la différence entre nourriture, proie et prédateur (canaux de perception séparés).
-
-Mesures enregistrées en continu :
-
-- Population par espèce, énergie moyenne, âge moyen au décès.
-- Taille moyenne des cerveaux (neurones, câbles), nombre d'organes.
-- Arbre de parenté (au minimum, l'identifiant du parent de chaque créature).
-
-Garde-fous :
-
-- Population minimale : si une espèce s'éteint, on réensemence à partir des meilleurs génomes sauvegardés.
-- Sauvegarde régulière de l'état complet de la simulation.
-
-**Démo du jalon 1** : à partir de créatures sans comportement utile, l'évolution produit en quelques heures de calcul une espèce qui cherche la nourriture, fuit le prédateur et explore, visible dans la visionneuse Unity.
-
-Découpage réel (décembre 2026) : **5a** évolution sans prédateur (close) ; **5b** prédation émergente (close : les proies apprennent à fuir, mais proies et prédateurs ne coexistent pas dans un monde homogène) ; **5c** « Climat et refuges », pour que la coexistence devienne possible : d'abord un gradient nord-sud de nourriture seul, puis, si besoin, un coût du froid ou des obstacles.
-
-## 5. Étapes suivantes (résumé)
-
-### Étape 6 — Vie intérieure (avril – juin 2027)
-
-- États internes : faim, peur, fatigue. Ils deviennent des entrées du cerveau et modulent les réactions.
-- Apprentissage pendant la vie par plasticité hebbienne neuromodulée : l'évolution règle les règles d'apprentissage ; des signaux de récompense (faim qui baisse) ou de stress (peur qui monte) déclenchent l'apprentissage.
-- Environnement variable (nourriture qui change de place) pour récompenser la capacité à apprendre.
-
-### Étape 7 — L'humain (été 2027) — Jalon 2
-
-- Branchement direct d'Unity sur la bibliothèque Rust : la simulation tourne en temps réel dans Unity.
-- Un avatar humain contrôlé par le joueur, qui peut nourrir ou effrayer.
-- Confiance et mémoire de chaque humain ; tempérament hérité (peureux, curieux, indifférent).
-- **Démo du jalon 2** : une créature apprend en quelques interactions qu'un humain la nourrit et vient vers lui ; une autre, effrayée, l'évite.
-
-### Étape 8 — Domestication (automne 2027)
-
-- L'humain choisit quelles créatures se reproduisent.
-- Croisement entre deux créatures, avec alignement des génomes à la manière de NEAT.
-- Version sauvage (évolue seule) et version adoptée (évolue avec l'humain).
-
-### Étape 9 — Passage en 3D (hiver 2027 – 2028)
-
-- Rendu Unity 3D, le cerveau reste identique.
-- Habillage des organes : déplaceurs en pattes, capteurs en yeux ou antennes, bouche en mâchoire.
-- Animation procédurale (cinématique inverse, ressorts secondaires).
-- Premières espèces figées en catalogue.
-
-### Étape 10 — Diffusion (2028)
-
-- Runtime Unity gratuit ou open source.
-- Packs d'espèces prêts à l'emploi (forêt, faune extraterrestre, compagnons domestiques).
-- Premier produit grand public sous son propre nom (piste : Genebond).
-
-## 6. Questions ouvertes
-
-- Nom du premier produit (piste : Genebond ; marques à vérifier).
-- Format exact du fichier génome partagé entre l'atelier et Unity.
-- Format du fichier de rejeu : JSON au départ, binaire si les fichiers deviennent trop gros.
+- **L'humain :** avatar contrôlé par le joueur (nourrir, effrayer), confiance et mémoire individuelle de chaque humain, tempérament hérité.
+- **Domestication :** sélection de lignées par l'humain, croisement génétique (NEAT), lignées sauvages vs adoptées.
+- **Diffusion :** runtime Unity gratuit et catalogue de packs d'espèces prêts à peupler les jeux vidéo et les futurs mondes virtuels.
