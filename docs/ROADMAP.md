@@ -35,9 +35,9 @@ Architecture retenue :
 | 5. Évolution et écosystème stable (**Jalon 1**) | ✅ | Proies et prédateurs spécialisés qui évoluent et coexistent durablement (**8/8 sur 40 h**, 0 réensemencement, 0 omnivore) |
 | 6. Continent `2 × 2` & migrations (local) | ✅ | 4 îlots locaux aux biomes variés (savane, forêt à obstacles, froid, aride), migrations hybrides (*Stepping-Stone*), rééquilibrage des réservoirs, différenciation mesurée sur 20 h et export autonome (JSON) |
 | 7. Vie intérieure & apprentissage | ✅ | **7a ✅** : faim, peur, fatigue + essoufflement (+9,2 % pop dans les 4 biomes, fuite vs immobilisation) ; **7b ✅** : mémoire récurrente multi-échelles (CTRNN, `τ_i` évolutif) validée sur 40 h + graines neuves ([`PREUVES-ETAPE-7.md`](PREUVES-ETAPE-7.md)) |
-| 8a. Temps réel interactif 2D (Unity 6.7) | ⏳ | Branchement FFI temps réel dans Unity 6.7, carte interactive du `2 × 2`, inspection, capture et import/export manuel |
-| 8b. Planète jouable en 3D (**Jalon 2**) | ⏳ | Rendu 3D des biomes et reliefs, habillage 3D des organes et animation procédurale (cinématique inverse, ressorts) |
-| 9. Planète *Cubed Sphere* & monde central | ⏳ | Planète complète (6 faces de cube, pôles/équateur, continents et îlots) et échanges asynchrones avec le serveur central Genofauna |
+| 8a. Temps réel interactif 2D (Unity 6.7) | ✅ | Branchement FFI temps réel dans Unity 6.7 (180–209 FPS, 4 biomes, ponts cycliques), inspecteur vie intérieure + cerveau CTRNN, Top 10 Champions, transfert direct & bestiaire JSON ([`PREUVES-ETAPE-8a.md`](PREUVES-ETAPE-8a.md)) |
+| 8b. Planète jouable en 3D (**Jalon 2**) | ⏳ | Grands espaces (`400 × 400`+), terrain 3D avec montagnes/lacs/rivières, cycle jour/nuit & saisons asymétriques, créatures 3D animées, flore diverse + DeltaNet, défenses/meutes & vie aquatique ([`Etape-8b.md`](Etape-8b.md)) |
+| 9. Planète *Cubed Sphere* & monde central | ⏳ | Planète complète (6 faces de cube, pôles/équateur, continents, océans, vol 3D / oiseaux) et échanges asynchrones avec le serveur central Genofauna |
 | 10. L'humain, domestication & mondes virtuels | ⏳ | Avatar humain (confiance, mémoire), domestication et croisements (NEAT), runtime gratuit et packs d'espèces pour les futurs mondes virtuels |
 
 ## 4. Détail des prochaines étapes (6 à 10)
@@ -61,21 +61,22 @@ Architecture retenue :
 - **7b — Mémoire récurrente multi-échelles CTRNN (✅ validé) :** neurones cachés récurrents à constante de temps `τ_i` évolutive (`0,05 s` à `120 s`), saisons rapides (`120 s`), sérialisation légère `etats_caches` et ablation complète sur **140 h simulées** (`40 h` graines `1–4` + `30 h` graines neuves `101–104` — voir [`docs/PREUVES-ETAPE-7.md`](PREUVES-ETAPE-7.md)). Stabilité 4/4 et fixation CTRNN (`87–100 %` à 40 h) avec spécialisation des échelles de temps (`τ` longs herbivores vs courts carnivores).
 - **Correctif CTRNN planifié (soirée du 13/12) :** équilibrer la probabilité d'ajout des câbles récurrents `cache → cache` et adoucir leurs poids initiaux pour éviter le gonflement cérébral observé en `aride` (vague 2) et réduire le creux d'exploration `0–12 h`, puis vérifier par un run ciblé.
 
-### Étape 8a — Temps réel interactif 2D (Unity 6.7)
+### Étape 8a — Temps réel interactif 2D (Unity 6.7) (✅ validé)
 
-- **Temps réel dans Unity 6.7 LTS :** branchement direct d'Unity sur `genofauna-ffi` pour simuler le `2 × 2` en direct sans passer par des fichiers `.gfrj`.
-- **Boucle de jeu complète en 2D :** vue carte du continent `2 × 2`, zoom sur un îlot, inspection d'une créature, capture et transfert manuel entre îlots, import/export de fichiers bestiaires.
+- **Temps réel dans Unity 6.7 LTS :** branchement direct d'Unity sur `genofauna-ffi` (parallèle `rayon`, 120–209 FPS sur 4 îlots / ~1 600 créatures) sans passer par des fichiers `.gfrj`.
+- **Boucle de jeu complète en 2D :** vue carte du continent `2 × 2`, zoom par îlot, étiquettes de biomes, ponts cycliques dynamiques, inspecteur vie intérieure + cerveau CTRNN vivant, **moteur de recherche & Top 10 Champions** (`T`, recherche par `#ID`, 6 critères), transfert manuel inter-îlots à énergie exacte et import/export bestiaire JSON ([`docs/PREUVES-ETAPE-8a.md`](PREUVES-ETAPE-8a.md)).
 
 ### Étape 8b — Planète jouable en 3D (**Jalon 2**)
 
-- **Passage en 3D :** rendu 3D des îlots et des biomes (relief simple, végétation/obstacles, climat).
-- **Diversité alimentaire & ressources :** plusieurs espèces de plantes et fruits selon les biomes et les saisons (nutritifs, pauvres, **toxiques**), couplés à une **micro-mémoire associative à règle Delta** (apprentissage *one-shot* déclenché par les événements saillants : repas, intoxication, morsure).
-- **Morphologies défensives & signaux sociaux (émergence permanente) :** compromis défenses/agilité (ex. carapace ou épines coûteuses en poids contre morsures) et organe de signal local (bioluminescence / cri d'alarme) pour déclencher comportements de troupeau, chasse coordonnée, parades et mimétisme.
-- **Créatures expressives :** habillage 3D des organes (pattes, yeux, mâchoire) et animation procédurale (cinématique inverse, ressorts secondaires).
+Découpée en **3 sous-jalons progressifs** avec démo visible à la fin de chacun (spécification détaillée dans [`docs/Etape-8b.md`](Etape-8b.md)) :
+- **8b.1 — Grands espaces, relief 3D, eau & cycle jour/nuit :** îlots agrandis (`400 × 400`+ pour casser l'effet « boîte de Petri »), carte d'altitude déterministe dans le cœur Rust (montagnes & cols, lacs, rivières & gués créant des vallées semi-isolées), **cycle jour/nuit** (espèces diurnes/nocturnes, vision nocturne évolutive) et **saisons asymétriques** (printemps riche / hiver rude), caméra 3D libre et maillage terrain 3D dans Unity 6.7.
+- **8b.2 — Créatures 3D expressives & animation procédurale :** habillage 3D des organes dérivés du génome (corps/carapace, yeux orientés, mâchoire, pattes ou nageoires), animation procédurale (cinématique inverse simple, ondulation, ressorts secondaires), végétation et fourrés 3D.
+- **8b.3 — Écologie profonde & émergence permanente :** flore diversifiée (plantes nourrissantes, pauvres, **toxiques**) + **micro-mémoire associative à règle Delta (DeltaNet)** déclenchée par la surprise ; compromis **carapace/épines vs agilité** + **canal allié / cri local** pour déclencher troupeaux, parades et **chasse en meute** ; gène continu **`terrestre ↔ amphibie ↔ aquatique`** peuplant lacs et rivières.
 
 ### Étape 9 — Planète *Cubed Sphere* & monde central
 
-- **Planète complète :** grille carrée sur les 6 faces d'un cube (*Cubed Sphere*, sans distorsion aux pôles), pôles froids, équateur chaud, continents de `2 × 2` îlots et îlots isolés.
+- **Planète complète :** grille carrée sur les 6 faces d'un cube (*Cubed Sphere*, sans distorsion aux pôles), pôles froids, équateur chaud, continents de `2 × 2` îlots, océans et îlots isolés.
+- **Nouvelles niches (faune aérienne & micro-faune) :** extension 3D du vol pour les **oiseaux** (franchissement des montagnes et des mers, piqué sur proies) et micro-faune / **insectes** légers.
 - **Échanges asynchrones en réseau :** connexion optionnelle des files d'attente frontalières vers un monde central tournant sur le serveur Genofauna (échanges automatiques ou manuels entre propriétaires de mondes).
 
 ### Étape 10 — L'humain, domestication & mondes virtuels
@@ -86,7 +87,9 @@ Architecture retenue :
 
 ## 5. Pistes d'améliorations en réserve (actées le 13 décembre 2026)
 
-1. **Correctif CTRNN planifié ce soir (13/12) :** freiner la probabilité d'ajout des câbles récurrents `cache → cache` (pour supprimer le gonflement cérébral vu en `aride` vague 2) + initialisation douce des poids récurrents (pour réduire le temps d'exploration initial `0–12 h`), + run de vérification sur graines `101–104` (~35–40 min) ; modulation de gain légère pilotée par les états internes (`peur`, `fatigue`) en bonus ultérieur.
-2. **Flore diverse + mémoire associative DeltaNet (`8b`) :** espèces de plantes nourrissantes/pauvres/toxiques et micro-matrice associative (`8 × 8` ou `16 × 16`) à écriture conditionnée par la surprise (apprentissage en un coup lors d'une intoxication ou après migration).
-3. **Armes/défenses morphologiques & communication locale (`8b`) :** carapace/épines vs vitesse pour entretenir une course aux armements continue (effet Reine Rouge), + signal simple (bioluminescence / cri) pour cris d'alarme, meutes et bluff.
-4. **Reproduction sexuée & spéciation NEAT (`9`–`10`) :** croisement entre créatures proches avec marques d'innovation, pour recombiner les innovations génétiques et faire émerger des espèces reproductivement isolées entre continents.
+1. **Correctif CTRNN (✅ validé le 13/12) :** `proba_cable_recurrent = 0.20`, `poids_initial_recurrent_max = 0.25` et insertion de neurone caché à `tau_min` — vérifié sur graines `101–104` (30 h : population `-3,8 % → +2,5 %` vs `7a`, `aride` guéri `-8,9 % → +1,0 %`, `0 %` de boucles mortes) ; modulation de gain légère pilotée par les états internes (`peur`, `fatigue`) gardée en bonus ultérieur.
+2. **Grands espaces & géographie vivante (`8b.1`) :** agrandir les îlots (`400 × 400`+ à effectifs constants → fin de l'effet « boîte de Petri », territoires réels et mémoire CTRNN indispensable) + montagnes/cols, lacs, rivières/gués pour la spéciation intra-îlot.
+3. **Temps naturel : jour/nuit & saisons asymétriques (`8b.1`) :** cycle jour/nuit créant des niches **diurnes et nocturnes** (gène vision nocturne coûteux + fraîcheur nocturne) et saisons asymétriques (printemps riche / hiver rude).
+4. **Flore diverse + mémoire associative DeltaNet (`8b.3`) :** espèces de plantes nourrissantes/pauvres/toxiques et micro-matrice associative (`8 × 8` ou `16 × 16`) à écriture conditionnée par la surprise (apprentissage en un coup lors d'une intoxication ou après migration).
+5. **Défenses, chasse en meute & vie aquatique (`8b.3`) :** carapace/épines vs vitesse (proies résistantes incitant à l'attaque à plusieurs) + canal allié / cri local (meutes, troupeaux, bluff), et gène continu `terrestre ↔ amphibie ↔ aquatique` pour peupler lacs et rivières.
+6. **Oiseaux (vol 3D), insectes & spéciation sexuée NEAT (`9`–`10`) :** ajout de la 3e dimension physique (vol au-dessus des montagnes/océans), micro-faune légère, et reproduction sexuée à marques d'innovation (NEAT) pour faire émerger de vraies espèces reproductivement isolées entre continents.

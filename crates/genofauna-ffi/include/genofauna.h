@@ -9,6 +9,92 @@
 #include <stdlib.h>
 
 typedef struct Monde Monde;
+typedef struct ArchipelFfi ArchipelFfi;
+
+// Poignée opaque exposée à Unity pour piloter un continent temps réel.
+typedef struct ArchipelFfi ArchipelFfi;
+
+// Statistiques temps réel d'un îlot, transférées en bloc plat vers Unity.
+typedef struct GfStatIlot {
+  float largeur;
+  float hauteur;
+  float rayon_granule;
+  float cout_froid_nord;
+  float periode_saison_nourriture;
+  float gradient_nord_sud;
+  double temps_s;
+  uint64_t pas;
+  uint32_t population;
+  uint32_t herbivores;
+  uint32_t omnivores;
+  uint32_t carnivores;
+  uint32_t migrants_presents;
+  uint32_t en_attente_file;
+  uint32_t nb_granules;
+  uint16_t code_ilot;
+  uint16_t _pad;
+  uint64_t migrations_sortantes;
+  uint64_t migrations_entrantes;
+  float energie_ilot;
+  float reservoir;
+  float budget_nominal;
+  float faim_moy;
+  float peur_moy;
+  float fatigue_moy;
+  float pct_recurrent;
+} GfStatIlot;
+
+// État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
+typedef struct GfLienFrontiere {
+  // `0` = Nord, `1` = Sud, `2` = Est, `3` = Ouest.
+  uint8_t bord_depart;
+  // `1` si passage cyclique (pont/col), `0` si bord ouvert.
+  uint8_t cyclique;
+  // `1` si ouvert à l'instant courant, `0` si fermé.
+  uint8_t ouvert;
+  uint8_t _pad;
+  uint32_t vers_ilot;
+  float t_min;
+  float t_max;
+} GfLienFrontiere;
+
+// Instantané plat d'une créature vivante pour le rendu 60 FPS et la sélection.
+typedef struct GfCreature {
+  uint64_t id;
+  uint64_t fondateur;
+  uint64_t age_pas;
+  uint32_t generation;
+  uint32_t descendants;
+  float x;
+  float y;
+  float orientation;
+  float rayon;
+  float rayon_adulte;
+  float energie;
+  float energie_max;
+  float regime;
+  float machoire;
+  float faim;
+  float peur;
+  float fatigue;
+  float effort;
+  // `0` = herbivore, `1` = omnivore, `2` = carnivore.
+  uint8_t classe;
+  uint8_t en_croissance;
+  uint8_t est_recurrent;
+  uint8_t nb_yeux;
+  uint16_t ilot_origine;
+  uint16_t nb_cables_actifs;
+} GfCreature;
+
+// Instantané plat d'une granule (plante ou carcasse).
+typedef struct GfGranule {
+  float x;
+  float y;
+  float fraicheur;
+  uint8_t est_carcasse;
+  uint8_t _pad[3];
+} GfGranule;
 
 // Renvoie la version du cœur.
 //
@@ -77,5 +163,180 @@ void gf_monde_detruire(Monde *monde);
 // `sortie` doit être nul ou pointer vers au moins `4 × capacite` nombres
 // `f32` modifiables.
 int32_t gf_obstacles_depuis_config(const char *config_toml, float *sortie, uint32_t capacite);
+
+// Renvoie le dernier message d'erreur (chaîne C UTF-8 statique par thread ;
+// ne pas libérer). Chaîne vide si tout va bien.
+const char *gf_archipel_derniere_erreur(void);
+
+// Crée un continent temps réel depuis `chemin_config` (TOML d'archipel).
+//
+// - Si `dossier_populations` est non nul et non vide, charge les fichiers
+//   `<dossier>/<nom_ilot>/population-final.json` (ex. champions 40 h).
+// - Sinon, si `population_depart_spec` est non nul et non vide (format
+//   `"genomes/proies-5a.json:210;genomes/predateur-amorce.json:15"`), applique
+//   cette population de départ à chaque îlot.
+// - Sinon, démarre selon les réglages du TOML seul.
+//
+// Renvoie nul en cas d'erreur (détail dans `gf_archipel_derniere_erreur`).
+// L'appelant doit libérer la poignée avec `gf_archipel_detruire`.
+//
+// # Safety
+//
+// Les pointeurs non nuls doivent être des chaînes C UTF-8 valides.
+struct ArchipelFfi *gf_archipel_creer(const char *chemin_config,
+                                      const char *dossier_populations,
+                                      const char *population_depart_spec);
+
+// Libère un continent créé par `gf_archipel_creer`.
+//
+// # Safety
+//
+// `archipel` doit être nul ou issu de `gf_archipel_creer`, libéré une seule fois.
+void gf_archipel_detruire(struct ArchipelFfi *archipel);
+
+// Fait avancer le continent de `nb_pas` pas (en parallèle `rayon` sur les
+// îlots, avec synchronisation exacte des migrations tous les
+// `pas_synchronisation` pas). Renvoie le nombre de migrations survenues.
+//
+// # Safety
+//
+// `archipel` doit être nul ou un pointeur valide non partagé.
+uint32_t gf_archipel_avancer(struct ArchipelFfi *archipel, uint32_t nb_pas);
+
+// Nombre d'îlots dans le continent (0 si nul).
+//
+// # Safety
+//
+// `archipel` doit être nul ou valide.
+uint32_t gf_archipel_nombre_ilots(const struct ArchipelFfi *archipel);
+
+// Énergie totale exacte du continent (somme des îlots + files de transit).
+//
+// # Safety
+//
+// `archipel` doit être nul ou valide.
+double gf_archipel_energie_globale(const struct ArchipelFfi *archipel);
+
+// Budget énergétique nominal total du continent.
+//
+// # Safety
+//
+// `archipel` doit être nul ou valide.
+double gf_archipel_budget_global(const struct ArchipelFfi *archipel);
+
+// Copie le nom UTF-8 (sans zéro terminal) de l'îlot `rang_ilot` dans `sortie`.
+// Renvoie le nombre d'octets requis, ou `-1` si hors bornes.
+//
+// # Safety
+//
+// `sortie` doit être nul ou contenir au moins `capacite` octets modifiables.
+int32_t gf_archipel_nom_ilot(const struct ArchipelFfi *archipel,
+                             uint32_t rang_ilot,
+                             uint8_t *sortie,
+                             uint32_t capacite);
+
+// Remplit `*sortie` avec les statistiques temps réel de l'îlot `rang_ilot`.
+// Renvoie `0` si OK, `-1` si erreur.
+//
+// # Safety
+//
+// `sortie` doit pointer vers une structure `GfStatIlot` modifiable.
+int32_t gf_archipel_stats_ilot(const struct ArchipelFfi *archipel,
+                               uint32_t rang_ilot,
+                               struct GfStatIlot *sortie);
+
+// Obstacles (fourrés) de l'îlot `rang_ilot` : 4 `f32` par obstacle
+// (`min_x, min_y, max_x, max_y`). Renvoie le nombre d'obstacles (ou `-1`).
+//
+// # Safety
+//
+// `sortie` doit être nul ou contenir au moins `4 × capacite` `f32`.
+int32_t gf_archipel_obstacles_ilot(const struct ArchipelFfi *archipel,
+                                   uint32_t rang_ilot,
+                                   float *sortie,
+                                   uint32_t capacite);
+
+// État temps réel des liens frontaliers de l'îlot `rang_ilot`. Renvoie le
+// nombre de liens (ou `-1`).
+//
+// # Safety
+//
+// `sortie` doit être nul ou contenir au moins `capacite` `GfLienFrontiere`.
+int32_t gf_archipel_liens_ilot(const struct ArchipelFfi *archipel,
+                               uint32_t rang_ilot,
+                               struct GfLienFrontiere *sortie,
+                               uint32_t capacite);
+
+// Copie les créatures vivantes de l'îlot `rang_ilot` dans `sortie`. Renvoie
+// le nombre de créatures (ou `-1`). Si `sortie` est nul ou `capacite`
+// insuffisante, rien n'est écrit et la taille requise est renvoyée.
+//
+// # Safety
+//
+// `sortie` doit être nul ou contenir au moins `capacite` `GfCreature`.
+int32_t gf_archipel_creatures_ilot(const struct ArchipelFfi *archipel,
+                                   uint32_t rang_ilot,
+                                   struct GfCreature *sortie,
+                                   uint32_t capacite);
+
+// Copie les granules (plantes et carcasses) de l'îlot `rang_ilot` dans
+// `sortie`. Renvoie le nombre de granules (ou `-1`).
+//
+// # Safety
+//
+// `sortie` doit être nul ou contenir au moins `capacite` `GfGranule`.
+int32_t gf_archipel_granules_ilot(const struct ArchipelFfi *archipel,
+                                  uint32_t rang_ilot,
+                                  struct GfGranule *sortie,
+                                  uint32_t capacite);
+
+// Détail temps réel complet (organes, cônes de vue, vie intérieure, cerveau
+// CTRNN vivant) d'une créature sélectionnée, sérialisé en JSON UTF-8.
+// Renvoie la taille en octets (ou `-1` si introuvable).
+//
+// # Safety
+//
+// `sortie` doit être nul ou contenir au moins `capacite` octets.
+int32_t gf_archipel_detail_creature_json(const struct ArchipelFfi *archipel,
+                                         uint32_t rang_ilot,
+                                         uint64_t id,
+                                         uint8_t *sortie,
+                                         uint32_t capacite);
+
+// Exporte une créature vivante au format bestiaire autonome (`CreatureExportee`
+// JSON v1, indenté). Renvoie la taille en octets (ou `-1`).
+//
+// # Safety
+//
+// `sortie` doit être nul ou contenir au moins `capacite` octets.
+int32_t gf_archipel_exporter_creature_json(const struct ArchipelFfi *archipel,
+                                           uint32_t rang_ilot,
+                                           uint64_t id,
+                                           uint8_t *sortie,
+                                           uint32_t capacite);
+
+// Importe manuellement une créature depuis un JSON `CreatureExportee` dans
+// l'îlot `rang_ilot` (énergie prélevée dans le réservoir tampon).
+// Renvoie le nouvel identifiant (> 0), ou `0` en cas d'erreur (message dans
+// `gf_archipel_derniere_erreur`).
+//
+// # Safety
+//
+// `json` doit être une chaîne C UTF-8 valide.
+uint64_t gf_archipel_importer_creature_json(struct ArchipelFfi *archipel,
+                                            uint32_t rang_ilot,
+                                            const char *json);
+
+// Transfère directement une créature vivante de `depuis_ilot` vers `vers_ilot`
+// en conservant exactement l'énergie globale du continent. Renvoie le nouvel
+// identifiant dans l'îlot destinataire (> 0), ou `0` en cas d'erreur.
+//
+// # Safety
+//
+// `archipel` doit être nul ou un pointeur valide non partagé.
+uint64_t gf_archipel_transferer_creature(struct ArchipelFfi *archipel,
+                                         uint32_t depuis_ilot,
+                                         uint64_t id,
+                                         uint32_t vers_ilot);
 
 #endif  /* GENOFAUNA_H */

@@ -2464,6 +2464,38 @@ impl Monde {
         ))
     }
 
+    /// Extrait une créature vivante précise (capture / transfert manuel entre
+    /// îlots, étape 8a). La créature quitte ce monde en emportant son énergie
+    /// exacte (`energie + energie_corps`), sans toucher au réservoir. Renvoie
+    /// son paquet autonome ainsi que sa pose d'origine (pour annulation sûre).
+    pub(crate) fn extraire_creature_par_id(
+        &mut self,
+        id: Identifiant,
+        nom_ilot: &str,
+        cooldown_pas: u32,
+    ) -> Option<(CreatureExportee, Vec2, f32, Vec2)> {
+        let rang = self.creatures.binary_search_by_key(&id, |c| c.id).ok()?;
+        let creature = &mut self.creatures[rang];
+        if creature.morte {
+            return None;
+        }
+        let pos = creature.corps.position;
+        let orientation = creature.corps.orientation;
+        let vitesse = creature.corps.vitesse;
+        let mut export = CreatureExportee::depuis_creature(creature, nom_ilot.to_string());
+        export.cooldown_migration = cooldown_pas;
+        creature.morte = true;
+        self.morts_en_attente = true;
+        self.compacter();
+        Some((export, pos, orientation, vitesse))
+    }
+
+    /// Position aléatoire libre d'obstacle pour un corps de ce rayon (usage
+    /// interne pour les transferts manuels).
+    pub(crate) fn position_libre_au_hasard(&mut self, rayon: f32) -> Vec2 {
+        self.position_de_corps_au_hasard(rayon)
+    }
+
     /// Importe manuellement une créature depuis son format autonome.
     ///
     /// L'énergie (`energie_initiale + energie_corps`) est prélevée dans le

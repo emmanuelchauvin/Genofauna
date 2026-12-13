@@ -1,0 +1,1422 @@
+//! Pont C temps réel pour le continent `2 × 2` (`Archipel`, étape 8a).
+//!
+//! Permet à Unity 6.7 LTS de :
+//! - charger un continent depuis un fichier TOML d'archipel (`config/archipel-2x2-7b-ctrnn.toml`)
+//!   avec éventuellement des populations pré-évoluées (`dossier/<ilot>/population-final.json`)
+//!   ou une population de départ (`fichier.json:N;...`) ;
+//! - faire avancer les 4 îlots en parallèle (`rayon`) pas à pas (fluide à 30/60 FPS)
+//!   ou en accéléré (jusqu'à ×50), tout en synchronisant exactement les migrations ;
+//! - lire en tampons plats sans allocation les statistiques, frontières, obstacles,
+//!   granules et créatures (y compris faim, peur, fatigue et récurrence CTRNN) ;
+//! - inspecter le détail complet (organes, cônes de vue, cerveau CTRNN vivant)
+//!   de la créature sélectionnée ;
+//! - transférer directement une créature d'un îlot à l'autre (énergie globale
+//!   conservée au millième exact), l'exporter ou l'importer au format JSON autonome
+//!   `CreatureExportee`.
+
+use std::cell::RefCell;
+use std::ffi::{CStr, CString, c_char};
+use std::fs;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+
+use genofauna_core::archipel::{
+    Archipel, Bord, ConfigArchipel, ConfigIlot, ConfigLienFrontiere, ModeFrontiere,
+};
+use genofauna_core::creature::Pilote;
+use genofauna_core::evenements::OrigineGranule;
+use genofauna_core::export::CreatureExportee;
+use genofauna_core::genome::{Classe, Genome, RefNeurone};
+use genofauna_core::obstacles::{Fourre, obstacles_des_fourres};
+use genofauna_core::organes::TypeOrgane;
+use genofauna_core::{ConfigMonde, ConfigVieInterieure};
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+
+/// Poignée opaque exposée à Unity pour piloter un continent temps réel.
+pub struct ArchipelFfi {
+    archipel: Archipel,
+    obstacles_par_ilot: Vec<Vec<[f32; 4]>>,
+}
+
+thread_local! {
+    static DERNIERE_ERREUR: RefCell<CString> = RefCell::new(CString::new("").expect("chaîne vide"));
+}
+
+fn enregistrer_erreur(msg: impl Into<String>) {
+    let propre = msg.into().replace('\0', " ");
+    let cs = CString::new(propre).unwrap_or_else(|_| CString::new("erreur interne").unwrap());
+    DERNIERE_ERREUR.with(|cell| *cell.borrow_mut() = cs);
+}
+
+fn effacer_erreur() {
+    DERNIERE_ERREUR.with(|cell| *cell.borrow_mut() = CString::new("").unwrap());
+}
+
+/// Statistiques temps réel d'un îlot, transférées en bloc plat vers Unity.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GfStatIlot {
+    pub largeur: f32,
+    pub hauteur: f32,
+    pub rayon_granule: f32,
+    pub cout_froid_nord: f32,
+    pub periode_saison_nourriture: f32,
+    pub gradient_nord_sud: f32,
+    pub temps_s: f64,
+    pub pas: u64,
+    pub population: u32,
+    pub herbivores: u32,
+    pub omnivores: u32,
+    pub carnivores: u32,
+    pub migrants_presents: u32,
+    pub en_attente_file: u32,
+    pub nb_granules: u32,
+    pub code_ilot: u16,
+    pub _pad: u16,
+    pub migrations_sortantes: u64,
+    pub migrations_entrantes: u64,
+    pub energie_ilot: f32,
+    pub reservoir: f32,
+    pub budget_nominal: f32,
+    pub faim_moy: f32,
+    pub peur_moy: f32,
+    pub fatigue_moy: f32,
+    pub pct_recurrent: f32,
+}
+
+/// État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GfLienFrontiere {
+    /// `0` = Nord, `1` = Sud, `2` = Est, `3` = Ouest.
+    pub bord_depart: u8,
+    /// `1` si passage cyclique (pont/col), `0` si bord ouvert.
+    pub cyclique: u8,
+    /// `1` si ouvert à l'instant courant, `0` si fermé.
+    pub ouvert: u8,
+    pub _pad: u8,
+    pub vers_ilot: u32,
+    pub t_min: f32,
+    pub t_max: f32,
+}
+
+/// Instantané plat d'une créature vivante pour le rendu 60 FPS et la sélection.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GfCreature {
+    pub id: u64,
+    pub fondateur: u64,
+    pub age_pas: u64,
+    pub generation: u32,
+    pub descendants: u32,
+    pub x: f32,
+    pub y: f32,
+    pub orientation: f32,
+    pub rayon: f32,
+    pub rayon_adulte: f32,
+    pub energie: f32,
+    pub energie_max: f32,
+    pub regime: f32,
+    pub machoire: f32,
+    pub faim: f32,
+    pub peur: f32,
+    pub fatigue: f32,
+    pub effort: f32,
+    /// `0` = herbivore, `1` = omnivore, `2` = carnivore.
+    pub classe: u8,
+    pub en_croissance: u8,
+    pub est_recurrent: u8,
+    pub nb_yeux: u8,
+    pub ilot_origine: u16,
+    pub nb_cables_actifs: u16,
+}
+
+/// Instantané plat d'une granule (plante ou carcasse).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GfGranule {
+    pub x: f32,
+    pub y: f32,
+    pub fraicheur: f32,
+    pub est_carcasse: u8,
+    pub _pad: [u8; 3],
+}
+
+// ---------------------------------------------------------------------------
+// Chargement TOML d'un archipel (même schéma que `genofauna-lab`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+struct ConfigArchipelToml {
+    #[serde(default = "pas_synchro_defaut")]
+    pas_synchronisation: u32,
+    #[serde(default = "cooldown_defaut")]
+    cooldown_migration: f32,
+    #[serde(default = "reequilibrage_defaut")]
+    taux_reequilibrage_reservoir: f32,
+    #[serde(default)]
+    vie_interieure: Option<ConfigVieInterieure>,
+    #[serde(default)]
+    config_base: Option<PathBuf>,
+    ilots: Vec<ConfigIlotToml>,
+}
+
+fn pas_synchro_defaut() -> u32 {
+    30
+}
+fn cooldown_defaut() -> f32 {
+    30.0
+}
+fn reequilibrage_defaut() -> f32 {
+    0.005
+}
+
+#[derive(Debug, Deserialize)]
+struct ConfigIlotToml {
+    nom: String,
+    #[serde(default)]
+    config: Option<PathBuf>,
+    #[serde(default)]
+    graine: Option<u64>,
+    #[serde(default)]
+    largeur: Option<f32>,
+    #[serde(default)]
+    hauteur: Option<f32>,
+    #[serde(default)]
+    energie_totale_max: Option<f32>,
+    #[serde(default)]
+    debit_nourriture: Option<f32>,
+    #[serde(default)]
+    granules_initiales: Option<u32>,
+    #[serde(default)]
+    gradient_nord_sud: Option<f32>,
+    #[serde(default)]
+    periode_saison_nourriture: Option<f32>,
+    #[serde(default)]
+    cout_froid_nord: Option<f32>,
+    #[serde(default)]
+    population_initiale: Option<u32>,
+    #[serde(default)]
+    population_min: Option<u32>,
+    #[serde(default)]
+    population_max: Option<u32>,
+    #[serde(default)]
+    carnivores_min: Option<u32>,
+    #[serde(default)]
+    fourres: Option<Vec<Fourre>>,
+    #[serde(default)]
+    liens: Vec<ConfigLienFrontiere>,
+}
+
+#[derive(Debug, Deserialize)]
+struct EntreePopulationJson {
+    genome: Genome,
+}
+
+fn resoudre_chemin(base_fichier: &Path, cible: &Path) -> PathBuf {
+    if cible.is_absolute() || cible.exists() {
+        return cible.to_path_buf();
+    }
+    if let Some(parent) = base_fichier.parent() {
+        let relatif = parent.join(cible);
+        if relatif.exists() {
+            return relatif;
+        }
+        if let Some(grand_parent) = parent.parent() {
+            let depuis_racine = grand_parent.join(cible);
+            if depuis_racine.exists() {
+                return depuis_racine;
+            }
+        }
+    }
+    cible.to_path_buf()
+}
+
+fn charger_config_monde(chemin: &Path) -> Result<ConfigMonde, String> {
+    let contenu = fs::read_to_string(chemin)
+        .map_err(|e| format!("impossible de lire '{}' : {e}", chemin.display()))?;
+    let cfg: ConfigMonde = toml::from_str(&contenu)
+        .map_err(|e| format!("TOML invalide dans '{}' : {e}", chemin.display()))?;
+    cfg.valider()
+        .map_err(|e| format!("configuration invalide dans '{}' : {e}", chemin.display()))?;
+    Ok(cfg)
+}
+
+fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, String> {
+    let contenu = fs::read_to_string(chemin)
+        .map_err(|e| format!("impossible de lire '{}' : {e}", chemin.display()))?;
+    let brut: ConfigArchipelToml = toml::from_str(&contenu)
+        .map_err(|e| format!("TOML d'archipel invalide dans '{}' : {e}", chemin.display()))?;
+    let base = match &brut.config_base {
+        Some(p) => charger_config_monde(&resoudre_chemin(chemin, p))?,
+        None => ConfigMonde::default(),
+    };
+    let mut ilots = Vec::with_capacity(brut.ilots.len());
+    for item in brut.ilots {
+        let mut cfg = match &item.config {
+            Some(p) => charger_config_monde(&resoudre_chemin(chemin, p))?,
+            None => base.clone(),
+        };
+        if let Some(v) = item.graine {
+            cfg.graine = v;
+        }
+        if let Some(v) = item.largeur {
+            cfg.largeur = v;
+        }
+        if let Some(v) = item.hauteur {
+            cfg.hauteur = v;
+        }
+        if let Some(v) = item.energie_totale_max {
+            cfg.energie_totale_max = v;
+        }
+        if let Some(v) = item.debit_nourriture {
+            cfg.debit_nourriture = v;
+        }
+        if let Some(v) = item.granules_initiales {
+            cfg.granules_initiales = v;
+        }
+        if let Some(v) = item.gradient_nord_sud {
+            cfg.gradient_nord_sud = v;
+        }
+        if let Some(v) = item.periode_saison_nourriture {
+            cfg.periode_saison_nourriture = v;
+        }
+        if let Some(v) = item.cout_froid_nord {
+            cfg.cout_froid_nord = v;
+        }
+        if let Some(v) = item.population_initiale {
+            cfg.evolution.population_initiale = v;
+        }
+        if let Some(v) = item.population_min {
+            cfg.evolution.population_min = v;
+        }
+        if let Some(v) = item.population_max {
+            cfg.evolution.population_max = v;
+        }
+        if let Some(v) = item.carnivores_min {
+            cfg.evolution.carnivores_min = v;
+        }
+        if let Some(f) = item.fourres {
+            cfg.fourres = f;
+        }
+        if let Some(ref vi) = brut.vie_interieure {
+            cfg.vie_interieure = vi.clone();
+        }
+        cfg.valider()
+            .map_err(|e| format!("îlot '{}' invalide : {e}", item.nom))?;
+        ilots.push(ConfigIlot {
+            nom: item.nom,
+            config: cfg,
+            liens: item.liens,
+        });
+    }
+    Ok(ConfigArchipel {
+        pas_synchronisation: brut.pas_synchronisation,
+        cooldown_migration: brut.cooldown_migration,
+        taux_reequilibrage_reservoir: brut.taux_reequilibrage_reservoir,
+        ilots,
+    })
+}
+
+fn lire_genomes_depart(chemin: &Path) -> Result<Vec<Genome>, String> {
+    let contenu = fs::read_to_string(chemin)
+        .map_err(|e| format!("impossible de lire '{}' : {e}", chemin.display()))?;
+    if let Ok(entrees) = serde_json::from_str::<Vec<EntreePopulationJson>>(&contenu) {
+        if entrees.is_empty() {
+            return Err(format!(
+                "'{}' ne contient aucune créature",
+                chemin.display()
+            ));
+        }
+        return Ok(entrees.into_iter().map(|e| e.genome).collect());
+    }
+    if let Ok(g) = serde_json::from_str::<Genome>(&contenu) {
+        return Ok(vec![g]);
+    }
+    Err(format!(
+        "'{}' n'est ni un génome ni une population JSON valide",
+        chemin.display()
+    ))
+}
+
+fn charger_populations_par_spec(
+    chemin_config: &Path,
+    spec: &str,
+    nb_ilots: usize,
+) -> Result<Vec<Vec<(Genome, u32)>>, String> {
+    let mut groupe: Vec<(Genome, u32)> = Vec::new();
+    for item in spec.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+        let Some((chemin_str, nb_str)) = item.rsplit_once(':') else {
+            return Err(format!(
+                "format population_depart invalide '{item}' (attendu : fichier.json:N)"
+            ));
+        };
+        let nb: u32 = nb_str
+            .trim()
+            .parse()
+            .map_err(|_| format!("nombre invalide dans '{item}'"))?;
+        if nb == 0 {
+            continue;
+        }
+        let chemin = resoudre_chemin(chemin_config, Path::new(chemin_str.trim()));
+        let genomes = lire_genomes_depart(&chemin)?;
+        if genomes.len() == 1 {
+            groupe.push((genomes.into_iter().next().unwrap(), nb));
+        } else {
+            // Répartit nb individus sur la liste chargée.
+            let len = genomes.len();
+            for i in 0..(nb as usize) {
+                groupe.push((genomes[i % len].clone(), 1));
+            }
+        }
+    }
+    if groupe.is_empty() {
+        return Err("aucune créature définie dans population_depart".to_string());
+    }
+    Ok(vec![groupe; nb_ilots])
+}
+
+fn charger_populations_depuis_dossier(
+    dossier: &Path,
+    ilots: &[ConfigIlot],
+) -> Result<Vec<Vec<(Genome, u32)>>, String> {
+    let mut resultat = Vec::with_capacity(ilots.len());
+    for ilot in ilots {
+        let fichier = dossier.join(&ilot.nom).join("population-final.json");
+        let genomes = lire_genomes_depart(&fichier)?;
+        let cap = ilot.config.evolution.population_max as usize;
+        let pop: Vec<(Genome, u32)> = genomes.into_iter().take(cap).map(|g| (g, 1)).collect();
+        resultat.push(pop);
+    }
+    Ok(resultat)
+}
+
+// ---------------------------------------------------------------------------
+// Détail JSON d'une créature sélectionnée (organes, vie intérieure, CTRNN)
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize)]
+struct DetailOrgane {
+    /// `"oeil"`, `"deplaceur"`, `"bouche"`.
+    kind: &'static str,
+    x: f32,
+    y: f32,
+    orientation: f32,
+    portee: f32,
+    demi_angle: f32,
+}
+
+#[derive(Serialize)]
+struct DetailNeuroneCache {
+    id: u32,
+    biais: f32,
+    tau: f32,
+    etat: f32,
+}
+
+#[derive(Serialize)]
+struct DetailCable {
+    /// Numéro de neurone dans l'espace du `Cerveau` (0..entrees, entrees..entrees+sorties, puis cachés).
+    source: usize,
+    cible: usize,
+    poids: f32,
+    actif: bool,
+    recurrent: bool,
+}
+
+#[derive(Serialize)]
+struct DetailCreatureJson {
+    id: u64,
+    ilot: String,
+    ilot_origine: u16,
+    classe: u8,
+    generation: u32,
+    descendants: u32,
+    fondateur: u64,
+    age_s: f32,
+    rayon: f32,
+    rayon_adulte: f32,
+    energie: f32,
+    energie_max: f32,
+    regime: f32,
+    machoire: f32,
+    faim: f32,
+    peur: f32,
+    fatigue: f32,
+    effort: f32,
+    est_recurrent: bool,
+    nb_yeux: usize,
+    nb_canaux: usize,
+    nb_internes: usize,
+    nb_entrees: usize,
+    nb_sorties: usize,
+    biais_sorties: [f32; 2],
+    entrees: Vec<f32>,
+    commandes: Vec<f32>,
+    organes: Vec<DetailOrgane>,
+    neurones_caches: Vec<DetailNeuroneCache>,
+    cables: Vec<DetailCable>,
+}
+
+fn construire_detail_creature(
+    archipel: &Archipel,
+    rang_ilot: usize,
+    id: u64,
+) -> Option<DetailCreatureJson> {
+    let ilot = archipel.ilots.get(rang_ilot)?;
+    let creature = ilot
+        .monde
+        .creatures()
+        .iter()
+        .find(|c| c.id == id && !c.morte)?;
+    let cfg = ilot.monde.config();
+    let nb_canaux = cfg.predation.nombre_canaux();
+    let nb_internes = cfg.vie_interieure.nombre_entrees();
+    let nb_yeux = creature.plan.nombre(TypeOrgane::Oeil);
+    let nb_entrees_yeux = nb_yeux * nb_canaux;
+    let nb_entrees = nb_entrees_yeux + nb_internes;
+    let nb_sorties = creature.commandes.len();
+    let premier_cache = nb_entrees + nb_sorties;
+
+    let effort = if creature.commandes.is_empty() {
+        0.0
+    } else {
+        creature.commandes.iter().sum::<f32>() / creature.commandes.len() as f32
+    };
+
+    let organes = creature
+        .plan
+        .organes
+        .iter()
+        .map(|o| DetailOrgane {
+            kind: match o.type_organe {
+                TypeOrgane::Oeil => "oeil",
+                TypeOrgane::Deplaceur => "deplaceur",
+                TypeOrgane::Bouche => "bouche",
+            },
+            x: o.position.x,
+            y: o.position.y,
+            orientation: o.orientation,
+            portee: o.portee,
+            demi_angle: o.demi_angle,
+        })
+        .collect();
+
+    let neurones_caches = creature
+        .genome
+        .neurones_caches
+        .iter()
+        .enumerate()
+        .map(|(k, nc)| DetailNeuroneCache {
+            id: nc.id,
+            biais: nc.biais,
+            tau: nc.tau,
+            etat: creature.etats_caches.get(k).copied().unwrap_or(0.0),
+        })
+        .collect();
+
+    let cables = match &creature.pilote {
+        Pilote::Cerveau(cerveau) => cerveau
+            .cables
+            .iter()
+            .map(|cb| DetailCable {
+                source: cb.source,
+                cible: cb.cible,
+                poids: cb.poids,
+                actif: cb.actif,
+                recurrent: cb.source >= premier_cache && cb.cible >= premier_cache,
+            })
+            .collect(),
+        Pilote::Hasard => Vec::new(),
+    };
+
+    let mut entrees = creature.entrees.clone();
+    if entrees.len() < nb_entrees && cfg.vie_interieure.actif {
+        entrees.resize(nb_entrees_yeux, 0.0);
+        entrees.push(creature.faim);
+        entrees.push(creature.peur);
+        entrees.push(creature.fatigue);
+    }
+
+    let est_recurrent = creature.genome.cables.iter().any(|cb| {
+        cb.actif
+            && matches!(cb.source, RefNeurone::Cache { .. })
+            && matches!(cb.cible, RefNeurone::Cache { .. })
+    });
+
+    Some(DetailCreatureJson {
+        id: creature.id,
+        ilot: ilot.nom.clone(),
+        ilot_origine: creature.ilot_origine,
+        classe: classe_code(creature.genome.classe()),
+        generation: creature.generation,
+        descendants: creature.descendants,
+        fondateur: creature.fondateur,
+        age_s: creature.age as f32 * cfg.pas_de_temps,
+        rayon: creature.corps.rayon,
+        rayon_adulte: creature.genome.rayon,
+        energie: creature.energie.en_unites() as f32,
+        energie_max: cfg.creatures.energie_max,
+        regime: creature.genome.regime,
+        machoire: creature.genome.machoire.map_or(0.0, |m| m.taille),
+        faim: creature.faim,
+        peur: creature.peur,
+        fatigue: creature.fatigue,
+        effort,
+        est_recurrent,
+        nb_yeux,
+        nb_canaux,
+        nb_internes,
+        nb_entrees,
+        nb_sorties,
+        biais_sorties: creature.genome.biais_sorties,
+        entrees,
+        commandes: creature.commandes.clone(),
+        organes,
+        neurones_caches,
+        cables,
+    })
+}
+
+fn classe_code(c: Classe) -> u8 {
+    match c {
+        Classe::Herbivore => 0,
+        Classe::Omnivore => 1,
+        Classe::Carnivore => 2,
+    }
+}
+
+fn bord_code(b: Bord) -> u8 {
+    match b {
+        Bord::Nord => 0,
+        Bord::Sud => 1,
+        Bord::Est => 2,
+        Bord::Ouest => 3,
+    }
+}
+
+fn copier_octets(donnees: &[u8], sortie: *mut u8, capacite: u32) -> i32 {
+    let Ok(n) = i32::try_from(donnees.len()) else {
+        return -1;
+    };
+    if sortie.is_null() || (capacite as usize) < donnees.len() {
+        return n;
+    }
+    // SAFETY : sortie pointe vers au moins `capacite >= donnees.len()` octets valides.
+    unsafe {
+        std::ptr::copy_nonoverlapping(donnees.as_ptr(), sortie, donnees.len());
+    }
+    n
+}
+
+// ---------------------------------------------------------------------------
+// Fonctions C exportées
+// ---------------------------------------------------------------------------
+
+/// Renvoie le dernier message d'erreur (chaîne C UTF-8 statique par thread ;
+/// ne pas libérer). Chaîne vide si tout va bien.
+#[unsafe(no_mangle)]
+pub extern "C" fn gf_archipel_derniere_erreur() -> *const c_char {
+    DERNIERE_ERREUR.with(|cell| cell.borrow().as_ptr())
+}
+
+/// Crée un continent temps réel depuis `chemin_config` (TOML d'archipel).
+///
+/// - Si `dossier_populations` est non nul et non vide, charge les fichiers
+///   `<dossier>/<nom_ilot>/population-final.json` (ex. champions 40 h).
+/// - Sinon, si `population_depart_spec` est non nul et non vide (format
+///   `"genomes/proies-5a.json:210;genomes/predateur-amorce.json:15"`), applique
+///   cette population de départ à chaque îlot.
+/// - Sinon, démarre selon les réglages du TOML seul.
+///
+/// Renvoie nul en cas d'erreur (détail dans `gf_archipel_derniere_erreur`).
+/// L'appelant doit libérer la poignée avec `gf_archipel_detruire`.
+///
+/// # Safety
+///
+/// Les pointeurs non nuls doivent être des chaînes C UTF-8 valides.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_creer(
+    chemin_config: *const c_char,
+    dossier_populations: *const c_char,
+    population_depart_spec: *const c_char,
+) -> *mut ArchipelFfi {
+    effacer_erreur();
+    if chemin_config.is_null() {
+        enregistrer_erreur("chemin_config est nul");
+        return std::ptr::null_mut();
+    }
+    let res = catch_unwind(|| -> Result<ArchipelFfi, String> {
+        // SAFETY : chaînes C valides (contrat).
+        let cfg_str = unsafe { CStr::from_ptr(chemin_config) }
+            .to_str()
+            .map_err(|e| format!("chemin_config UTF-8 invalide : {e}"))?;
+        let chemin_cfg = PathBuf::from(cfg_str);
+        let mut config = charger_config_archipel(&chemin_cfg)?;
+
+        let dossier_opt = if dossier_populations.is_null() {
+            None
+        } else {
+            let s = unsafe { CStr::from_ptr(dossier_populations) }
+                .to_str()
+                .map_err(|e| format!("dossier_populations UTF-8 invalide : {e}"))?
+                .trim();
+            if s.is_empty() {
+                None
+            } else {
+                Some(PathBuf::from(s))
+            }
+        };
+
+        let spec_opt = if population_depart_spec.is_null() {
+            None
+        } else {
+            let s = unsafe { CStr::from_ptr(population_depart_spec) }
+                .to_str()
+                .map_err(|e| format!("population_depart_spec UTF-8 invalide : {e}"))?
+                .trim();
+            if s.is_empty() {
+                None
+            } else {
+                Some(s.to_string())
+            }
+        };
+
+        let populations = if let Some(dossier) = dossier_opt {
+            Some(charger_populations_depuis_dossier(&dossier, &config.ilots)?)
+        } else if let Some(spec) = spec_opt {
+            for ilot in &mut config.ilots {
+                if ilot.config.evolution.plancher_predateurs_jusqu_a == 0.0 {
+                    ilot.config.evolution.plancher_predateurs_jusqu_a = 28_800.0;
+                }
+            }
+            Some(charger_populations_par_spec(
+                &chemin_cfg,
+                &spec,
+                config.ilots.len(),
+            )?)
+        } else {
+            None
+        };
+
+        let obstacles_par_ilot = config
+            .ilots
+            .iter()
+            .map(|i| {
+                obstacles_des_fourres(&i.config.fourres)
+                    .into_iter()
+                    .map(|o| [o.min.x, o.min.y, o.max.x, o.max.y])
+                    .collect()
+            })
+            .collect();
+
+        let archipel = Archipel::nouveau(config, populations)?;
+        Ok(ArchipelFfi {
+            archipel,
+            obstacles_par_ilot,
+        })
+    });
+    match res {
+        Ok(Ok(etat)) => Box::into_raw(Box::new(etat)),
+        Ok(Err(msg)) => {
+            enregistrer_erreur(msg);
+            std::ptr::null_mut()
+        }
+        Err(_) => {
+            enregistrer_erreur("panique interne lors de la création de l'archipel");
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// Libère un continent créé par `gf_archipel_creer`.
+///
+/// # Safety
+///
+/// `archipel` doit être nul ou issu de `gf_archipel_creer`, libéré une seule fois.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_detruire(archipel: *mut ArchipelFfi) {
+    if archipel.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY : propriété transférée depuis Box::into_raw.
+        drop(unsafe { Box::from_raw(archipel) });
+    }));
+}
+
+/// Fait avancer le continent de `nb_pas` pas (en parallèle `rayon` sur les
+/// îlots, avec synchronisation exacte des migrations tous les
+/// `pas_synchronisation` pas). Renvoie le nombre de migrations survenues.
+///
+/// # Safety
+///
+/// `archipel` doit être nul ou un pointeur valide non partagé.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_avancer(archipel: *mut ArchipelFfi, nb_pas: u32) -> u32 {
+    if archipel.is_null() || nb_pas == 0 {
+        return 0;
+    }
+    // SAFETY : contrat d'accès exclusif.
+    let etat = unsafe { &mut *archipel };
+    catch_unwind(AssertUnwindSafe(|| {
+        let evs = etat.archipel.avancer_pas_avec(nb_pas, |ilots, bloc| {
+            ilots.par_iter_mut().for_each(|ilot| {
+                for _ in 0..bloc {
+                    ilot.monde.pas();
+                }
+            });
+        });
+        evs.len() as u32
+    }))
+    .unwrap_or(0)
+}
+
+/// Nombre d'îlots dans le continent (0 si nul).
+///
+/// # Safety
+///
+/// `archipel` doit être nul ou valide.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_nombre_ilots(archipel: *const ArchipelFfi) -> u32 {
+    if archipel.is_null() {
+        return 0;
+    }
+    let etat = unsafe { &*archipel };
+    catch_unwind(AssertUnwindSafe(|| etat.archipel.ilots.len() as u32)).unwrap_or(0)
+}
+
+/// Énergie totale exacte du continent (somme des îlots + files de transit).
+///
+/// # Safety
+///
+/// `archipel` doit être nul ou valide.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_energie_globale(archipel: *const ArchipelFfi) -> f64 {
+    if archipel.is_null() {
+        return 0.0;
+    }
+    let etat = unsafe { &*archipel };
+    catch_unwind(AssertUnwindSafe(|| {
+        etat.archipel.energie_totale_exacte().en_unites()
+    }))
+    .unwrap_or(0.0)
+}
+
+/// Budget énergétique nominal total du continent.
+///
+/// # Safety
+///
+/// `archipel` doit être nul ou valide.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_budget_global(archipel: *const ArchipelFfi) -> f64 {
+    if archipel.is_null() {
+        return 0.0;
+    }
+    let etat = unsafe { &*archipel };
+    catch_unwind(AssertUnwindSafe(|| {
+        etat.archipel.budget_energie_exact().en_unites()
+    }))
+    .unwrap_or(0.0)
+}
+
+/// Copie le nom UTF-8 (sans zéro terminal) de l'îlot `rang_ilot` dans `sortie`.
+/// Renvoie le nombre d'octets requis, ou `-1` si hors bornes.
+///
+/// # Safety
+///
+/// `sortie` doit être nul ou contenir au moins `capacite` octets modifiables.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_nom_ilot(
+    archipel: *const ArchipelFfi,
+    rang_ilot: u32,
+    sortie: *mut u8,
+    capacite: u32,
+) -> i32 {
+    if archipel.is_null() {
+        return -1;
+    }
+    let etat = unsafe { &*archipel };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(ilot) = etat.archipel.ilots.get(rang_ilot as usize) else {
+            return -1;
+        };
+        copier_octets(ilot.nom.as_bytes(), sortie, capacite)
+    }))
+    .unwrap_or(-1)
+}
+
+/// Remplit `*sortie` avec les statistiques temps réel de l'îlot `rang_ilot`.
+/// Renvoie `0` si OK, `-1` si erreur.
+///
+/// # Safety
+///
+/// `sortie` doit pointer vers une structure `GfStatIlot` modifiable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_stats_ilot(
+    archipel: *const ArchipelFfi,
+    rang_ilot: u32,
+    sortie: *mut GfStatIlot,
+) -> i32 {
+    if archipel.is_null() || sortie.is_null() {
+        return -1;
+    }
+    let etat = unsafe { &*archipel };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(ilot) = etat.archipel.ilots.get(rang_ilot as usize) else {
+            return -1;
+        };
+        let cfg = ilot.monde.config();
+        let creatures = ilot.monde.creatures();
+        let mut h = 0u32;
+        let mut o = 0u32;
+        let mut c = 0u32;
+        let mut migrants = 0u32;
+        let mut nb_rec = 0u32;
+        let mut sum_faim = 0.0f32;
+        let mut sum_peur = 0.0f32;
+        let mut sum_fat = 0.0f32;
+        for cr in creatures {
+            match cr.genome.classe() {
+                Classe::Herbivore => h += 1,
+                Classe::Omnivore => o += 1,
+                Classe::Carnivore => c += 1,
+            }
+            if cr.ilot_origine != ilot.code {
+                migrants += 1;
+            }
+            if cr.genome.cables.iter().any(|cb| {
+                cb.actif
+                    && matches!(cb.source, RefNeurone::Cache { .. })
+                    && matches!(cb.cible, RefNeurone::Cache { .. })
+            }) {
+                nb_rec += 1;
+            }
+            sum_faim += cr.faim;
+            sum_peur += cr.peur;
+            sum_fat += cr.fatigue;
+        }
+        let n = creatures.len() as f32;
+        let stats = GfStatIlot {
+            largeur: cfg.largeur,
+            hauteur: cfg.hauteur,
+            rayon_granule: cfg.rayon_granule,
+            cout_froid_nord: cfg.cout_froid_nord,
+            periode_saison_nourriture: cfg.periode_saison_nourriture,
+            gradient_nord_sud: cfg.gradient_nord_sud,
+            temps_s: ilot.monde.temps_simule(),
+            pas: ilot.monde.nombre_de_pas(),
+            population: creatures.len() as u32,
+            herbivores: h,
+            omnivores: o,
+            carnivores: c,
+            migrants_presents: migrants,
+            en_attente_file: etat
+                .archipel
+                .files
+                .get(rang_ilot as usize)
+                .map_or(0, |f| f.len() as u32),
+            nb_granules: ilot.monde.granules().len() as u32,
+            code_ilot: ilot.code,
+            _pad: 0,
+            migrations_sortantes: ilot.migrations_sortantes,
+            migrations_entrantes: ilot.migrations_entrantes,
+            energie_ilot: ilot.monde.energie_totale_exacte().en_unites() as f32,
+            reservoir: ilot.monde.reservoir().en_unites() as f32,
+            budget_nominal: ilot.budget_nominal.en_unites() as f32,
+            faim_moy: if n > 0.0 { sum_faim / n } else { 0.0 },
+            peur_moy: if n > 0.0 { sum_peur / n } else { 0.0 },
+            fatigue_moy: if n > 0.0 { sum_fat / n } else { 0.0 },
+            pct_recurrent: if n > 0.0 {
+                100.0 * nb_rec as f32 / n
+            } else {
+                0.0
+            },
+        };
+        // SAFETY : sortie est non nul et valide (contrat).
+        unsafe { *sortie = stats };
+        0
+    }))
+    .unwrap_or(-1)
+}
+
+/// Obstacles (fourrés) de l'îlot `rang_ilot` : 4 `f32` par obstacle
+/// (`min_x, min_y, max_x, max_y`). Renvoie le nombre d'obstacles (ou `-1`).
+///
+/// # Safety
+///
+/// `sortie` doit être nul ou contenir au moins `4 × capacite` `f32`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_obstacles_ilot(
+    archipel: *const ArchipelFfi,
+    rang_ilot: u32,
+    sortie: *mut f32,
+    capacite: u32,
+) -> i32 {
+    if archipel.is_null() {
+        return -1;
+    }
+    let etat = unsafe { &*archipel };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(obs) = etat.obstacles_par_ilot.get(rang_ilot as usize) else {
+            return -1;
+        };
+        let Ok(n) = i32::try_from(obs.len()) else {
+            return -1;
+        };
+        if sortie.is_null() || (capacite as usize) < obs.len() {
+            return n;
+        }
+        for (i, rect) in obs.iter().enumerate() {
+            for (j, &v) in rect.iter().enumerate() {
+                unsafe { *sortie.add(4 * i + j) = v };
+            }
+        }
+        n
+    }))
+    .unwrap_or(-1)
+}
+
+/// État temps réel des liens frontaliers de l'îlot `rang_ilot`. Renvoie le
+/// nombre de liens (ou `-1`).
+///
+/// # Safety
+///
+/// `sortie` doit être nul ou contenir au moins `capacite` `GfLienFrontiere`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_liens_ilot(
+    archipel: *const ArchipelFfi,
+    rang_ilot: u32,
+    sortie: *mut GfLienFrontiere,
+    capacite: u32,
+) -> i32 {
+    if archipel.is_null() {
+        return -1;
+    }
+    let etat = unsafe { &*archipel };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(ilot) = etat.archipel.ilots.get(rang_ilot as usize) else {
+            return -1;
+        };
+        let Ok(n) = i32::try_from(ilot.liens.len()) else {
+            return -1;
+        };
+        if sortie.is_null() || (capacite as usize) < ilot.liens.len() {
+            return n;
+        }
+        let temps_s = ilot.monde.temps_simule();
+        for (i, lien) in ilot.liens.iter().enumerate() {
+            let (cyclique, t_min_def, t_max_def) = match lien.mode {
+                ModeFrontiere::Ouverte { .. } => (0u8, 0.0f32, 1.0f32),
+                ModeFrontiere::PassageCyclique {
+                    centre,
+                    demi_largeur,
+                    ..
+                } => (
+                    1u8,
+                    (centre - demi_largeur).clamp(0.0, 1.0),
+                    (centre + demi_largeur).clamp(0.0, 1.0),
+                ),
+            };
+            let fenetre = lien.mode.fenetre_ouverte(temps_s);
+            let (ouvert, t_min, t_max) = match fenetre {
+                Some((a, b, _)) => (1u8, a, b),
+                None => (0u8, t_min_def, t_max_def),
+            };
+            let item = GfLienFrontiere {
+                bord_depart: bord_code(lien.bord_depart),
+                cyclique,
+                ouvert,
+                _pad: 0,
+                vers_ilot: lien.vers_ilot as u32,
+                t_min,
+                t_max,
+            };
+            unsafe { *sortie.add(i) = item };
+        }
+        n
+    }))
+    .unwrap_or(-1)
+}
+
+/// Copie les créatures vivantes de l'îlot `rang_ilot` dans `sortie`. Renvoie
+/// le nombre de créatures (ou `-1`). Si `sortie` est nul ou `capacite`
+/// insuffisante, rien n'est écrit et la taille requise est renvoyée.
+///
+/// # Safety
+///
+/// `sortie` doit être nul ou contenir au moins `capacite` `GfCreature`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_creatures_ilot(
+    archipel: *const ArchipelFfi,
+    rang_ilot: u32,
+    sortie: *mut GfCreature,
+    capacite: u32,
+) -> i32 {
+    if archipel.is_null() {
+        return -1;
+    }
+    let etat = unsafe { &*archipel };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(ilot) = etat.archipel.ilots.get(rang_ilot as usize) else {
+            return -1;
+        };
+        let creatures = ilot.monde.creatures();
+        let Ok(n) = i32::try_from(creatures.len()) else {
+            return -1;
+        };
+        if sortie.is_null() || (capacite as usize) < creatures.len() {
+            return n;
+        }
+        let energie_max = ilot.monde.config().creatures.energie_max;
+        for (i, c) in creatures.iter().enumerate() {
+            let effort = if c.commandes.is_empty() {
+                0.0
+            } else {
+                c.commandes.iter().sum::<f32>() / c.commandes.len() as f32
+            };
+            let mut nb_actifs = 0u16;
+            let mut est_rec = 0u8;
+            for cb in &c.genome.cables {
+                if cb.actif {
+                    nb_actifs = nb_actifs.saturating_add(1);
+                    if matches!(cb.source, RefNeurone::Cache { .. })
+                        && matches!(cb.cible, RefNeurone::Cache { .. })
+                    {
+                        est_rec = 1;
+                    }
+                }
+            }
+            let item = GfCreature {
+                id: c.id,
+                fondateur: c.fondateur,
+                age_pas: c.age,
+                generation: c.generation,
+                descendants: c.descendants,
+                x: c.corps.position.x,
+                y: c.corps.position.y,
+                orientation: c.corps.orientation,
+                rayon: c.corps.rayon,
+                rayon_adulte: c.genome.rayon,
+                energie: c.energie.en_unites() as f32,
+                energie_max,
+                regime: c.genome.regime,
+                machoire: c.genome.machoire.map_or(0.0, |m| m.taille),
+                faim: c.faim,
+                peur: c.peur,
+                fatigue: c.fatigue,
+                effort,
+                classe: classe_code(c.genome.classe()),
+                en_croissance: u8::from(c.en_croissance),
+                est_recurrent: est_rec,
+                nb_yeux: c.plan.nombre(TypeOrgane::Oeil).min(255) as u8,
+                ilot_origine: c.ilot_origine,
+                nb_cables_actifs: nb_actifs,
+            };
+            unsafe { *sortie.add(i) = item };
+        }
+        n
+    }))
+    .unwrap_or(-1)
+}
+
+/// Copie les granules (plantes et carcasses) de l'îlot `rang_ilot` dans
+/// `sortie`. Renvoie le nombre de granules (ou `-1`).
+///
+/// # Safety
+///
+/// `sortie` doit être nul ou contenir au moins `capacite` `GfGranule`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_granules_ilot(
+    archipel: *const ArchipelFfi,
+    rang_ilot: u32,
+    sortie: *mut GfGranule,
+    capacite: u32,
+) -> i32 {
+    if archipel.is_null() {
+        return -1;
+    }
+    let etat = unsafe { &*archipel };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(ilot) = etat.archipel.ilots.get(rang_ilot as usize) else {
+            return -1;
+        };
+        let granules = ilot.monde.granules();
+        let Ok(n) = i32::try_from(granules.len()) else {
+            return -1;
+        };
+        if sortie.is_null() || (capacite as usize) < granules.len() {
+            return n;
+        }
+        let cfg = ilot.monde.config();
+        let dt = cfg.pas_de_temps;
+        for (i, g) in granules.iter().enumerate() {
+            let est_carcasse = matches!(g.origine, OrigineGranule::Carcasse);
+            let fraicheur = if est_carcasse {
+                cfg.predation.fraicheur_carcasse(g.age as f32 * dt)
+            } else {
+                1.0
+            };
+            let item = GfGranule {
+                x: g.position.x,
+                y: g.position.y,
+                fraicheur,
+                est_carcasse: u8::from(est_carcasse),
+                _pad: [0; 3],
+            };
+            unsafe { *sortie.add(i) = item };
+        }
+        n
+    }))
+    .unwrap_or(-1)
+}
+
+/// Détail temps réel complet (organes, cônes de vue, vie intérieure, cerveau
+/// CTRNN vivant) d'une créature sélectionnée, sérialisé en JSON UTF-8.
+/// Renvoie la taille en octets (ou `-1` si introuvable).
+///
+/// # Safety
+///
+/// `sortie` doit être nul ou contenir au moins `capacite` octets.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_detail_creature_json(
+    archipel: *const ArchipelFfi,
+    rang_ilot: u32,
+    id: u64,
+    sortie: *mut u8,
+    capacite: u32,
+) -> i32 {
+    if archipel.is_null() {
+        return -1;
+    }
+    let etat = unsafe { &*archipel };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(detail) = construire_detail_creature(&etat.archipel, rang_ilot as usize, id)
+        else {
+            return -1;
+        };
+        let Ok(json) = serde_json::to_vec(&detail) else {
+            return -1;
+        };
+        copier_octets(&json, sortie, capacite)
+    }))
+    .unwrap_or(-1)
+}
+
+/// Exporte une créature vivante au format bestiaire autonome (`CreatureExportee`
+/// JSON v1, indenté). Renvoie la taille en octets (ou `-1`).
+///
+/// # Safety
+///
+/// `sortie` doit être nul ou contenir au moins `capacite` octets.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_exporter_creature_json(
+    archipel: *const ArchipelFfi,
+    rang_ilot: u32,
+    id: u64,
+    sortie: *mut u8,
+    capacite: u32,
+) -> i32 {
+    effacer_erreur();
+    if archipel.is_null() {
+        enregistrer_erreur("archipel est nul");
+        return -1;
+    }
+    let etat = unsafe { &*archipel };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(ilot) = etat.archipel.ilots.get(rang_ilot as usize) else {
+            enregistrer_erreur(format!("rang_ilot hors bornes : {rang_ilot}"));
+            return -1;
+        };
+        let Some(export) = etat.archipel.exporter_creature(&ilot.nom, id) else {
+            enregistrer_erreur(format!("créature #{id} introuvable dans '{}'", ilot.nom));
+            return -1;
+        };
+        let Ok(json) = serde_json::to_vec_pretty(&export) else {
+            enregistrer_erreur("échec de sérialisation JSON");
+            return -1;
+        };
+        copier_octets(&json, sortie, capacite)
+    }))
+    .unwrap_or(-1)
+}
+
+/// Importe manuellement une créature depuis un JSON `CreatureExportee` dans
+/// l'îlot `rang_ilot` (énergie prélevée dans le réservoir tampon).
+/// Renvoie le nouvel identifiant (> 0), ou `0` en cas d'erreur (message dans
+/// `gf_archipel_derniere_erreur`).
+///
+/// # Safety
+///
+/// `json` doit être une chaîne C UTF-8 valide.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_importer_creature_json(
+    archipel: *mut ArchipelFfi,
+    rang_ilot: u32,
+    json: *const c_char,
+) -> u64 {
+    effacer_erreur();
+    if archipel.is_null() || json.is_null() {
+        enregistrer_erreur("pointeur nul lors de l'import");
+        return 0;
+    }
+    let etat = unsafe { &mut *archipel };
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<u64, String> {
+        let texte = unsafe { CStr::from_ptr(json) }
+            .to_str()
+            .map_err(|e| format!("JSON UTF-8 invalide : {e}"))?;
+        let export: CreatureExportee =
+            serde_json::from_str(texte).map_err(|e| format!("bestiaire JSON invalide : {e}"))?;
+        let nom = etat
+            .archipel
+            .ilots
+            .get(rang_ilot as usize)
+            .ok_or_else(|| format!("rang_ilot hors bornes : {rang_ilot}"))?
+            .nom
+            .clone();
+        etat.archipel.importer_manuelle(&nom, &export)
+    }));
+    match res {
+        Ok(Ok(id)) => id,
+        Ok(Err(msg)) => {
+            enregistrer_erreur(msg);
+            0
+        }
+        Err(_) => {
+            enregistrer_erreur("panique interne lors de l'import");
+            0
+        }
+    }
+}
+
+/// Transfère directement une créature vivante de `depuis_ilot` vers `vers_ilot`
+/// en conservant exactement l'énergie globale du continent. Renvoie le nouvel
+/// identifiant dans l'îlot destinataire (> 0), ou `0` en cas d'erreur.
+///
+/// # Safety
+///
+/// `archipel` doit être nul ou un pointeur valide non partagé.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_transferer_creature(
+    archipel: *mut ArchipelFfi,
+    depuis_ilot: u32,
+    id: u64,
+    vers_ilot: u32,
+) -> u64 {
+    effacer_erreur();
+    if archipel.is_null() {
+        enregistrer_erreur("archipel est nul");
+        return 0;
+    }
+    let etat = unsafe { &mut *archipel };
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        etat.archipel
+            .transferer_creature(depuis_ilot as usize, id, vers_ilot as usize)
+    }));
+    match res {
+        Ok(Ok(nouvel_id)) => nouvel_id,
+        Ok(Err(msg)) => {
+            enregistrer_erreur(msg);
+            0
+        }
+        Err(_) => {
+            enregistrer_erreur("panique interne lors du transfert");
+            0
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chemin_config_7b() -> PathBuf {
+        let racine = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        racine.join("config").join("archipel-2x2-7b-ctrnn.toml")
+    }
+
+    #[test]
+    fn archipel_ffi_cycle_complet_avance_inspecte_transfere_et_exporte() {
+        let cfg = CString::new(chemin_config_7b().to_str().unwrap()).unwrap();
+        let spec =
+            CString::new("genomes/proies-5a.json:10;genomes/predateur-amorce.json:2").unwrap();
+        // SAFETY : chaînes C valides, poignée détruite en fin de test.
+        unsafe {
+            let a = gf_archipel_creer(cfg.as_ptr(), std::ptr::null(), spec.as_ptr());
+            assert!(
+                !a.is_null(),
+                "erreur : {:?}",
+                CStr::from_ptr(gf_archipel_derniere_erreur())
+            );
+            assert_eq!(gf_archipel_nombre_ilots(a), 4);
+            let budget = gf_archipel_budget_global(a);
+            assert!((budget - 1_080_000.0).abs() < 1e-3);
+            assert!((gf_archipel_energie_globale(a) - budget).abs() < 1e-3);
+
+            // Avance de 5 pas (temps réel) puis 25 pas (synchro à 30).
+            gf_archipel_avancer(a, 5);
+            gf_archipel_avancer(a, 25);
+            assert!((gf_archipel_energie_globale(a) - budget).abs() < 1e-3);
+
+            // Stats + nom + obstacles + liens.
+            let mut stat = GfStatIlot::default();
+            assert_eq!(gf_archipel_stats_ilot(a, 1, &mut stat), 0);
+            assert_eq!(stat.pas, 30);
+            assert!(stat.population >= 10);
+            // Forêt (ilot 1) possède 4 fourrés × 8 murs = 32 obstacles.
+            assert_eq!(
+                gf_archipel_obstacles_ilot(a, 1, std::ptr::null_mut(), 0),
+                32
+            );
+            assert!(gf_archipel_liens_ilot(a, 0, std::ptr::null_mut(), 0) >= 2);
+
+            // Lecture des créatures de l'îlot 0 (savane).
+            let nb = gf_archipel_creatures_ilot(a, 0, std::ptr::null_mut(), 0);
+            assert!(nb > 0);
+            let mut creatures = vec![GfCreature::default(); nb as usize];
+            assert_eq!(
+                gf_archipel_creatures_ilot(a, 0, creatures.as_mut_ptr(), nb as u32),
+                nb
+            );
+            let id = creatures[0].id;
+
+            // Détail JSON de la créature sélectionnée.
+            let n_det = gf_archipel_detail_creature_json(a, 0, id, std::ptr::null_mut(), 0);
+            assert!(n_det > 50);
+            let mut buf_det = vec![0u8; n_det as usize];
+            assert_eq!(
+                gf_archipel_detail_creature_json(a, 0, id, buf_det.as_mut_ptr(), n_det as u32),
+                n_det
+            );
+            let val: serde_json::Value = serde_json::from_slice(&buf_det).unwrap();
+            assert_eq!(val["id"], id);
+            assert_eq!(val["ilot"], "savane");
+
+            // Export JSON autonome puis import manuel dans l'îlot 3 (aride).
+            let n_exp = gf_archipel_exporter_creature_json(a, 0, id, std::ptr::null_mut(), 0);
+            assert!(n_exp > 50);
+            let mut buf_exp = vec![0u8; n_exp as usize];
+            assert_eq!(
+                gf_archipel_exporter_creature_json(a, 0, id, buf_exp.as_mut_ptr(), n_exp as u32),
+                n_exp
+            );
+            let json_c = CString::new(buf_exp).unwrap();
+            let id_imp = gf_archipel_importer_creature_json(a, 3, json_c.as_ptr());
+            assert!(id_imp > 0);
+            assert!((gf_archipel_energie_globale(a) - budget).abs() < 1e-3);
+
+            // Transfert direct de savane (0) vers polaire (2).
+            let id_trans = gf_archipel_transferer_creature(a, 0, id, 2);
+            assert!(id_trans > 0);
+            assert!((gf_archipel_energie_globale(a) - budget).abs() < 1e-3);
+
+            gf_archipel_detruire(a);
+        }
+    }
+}

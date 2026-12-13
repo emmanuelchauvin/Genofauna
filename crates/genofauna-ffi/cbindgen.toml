@@ -3,5 +3,5 @@ include_guard = "GENOFAUNA_H"
 autogen_warning = "/* Fichier généré par cbindgen (build.rs) : ne pas modifier à la main. */"
 documentation = true
 documentation_style = "c99"
-# Le type Monde vient de genofauna-core : côté C, c'est un pointeur opaque.
-after_includes = "\ntypedef struct Monde Monde;"
+# Types opaques côté C : la propriété mémoire reste côté Rust.
+after_includes = "\ntypedef struct Monde Monde;\ntypedef struct ArchipelFfi ArchipelFfi;"

@@ -16,6 +16,9 @@ use std::sync::LazyLock;
 use genofauna_core::obstacles::obstacles_des_fourres;
 use genofauna_core::{ConfigMonde, Monde};
 
+pub mod archipel_ffi;
+pub use archipel_ffi::*;
+
 /// Version du cœur sous forme de chaîne C, construite une seule fois.
 static VERSION: LazyLock<CString> = LazyLock::new(|| {
     CString::new(genofauna_core::version()).expect("la version ne contient pas d'octet nul")

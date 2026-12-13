@@ -45,11 +45,20 @@ namespace Genofauna.Visionneuse
         /// <summary>Cadre tout le monde (avec une petite marge).</summary>
         public void Recadrer(float largeur, float hauteur)
         {
+            RecadrerZone(new Vector2(largeur / 2f, hauteur / 2f), largeur, hauteur);
+        }
+
+        /// <summary>Cadre une zone arbitraire centrée en `centre` (continent ou îlot).</summary>
+        public void RecadrerZone(Vector2 centre, float largeur, float hauteur)
+        {
             largeurHauteurMonde = new Vector2(largeur, hauteur);
+            centreRecadrage = centre;
             float aspect = Mathf.Max(0.1f, cam.aspect);
             cam.orthographicSize = 0.55f * Mathf.Max(hauteur, largeur / aspect);
-            transform.position = new Vector3(largeur / 2f, hauteur / 2f, -10f);
+            transform.position = new Vector3(centre.x, centre.y, -10f);
         }
+
+        private Vector2 centreRecadrage = new Vector2(100f, 100f);
 
         /// <summary>Point du monde sous la souris.</summary>
         public Vector2 PointSouris()
@@ -66,7 +75,7 @@ namespace Genofauna.Visionneuse
 
             if (clavier != null && clavier.fKey.wasPressedThisFrame && GUIUtility.keyboardControl == 0)
             {
-                Recadrer(largeurHauteurMonde.x, largeurHauteurMonde.y);
+                RecadrerZone(centreRecadrage, largeurHauteurMonde.x, largeurHauteurMonde.y);
             }
 
             if (souris != null)

@@ -1,0 +1,405 @@
+// Liaison C# temps réel vers la bibliothèque native genofauna_ffi pour le
+// continent 2 × 2 (`Archipel`, étape 8a).
+//
+// Les structures `[StructLayout(LayoutKind.Sequential)]` correspondent octet
+// par octet aux types `#[repr(C)]` de `crates/genofauna-ffi/src/archipel_ffi.rs`
+// (référence : `crates/genofauna-ffi/include/genofauna.h`).
+// Unity ne réimplémente aucune règle du monde : il pilote et affiche le cœur Rust.
+
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+using UnityEngine;
+
+namespace Genofauna.Continent
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GfStatIlot
+    {
+        public float Largeur;
+        public float Hauteur;
+        public float RayonGranule;
+        public float CoutFroidNord;
+        public float PeriodeSaisonNourriture;
+        public float GradientNordSud;
+        public double TempsS;
+        public ulong Pas;
+        public uint Population;
+        public uint Herbivores;
+        public uint Omnivores;
+        public uint Carnivores;
+        public uint MigrantsPresents;
+        public uint EnAttenteFile;
+        public uint NbGranules;
+        public ushort CodeIlot;
+        public ushort _pad;
+        public ulong MigrationsSortantes;
+        public ulong MigrationsEntrantes;
+        public float EnergieIlot;
+        public float Reservoir;
+        public float BudgetNominal;
+        public float FaimMoy;
+        public float PeurMoy;
+        public float FatigueMoy;
+        public float PctRecurrent;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GfLienFrontiere
+    {
+        /// <summary>0 = Nord, 1 = Sud, 2 = Est, 3 = Ouest.</summary>
+        public byte BordDepart;
+        /// <summary>1 si passage cyclique (pont/col), 0 si bord ouvert.</summary>
+        public byte Cyclique;
+        /// <summary>1 si ouvert à l'instant courant, 0 si fermé.</summary>
+        public byte Ouvert;
+        public byte _pad;
+        public uint VersIlot;
+        public float TMin;
+        public float TMax;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GfCreature
+    {
+        public ulong Id;
+        public ulong Fondateur;
+        public ulong AgePas;
+        public uint Generation;
+        public uint Descendants;
+        public float X;
+        public float Y;
+        public float Orientation;
+        public float Rayon;
+        public float RayonAdulte;
+        public float Energie;
+        public float EnergieMax;
+        public float Regime;
+        public float Machoire;
+        public float Faim;
+        public float Peur;
+        public float Fatigue;
+        public float Effort;
+        /// <summary>0 = herbivore, 1 = omnivore, 2 = carnivore.</summary>
+        public byte Classe;
+        public byte EnCroissance;
+        public byte EstRecurrent;
+        public byte NbYeux;
+        public ushort IlotOrigine;
+        public ushort NbCablesActifs;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GfGranule
+    {
+        public float X;
+        public float Y;
+        public float Fraicheur;
+        public byte EstCarcasse;
+        public byte _pad0;
+        public byte _pad1;
+        public byte _pad2;
+    }
+
+    // -----------------------------------------------------------------------
+    // Détail JSON de la créature sélectionnée (parsé par JsonUtility)
+    // -----------------------------------------------------------------------
+
+    [Serializable]
+    public class DetailOrgane
+    {
+        public string kind;
+        public float x;
+        public float y;
+        public float orientation;
+        public float portee;
+        public float demi_angle;
+    }
+
+    [Serializable]
+    public class DetailNeuroneCache
+    {
+        public uint id;
+        public float biais;
+        public float tau;
+        public float etat;
+    }
+
+    [Serializable]
+    public class DetailCable
+    {
+        public int source;
+        public int cible;
+        public float poids;
+        public bool actif;
+        public bool recurrent;
+    }
+
+    [Serializable]
+    public class DetailCreature
+    {
+        public ulong id;
+        public string ilot;
+        public int ilot_origine;
+        public int classe;
+        public uint generation;
+        public uint descendants;
+        public ulong fondateur;
+        public float age_s;
+        public float rayon;
+        public float rayon_adulte;
+        public float energie;
+        public float energie_max;
+        public float regime;
+        public float machoire;
+        public float faim;
+        public float peur;
+        public float fatigue;
+        public float effort;
+        public bool est_recurrent;
+        public int nb_yeux;
+        public int nb_canaux;
+        public int nb_internes;
+        public int nb_entrees;
+        public int nb_sorties;
+        public float[] biais_sorties;
+        public float[] entrees;
+        public float[] commandes;
+        public DetailOrgane[] organes;
+        public DetailNeuroneCache[] neurones_caches;
+        public DetailCable[] cables;
+    }
+
+    /// <summary>Enveloppe sûre autour de la poignée native `ArchipelFfi`.</summary>
+    public sealed class ArchipelNatif : IDisposable
+    {
+        private const string Bibliotheque = "genofauna_ffi";
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr gf_archipel_derniere_erreur();
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr gf_archipel_creer(
+            byte[] cheminConfig, byte[] dossierPopulations, byte[] populationDepartSpec);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern void gf_archipel_detruire(IntPtr archipel);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern uint gf_archipel_avancer(IntPtr archipel, uint nbPas);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern uint gf_archipel_nombre_ilots(IntPtr archipel);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern double gf_archipel_energie_globale(IntPtr archipel);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern double gf_archipel_budget_global(IntPtr archipel);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int gf_archipel_nom_ilot(IntPtr archipel, uint rangIlot, byte[] sortie, uint capacite);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int gf_archipel_stats_ilot(IntPtr archipel, uint rangIlot, out GfStatIlot sortie);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int gf_archipel_obstacles_ilot(IntPtr archipel, uint rangIlot, float[] sortie, uint capacite);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int gf_archipel_liens_ilot(IntPtr archipel, uint rangIlot, [Out] GfLienFrontiere[] sortie, uint capacite);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int gf_archipel_creatures_ilot(IntPtr archipel, uint rangIlot, [Out] GfCreature[] sortie, uint capacite);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int gf_archipel_granules_ilot(IntPtr archipel, uint rangIlot, [Out] GfGranule[] sortie, uint capacite);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int gf_archipel_detail_creature_json(IntPtr archipel, uint rangIlot, ulong id, byte[] sortie, uint capacite);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int gf_archipel_exporter_creature_json(IntPtr archipel, uint rangIlot, ulong id, byte[] sortie, uint capacite);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern ulong gf_archipel_importer_creature_json(IntPtr archipel, uint rangIlot, byte[] json);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern ulong gf_archipel_transferer_creature(IntPtr archipel, uint depuisIlot, ulong id, uint versIlot);
+
+        private IntPtr poignee;
+        private byte[] tamponTexte = new byte[16384];
+
+        public bool EstValide => poignee != IntPtr.Zero;
+        public int NombreIlots { get; }
+        public string[] NomsIlots { get; }
+        public float[][] ObstaclesParIlot { get; }
+
+        private ArchipelNatif(IntPtr poignee)
+        {
+            this.poignee = poignee;
+            NombreIlots = (int)gf_archipel_nombre_ilots(poignee);
+            NomsIlots = new string[NombreIlots];
+            ObstaclesParIlot = new float[NombreIlots][];
+            for (int i = 0; i < NombreIlots; i++)
+            {
+                NomsIlots[i] = LireNomIlot(i);
+                ObstaclesParIlot[i] = LireObstacles(i);
+            }
+        }
+
+        private static byte[] ChaineC(string s)
+        {
+            return string.IsNullOrEmpty(s) ? null : Encoding.UTF8.GetBytes(s + "\0");
+        }
+
+        public static string DerniereErreur()
+        {
+            IntPtr p = gf_archipel_derniere_erreur();
+            return p == IntPtr.Zero ? "" : (Marshal.PtrToStringUTF8(p) ?? "");
+        }
+
+        public static ArchipelNatif Creer(
+            string cheminConfig,
+            string dossierPopulations,
+            string populationDepartSpec,
+            out string erreur)
+        {
+            IntPtr p = gf_archipel_creer(
+                ChaineC(cheminConfig),
+                ChaineC(dossierPopulations),
+                ChaineC(populationDepartSpec));
+            if (p == IntPtr.Zero)
+            {
+                erreur = DerniereErreur();
+                if (string.IsNullOrEmpty(erreur)) erreur = "Échec de création de l'archipel.";
+                return null;
+            }
+            erreur = null;
+            return new ArchipelNatif(p);
+        }
+
+        public uint Avancer(uint nbPas)
+        {
+            return poignee == IntPtr.Zero ? 0 : gf_archipel_avancer(poignee, nbPas);
+        }
+
+        public double EnergieGlobale() => poignee == IntPtr.Zero ? 0.0 : gf_archipel_energie_globale(poignee);
+        public double BudgetGlobal() => poignee == IntPtr.Zero ? 0.0 : gf_archipel_budget_global(poignee);
+
+        public bool StatsIlot(int rang, out GfStatIlot stats)
+        {
+            stats = default;
+            return poignee != IntPtr.Zero && gf_archipel_stats_ilot(poignee, (uint)rang, out stats) == 0;
+        }
+
+        public int LireLiens(int rang, ref GfLienFrontiere[] tampon)
+        {
+            if (poignee == IntPtr.Zero) return 0;
+            int n = gf_archipel_liens_ilot(poignee, (uint)rang, null, 0);
+            if (n <= 0) return 0;
+            if (tampon == null || tampon.Length < n) tampon = new GfLienFrontiere[Math.Max(n, 4)];
+            int lu = gf_archipel_liens_ilot(poignee, (uint)rang, tampon, (uint)tampon.Length);
+            return Math.Max(0, lu);
+        }
+
+        public int LireCreatures(int rang, ref GfCreature[] tampon)
+        {
+            if (poignee == IntPtr.Zero) return 0;
+            int n = gf_archipel_creatures_ilot(poignee, (uint)rang, null, 0);
+            if (n <= 0) return 0;
+            if (tampon == null || tampon.Length < n) tampon = new GfCreature[Math.Max(n + 64, 256)];
+            int lu = gf_archipel_creatures_ilot(poignee, (uint)rang, tampon, (uint)tampon.Length);
+            return Math.Max(0, lu);
+        }
+
+        public int LireGranules(int rang, ref GfGranule[] tampon)
+        {
+            if (poignee == IntPtr.Zero) return 0;
+            int n = gf_archipel_granules_ilot(poignee, (uint)rang, null, 0);
+            if (n <= 0) return 0;
+            if (tampon == null || tampon.Length < n) tampon = new GfGranule[Math.Max(n + 256, 1536)];
+            int lu = gf_archipel_granules_ilot(poignee, (uint)rang, tampon, (uint)tampon.Length);
+            return Math.Max(0, lu);
+        }
+
+        public DetailCreature DetailCreature(int rang, ulong id)
+        {
+            if (poignee == IntPtr.Zero || id == 0) return null;
+            int n = gf_archipel_detail_creature_json(poignee, (uint)rang, id, null, 0);
+            if (n <= 0) return null;
+            if (tamponTexte.Length < n) tamponTexte = new byte[Math.Max(n * 2, 16384)];
+            int lu = gf_archipel_detail_creature_json(poignee, (uint)rang, id, tamponTexte, (uint)tamponTexte.Length);
+            if (lu != n) return null;
+            string json = Encoding.UTF8.GetString(tamponTexte, 0, lu);
+            return JsonUtility.FromJson<DetailCreature>(json);
+        }
+
+        public string ExporterCreatureJson(int rang, ulong id, out string erreur)
+        {
+            erreur = null;
+            if (poignee == IntPtr.Zero || id == 0) { erreur = "Aucune créature sélectionnée."; return null; }
+            int n = gf_archipel_exporter_creature_json(poignee, (uint)rang, id, null, 0);
+            if (n <= 0) { erreur = DerniereErreur(); return null; }
+            if (tamponTexte.Length < n) tamponTexte = new byte[Math.Max(n * 2, 16384)];
+            int lu = gf_archipel_exporter_creature_json(poignee, (uint)rang, id, tamponTexte, (uint)tamponTexte.Length);
+            if (lu != n) { erreur = DerniereErreur(); return null; }
+            return Encoding.UTF8.GetString(tamponTexte, 0, lu);
+        }
+
+        public ulong ImporterCreatureJson(int rang, string json, out string erreur)
+        {
+            erreur = null;
+            if (poignee == IntPtr.Zero) { erreur = "Continent non chargé."; return 0; }
+            ulong id = gf_archipel_importer_creature_json(poignee, (uint)rang, ChaineC(json));
+            if (id == 0) erreur = DerniereErreur();
+            return id;
+        }
+
+        public ulong TransfererCreature(int depuisRang, ulong id, int versRang, out string erreur)
+        {
+            erreur = null;
+            if (poignee == IntPtr.Zero) { erreur = "Continent non chargé."; return 0; }
+            ulong nouvelId = gf_archipel_transferer_creature(poignee, (uint)depuisRang, id, (uint)versRang);
+            if (nouvelId == 0) erreur = DerniereErreur();
+            return nouvelId;
+        }
+
+        private string LireNomIlot(int rang)
+        {
+            int n = gf_archipel_nom_ilot(poignee, (uint)rang, null, 0);
+            if (n <= 0) return $"ilot-{rang}";
+            var buf = new byte[n];
+            if (gf_archipel_nom_ilot(poignee, (uint)rang, buf, (uint)n) != n) return $"ilot-{rang}";
+            return Encoding.UTF8.GetString(buf);
+        }
+
+        private float[] LireObstacles(int rang)
+        {
+            int n = gf_archipel_obstacles_ilot(poignee, (uint)rang, null, 0);
+            if (n <= 0) return Array.Empty<float>();
+            var buf = new float[4 * n];
+            if (gf_archipel_obstacles_ilot(poignee, (uint)rang, buf, (uint)n) != n) return Array.Empty<float>();
+            return buf;
+        }
+
+        public void Dispose()
+        {
+            if (poignee != IntPtr.Zero)
+            {
+                gf_archipel_detruire(poignee);
+                poignee = IntPtr.Zero;
+            }
+            GC.SuppressFinalize(this);
+        }
+
+        ~ArchipelNatif()
+        {
+            if (poignee != IntPtr.Zero)
+            {
+                gf_archipel_detruire(poignee);
+                poignee = IntPtr.Zero;
+            }
+        }
+    }
+}

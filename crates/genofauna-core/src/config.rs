@@ -680,6 +680,15 @@ pub struct ConfigVieInterieure {
     /// Écart-type gaussien en échelle logarithmique pour la mutation de `τ`
     /// (`tau *= exp(N(0, ecart_type_log_tau))`, défaut : 0,50).
     pub ecart_type_log_tau: f32,
+    /// Part des ajouts de câbles réservée aux connexions récurrentes
+    /// `cache → cache` en mode CTRNN, dans `[0 ; 1]` (défaut : 0,20). Évite
+    /// que le nombre quadratique de paires `cache × cache` ne noie les câbles
+    /// sensori-moteurs quand le nombre de neurones cachés grandit.
+    pub proba_cable_recurrent: f32,
+    /// Amplitude maximale du poids initial d'un nouveau câble récurrent
+    /// `cache → cache` en mode CTRNN (défaut : 0,25, plus doux que `1,0` pour
+    /// ne pas déstabiliser un cerveau fonctionnel dès l'apparition d'une boucle).
+    pub poids_initial_recurrent_max: f32,
 }
 
 impl Default for ConfigVieInterieure {
@@ -696,6 +705,8 @@ impl Default for ConfigVieInterieure {
             tau_max: 120.0,
             proba_perturber_tau: 0.10,
             ecart_type_log_tau: 0.50,
+            proba_cable_recurrent: 0.20,
+            poids_initial_recurrent_max: 0.25,
         }
     }
 }
@@ -962,6 +973,18 @@ fn valider_vie_interieure(problemes: &mut Vec<String>, v: &ConfigVieInterieure) 
         problemes.push(format!(
             "vie_interieure.ecart_type_log_tau doit être positif ou nul (valeur actuelle : {})",
             v.ecart_type_log_tau
+        ));
+    }
+    if !(0.0..=1.0).contains(&v.proba_cable_recurrent) {
+        problemes.push(format!(
+            "vie_interieure.proba_cable_recurrent doit être entre 0 et 1 (valeur actuelle : {})",
+            v.proba_cable_recurrent
+        ));
+    }
+    if !v.poids_initial_recurrent_max.is_finite() || v.poids_initial_recurrent_max < 0.0 {
+        problemes.push(format!(
+            "vie_interieure.poids_initial_recurrent_max doit être positif ou nul (valeur actuelle : {})",
+            v.poids_initial_recurrent_max
         ));
     }
 }
@@ -1462,5 +1485,23 @@ mod tests {
         // Omnivore (0,5) : 25 % plantes, 22,5 % viande/carcasse.
         assert!((p.rendement_granule(0.5, false) - 0.25).abs() < 1e-6);
         assert!((p.rendement_granule(0.5, true) - 0.225).abs() < 1e-6);
+    }
+
+    #[test]
+    fn valide_les_parametres_ctrnn_equilibres() {
+        let mut c = ConfigMonde::default();
+        c.vie_interieure.proba_cable_recurrent = 1.5;
+        c.vie_interieure.poids_initial_recurrent_max = -0.1;
+        let err = c.valider().unwrap_err();
+        assert!(
+            err.problemes
+                .iter()
+                .any(|m| m.contains("proba_cable_recurrent"))
+        );
+        assert!(
+            err.problemes
+                .iter()
+                .any(|m| m.contains("poids_initial_recurrent_max"))
+        );
     }
 }

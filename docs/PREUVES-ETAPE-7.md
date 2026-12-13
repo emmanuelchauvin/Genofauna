@@ -93,11 +93,25 @@ Sur 4 graines totalement neuves (régime établi `20 h – 30 h`) :
 
 ![Ablation 7b Vague 2 (graines neuves 101–104) — Comparaison par biome et gonflement en aride](preuves-etape-7/ablation-7b-vague2-30h.svg)
 
+### 3.3 Vérification du correctif CTRNN (`target/plan-a-vague2-7b-fix-30h`, 30 h, graines `101–104`)
+
+Correctif appliqué dans `genofauna-core` (`proba_cable_recurrent = 0.20`, `poids_initial_recurrent_max = 0.25`, insertion de neurone caché rapide à `tau_min = 0,05 s`) et vérifié directement sur le jeu de graines `101–104` (durée de calcul : **41 min 09 s**, empreinte `55ceef3114543e03`, 4/4 îlots, `0` omnivore, énergie exacte `1 080 000,0`, `21 615` migrations) :
+
+| Indicateur (graines `101–104`, `20 h – 30 h`) | `7a` témoin | `7b` avant correctif | `7b` **après correctif** | Effet du correctif |
+| :--- | :---: | :---: | :---: | :--- |
+| **Population totale continent** | `1 740,2` | `1 674,0` (`-3,8 %`) | **`1 784,4` (`+2,5 %`)** | **`+6,6 %`**, repasse **devant `7a`** (3/4 biomes en hausse) |
+| **Population `savane` / `foret` / `aride`** | `492 / 486 / 323` | `482 / 476 / 294` | **`515 / 513 / 326`** | `savane +4,5 %`, `foret +5,6 %`, `aride` guéri (`-8,9 % → +1,0 %`) |
+| **Démarrage `5 h – 10 h` (pop / `E_act`)** | réf. | `-6,2 %` / `+5,5 %` | **`+2,4 %` / `+17,3 %`** | Creux d'exploration initial supprimé (`biomasse +50,5 %`) |
+| **Câbles actifs en `aride`** | `12,8` | `23,1` (bloat) | **`16,7`** (`-28 %`) | Gonflement largement résorbé (`E_act aride -17,9 % → -6,8 %`) |
+| **Boucles mortes (`moteur = 0 %`)** | — | `95 %` carn. `aride` | **`0 %` partout** | **`97–100 %` des herbivores** et `100 %` des carn. récurrents câblés aux moteurs |
+| **Rythme évolutif (gén. à 30 h)** | `850–910` | `749–993` | **`945–980` (`+13 %`)** | Renouvellement plus rapide dans les 4 biomes |
+
+*(Note honnête : la biomasse $N \cdot r^2$ reste à `-14,9 %` sur `20–30 h` car les lignées évoluent vers des individus légèrement plus petits et plus prolifiques ; l'énergie active globale progresse de `-5,2 %` à `-3,0 %`, à `0,0 %` en savane.)*
+
 ---
 
 ## 4. Conclusion honnête et suivi
 
 L'étape 7 est **validée et close** avec un bilan scientifique transparent :
 1. **7a (vie intérieure)** : succès complet et unanime (`+9,2 %` de population dans les 4 biomes, stratégies émergentes distinctes selon le biome et la classe).
-2. **7b (CTRNN multi-échelles)** : infrastructure récurrente **propre, déterministe, légère en sérialisation et stable sur 40 h / 1 140 générations**, massivement adoptée et spécialisée par l'évolution (`τ` longs chez les herbivores, `τ` courts chez les carnivores). En environnement à **nourriture unique**, elle reste proche de la parité écologique avec `7a` (la vision réactive + vie intérieure suffisent presque déjà ; la mémoire prendra toute sa valeur avec la diversité alimentaire / plantes toxiques de l'étape 8b).
-3. **Correctif ciblé planifié (soirée du 13 décembre 2026)** : réduire la probabilité d'ajout de câbles récurrents `cache → cache` et adoucir leurs poids initiaux en mode CTRNN pour éliminer le gonflement observé en `aride` (vague 2) et raccourcir le temps d'exploration `0–12 h`, avec run de vérification dédié sur les graines `101–104`.
+2. **7b (CTRNN multi-échelles) + correctif validé** : infrastructure récurrente **propre, déterministe, légère en sérialisation et stable sur 40 h / 1 140 générations**, sans boucles mortes (`97–100 %` des herbivores câblés aux moteurs, `+2,5 %` de population globale vs `7a` après correctif sur graines neuves `101–104`). En environnement à **nourriture unique**, l'écart énergétique global reste modeste (la mémoire prendra toute sa valeur avec les grands espaces `400 × 400` et la diversité alimentaire de l'étape 8b).

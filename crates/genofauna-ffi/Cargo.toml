@@ -12,9 +12,13 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 genofauna-core.workspace = true
-# Lecture de la configuration TOML contenue dans l'en-tête des rejeux
-# (étape 5c, gf_obstacles_depuis_config) ; déjà utilisé par l'atelier.
+# Lecture de la configuration TOML (rejeux, archipel 2×2 temps réel).
 toml.workspace = true
+# Sérialisation JSON (export/import autonome de créatures et détail temps réel).
+serde.workspace = true
+serde_json.workspace = true
+# Exécution parallèle des 4 îlots du continent en temps réel dans Unity.
+rayon.workspace = true
 
 [build-dependencies]
 cbindgen.workspace = true

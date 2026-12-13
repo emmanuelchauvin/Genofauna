@@ -22,6 +22,8 @@ tau_min = 0.05
 tau_max = 120.0
 proba_perturber_tau = 0.10
 ecart_type_log_tau = 0.50
+proba_cable_recurrent = 0.20
+poids_initial_recurrent_max = 0.25
 
 [[ilots]]
 nom = "savane"

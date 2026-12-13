@@ -77,21 +77,36 @@ pub fn muter_avec_internes(
         retirer_paire_yeux(genome, id);
     }
     if tirer(g, e.proba_ajouter_cable) {
-        ajouter_cable_complet(
-            genome,
-            e.poids_nouveau_cable_max,
-            p.nombre_canaux(),
-            v.nombre_entrees(),
-            v.memoire_recurrente,
-            g,
-        );
+        if v.memoire_recurrente {
+            ajouter_cable_ctrnn(
+                genome,
+                e.poids_nouveau_cable_max,
+                v.poids_initial_recurrent_max,
+                v.proba_cable_recurrent,
+                p.nombre_canaux(),
+                v.nombre_entrees(),
+                g,
+            );
+        } else {
+            ajouter_cable_complet(
+                genome,
+                e.poids_nouveau_cable_max,
+                p.nombre_canaux(),
+                v.nombre_entrees(),
+                false,
+                g,
+            );
+        }
     }
     if tirer(g, e.proba_desactiver_cable) {
         desactiver_cable(genome, g);
     }
     if tirer(g, e.proba_inserer_neurone) {
+        // En mode CTRNN, un nouveau neurone caché démarre rapide (`tau_min`)
+        // afin de préserver le réflexe du câble coupé (mutation douce) ;
+        // `perturber_taus` allonge ensuite `τ` si la mémoire aide la survie.
         let tau_init = if v.memoire_recurrente {
-            Some(tirer_tau_log_uniforme(v.tau_min, v.tau_max, g))
+            Some(v.tau_min)
         } else {
             None
         };
@@ -102,30 +117,16 @@ pub fn muter_avec_internes(
     }
 }
 
-/// Tire une constante de temps `τ` uniformément en échelle logarithmique dans
-/// `[tau_min ; tau_max]`, pour couvrir réflexes rapides (0,05 s) et mémoires
-/// longues (120 s) de manière équilibrée.
-fn tirer_tau_log_uniforme(tau_min: f32, tau_max: f32, g: &mut Generateur) -> f32 {
-    if tau_max <= tau_min {
-        return tau_min;
-    }
-    let ln_min = tau_min.ln();
-    let ln_max = tau_max.ln();
-    uniforme(g, ln_min, ln_max).exp().clamp(tau_min, tau_max)
-}
-
 /// Mute la constante de temps `τ` de chaque neurone caché (étape 7b, CTRNN) :
 /// bruit multiplicatif log-normal `tau *= exp(N(0, ecart_type_log_tau))`,
-/// borné à `[tau_min ; tau_max]`.
+/// borné à `[tau_min ; tau_max]`. Un neurone hérité sans `τ` (`<= 0`) repart
+/// doucement depuis `tau_min` afin de ne pas casser un réflexe existant.
 fn perturber_taus(genome: &mut Genome, v: &ConfigVieInterieure, g: &mut Generateur) {
     for n in &mut genome.neurones_caches {
         if tirer(g, v.proba_perturber_tau) {
-            if n.tau <= 0.0 {
-                n.tau = tirer_tau_log_uniforme(v.tau_min, v.tau_max, g);
-            } else {
-                let facteur = gaussienne(g, v.ecart_type_log_tau).exp();
-                n.tau = (n.tau * facteur).clamp(v.tau_min, v.tau_max);
-            }
+            let base = if n.tau <= 0.0 { v.tau_min } else { n.tau };
+            let facteur = gaussienne(g, v.ecart_type_log_tau).exp();
+            n.tau = (base * facteur).clamp(v.tau_min, v.tau_max);
         }
     }
 }
@@ -255,6 +256,70 @@ pub fn ajouter_cable_avec_internes(
     g: &mut Generateur,
 ) -> bool {
     ajouter_cable_complet(genome, poids_max, nombre_canaux, nb_internes, false, g)
+}
+
+/// Ajout de câble équilibré en mode CTRNN (correctif post-7b) :
+/// - décide d'abord avec la probabilité `proba_cable_recurrent` si le nouveau
+///   câble est récurrent (`cache → cache`, indépendamment du nombre de neurones
+///   cachés, ce qui supprime le biais quadratique `K²` responsable du gonflement) ;
+/// - un nouveau câble récurrent reçoit un poids initial doux dans
+///   `[-poids_recurrent_max ; +poids_recurrent_max]` pour ne pas déstabiliser
+///   un cerveau fonctionnel dès son apparition ;
+/// - sinon, ajoute un câble non récurrent (entrée/interne → caché/sortie ou
+///   caché → sortie) de poids dans `[-poids_max ; +poids_max]`.
+pub fn ajouter_cable_ctrnn(
+    genome: &mut Genome,
+    poids_max: f32,
+    poids_recurrent_max: f32,
+    proba_cable_recurrent: f32,
+    nombre_canaux: usize,
+    nb_internes: usize,
+    g: &mut Generateur,
+) -> bool {
+    let caches = genome.caches();
+    let relies: BTreeSet<(RefNeurone, RefNeurone)> =
+        genome.cables.iter().map(|c| (c.source, c.cible)).collect();
+    let veut_recurrent = !caches.is_empty() && tirer(g, proba_cable_recurrent);
+    if veut_recurrent {
+        for _ in 0..ESSAIS_AJOUT_CABLE {
+            let source = caches[choisir(g, caches.len())];
+            let cible = caches[choisir(g, caches.len())];
+            if relies.contains(&(source, cible)) {
+                continue;
+            }
+            let poids = uniforme(g, -poids_recurrent_max, poids_recurrent_max);
+            genome.cables.push(CableGene {
+                source,
+                cible,
+                poids,
+                actif: true,
+            });
+            return true;
+        }
+        return false;
+    }
+    let mut sources = genome.entrees_avec_internes(nombre_canaux, nb_internes);
+    sources.extend(&caches);
+    let mut cibles = caches;
+    cibles.extend(Genome::sorties());
+    for _ in 0..ESSAIS_AJOUT_CABLE {
+        let source = sources[choisir(g, sources.len())];
+        let cible = cibles[choisir(g, cibles.len())];
+        if (matches!(source, RefNeurone::Cache { .. }) && matches!(cible, RefNeurone::Cache { .. }))
+            || relies.contains(&(source, cible))
+        {
+            continue;
+        }
+        let poids = uniforme(g, -poids_max, poids_max);
+        genome.cables.push(CableGene {
+            source,
+            cible,
+            poids,
+            actif: true,
+        });
+        return true;
+    }
+    false
 }
 
 /// Variante complète de [`ajouter_cable`] : quand `recurrent` est vrai (étape
@@ -752,5 +817,123 @@ mod tests {
             }
         }
         assert_eq!(extremes.len(), 2, "rayon ramené aux deux bornes");
+    }
+
+    #[test]
+    fn ajouter_cable_ctrnn_borne_la_part_recurrente_et_adoucit_les_poids() {
+        let c = ConfigCreatures::default();
+        let mut g = rng::creer(42);
+        // 15 neurones cachés : sans contrôle, le tirage uniforme produirait
+        // > 50 % de câbles cache → cache.
+        let mut base = Genome::depart(&c, &mut g);
+        for _ in 0..15 {
+            let id = base.nouvel_identifiant();
+            base.neurones_caches.push(NeuroneCache {
+                id,
+                biais: 0.0,
+                tau: 0.05,
+            });
+        }
+        // 1) proba_cable_recurrent = 0.0 -> jamais aucun câble cache -> cache.
+        let mut sans_rec = base.clone();
+        for _ in 0..40 {
+            ajouter_cable_ctrnn(&mut sans_rec, 1.0, 0.25, 0.0, 3, 3, &mut g);
+        }
+        assert!(
+            sans_rec
+                .cables
+                .iter()
+                .all(|cb| !(matches!(cb.source, RefNeurone::Cache { .. })
+                    && matches!(cb.cible, RefNeurone::Cache { .. }))),
+            "aucun câble récurrent ne doit être ajouté quand proba_cable_recurrent = 0"
+        );
+
+        // 2) proba_cable_recurrent = 1.0 -> 100 % cache -> cache avec poids doux.
+        let mut tout_rec = base.clone();
+        for _ in 0..40 {
+            ajouter_cable_ctrnn(&mut tout_rec, 1.0, 0.25, 1.0, 3, 3, &mut g);
+        }
+        assert_eq!(tout_rec.cables.len(), 40);
+        assert!(tout_rec.cables.iter().all(|cb| {
+            matches!(cb.source, RefNeurone::Cache { .. })
+                && matches!(cb.cible, RefNeurone::Cache { .. })
+                && cb.poids.abs() <= 0.25
+        }));
+
+        // 3) proba_cable_recurrent = 0.20 -> proportion proche de 20 % (loin du biais K²).
+        let mut nb_rec = 0usize;
+        let mut nb_tot = 0usize;
+        for essai in 0..200 {
+            let mut essai_genome = base.clone();
+            let mut rng_essai = rng::creer(1000 + essai);
+            if ajouter_cable_ctrnn(&mut essai_genome, 1.0, 0.25, 0.20, 3, 3, &mut rng_essai) {
+                nb_tot += 1;
+                let cb = essai_genome.cables.last().unwrap();
+                if matches!(cb.source, RefNeurone::Cache { .. })
+                    && matches!(cb.cible, RefNeurone::Cache { .. })
+                {
+                    nb_rec += 1;
+                    assert!(cb.poids.abs() <= 0.25);
+                }
+            }
+        }
+        let ratio = nb_rec as f32 / nb_tot as f32;
+        assert!(
+            (0.10..=0.32).contains(&ratio),
+            "ratio récurrent attendu proche de 0,20, obtenu {ratio:.3} ({nb_rec}/{nb_tot})"
+        );
+    }
+
+    #[test]
+    fn inserer_neurone_ctrnn_demarre_rapide_puis_evolue_vers_des_tau_longs() {
+        let c = ConfigCreatures::default();
+        let e = ConfigEvolution {
+            proba_perturber_corps: 0.0,
+            proba_perturber_poids: 0.0,
+            proba_remplacer_poids: 0.0,
+            proba_perturber_biais: 0.0,
+            proba_ajouter_yeux: 0.0,
+            proba_retirer_yeux: 0.0,
+            proba_ajouter_cable: 0.0,
+            proba_desactiver_cable: 0.0,
+            proba_inserer_neurone: 1.0,
+            ..ConfigEvolution::default()
+        };
+        let p = ConfigPredation::default();
+        let v = ConfigVieInterieure {
+            actif: true,
+            memoire_recurrente: true,
+            tau_min: 0.05,
+            tau_max: 120.0,
+            proba_perturber_tau: 0.0,
+            ..ConfigVieInterieure::default()
+        };
+        let mut g = rng::creer(7);
+        let mut genome = Genome::braitenberg(&c);
+        muter_avec_internes(&mut genome, &e, &p, &v, &mut g);
+        assert_eq!(genome.neurones_caches.len(), 1);
+        assert_eq!(
+            genome.neurones_caches[0].tau, v.tau_min,
+            "le nouveau neurone démarre rapide (tau_min) pour préserver le réflexe"
+        );
+
+        // Ensuite `perturber_taus` explore progressivement vers des τ plus longs.
+        let mut v_mut = v;
+        v_mut.proba_perturber_tau = 1.0;
+        let e_tau = ConfigEvolution {
+            proba_inserer_neurone: 0.0,
+            ..e
+        };
+        let mut max_tau_vu = 0.0_f32;
+        for _ in 0..80 {
+            muter_avec_internes(&mut genome, &e_tau, &p, &v_mut, &mut g);
+            let t = genome.neurones_caches[0].tau;
+            assert!((v_mut.tau_min..=v_mut.tau_max).contains(&t));
+            max_tau_vu = max_tau_vu.max(t);
+        }
+        assert!(
+            max_tau_vu > 1.0,
+            "la marche log-normale doit pouvoir atteindre des τ > 1 s (max vu : {max_tau_vu})"
+        );
     }
 }

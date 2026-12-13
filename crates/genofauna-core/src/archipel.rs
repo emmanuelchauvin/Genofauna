@@ -314,6 +314,7 @@ pub struct Archipel {
     pub pas_synchronisation: u32,
     pub cooldown_migration: f32,
     pub taux_reequilibrage_reservoir: f32,
+    pas_depuis_synchro: u32,
     budget_total: Energie,
 }
 
@@ -435,6 +436,7 @@ impl Archipel {
             pas_synchronisation: config.pas_synchronisation,
             cooldown_migration: config.cooldown_migration,
             taux_reequilibrage_reservoir: config.taux_reequilibrage_reservoir,
+            pas_depuis_synchro: 0,
             budget_total,
         })
     }
@@ -478,7 +480,36 @@ impl Archipel {
         executer: impl FnOnce(&mut [Ilot]),
     ) -> Vec<EvenementMigration> {
         executer(&mut self.ilots);
+        self.pas_depuis_synchro = 0;
         self.synchroniser_migrations()
+    }
+
+    /// Fait avancer tous les îlots d'un nombre arbitraire de pas `nb_pas` (ex.
+    /// 1 pas/image en temps réel dans Unity, ou 30–50 pas/image en accéléré),
+    /// en synchronisant les migrations exactement tous les `pas_synchronisation`
+    /// pas. Donne strictement la même empreinte bit à bit que `avancer_tranche`.
+    pub fn avancer_pas_avec(
+        &mut self,
+        nb_pas: u32,
+        mut executer: impl FnMut(&mut [Ilot], u32),
+    ) -> Vec<EvenementMigration> {
+        let mut restant = nb_pas;
+        let mut evenements = Vec::new();
+        while restant > 0 {
+            let jusqu_a_synchro = self
+                .pas_synchronisation
+                .saturating_sub(self.pas_depuis_synchro)
+                .max(1);
+            let bloc = restant.min(jusqu_a_synchro);
+            executer(&mut self.ilots, bloc);
+            self.pas_depuis_synchro += bloc;
+            restant -= bloc;
+            if self.pas_depuis_synchro >= self.pas_synchronisation {
+                self.pas_depuis_synchro = 0;
+                evenements.extend(self.synchroniser_migrations());
+            }
+        }
+        evenements
     }
 
     /// Synchronise les migrations dans l'ordre déterministe des îlots (`0..N`) :
@@ -741,6 +772,67 @@ impl Archipel {
             return Err(format!("îlot inconnu : '{nom_ilot}'"));
         };
         ilot.monde.importer_creature_manuelle(export)
+    }
+
+    /// Transfère directement une créature vivante d'un îlot du continent vers
+    /// un autre (capture / déplacement manuel du propriétaire, étape 8a).
+    ///
+    /// La créature emporte son énergie exacte (`energie + energie_corps`),
+    /// préservant le budget global du continent au millième près. Si l'îlot
+    /// destinataire refuse (ex. population maximale atteinte), la créature est
+    /// remise dans son îlot d'origine sans perte.
+    pub fn transferer_creature(
+        &mut self,
+        depuis_ilot: usize,
+        id: Identifiant,
+        vers_ilot: usize,
+    ) -> Result<Identifiant, String> {
+        if depuis_ilot >= self.ilots.len() {
+            return Err(format!("îlot d'origine invalide : {depuis_ilot}"));
+        }
+        if vers_ilot >= self.ilots.len() {
+            return Err(format!("îlot destinataire invalide : {vers_ilot}"));
+        }
+        if depuis_ilot == vers_ilot {
+            return Err("les îlots d'origine et de destination sont identiques".to_string());
+        }
+        let nom_depuis = self.ilots[depuis_ilot].nom.clone();
+        let dt = self.ilots[depuis_ilot].monde.config().pas_de_temps;
+        let cooldown_pas = (f64::from(self.cooldown_migration) / f64::from(dt)).ceil() as u32;
+        let Some((export, pos_orig, orient_orig, vit_orig)) = self.ilots[depuis_ilot]
+            .monde
+            .extraire_creature_par_id(id, &nom_depuis, cooldown_pas)
+        else {
+            return Err(format!("créature #{id} introuvable dans '{nom_depuis}'"));
+        };
+        let pos_dest = self.ilots[vers_ilot]
+            .monde
+            .position_libre_au_hasard(export.genome.rayon);
+        match self.ilots[vers_ilot].monde.accueillir_migrant(
+            export,
+            pos_dest,
+            orient_orig,
+            Vec2::ZERO,
+        ) {
+            Ok(nouvel_id) => {
+                self.ilots[depuis_ilot].migrations_sortantes += 1;
+                self.ilots[vers_ilot].migrations_entrantes += 1;
+                Ok(nouvel_id)
+            }
+            Err(migrant) => {
+                // Annulation sûre : remet la créature dans son îlot d'origine.
+                let _ = self.ilots[depuis_ilot].monde.accueillir_migrant(
+                    *migrant,
+                    pos_orig,
+                    orient_orig,
+                    vit_orig,
+                );
+                Err(format!(
+                    "îlot '{}' plein : transfert annulé",
+                    self.ilots[vers_ilot].nom
+                ))
+            }
+        }
     }
 
     /// Empreinte combinée et déterministe de tout l'archipel (îlots + files).
@@ -1008,5 +1100,53 @@ mod tests {
             ecart_apres < ecart_avant,
             "le rééquilibrage doit résorber le siphon ({ecart_apres} < {ecart_avant})"
         );
+    }
+
+    #[test]
+    fn avancer_pas_par_pas_donne_exactement_la_meme_empreinte_que_par_tranches() {
+        let mut par_tranches = archipel_2x2_test();
+        let mut pas_a_pas = archipel_2x2_test();
+        let pas_synchro = par_tranches.pas_synchronisation;
+        for _ in 0..4 {
+            par_tranches.avancer_tranche();
+        }
+        // Avance par paquets irréguliers (1, 3, 7…) totalisant 4 tranches exactes.
+        let mut total = 4 * pas_synchro;
+        let tailles = [1u32, 3, 7, 2, 5];
+        let mut k = 0usize;
+        while total > 0 {
+            let n = tailles[k % tailles.len()].min(total);
+            pas_a_pas.avancer_pas_avec(n, |ilots, nb| {
+                for ilot in ilots.iter_mut() {
+                    for _ in 0..nb {
+                        ilot.monde.pas();
+                    }
+                }
+            });
+            total -= n;
+            k += 1;
+        }
+        assert_eq!(pas_a_pas.empreinte(), par_tranches.empreinte());
+        assert_eq!(
+            pas_a_pas.energie_totale_exacte(),
+            pas_a_pas.budget_energie_exact()
+        );
+    }
+
+    #[test]
+    fn transferer_creature_conserve_exactement_l_energie_du_continent() {
+        let mut a = archipel_2x2_test();
+        let budget = a.budget_energie_exact();
+        let id = a.ilots[0].monde.creatures()[0].id;
+        let pop0_avant = a.ilots[0].monde.creatures().len();
+        let pop2_avant = a.ilots[2].monde.creatures().len();
+
+        let nouvel_id = a.transferer_creature(0, id, 2).unwrap();
+        assert_ne!(nouvel_id, 0);
+        assert_eq!(a.ilots[0].monde.creatures().len(), pop0_avant - 1);
+        assert_eq!(a.ilots[2].monde.creatures().len(), pop2_avant + 1);
+        assert_eq!(a.energie_totale_exacte(), budget);
+        assert!(a.transferer_creature(0, id, 2).is_err());
+        assert!(a.transferer_creature(2, nouvel_id, 2).is_err());
     }
 }

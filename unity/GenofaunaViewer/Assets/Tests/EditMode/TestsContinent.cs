@@ -1,0 +1,75 @@
+// Tests d'intégration C# ↔ Rust natif (étape 8a) : vérifie le marshaling des
+// structures FFI, l'avancement temps réel du continent 2 × 2, le détail JSON
+// d'une créature, l'export/import bestiaire et le transfert inter-îlots.
+
+using System.IO;
+using Genofauna.Continent;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace Genofauna.Tests
+{
+    public class TestsContinent
+    {
+        private static string RacineDepot()
+        {
+            return Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", ".."));
+        }
+
+        [Test]
+        public void ArchipelNatifCycleCompletEtConservationEnergie()
+        {
+            string config = Path.Combine(RacineDepot(), "config", "archipel-2x2-7b-ctrnn.toml");
+            Assert.IsTrue(File.Exists(config), $"Config absente : {config}");
+
+            using var archipel = ArchipelNatif.Creer(
+                config,
+                null,
+                "genomes/proies-5a.json:12;genomes/predateur-amorce.json:2",
+                out string erreur);
+            Assert.IsNotNull(archipel, $"Création archipel échouée : {erreur}");
+            Assert.AreEqual(4, archipel.NombreIlots);
+            Assert.AreEqual("savane", archipel.NomsIlots[0]);
+            Assert.AreEqual("foret", archipel.NomsIlots[1]);
+            Assert.AreEqual("polaire", archipel.NomsIlots[2]);
+            Assert.AreEqual("aride", archipel.NomsIlots[3]);
+
+            double budget = archipel.BudgetGlobal();
+            Assert.AreEqual(1_080_000.0, budget, 1e-2);
+            Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
+
+            // Avance pas à pas puis sur une tranche complète.
+            archipel.Avancer(5);
+            archipel.Avancer(25);
+            Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
+
+            Assert.IsTrue(archipel.StatsIlot(1, out GfStatIlot statsForet));
+            Assert.AreEqual(30UL, statsForet.Pas);
+            Assert.GreaterOrEqual(statsForet.Population, 10u);
+            Assert.AreEqual(32 * 4, archipel.ObstaclesParIlot[1].Length, "4 fourrés × 8 murs × 4 floats");
+
+            GfCreature[] creatures = null;
+            int nb = archipel.LireCreatures(0, ref creatures);
+            Assert.Greater(nb, 0);
+            ulong id = creatures[0].Id;
+
+            DetailCreature detail = archipel.DetailCreature(0, id);
+            Assert.IsNotNull(detail);
+            Assert.AreEqual(id, detail.id);
+            Assert.AreEqual("savane", detail.ilot);
+            Assert.Greater(detail.nb_entrees, 0);
+
+            // Export bestiaire + import manuel dans aride (3).
+            string json = archipel.ExporterCreatureJson(0, id, out string errExp);
+            Assert.IsNotNull(json, errExp);
+            ulong idImp = archipel.ImporterCreatureJson(3, json, out string errImp);
+            Assert.Greater(idImp, 0UL, errImp);
+            Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
+
+            // Transfert direct de savane (0) vers polaire (2).
+            ulong idTrans = archipel.TransfererCreature(0, id, 2, out string errTr);
+            Assert.Greater(idTrans, 0UL, errTr);
+            Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
+        }
+    }
+}
