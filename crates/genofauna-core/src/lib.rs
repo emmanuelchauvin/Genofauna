@@ -29,11 +29,13 @@ pub mod rejeu;
 pub mod rng;
 pub mod version;
 
-pub use config::{ConfigCreatures, ConfigEvolution, ConfigMonde, ErreurConfig, TypeCerveau};
+pub use config::{
+    ConfigCreatures, ConfigEvolution, ConfigMonde, ConfigVieInterieure, ErreurConfig, TypeCerveau,
+};
 pub use creature::Creature;
 pub use energie::Energie;
 pub use entites::Identifiant;
-pub use genome::Genome;
+pub use genome::{EtatInterne, Genome};
 pub use geometrie::Vec2;
 pub use monde::{
     BilanCreatures, EntreeArchive, Monde, RapportDemarrage, Statistiques, StatistiquesEvolution,

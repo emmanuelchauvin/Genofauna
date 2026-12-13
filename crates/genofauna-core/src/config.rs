@@ -70,6 +70,10 @@ pub struct ConfigMonde {
     /// Vieillissement des créatures (section `[vieillissement]`, étape 5c) :
     /// sans effet par défaut (`debut = 0`).
     pub vieillissement: ConfigVieillissement,
+    /// Vie intérieure (section `[vie_interieure]`, étape 7a) : faim, peur,
+    /// fatigue ajoutées comme entrées du cerveau + essoufflement musculaire.
+    /// Inactif par défaut (`actif = false`, empreintes 1–6 inchangées).
+    pub vie_interieure: ConfigVieInterieure,
     /// Fourrés (sections `[[fourres]]`, étape 5c, deuxième passage) :
     /// enclos à passages étroits, refuges des petites proies. Vide par
     /// défaut : aucun obstacle, comme avant.
@@ -630,6 +634,65 @@ impl ConfigVieillissement {
     }
 }
 
+/// Vie intérieure des créatures (étape 7a) : trois états internes (`faim`,
+/// `peur`, `fatigue`) dans `[0 ; 1]`, fournis comme entrées du cerveau, et
+/// essoufflement physique quand la créature sprinte longtemps.
+///
+/// Inactif par défaut (`actif = false`) : les mondes des étapes 1 à 6 restent
+/// strictement inchangés.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ConfigVieInterieure {
+    /// Active les 3 entrées internes (`faim`, `peur`, `fatigue`) et l'effet
+    /// d'essoufflement de la fatigue. Faux par défaut.
+    pub actif: bool,
+    /// Constante de temps de décroissance de la peur, en secondes simulées
+    /// (défaut : 6,0 s, demi-vie ≈ 4,2 s).
+    pub duree_peur: f32,
+    /// Effort moteur moyen au-delà duquel la fatigue monte, dans `]0 ; 1[`
+    /// (défaut : 0,5). En dessous, la créature récupère.
+    pub seuil_effort_fatigue: f32,
+    /// Temps de sprint à fond (`effort = 1`) pour passer de fatigue 0 à 1,
+    /// en secondes simulées (défaut : 12,0 s).
+    pub duree_sprint: f32,
+    /// Temps de repos complet (`effort = 0`) pour passer de fatigue 1 à 0,
+    /// en secondes simulées (défaut : 8,0 s).
+    pub duree_repos: f32,
+    /// Réduction maximale de la poussée des déplaceurs à fatigue = 1, dans
+    /// `[0 ; 1[` (défaut : 0,30, soit −30 %).
+    pub penalite_fatigue: f32,
+}
+
+impl Default for ConfigVieInterieure {
+    fn default() -> Self {
+        Self {
+            actif: false,
+            duree_peur: 6.0,
+            seuil_effort_fatigue: 0.5,
+            duree_sprint: 12.0,
+            duree_repos: 8.0,
+            penalite_fatigue: 0.30,
+        }
+    }
+}
+
+impl ConfigVieInterieure {
+    /// Nombre d'entrées internes ajoutées au cerveau : 3 si actif, 0 sinon.
+    pub fn nombre_entrees(&self) -> usize {
+        if self.actif { 3 } else { 0 }
+    }
+
+    /// Multiplicateur de poussée des déplaceurs pour un niveau de `fatigue`
+    /// dans `[0 ; 1]`.
+    #[inline]
+    pub fn facteur_force(&self, fatigue: f32) -> f32 {
+        if !self.actif || self.penalite_fatigue <= 0.0 {
+            return 1.0;
+        }
+        1.0 - self.penalite_fatigue * fatigue.clamp(0.0, 1.0)
+    }
+}
+
 impl Default for ConfigMonde {
     fn default() -> Self {
         Self {
@@ -654,6 +717,7 @@ impl Default for ConfigMonde {
             predation: ConfigPredation::default(),
             croissance: ConfigCroissance::default(),
             vieillissement: ConfigVieillissement::default(),
+            vie_interieure: ConfigVieInterieure::default(),
             fourres: Vec::new(),
         }
     }
@@ -796,6 +860,7 @@ impl ConfigMonde {
         valider_predation(&mut problemes, &self.predation);
         valider_croissance(&mut problemes, &self.croissance);
         valider_vieillissement(&mut problemes, &self.vieillissement);
+        valider_vie_interieure(&mut problemes, &self.vie_interieure);
 
         // Fourrés : chacun dans le monde et bien formé, aucun chevauchement.
         for (rang, fourre) in self.fourres.iter().enumerate() {
@@ -814,6 +879,35 @@ impl ConfigMonde {
         } else {
             Err(ErreurConfig { problemes })
         }
+    }
+}
+
+fn valider_vie_interieure(problemes: &mut Vec<String>, v: &ConfigVieInterieure) {
+    for (nom, valeur) in [
+        ("vie_interieure.duree_peur", v.duree_peur),
+        ("vie_interieure.duree_sprint", v.duree_sprint),
+        ("vie_interieure.duree_repos", v.duree_repos),
+    ] {
+        if !valeur.is_finite() || valeur <= 0.0 {
+            problemes.push(format!(
+                "{nom} doit être strictement positif (valeur actuelle : {valeur})"
+            ));
+        }
+    }
+    if !v.seuil_effort_fatigue.is_finite()
+        || v.seuil_effort_fatigue <= 0.0
+        || v.seuil_effort_fatigue >= 1.0
+    {
+        problemes.push(format!(
+            "vie_interieure.seuil_effort_fatigue doit être strictement entre 0 et 1 (valeur actuelle : {})",
+            v.seuil_effort_fatigue
+        ));
+    }
+    if !v.penalite_fatigue.is_finite() || !(0.0..1.0).contains(&v.penalite_fatigue) {
+        problemes.push(format!(
+            "vie_interieure.penalite_fatigue doit être dans [0, 1[ (valeur actuelle : {})",
+            v.penalite_fatigue
+        ));
     }
 }
 

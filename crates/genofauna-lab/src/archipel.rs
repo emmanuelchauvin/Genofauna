@@ -15,9 +15,9 @@ use genofauna_core::archipel::{
     Archipel, ConfigArchipel, ConfigIlot, ConfigLienFrontiere, EvenementMigration, Ilot,
 };
 use genofauna_core::export::{CreatureExportee, VERSION_EXPORT};
-use genofauna_core::genome::Classe;
+use genofauna_core::genome::{Classe, EtatInterne, RefNeurone};
 use genofauna_core::obstacles::Fourre;
-use genofauna_core::{ConfigMonde, Genome, Monde};
+use genofauna_core::{ConfigMonde, ConfigVieInterieure, Genome, Monde};
 use rayon::prelude::*;
 use serde::Deserialize;
 
@@ -29,7 +29,8 @@ const SECONDES_PAR_BILAN: f64 = 3600.0;
 
 const ENTETE_STATS_ILOT: &str = "temps_s,pas,population,herbivores,omnivores,carnivores,\
 rayon_moyen,rayon_herbivores,rayon_carnivores,cables_actifs_moyens,generation_moyenne,\
-migrations_sortantes,migrations_entrantes,natifs,migrants_presents,energie_ilot,reservoir";
+migrations_sortantes,migrations_entrantes,natifs,migrants_presents,energie_ilot,reservoir,\
+pct_faim,pct_peur,pct_fatigue,faim_moy,peur_moy,fatigue_moy,effort_moy";
 
 const ENTETE_MIGRATIONS: &str =
     "temps_s,depuis_ilot,vers_ilot,classe,rayon,generation,code_ilot_origine";
@@ -42,6 +43,8 @@ struct ConfigArchipelToml {
     cooldown_migration: f32,
     #[serde(default = "reequilibrage_defaut")]
     taux_reequilibrage_reservoir: f32,
+    #[serde(default)]
+    vie_interieure: Option<ConfigVieInterieure>,
     #[serde(default)]
     config_base: Option<PathBuf>,
     ilots: Vec<ConfigIlotToml>,
@@ -178,6 +181,9 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
         if let Some(v) = entree.fourres {
             cfg.fourres = v;
         }
+        if let Some(ref vi) = brut.vie_interieure {
+            cfg.vie_interieure = vi.clone();
+        }
         ilots.push(ConfigIlot {
             nom: entree.nom,
             config: cfg,
@@ -203,23 +209,53 @@ fn ligne_stats_ilot(ilot: &Ilot) -> String {
     let mut sum_gen = 0.0f64;
     let mut natifs = 0u64;
     let mut migrants_presents = 0u64;
+    let mut nb_cable_etat = [0u64; 3];
+    let mut sum_faim = 0.0f64;
+    let mut sum_peur = 0.0f64;
+    let mut sum_fatigue = 0.0f64;
+    let mut sum_effort = 0.0f64;
 
     for c in creatures {
         let k = c.genome.classe().rang();
         nb_classe[k] += 1;
         sum_rayon_total += f64::from(c.genome.rayon);
         sum_rayon_classe[k] += f64::from(c.genome.rayon);
-        sum_cables += c.genome.cables.iter().filter(|cb| cb.actif).count() as f64;
+        let mut a_etat = [false; 3];
+        for cb in c.genome.cables.iter().filter(|cb| cb.actif) {
+            sum_cables += 1.0;
+            if let RefNeurone::Interne { etat } = cb.source {
+                a_etat[etat.rang()] = true;
+            }
+        }
+        for (i, &present) in a_etat.iter().enumerate() {
+            if present {
+                nb_cable_etat[i] += 1;
+            }
+        }
         sum_gen += f64::from(c.generation);
         if c.ilot_origine == ilot.code {
             natifs += 1;
         } else {
             migrants_presents += 1;
         }
+        sum_faim += f64::from(c.faim);
+        sum_peur += f64::from(c.peur);
+        sum_fatigue += f64::from(c.fatigue);
+        if !c.commandes.is_empty() {
+            sum_effort +=
+                c.commandes.iter().map(|&v| f64::from(v)).sum::<f64>() / c.commandes.len() as f64;
+        }
     }
     let moy = |s: f64, c: u64| if c > 0 { s / c as f64 } else { 0.0 };
+    let pct = |c: u64| {
+        if n > 0 {
+            100.0 * c as f64 / n as f64
+        } else {
+            0.0
+        }
+    };
     format!(
-        "{:.2},{},{},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{:.3},{:.3}",
+        "{:.2},{},{},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{:.3},{:.3},{:.1},{:.1},{:.1},{:.3},{:.3},{:.3},{:.3}",
         ilot.monde.temps_simule(),
         ilot.monde.nombre_de_pas(),
         n,
@@ -243,6 +279,13 @@ fn ligne_stats_ilot(ilot: &Ilot) -> String {
         migrants_presents,
         ilot.monde.energie_totale_exacte().en_unites(),
         ilot.monde.reservoir().en_unites(),
+        pct(nb_cable_etat[EtatInterne::Faim.rang()]),
+        pct(nb_cable_etat[EtatInterne::Peur.rang()]),
+        pct(nb_cable_etat[EtatInterne::Fatigue.rang()]),
+        moy(sum_faim, n),
+        moy(sum_peur, n),
+        moy(sum_fatigue, n),
+        moy(sum_effort, n),
     )
 }
 
@@ -714,5 +757,12 @@ mod tests {
             archipel.energie_totale_exacte(),
             archipel.budget_energie_exact()
         );
+
+        let chemin_vi = racine.join("config/archipel-2x2-vie-interieure.toml");
+        let cfg_vi = charger_config_archipel(&chemin_vi)
+            .expect("config/archipel-2x2-vie-interieure.toml valide");
+        assert!(cfg_vi.ilots.iter().all(|i| i.config.vie_interieure.actif));
+        let a_vi = Archipel::nouveau(cfg_vi, None).expect("Archipel 7a instanciable");
+        assert_eq!(a_vi.energie_totale_exacte(), a_vi.budget_energie_exact());
     }
 }

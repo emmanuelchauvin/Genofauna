@@ -352,11 +352,18 @@ impl Monde {
         }
         if let Err(erreur) = genome.valider() {
             problemes.push(format!("génome refusé : {erreur}"));
-        } else if let Err(erreur) = genome.cerveau(config.predation.nombre_canaux()) {
-            // Valide, mais un câble part d'un canal que ce monde n'a pas.
-            problemes.push(format!(
-                "génome refusé dans un monde sans prédation (section [predation], actif = false) : {erreur}"
-            ));
+        } else if let Err(erreur) = genome.cerveau_avec_internes(
+            config.predation.nombre_canaux(),
+            config.vie_interieure.nombre_entrees(),
+        ) {
+            let detail = if !config.predation.actif {
+                "dans un monde sans prédation (section [predation], actif = false)"
+            } else if !config.vie_interieure.actif {
+                "dans un monde sans vie intérieure (section [vie_interieure], actif = false)"
+            } else {
+                "dans ce monde"
+            };
+            problemes.push(format!("génome refusé {detail} : {erreur}"));
         }
         if !problemes.is_empty() {
             return Err(ErreurConfig { problemes });
@@ -396,11 +403,18 @@ impl Monde {
         for (rang, (genome, _)) in population.iter().enumerate() {
             if let Err(erreur) = genome.valider() {
                 problemes.push(format!("génome {} refusé : {erreur}", rang + 1));
-            } else if let Err(erreur) = genome.cerveau(config.predation.nombre_canaux()) {
-                problemes.push(format!(
-                    "génome {} refusé dans un monde sans prédation (section [predation], actif = false) : {erreur}",
-                    rang + 1
-                ));
+            } else if let Err(erreur) = genome.cerveau_avec_internes(
+                config.predation.nombre_canaux(),
+                config.vie_interieure.nombre_entrees(),
+            ) {
+                let detail = if !config.predation.actif {
+                    "dans un monde sans prédation (section [predation], actif = false)"
+                } else if !config.vie_interieure.actif {
+                    "dans un monde sans vie intérieure (section [vie_interieure], actif = false)"
+                } else {
+                    "dans ce monde"
+                };
+                problemes.push(format!("génome {} refusé {detail} : {erreur}", rang + 1));
             }
         }
         if !problemes.is_empty() {
@@ -954,6 +968,14 @@ impl Monde {
             e.ecrire_u64(self.cumuls.morts_tuees);
             e.ecrire_i64(self.cumuls.energie_predation.milliemes());
         }
+        // Vie intérieure : seulement si elle est active (étape 7a).
+        if self.config.vie_interieure.actif {
+            for creature in &self.creatures {
+                e.ecrire_f32(creature.faim);
+                e.ecrire_f32(creature.peur);
+                e.ecrire_f32(creature.fatigue);
+            }
+        }
         e.valeur()
     }
 
@@ -1014,9 +1036,21 @@ impl Monde {
             }));
         }
         let predation = &self.config.predation;
+        let vie_interieure_actif = self.config.vie_interieure.actif;
+        let facteur_peur = if vie_interieure_actif {
+            (-self.config.pas_de_temps / self.config.vie_interieure.duree_peur).exp()
+        } else {
+            0.0
+        };
+        let inv_energie_max = 1.0 / (self.energie_max_creature.milliemes().max(1) as f32);
         let grille_granules = &self.grille_granules_vue;
         let grille_corps = &self.grille_corps;
         for creature in &mut self.creatures {
+            if vie_interieure_actif {
+                creature.faim =
+                    (1.0 - creature.energie.milliemes() as f32 * inv_energie_max).clamp(0.0, 1.0);
+                creature.peur *= facteur_peur;
+            }
             let masque = if tous_canaux {
                 u64::MAX
             } else {
@@ -1025,7 +1059,14 @@ impl Monde {
                     Pilote::Hasard => 0,
                 }
             };
-            if masque == 0 {
+            let besoin_danger_peur = vie_interieure_actif && nombre_canaux == 3;
+            if masque == 0 && !besoin_danger_peur {
+                if vie_interieure_actif {
+                    let base = creature.yeux_precalcules.len() * nombre_canaux;
+                    creature.entrees[base] = creature.faim;
+                    creature.entrees[base + 1] = creature.peur;
+                    creature.entrees[base + 2] = creature.fatigue;
+                }
                 continue;
             }
             let (moi, mon_rayon, ma_lignee, ma_classe) = (
@@ -1045,7 +1086,7 @@ impl Monde {
                 let (lire_proie, lire_danger) = if nombre_canaux == 3 {
                     (
                         est_lu(numero_entree(numero_oeil, 1, nombre_canaux)),
-                        est_lu(numero_entree(numero_oeil, 2, nombre_canaux)),
+                        est_lu(numero_entree(numero_oeil, 2, nombre_canaux)) || besoin_danger_peur,
                     )
                 } else {
                     (false, false)
@@ -1109,8 +1150,18 @@ impl Monde {
                     if lire_danger {
                         creature.entrees[numero_entree(numero_oeil, 2, nombre_canaux)] =
                             intensite_danger;
+                        if vie_interieure_actif && intensite_danger > creature.peur {
+                            creature.peur = intensite_danger;
+                        }
                     }
                 }
+            }
+
+            if vie_interieure_actif {
+                let base = creature.yeux_precalcules.len() * nombre_canaux;
+                creature.entrees[base] = creature.faim;
+                creature.entrees[base + 1] = creature.peur;
+                creature.entrees[base + 2] = creature.fatigue;
             }
         }
         self.tampon_apercus = apercus;
@@ -1147,8 +1198,9 @@ impl Monde {
         let force_max = self.config.creatures.force_deplaceur;
         let dt = self.config.pas_de_temps;
         let vieillissement_actif = self.config.vieillissement.actif();
+        let vie_interieure_actif = self.config.vie_interieure.actif;
         for creature in &mut self.creatures {
-            let force_effective = if vieillissement_actif {
+            let mut force_effective = if vieillissement_actif {
                 force_max
                     * self
                         .config
@@ -1157,6 +1209,9 @@ impl Monde {
             } else {
                 force_max
             };
+            if vie_interieure_actif {
+                force_effective *= self.config.vie_interieure.facteur_force(creature.fatigue);
+            }
             let orientation = creature.corps.orientation;
             let mut force = Vec2::ZERO;
             let mut couple = 0.0;
@@ -1460,6 +1515,9 @@ impl Monde {
                 let preleve = prise.min(self.creatures[j].energie);
                 self.creatures[j].energie -= preleve;
                 self.creatures[j].bilan.perdu_morsures += preleve;
+                if self.config.vie_interieure.actif {
+                    self.creatures[j].peur = 1.0;
+                }
                 self.noter(|| Evenement::Morsure {
                     mordeur: id_mordeur,
                     victime: id,
@@ -1583,6 +1641,23 @@ impl Monde {
             creature.age += 1;
             if creature.cooldown_migration > 0 {
                 creature.cooldown_migration -= 1;
+            }
+            if self.config.vie_interieure.actif {
+                let v = &self.config.vie_interieure;
+                let effort = if creature.commandes.is_empty() {
+                    0.0
+                } else {
+                    creature.commandes.iter().sum::<f32>() / creature.commandes.len() as f32
+                };
+                let s = v.seuil_effort_fatigue;
+                if effort > s {
+                    creature.fatigue = (creature.fatigue
+                        + ((effort - s) / (1.0 - s)) * (dt / v.duree_sprint))
+                        .min(1.0);
+                } else {
+                    creature.fatigue =
+                        (creature.fatigue - ((s - effort) / s) * (dt / v.duree_repos)).max(0.0);
+                }
             }
             if creature.energie <= Energie::ZERO {
                 creature.morte = true;
@@ -1739,10 +1814,11 @@ impl Monde {
             // avec son propre générateur.
             let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
             let mut genome = parent.genome.clone();
-            mutation::muter(
+            mutation::muter_avec_internes(
                 &mut genome,
                 &self.config.evolution,
                 &self.config.predation,
+                &self.config.vie_interieure,
                 &mut generateur,
             );
             let prix =
@@ -1775,7 +1851,7 @@ impl Monde {
             );
             let cout_cerveau = self.prix_cerveau(&genome);
             let id = self.nouvel_identifiant();
-            let mut petit = Creature::depuis_genome(
+            let mut petit = Creature::depuis_genome_avec_internes(
                 id,
                 position,
                 orientation,
@@ -1783,6 +1859,7 @@ impl Monde {
                 false,
                 &self.config.creatures,
                 &self.config.predation,
+                &self.config.vie_interieure,
                 generateur,
             )
             .expect("une mutation garde le génome valide");
@@ -2120,7 +2197,7 @@ impl Monde {
         }
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&genome);
-        let mut creature = Creature::depuis_genome(
+        let mut creature = Creature::depuis_genome_avec_internes(
             id,
             position,
             orientation,
@@ -2128,6 +2205,7 @@ impl Monde {
             hasard,
             &self.config.creatures,
             &self.config.predation,
+            &self.config.vie_interieure,
             rng::deriver(self.config.graine, id),
         )
         .expect("génome validé avant la création de la créature");
@@ -2370,7 +2448,7 @@ impl Monde {
         let position = self.position_de_corps_au_hasard(export.genome.rayon);
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&export.genome);
-        let mut creature = Creature::depuis_genome(
+        let mut creature = Creature::depuis_genome_avec_internes(
             id,
             position,
             export.orientation,
@@ -2378,9 +2456,18 @@ impl Monde {
             false,
             &self.config.creatures,
             &self.config.predation,
+            &self.config.vie_interieure,
             rng::deriver(self.config.graine, id),
         )
         .map_err(|e| format!("génome invalide : {e}"))?;
+        if self.config.vie_interieure.actif
+            && let Some(etats) = &export.etats_internes
+            && etats.len() >= 3
+        {
+            creature.faim = etats[0].clamp(0.0, 1.0);
+            creature.peur = etats[1].clamp(0.0, 1.0);
+            creature.fatigue = etats[2].clamp(0.0, 1.0);
+        }
         creature.origine = OrigineCreature::Depart;
         creature.generation = export.generation;
         if export.fondateur != 0 {
@@ -2500,7 +2587,7 @@ impl Monde {
         };
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&migrant.genome);
-        let Ok(mut creature) = Creature::depuis_genome(
+        let Ok(mut creature) = Creature::depuis_genome_avec_internes(
             id,
             pos_effective,
             orientation,
@@ -2508,10 +2595,19 @@ impl Monde {
             false,
             &self.config.creatures,
             &self.config.predation,
+            &self.config.vie_interieure,
             rng::deriver(self.config.graine, id),
         ) else {
             return Err(Box::new(migrant));
         };
+        if self.config.vie_interieure.actif
+            && let Some(etats) = &migrant.etats_internes
+            && etats.len() >= 3
+        {
+            creature.faim = etats[0].clamp(0.0, 1.0);
+            creature.peur = etats[1].clamp(0.0, 1.0);
+            creature.fatigue = etats[2].clamp(0.0, 1.0);
+        }
         creature.origine = OrigineCreature::Depart;
         creature.generation = migrant.generation;
         creature.age = migrant.age;
@@ -2625,6 +2721,10 @@ fn ecrire_ref_neurone(e: &mut Empreinte, r: RefNeurone) {
         RefNeurone::Cache { id } => {
             e.ecrire_u64(2);
             e.ecrire_u64(u64::from(id));
+        }
+        RefNeurone::Interne { etat } => {
+            e.ecrire_u64(3);
+            e.ecrire_u64(etat.rang() as u64);
         }
     }
 }
@@ -5197,5 +5297,181 @@ mod tests {
             dep_nord_petite > dep_nord_grosse,
             "au nord, avec cout_froid_nord=0.8, une petite (1,0) dépense plus qu'une grosse (1,5) ({dep_nord_petite} > {dep_nord_grosse})"
         );
+    }
+
+    #[test]
+    fn vie_interieure_faim_peur_fatigue_et_essoufflement() {
+        use crate::config::ConfigVieInterieure;
+        use crate::genome::{CableGene, EtatInterne};
+
+        // 1. Faim & peur (visuelle + morsure + décroissance) + prédateur au sommet.
+        let mut cfg = ConfigMonde {
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            predation: ConfigPredation {
+                actif: true,
+                ..ConfigPredation::default()
+            },
+            vie_interieure: ConfigVieInterieure {
+                actif: true,
+                ..ConfigVieInterieure::default()
+            },
+            ..ConfigMonde::default()
+        };
+        cfg.creatures.nombre = 0;
+        let mut m = monde(cfg);
+        let proie = poser_corps(&mut m, Vec2::new(50.0, 50.0), 1.0, false);
+        let predateur = poser_corps(&mut m, Vec2::new(56.0, 50.0), 1.8, true);
+
+        let faim_0 = creature(&m, proie).faim;
+        for _ in 0..10 {
+            m.pas();
+        }
+        let c_proie = creature(&m, proie);
+        let c_pred = creature(&m, predateur);
+        assert!(
+            c_proie.faim > faim_0,
+            "la faim monte quand l'énergie baisse ({} > {faim_0})",
+            c_proie.faim
+        );
+        assert!(
+            c_proie.peur > 0.2,
+            "la proie voit le prédateur devant elle : peur = {}",
+            c_proie.peur
+        );
+        assert_eq!(
+            c_pred.peur, 0.0,
+            "le gros prédateur au sommet n'a aucun danger devant lui"
+        );
+        // Vérifier que les 3 entrées internes sont bien remplies en fin de vecteur `entrees`.
+        assert_eq!(c_proie.entrees.len(), 9, "2 yeux × 3 canaux + 3 internes");
+        assert_eq!(c_proie.entrees[6], c_proie.faim);
+        assert_eq!(c_proie.entrees[7], c_proie.peur);
+        assert_eq!(c_proie.entrees[8], c_proie.fatigue);
+
+        // Retirer le prédateur de la vue (le tourner ou l'éloigner) : la peur décroît doucement.
+        let peur_avant = c_proie.peur;
+        let rang_pred = m.creatures.iter().position(|c| c.id == predateur).unwrap();
+        m.creatures[rang_pred].corps.position = Vec2::new(180.0, 180.0);
+        m.grille_corps_a_jour = false;
+        for _ in 0..30 {
+            m.pas();
+        }
+        let peur_apres = creature(&m, proie).peur;
+        assert!(
+            peur_apres > 0.0 && peur_apres < peur_avant,
+            "la peur décroît doucement sans danger ({peur_apres} < {peur_avant})"
+        );
+
+        // 2. Fatigue au sprint (effort = 1.0) vs repos (effort = 0.0) + essoufflement.
+        let mut cfg_sprint = ConfigMonde {
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            vie_interieure: ConfigVieInterieure {
+                actif: true,
+                duree_sprint: 2.0,
+                duree_repos: 2.0,
+                penalite_fatigue: 0.4,
+                ..ConfigVieInterieure::default()
+            },
+            ..ConfigMonde::default()
+        };
+        cfg_sprint.creatures.nombre = 0;
+        let mut ms = monde(cfg_sprint.clone());
+        let mut g_sprint = Genome::immobile(&ms.config.creatures);
+        g_sprint.biais_sorties = [1.0, 1.0]; // sprint à fond (effort = 1.0)
+        // Vérifier aussi qu'un câble depuis RefNeurone::Interne se valide et se compile.
+        g_sprint.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::Fatigue,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 0.0,
+            actif: true,
+        });
+        assert!(g_sprint.valider().is_ok());
+        assert!(ms.ajouter_creature(
+            Vec2::new(20.0, 50.0),
+            0.0,
+            g_sprint,
+            false,
+            OrigineCreature::Depart
+        ));
+        let id_s = ms.creatures[0].id;
+        for _ in 0..30 {
+            ms.pas();
+        }
+        let v_frais = creature(&ms, id_s).corps.vitesse.norme();
+        let fat_1s = creature(&ms, id_s).fatigue;
+        assert!(fat_1s > 0.4, "fatigue après 1 s de sprint : {fat_1s}");
+        for _ in 0..60 {
+            ms.pas();
+        }
+        let fat_3s = creature(&ms, id_s).fatigue;
+        let v_epuise = creature(&ms, id_s).corps.vitesse.norme();
+        assert!(
+            (fat_3s - 1.0).abs() < 1e-4,
+            "fatigue saturée à 1 : {fat_3s}"
+        );
+        assert!(
+            v_epuise < v_frais * 0.85,
+            "l'essoufflement réduit la vitesse ({v_epuise} < {v_frais})"
+        );
+    }
+
+    #[test]
+    fn vie_interieure_conserve_l_energie_est_deterministe_et_exporte_ses_etats() {
+        use crate::config::ConfigVieInterieure;
+
+        let make = || {
+            let mut c = ConfigMonde {
+                graine: 77,
+                largeur: 80.0,
+                hauteur: 80.0,
+                energie_totale_max: 25_000.0,
+                debit_nourriture: 25.0,
+                granules_initiales: 200,
+                ..ConfigMonde::default()
+            };
+            c.evolution.actif = true;
+            c.evolution.population_initiale = 30;
+            c.evolution.population_min = 12;
+            c.evolution.population_max = 120;
+            c.evolution.proba_ajouter_cable = 0.5;
+            c.predation.actif = true;
+            c.vie_interieure = ConfigVieInterieure {
+                actif: true,
+                ..ConfigVieInterieure::default()
+            };
+            c
+        };
+
+        let mut a = Monde::nouveau(make()).unwrap();
+        let mut b = Monde::nouveau(make()).unwrap();
+        b.activer_journal();
+        let budget = Energie::depuis_unites(25_000.0);
+
+        for _ in 0..300 {
+            a.pas();
+            b.pas();
+            assert_eq!(a.energie_totale_exacte(), budget);
+        }
+        assert_eq!(
+            a.empreinte(),
+            b.empreinte(),
+            "déterminisme strict et invariance du journal avec vie intérieure"
+        );
+
+        // Vérifier que l'export + import manuel préserve bien [faim, peur, fatigue].
+        a.creatures[0].faim = 0.42;
+        a.creatures[0].peur = 0.77;
+        a.creatures[0].fatigue = 0.33;
+        let id_src = a.creatures[0].id;
+        let export = a.exporter_creature(id_src, "savane").unwrap();
+        assert_eq!(export.etats_internes, Some(vec![0.42, 0.77, 0.33]));
+        let id_dst = b.importer_creature_manuelle(&export).unwrap();
+        let imp = creature(&b, id_dst);
+        assert_eq!((imp.faim, imp.peur, imp.fatigue), (0.42, 0.77, 0.33));
+        assert_eq!(b.energie_totale_exacte(), budget);
     }
 }

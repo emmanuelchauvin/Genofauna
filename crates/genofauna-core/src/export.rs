@@ -66,6 +66,12 @@ fn version_defaut() -> u32 {
 impl CreatureExportee {
     /// Capture l'état complet d'une créature vivante pour export ou migration.
     pub fn depuis_creature(creature: &Creature, ilot_origine: String) -> Self {
+        let etats_internes =
+            if creature.faim != 0.0 || creature.peur != 0.0 || creature.fatigue != 0.0 {
+                Some(vec![creature.faim, creature.peur, creature.fatigue])
+            } else {
+                None
+            };
         Self {
             version: VERSION_EXPORT,
             genome: creature.genome.clone(),
@@ -79,7 +85,7 @@ impl CreatureExportee {
             orientation: creature.corps.orientation,
             vitesse: creature.corps.vitesse,
             cooldown_migration: creature.cooldown_migration,
-            etats_internes: None,
+            etats_internes,
         }
     }
 
@@ -107,6 +113,13 @@ impl CreatureExportee {
             || !self.vitesse.y.is_finite()
         {
             return Err("cinématique invalide (NaN ou infini)".to_string());
+        }
+        if let Some(etats) = &self.etats_internes
+            && etats
+                .iter()
+                .any(|&v| !v.is_finite() || !(0.0..=1.0).contains(&v))
+        {
+            return Err("états internes invalides (attendu dans [0, 1])".to_string());
         }
         Ok(())
     }

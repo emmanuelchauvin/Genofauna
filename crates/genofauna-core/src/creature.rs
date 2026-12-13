@@ -4,7 +4,7 @@
 
 use crate::bilan::BilanEnergie;
 use crate::cerveau::Cerveau;
-use crate::config::{ConfigCreatures, ConfigPredation, TypeCerveau};
+use crate::config::{ConfigCreatures, ConfigPredation, ConfigVieInterieure, TypeCerveau};
 use crate::energie::Energie;
 use crate::entites::Identifiant;
 use crate::genome::{ErreurGenome, Genome};
@@ -102,6 +102,11 @@ pub struct Creature {
     /// Code numérique de l'îlot d'origine de la lignée (étape 6 ; 0 hors
     /// archipel). Propagé aux descendants pour suivre la colonisation.
     pub ilot_origine: u16,
+    /// États internes dans `[0 ; 1]` (étape 7a : vie intérieure ; toujours 0
+    /// tant que `[vie_interieure]` est inactif).
+    pub faim: f32,
+    pub peur: f32,
+    pub fatigue: f32,
     /// Paramètres trigonométriques précalculés des yeux (hors empreinte,
     /// dérivés du plan du corps à la naissance).
     pub(crate) yeux_precalcules: Vec<OeilPrecalcule>,
@@ -128,11 +133,40 @@ impl Creature {
         predation: &ConfigPredation,
         generateur: Generateur,
     ) -> Result<Self, ErreurGenome> {
-        let phenotype = genome.phenotype(config, predation)?;
+        Self::depuis_genome_avec_internes(
+            id,
+            position,
+            orientation,
+            genome,
+            hasard,
+            config,
+            predation,
+            &ConfigVieInterieure::default(),
+            generateur,
+        )
+    }
+
+    /// Comme [`Creature::depuis_genome`], en tenant compte de `[vie_interieure]`
+    /// (étape 7a : 3 entrées internes supplémentaires quand `vie_interieure.actif`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn depuis_genome_avec_internes(
+        id: Identifiant,
+        position: Vec2,
+        orientation: f32,
+        genome: Genome,
+        hasard: bool,
+        config: &ConfigCreatures,
+        predation: &ConfigPredation,
+        vie_interieure: &ConfigVieInterieure,
+        generateur: Generateur,
+    ) -> Result<Self, ErreurGenome> {
+        let phenotype = genome.phenotype_avec_internes(config, predation, vie_interieure)?;
         let plan = phenotype.plan;
         let mut corps = CorpsPhysique::new(position, phenotype.masse, phenotype.rayon);
         corps.orientation = orientation;
-        let entrees = vec![0.0; plan.nombre(TypeOrgane::Oeil) * predation.nombre_canaux()];
+        let nb_entrees = plan.nombre(TypeOrgane::Oeil) * predation.nombre_canaux()
+            + vie_interieure.nombre_entrees();
+        let entrees = vec![0.0; nb_entrees];
         let commandes = vec![0.0; plan.nombre(TypeOrgane::Deplaceur)];
         let yeux_precalcules = plan
             .organes_de_type(TypeOrgane::Oeil)
@@ -142,6 +176,11 @@ impl Creature {
             Pilote::Hasard
         } else {
             Pilote::Cerveau(phenotype.cerveau)
+        };
+        let faim = if vie_interieure.actif && config.energie_max > 0.0 {
+            (1.0 - config.energie_initiale / config.energie_max).clamp(0.0, 1.0)
+        } else {
+            0.0
         };
         Ok(Self {
             id,
@@ -174,6 +213,9 @@ impl Creature {
             en_croissance: false,
             cooldown_migration: 0,
             ilot_origine: 0,
+            faim,
+            peur: 0.0,
+            fatigue: 0.0,
             yeux_precalcules,
         })
     }

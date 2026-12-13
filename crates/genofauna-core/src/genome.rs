@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::cerveau::{Cable, Cerveau};
-use crate::config::{ConfigCreatures, ConfigPredation, TypeCerveau};
+use crate::config::{ConfigCreatures, ConfigPredation, ConfigVieInterieure, TypeCerveau};
 use crate::energie::Energie;
 use crate::geometrie::Vec2;
 use crate::organes::{Organe, PlanCorps};
@@ -155,12 +155,36 @@ pub struct NeuroneCache {
     pub biais: f32,
 }
 
+/// État interne ressenti par la créature (étape 7a : vie intérieure).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EtatInterne {
+    Faim,
+    Peur,
+    Fatigue,
+}
+
+impl EtatInterne {
+    /// Les trois états internes, dans l'ordre fixe des entrées du cerveau.
+    pub const TOUS: [EtatInterne; 3] = [EtatInterne::Faim, EtatInterne::Peur, EtatInterne::Fatigue];
+
+    pub fn rang(self) -> usize {
+        match self {
+            EtatInterne::Faim => 0,
+            EtatInterne::Peur => 1,
+            EtatInterne::Fatigue => 2,
+        }
+    }
+}
+
 /// Référence stable à un neurone du génome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RefNeurone {
     /// Entrée : l'œil `cote` de la paire `paire`, pour le canal `canal`.
     Entree { paire: u32, cote: Cote, canal: u8 },
+    /// Entrée interne : faim, peur ou fatigue (étape 7a).
+    Interne { etat: EtatInterne },
     /// Sortie : la commande du déplaceur `cote`.
     Sortie { cote: Cote },
     /// Neurone caché d'identifiant `id`.
@@ -317,9 +341,15 @@ impl Genome {
     }
 
     /// Nombre de neurones d'entrée dans un monde à `nombre_canaux` canaux
-    /// (un par œil et par canal).
+    /// (un par œil et par canal, sans entrées internes).
     pub fn nombre_entrees(&self, nombre_canaux: usize) -> usize {
         self.nombre_yeux() * nombre_canaux
+    }
+
+    /// Nombre total de neurones d'entrée (yeux + `nb_internes` entrées
+    /// internes de l'étape 7a).
+    pub fn nombre_entrees_avec_internes(&self, nombre_canaux: usize, nb_internes: usize) -> usize {
+        self.nombre_yeux() * nombre_canaux + nb_internes
     }
 
     /// Nombre de câbles actifs.
@@ -328,27 +358,34 @@ impl Genome {
     }
 
     /// Numéro, dans le cerveau du phénotype (monde à `nombre_canaux`
-    /// canaux), du neurone référencé (`None` s'il n'existe pas).
+    /// canaux, sans entrées internes), du neurone référencé (`None` s'il
+    /// n'existe pas).
     pub fn numero(&self, r: RefNeurone, nombre_canaux: usize) -> Option<usize> {
-        self.numero_avec(r, nombre_canaux, |id| {
+        self.numero_avec(r, nombre_canaux, 0, |id| {
             self.neurones_caches.iter().position(|n| n.id == id)
         })
     }
 
-    /// Comme [`Genome::numero`], le rang d'un neurone caché étant donné par
-    /// `rang_cache` (recherche directe ou table).
+    /// Comme [`Genome::numero`], avec `nb_internes` entrées internes et le
+    /// rang d'un neurone caché donné par `rang_cache`.
     fn numero_avec(
         &self,
         r: RefNeurone,
         nombre_canaux: usize,
+        nb_internes: usize,
         rang_cache: impl Fn(u32) -> Option<usize>,
     ) -> Option<usize> {
-        let entrees = self.nombre_entrees(nombre_canaux);
+        let entrees_yeux = self.nombre_entrees(nombre_canaux);
+        let entrees = entrees_yeux + nb_internes;
         match r {
             RefNeurone::Entree { paire, cote, canal } => {
                 let rang = self.paires_yeux.iter().position(|p| p.id == paire)?;
                 ((canal as usize) < nombre_canaux)
                     .then(|| numero_entree(2 * rang + cote.rang(), canal as usize, nombre_canaux))
+            }
+            RefNeurone::Interne { etat } => {
+                let idx = etat.rang();
+                (idx < nb_internes).then_some(entrees_yeux + idx)
             }
             RefNeurone::Sortie { cote } => Some(entrees + cote.rang()),
             RefNeurone::Cache { id } => Some(entrees + 2 + rang_cache(id)?),
@@ -376,9 +413,20 @@ impl Genome {
     }
 
     /// Toutes les références de neurones d'entrée de ce génome, dans un
-    /// monde à `nombre_canaux` canaux.
+    /// monde à `nombre_canaux` canaux (sans entrées internes).
     pub fn entrees(&self, nombre_canaux: usize) -> Vec<RefNeurone> {
-        let mut refs = Vec::with_capacity(self.nombre_entrees(nombre_canaux));
+        self.entrees_avec_internes(nombre_canaux, 0)
+    }
+
+    /// Toutes les références de neurones d'entrée (yeux + éventuelles entrées
+    /// internes de l'étape 7a).
+    pub fn entrees_avec_internes(
+        &self,
+        nombre_canaux: usize,
+        nb_internes: usize,
+    ) -> Vec<RefNeurone> {
+        let mut refs =
+            Vec::with_capacity(self.nombre_entrees_avec_internes(nombre_canaux, nb_internes));
         for paire in &self.paires_yeux {
             for cote in Cote::TOUS {
                 for canal in 0..nombre_canaux {
@@ -390,12 +438,26 @@ impl Genome {
                 }
             }
         }
+        for etat in EtatInterne::TOUS.into_iter().take(nb_internes) {
+            refs.push(RefNeurone::Interne { etat });
+        }
         refs
     }
 
     /// Le cerveau décrit par le génome, dans un monde à `nombre_canaux`
-    /// canaux. Refusé si un câble part d'un canal que ce monde n'a pas.
+    /// canaux (sans vie intérieure).
     pub fn cerveau(&self, nombre_canaux: usize) -> Result<Cerveau, ErreurGenome> {
+        self.cerveau_avec_internes(nombre_canaux, 0)
+    }
+
+    /// Le cerveau décrit par le génome, dans un monde à `nombre_canaux`
+    /// canaux et `nb_internes` entrées internes (0 ou 3). Refusé si un câble
+    /// part d'un canal ou état interne absent de ce monde.
+    pub fn cerveau_avec_internes(
+        &self,
+        nombre_canaux: usize,
+        nb_internes: usize,
+    ) -> Result<Cerveau, ErreurGenome> {
         // Table identifiant → rang des neurones cachés (une recherche par
         // câble resterait lente sur un gros cerveau).
         let rangs: BTreeMap<u32, usize> = self
@@ -404,7 +466,8 @@ impl Genome {
             .enumerate()
             .map(|(rang, n)| (n.id, rang))
             .collect();
-        let numero = |r| self.numero_avec(r, nombre_canaux, |id| rangs.get(&id).copied());
+        let numero =
+            |r| self.numero_avec(r, nombre_canaux, nb_internes, |id| rangs.get(&id).copied());
         let mut cables = Vec::with_capacity(self.cables.len());
         for c in &self.cables {
             let (Some(source), Some(cible)) = (numero(c.source), numero(c.cible)) else {
@@ -423,7 +486,7 @@ impl Genome {
         let mut biais = self.biais_sorties.to_vec();
         biais.extend(self.neurones_caches.iter().map(|n| n.biais));
         Cerveau::nouveau(
-            self.nombre_entrees(nombre_canaux),
+            self.nombre_entrees_avec_internes(nombre_canaux, nb_internes),
             2,
             self.neurones_caches.len(),
             cables,
@@ -487,8 +550,18 @@ impl Genome {
         c: &ConfigCreatures,
         predation: &ConfigPredation,
     ) -> Result<Phenotype, ErreurGenome> {
+        self.phenotype_avec_internes(c, predation, &ConfigVieInterieure::default())
+    }
+
+    /// Phénotype complet avec prise en compte de la vie intérieure (étape 7a).
+    pub fn phenotype_avec_internes(
+        &self,
+        c: &ConfigCreatures,
+        predation: &ConfigPredation,
+        vie_interieure: &ConfigVieInterieure,
+    ) -> Result<Phenotype, ErreurGenome> {
         let nombre_canaux = predation.nombre_canaux();
-        let cerveau = self.cerveau(nombre_canaux)?;
+        let cerveau = self.cerveau_avec_internes(nombre_canaux, vie_interieure.nombre_entrees())?;
         let facteur = self.facteur_taille(c);
         // Supplément des canaux, appliqué seulement avec la prédation (un
         // facteur 1 exact sinon : aucun calcul en plus).
@@ -619,10 +692,10 @@ impl Genome {
         if paires.windows(2).any(|w| w[0] == w[1]) {
             problemes.push("deux câbles relient les mêmes neurones".to_string());
         }
-        // Le cerveau doit être valide dans un monde à trois canaux (le plus
-        // grand) ; dans un monde sans prédation, un câble qui part d'un
-        // canal absent est refusé à la construction de la créature.
-        if let Err(e) = self.cerveau(CANAUX.len()) {
+        // Le cerveau doit être valide dans le monde le plus riche (3 canaux
+        // de perception + 3 états internes) ; un monde qui n'active pas ces
+        // options refusera un câble correspondant à la construction.
+        if let Err(e) = self.cerveau_avec_internes(CANAUX.len(), EtatInterne::TOUS.len()) {
             problemes.push(e.0);
         }
         if problemes.is_empty() {

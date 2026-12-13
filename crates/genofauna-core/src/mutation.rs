@@ -34,7 +34,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rand::RngExt;
 
-use crate::config::{ConfigEvolution, ConfigPredation};
+use crate::config::{ConfigEvolution, ConfigPredation, ConfigVieInterieure};
 use crate::genome::{
     ANGLE_OEIL_MAX, ANGLE_OEIL_MIN, CableGene, DEMI_ANGLE_MAX, DEMI_ANGLE_MIN, FORCE_MAX,
     FORCE_MIN, Genome, Machoire, NeuroneCache, PAIRES_YEUX_MAX, PORTEE_MAX, PORTEE_MIN, PaireYeux,
@@ -48,8 +48,20 @@ use crate::rng::{Generateur, gaussienne, tirer, uniforme};
 pub const ESSAIS_AJOUT_CABLE: u32 = 20;
 
 /// Applique les mutations au génome, dans l'ordre fixe décrit en tête du
-/// module.
+/// module (sans vie intérieure).
 pub fn muter(genome: &mut Genome, e: &ConfigEvolution, p: &ConfigPredation, g: &mut Generateur) {
+    muter_avec_internes(genome, e, p, &ConfigVieInterieure::default(), g);
+}
+
+/// Comme [`muter`], en autorisant aussi le câblage depuis les états internes
+/// (`faim`, `peur`, `fatigue`) lorsque `v.actif` est vrai (étape 7a).
+pub fn muter_avec_internes(
+    genome: &mut Genome,
+    e: &ConfigEvolution,
+    p: &ConfigPredation,
+    v: &ConfigVieInterieure,
+    g: &mut Generateur,
+) {
     perturber_corps(genome, e, g);
     perturber_poids(genome, e, g);
     perturber_biais(genome, e, g);
@@ -62,7 +74,13 @@ pub fn muter(genome: &mut Genome, e: &ConfigEvolution, p: &ConfigPredation, g: &
         retirer_paire_yeux(genome, id);
     }
     if tirer(g, e.proba_ajouter_cable) {
-        ajouter_cable(genome, e.poids_nouveau_cable_max, p.nombre_canaux(), g);
+        ajouter_cable_avec_internes(
+            genome,
+            e.poids_nouveau_cable_max,
+            p.nombre_canaux(),
+            v.nombre_entrees(),
+            g,
+        );
     }
     if tirer(g, e.proba_desactiver_cable) {
         desactiver_cable(genome, g);
@@ -187,8 +205,20 @@ pub fn ajouter_cable(
     nombre_canaux: usize,
     g: &mut Generateur,
 ) -> bool {
+    ajouter_cable_avec_internes(genome, poids_max, nombre_canaux, 0, g)
+}
+
+/// Comme [`ajouter_cable`], en incluant les `nb_internes` entrées internes
+/// dans les sources candidates (étape 7a).
+pub fn ajouter_cable_avec_internes(
+    genome: &mut Genome,
+    poids_max: f32,
+    nombre_canaux: usize,
+    nb_internes: usize,
+    g: &mut Generateur,
+) -> bool {
     let caches = genome.caches();
-    let mut sources = genome.entrees(nombre_canaux);
+    let mut sources = genome.entrees_avec_internes(nombre_canaux, nb_internes);
     sources.extend(&caches);
     let mut cibles = caches;
     cibles.extend(Genome::sorties());
