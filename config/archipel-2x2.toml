@@ -16,8 +16,9 @@
 #     --population-depart genomes/predateur-amorce.json:15 \
 #     --sortie target/archipel-2x2
 
-pas_synchronisation = 30        # 1 s simulée entre synchronisations de frontières
-cooldown_migration = 30.0       # 30 s anti ping-pong par créature
+pas_synchronisation = 30            # 1 s simulée entre synchronisations de frontières
+cooldown_migration = 30.0           # 30 s anti ping-pong par créature
+taux_reequilibrage_reservoir = 0.005 # 0,5 %/s entre réservoirs libres (évite le siphon énergétique)
 config_base = "config/climat-grand-equilibre.toml"
 
 # ---------------------------------------------------------------------------
@@ -41,7 +42,7 @@ carnivores_min = 12
 [[ilots.liens]]
 bord_depart = "est"
 vers = "foret"
-mode = { type = "ouverte", debit_max = 0 }
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
 
 [[ilots.liens]]
 bord_depart = "nord"
@@ -93,12 +94,12 @@ passage = 2.3
 [[ilots.liens]]
 bord_depart = "ouest"
 vers = "savane"
-mode = { type = "ouverte", debit_max = 0 }
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
 
 [[ilots.liens]]
 bord_depart = "nord"
 vers = "aride"
-mode = { type = "ouverte", debit_max = 0 }
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
 
 # ---------------------------------------------------------------------------
 # Nord-Ouest (0, 1) : polaire — zone froide (règle de Bergmann)
@@ -149,7 +150,7 @@ carnivores_min = 12
 [[ilots.liens]]
 bord_depart = "sud"
 vers = "foret"
-mode = { type = "ouverte", debit_max = 0 }
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
 
 [[ilots.liens]]
 bord_depart = "ouest"

@@ -40,6 +40,8 @@ struct ConfigArchipelToml {
     pas_synchronisation: u32,
     #[serde(default = "cooldown_defaut")]
     cooldown_migration: f32,
+    #[serde(default = "reequilibrage_defaut")]
+    taux_reequilibrage_reservoir: f32,
     #[serde(default)]
     config_base: Option<PathBuf>,
     ilots: Vec<ConfigIlotToml>,
@@ -51,6 +53,10 @@ fn pas_synchro_defaut() -> u32 {
 
 fn cooldown_defaut() -> f32 {
     30.0
+}
+
+fn reequilibrage_defaut() -> f32 {
+    0.005
 }
 
 #[derive(Debug, Deserialize)]
@@ -182,6 +188,7 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
     Ok(ConfigArchipel {
         pas_synchronisation: brut.pas_synchronisation,
         cooldown_migration: brut.cooldown_migration,
+        taux_reequilibrage_reservoir: brut.taux_reequilibrage_reservoir,
         ilots,
     })
 }
@@ -606,7 +613,10 @@ mod tests {
             inverser: false,
             mode,
         };
-        let ouverte = ModeFrontiere::Ouverte { debit_max: 0 };
+        let ouverte = ModeFrontiere::Ouverte {
+            debit_max: 2,
+            periode_debit: 60.0,
+        };
         let cyclique = |phase| ModeFrontiere::PassageCyclique {
             centre: 0.5,
             demi_largeur: 0.25,
@@ -618,6 +628,7 @@ mod tests {
         let cfg = ConfigArchipel {
             pas_synchronisation: 15,
             cooldown_migration: 10.0,
+            taux_reequilibrage_reservoir: 0.005,
             ilots: vec![
                 ConfigIlot {
                     nom: "savane".into(),

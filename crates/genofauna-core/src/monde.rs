@@ -751,6 +751,17 @@ impl Monde {
         self.reservoir
     }
 
+    /// Ajuste le réservoir d'un delta exact (millièmes), utilisé uniquement
+    /// par l'archipel lors du rééquilibrage climatique entre îlots d'un même
+    /// continent (somme des deltas nulle sur le continent).
+    pub(crate) fn ajuster_reservoir(&mut self, delta: Energie) {
+        self.reservoir += delta;
+        debug_assert!(
+            self.reservoir >= Energie::ZERO,
+            "le rééquilibrage ne doit jamais rendre un réservoir négatif"
+        );
+    }
+
     /// Bilan des créatures depuis le début.
     pub fn bilan_creatures(&self) -> BilanCreatures {
         BilanCreatures {

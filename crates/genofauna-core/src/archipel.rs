@@ -77,10 +77,14 @@ impl Bord {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ModeFrontiere {
     /// Bordure ouverte sur toute la longueur `[0 ; 1]` (flux intra-continental).
-    /// `debit_max = 0` signifie illimité par tranche de synchronisation.
+    /// `debit_max = 0` signifie illimité. Si `periode_debit > 0`, `debit_max`
+    /// s'applique par fenêtre de `periode_debit` secondes simulées ; sinon par
+    /// tranche de synchronisation.
     Ouverte {
         #[serde(default)]
         debit_max: u32,
+        #[serde(default)]
+        periode_debit: f32,
     },
     /// Passage localisé à ouverture cyclique (pont de glace, col saisonnier,
     /// banc de sable) : segment `[centre - demi_largeur ; centre + demi_largeur]`
@@ -116,7 +120,14 @@ impl ModeFrontiere {
     /// le segment actif `[t_min, t_max]` ainsi que l'indice du cycle courant.
     pub fn fenetre_ouverte(&self, temps_s: f64) -> Option<(f32, f32, u64)> {
         match *self {
-            ModeFrontiere::Ouverte { .. } => Some((0.0, 1.0, 0)),
+            ModeFrontiere::Ouverte { periode_debit, .. } => {
+                let cycle = if periode_debit > 0.0 {
+                    (temps_s / f64::from(periode_debit)).floor() as u64
+                } else {
+                    0
+                };
+                Some((0.0, 1.0, cycle))
+            }
             ModeFrontiere::PassageCyclique {
                 centre,
                 demi_largeur,
@@ -146,7 +157,7 @@ impl ModeFrontiere {
 
     pub fn debit_max(&self) -> u32 {
         match *self {
-            ModeFrontiere::Ouverte { debit_max }
+            ModeFrontiere::Ouverte { debit_max, .. }
             | ModeFrontiere::PassageCyclique { debit_max, .. } => debit_max,
         }
     }
@@ -186,6 +197,12 @@ pub struct ConfigArchipel {
     /// Délai individuel anti ping-pong après une migration, en secondes
     /// simulées (défaut : 30 s).
     pub cooldown_migration: f32,
+    /// Fraction par seconde simulée de l'écart énergétique (`energie_ilot -
+    /// budget_nominal`) rééquilibrée doucement entre les `reservoir`s libres
+    /// du continent (0 = désactivé, ex. 0,005 = 0,5 %/s). Empêche un îlot
+    /// pauvre de vider le réservoir d'un voisin riche par diffusion nette,
+    /// tout en conservant l'énergie totale du continent au millième près.
+    pub taux_reequilibrage_reservoir: f32,
     pub ilots: Vec<ConfigIlot>,
 }
 
@@ -281,6 +298,7 @@ pub struct EvenementMigration {
 pub struct Ilot {
     pub nom: String,
     pub code: u16,
+    pub budget_nominal: Energie,
     pub monde: Monde,
     pub liens: Vec<LienResolu>,
     pub migrations_sortantes: u64,
@@ -295,6 +313,7 @@ pub struct Archipel {
     pub files: Vec<FilePassage>,
     pub pas_synchronisation: u32,
     pub cooldown_migration: f32,
+    pub taux_reequilibrage_reservoir: f32,
     budget_total: Energie,
 }
 
@@ -314,6 +333,11 @@ impl Archipel {
         }
         if !config.cooldown_migration.is_finite() || config.cooldown_migration < 0.0 {
             return Err("cooldown_migration doit être positif ou nul".to_string());
+        }
+        if !config.taux_reequilibrage_reservoir.is_finite()
+            || !(0.0..=1.0).contains(&config.taux_reequilibrage_reservoir)
+        {
+            return Err("taux_reequilibrage_reservoir doit être compris entre 0 et 1".to_string());
         }
         if let Some(ref pops) = populations
             && pops.len() != config.ilots.len()
@@ -396,6 +420,7 @@ impl Archipel {
             ilots.push(Ilot {
                 nom: cfg_ilot.nom,
                 code,
+                budget_nominal: budget_ilot,
                 monde,
                 liens,
                 migrations_sortantes: 0,
@@ -409,6 +434,7 @@ impl Archipel {
             files,
             pas_synchronisation: config.pas_synchronisation,
             cooldown_migration: config.cooldown_migration,
+            taux_reequilibrage_reservoir: config.taux_reequilibrage_reservoir,
             budget_total,
         })
     }
@@ -496,15 +522,30 @@ impl Archipel {
                             });
                         }
                     }
-                    ModeFrontiere::Ouverte { debit_max } => {
-                        let debit_restant = if debit_max == 0 { u32::MAX } else { debit_max };
-                        regles.push(RegleSortie {
-                            rang_lien,
-                            bord: lien.bord_depart,
-                            t_min,
-                            t_max,
-                            debit_restant,
-                        });
+                    ModeFrontiere::Ouverte {
+                        debit_max,
+                        periode_debit,
+                    } => {
+                        let debit_restant = if debit_max == 0 {
+                            u32::MAX
+                        } else if periode_debit > 0.0 {
+                            if lien.dernier_cycle != Some(cycle) {
+                                lien.dernier_cycle = Some(cycle);
+                                lien.passages_dans_cycle = 0;
+                            }
+                            debit_max.saturating_sub(lien.passages_dans_cycle)
+                        } else {
+                            debit_max
+                        };
+                        if debit_restant > 0 {
+                            regles.push(RegleSortie {
+                                rang_lien,
+                                bord: lien.bord_depart,
+                                t_min,
+                                t_max,
+                                debit_restant,
+                            });
+                        }
                     }
                 }
             }
@@ -517,7 +558,11 @@ impl Archipel {
                     .extraire_migrants(&noms[rang_ilot], &mut regles, cooldown_pas);
             for ext in extraits {
                 let lien = &mut ilot.liens[ext.rang_lien];
-                if matches!(lien.mode, ModeFrontiere::PassageCyclique { .. }) {
+                let suivi_cycle = match lien.mode {
+                    ModeFrontiere::PassageCyclique { .. } => true,
+                    ModeFrontiere::Ouverte { periode_debit, .. } => periode_debit > 0.0,
+                };
+                if suivi_cycle {
                     lien.passages_dans_cycle = lien.passages_dans_cycle.saturating_add(1);
                 }
                 let t_arrivee = if lien.inverser { 1.0 - ext.t } else { ext.t };
@@ -590,7 +635,93 @@ impl Archipel {
             }
         }
 
+        if self.taux_reequilibrage_reservoir > 0.0 {
+            self.reequilibrer_reservoirs();
+        }
+
         evenements
+    }
+
+    /// Rééquilibre doucement les `reservoir`s libres entre îlots excédentaires
+    /// et déficitaires par rapport à leur `budget_nominal`, sans jamais toucher
+    /// aux créatures ni aux granules, et en conservant l'énergie totale du
+    /// continent au millième exact.
+    fn reequilibrer_reservoirs(&mut self) {
+        let Some(premier) = self.ilots.first() else {
+            return;
+        };
+        let dt_tranche =
+            f64::from(self.pas_synchronisation) * f64::from(premier.monde.config().pas_de_temps);
+        let alpha = (f64::from(self.taux_reequilibrage_reservoir) * dt_tranche).clamp(0.0, 1.0);
+        if alpha <= 0.0 {
+            return;
+        }
+
+        let n = self.ilots.len();
+        let mut dons_max = vec![0i64; n];
+        let mut besoins = vec![0i64; n];
+        let mut total_don = 0i64;
+        let mut total_besoin = 0i64;
+
+        for (i, ilot) in self.ilots.iter().enumerate() {
+            let ecart =
+                ilot.monde.energie_totale_exacte().milliemes() - ilot.budget_nominal.milliemes();
+            if ecart > 0 {
+                let don = ((ecart as f64 * alpha).floor() as i64)
+                    .min(ilot.monde.reservoir().milliemes())
+                    .max(0);
+                dons_max[i] = don;
+                total_don += don;
+            } else if ecart < 0 {
+                let besoin = ((-ecart as f64 * alpha).floor() as i64).max(0);
+                besoins[i] = besoin;
+                total_besoin += besoin;
+            }
+        }
+
+        let flux = total_don.min(total_besoin);
+        if flux <= 0 {
+            return;
+        }
+
+        // Partage exact en millièmes (somme des prélèvements == flux == somme des ajouts).
+        let repartir = |capacites: &[i64], total: i64, cible: i64| -> Vec<i64> {
+            let mut parts = vec![0i64; capacites.len()];
+            let mut somme = 0i64;
+            for (i, &cap) in capacites.iter().enumerate() {
+                if cap > 0 {
+                    let p = ((i128::from(cible) * i128::from(cap)) / i128::from(total)) as i64;
+                    let p = p.min(cap);
+                    parts[i] = p;
+                    somme += p;
+                }
+            }
+            let mut reste = cible - somme;
+            for (i, &cap) in capacites.iter().enumerate() {
+                if reste == 0 {
+                    break;
+                }
+                let marge = cap - parts[i];
+                if marge > 0 {
+                    let ajout = reste.min(marge);
+                    parts[i] += ajout;
+                    reste -= ajout;
+                }
+            }
+            debug_assert_eq!(reste, 0);
+            parts
+        };
+
+        let preleves = repartir(&dons_max, total_don, flux);
+        let recus = repartir(&besoins, total_besoin, flux);
+        for i in 0..n {
+            if preleves[i] > 0 {
+                self.ilots[i].monde.ajuster_reservoir(Energie(-preleves[i]));
+            }
+            if recus[i] > 0 {
+                self.ilots[i].monde.ajuster_reservoir(Energie(recus[i]));
+            }
+        }
     }
 
     /// Exporte une créature d'un îlot nommé (export manuel).
@@ -653,6 +784,7 @@ mod tests {
         let cfg = ConfigArchipel {
             pas_synchronisation: 15,
             cooldown_migration: 10.0,
+            taux_reequilibrage_reservoir: 0.01,
             ilots: vec![
                 ConfigIlot {
                     nom: "savane".into(),
@@ -663,7 +795,10 @@ mod tests {
                             vers: "foret".into(),
                             bord_arrivee: None,
                             inverser: false,
-                            mode: ModeFrontiere::Ouverte { debit_max: 0 },
+                            mode: ModeFrontiere::Ouverte {
+                                debit_max: 0,
+                                periode_debit: 0.0,
+                            },
                         },
                         ConfigLienFrontiere {
                             bord_depart: Bord::Nord,
@@ -690,14 +825,20 @@ mod tests {
                             vers: "savane".into(),
                             bord_arrivee: None,
                             inverser: false,
-                            mode: ModeFrontiere::Ouverte { debit_max: 0 },
+                            mode: ModeFrontiere::Ouverte {
+                                debit_max: 0,
+                                periode_debit: 0.0,
+                            },
                         },
                         ConfigLienFrontiere {
                             bord_depart: Bord::Nord,
                             vers: "aride".into(),
                             bord_arrivee: None,
                             inverser: false,
-                            mode: ModeFrontiere::Ouverte { debit_max: 0 },
+                            mode: ModeFrontiere::Ouverte {
+                                debit_max: 0,
+                                periode_debit: 0.0,
+                            },
                         },
                     ],
                 },
@@ -744,7 +885,10 @@ mod tests {
                             vers: "foret".into(),
                             bord_arrivee: None,
                             inverser: false,
-                            mode: ModeFrontiere::Ouverte { debit_max: 0 },
+                            mode: ModeFrontiere::Ouverte {
+                                debit_max: 0,
+                                periode_debit: 0.0,
+                            },
                         },
                         ConfigLienFrontiere {
                             bord_depart: Bord::Ouest,
@@ -838,5 +982,31 @@ mod tests {
         assert_eq!(mode.fenetre_ouverte(20.0), None);
         assert_eq!(mode.fenetre_ouverte(99.9), None);
         assert_eq!(mode.fenetre_ouverte(100.0), Some((0.3, 0.7, 1)));
+    }
+
+    #[test]
+    fn reequilibrage_reservoirs_corrige_un_desequilibre_en_conservant_l_energie_exacte() {
+        let mut a = archipel_2x2_test();
+        let budget = a.budget_energie_exact();
+        // Simuler un fort siphon énergétique : îlot 0 déficitaire, îlot 3 excédentaire.
+        a.ilots[0].monde.ajuster_reservoir(Energie(-5_000_000));
+        a.ilots[3].monde.ajuster_reservoir(Energie(5_000_000));
+        let ecart_avant = (a.ilots[3].monde.energie_totale_exacte().milliemes()
+            - a.ilots[3].budget_nominal.milliemes())
+        .abs();
+        assert_eq!(a.energie_totale_exacte(), budget);
+
+        for _ in 0..40 {
+            a.avancer_tranche();
+            assert_eq!(a.energie_totale_exacte(), budget);
+        }
+
+        let ecart_apres = (a.ilots[3].monde.energie_totale_exacte().milliemes()
+            - a.ilots[3].budget_nominal.milliemes())
+        .abs();
+        assert!(
+            ecart_apres < ecart_avant,
+            "le rééquilibrage doit résorber le siphon ({ecart_apres} < {ecart_avant})"
+        );
     }
 }
