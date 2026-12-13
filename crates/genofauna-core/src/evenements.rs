@@ -109,6 +109,7 @@ impl DescriptionCreature {
 
 /// Ce qui peut se passer dans le monde.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Evenement {
     ApparitionGranule {
         id: Identifiant,

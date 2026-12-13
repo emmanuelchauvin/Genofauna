@@ -49,6 +49,9 @@ pub struct Cerveau {
     /// via des câbles actifs (permet de sauter les capteurs inutilisés hors
     /// enregistrement de rejeu).
     masque_entrees_lues: u64,
+    /// Vrai en mode CTRNN récurrent (étape 7b : cycles autorisés entre
+    /// neurones cachés, état continu persistant `h_i(t)`).
+    recurrent: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -82,6 +85,43 @@ impl Cerveau {
         cables: Vec<Cable>,
         biais: Vec<f32>,
     ) -> Result<Self, ErreurCerveau> {
+        Self::construire(
+            nombre_entrees,
+            nombre_sorties,
+            nombre_caches,
+            cables,
+            biais,
+            false,
+        )
+    }
+
+    /// Construit un cerveau CTRNN récurrent (étape 7b) : les cycles entre
+    /// neurones cachés (y compris auto-boucles) sont autorisés.
+    pub fn nouveau_ctrnn(
+        nombre_entrees: usize,
+        nombre_sorties: usize,
+        nombre_caches: usize,
+        cables: Vec<Cable>,
+        biais: Vec<f32>,
+    ) -> Result<Self, ErreurCerveau> {
+        Self::construire(
+            nombre_entrees,
+            nombre_sorties,
+            nombre_caches,
+            cables,
+            biais,
+            true,
+        )
+    }
+
+    fn construire(
+        nombre_entrees: usize,
+        nombre_sorties: usize,
+        nombre_caches: usize,
+        cables: Vec<Cable>,
+        biais: Vec<f32>,
+        recurrent: bool,
+    ) -> Result<Self, ErreurCerveau> {
         let total = nombre_entrees + nombre_sorties + nombre_caches;
         if biais.len() != nombre_sorties + nombre_caches {
             return Err(ErreurCerveau(format!(
@@ -106,8 +146,16 @@ impl Cerveau {
                 )));
             }
         }
-        let ordre = ordre_topologique(nombre_entrees, total, &cables)
-            .ok_or_else(|| ErreurCerveau("le réseau contient un cycle".to_string()))?;
+        let ordre = if recurrent {
+            let premier_cache = nombre_entrees + nombre_sorties;
+            let mut o = Vec::with_capacity(nombre_caches + nombre_sorties);
+            o.extend(premier_cache..total);
+            o.extend(nombre_entrees..premier_cache);
+            o
+        } else {
+            ordre_topologique(nombre_entrees, total, &cables)
+                .ok_or_else(|| ErreurCerveau("le réseau contient un cycle".to_string()))?
+        };
 
         // Câbles entrants actifs de chaque neurone, dans l'ordre de la liste.
         let mut entrants: Vec<Vec<(usize, f32)>> = vec![Vec::new(); total];
@@ -125,16 +173,17 @@ impl Cerveau {
                 fin: liens.len(),
             });
         }
-        // Seules les entrées qui atteignent au moins une sortie par des câbles
-        // actifs peuvent influencer les commandes.
+        // Accessibilité inverse depuis les sorties (fonctionne avec ou sans cycles).
         let mut utile = vec![false; total];
-        for u in &mut utile[nombre_entrees..nombre_entrees + nombre_sorties] {
-            *u = true;
+        let mut pile: Vec<usize> = (nombre_entrees..nombre_entrees + nombre_sorties).collect();
+        for &s in &pile {
+            utile[s] = true;
         }
-        for &neurone in ordre.iter().rev() {
-            if utile[neurone] {
-                for &(source, _) in &entrants[neurone] {
+        while let Some(neurone) = pile.pop() {
+            for &(source, _) in &entrants[neurone] {
+                if !utile[source] {
                     utile[source] = true;
+                    pile.push(source);
                 }
             }
         }
@@ -158,6 +207,7 @@ impl Cerveau {
             etapes,
             liens,
             masque_entrees_lues,
+            recurrent,
         })
     }
 
@@ -248,6 +298,59 @@ impl Cerveau {
     /// Nombre de câbles actifs.
     pub fn nombre_cables_actifs(&self) -> usize {
         self.cables.iter().filter(|c| c.actif).count()
+    }
+
+    /// Évalue un pas d'un cerveau CTRNN récurrent (étape 7b) :
+    /// 1. les neurones cachés lisent les entrées courantes et les états cachés
+    ///    précédents `h(t)` de façon synchrone, puis se mettent à jour selon
+    ///    `h_k(t + dt) = (1 − α_k) · h_k(t) + α_k · tanh(biais_k + Σ w · val)` ;
+    /// 2. les sorties lisent les entrées courantes et les nouveaux états
+    ///    `h(t + dt)`.
+    pub fn evaluer_ctrnn_avec(
+        &self,
+        entrees: &[f32],
+        sorties: &mut [f32],
+        etats_caches: &mut [f32],
+        alphas_caches: &[f32],
+        valeurs: &mut Vec<f32>,
+    ) {
+        debug_assert_eq!(entrees.len(), self.nombre_entrees);
+        debug_assert_eq!(sorties.len(), self.nombre_sorties);
+        debug_assert_eq!(etats_caches.len(), self.nombre_caches);
+        debug_assert_eq!(alphas_caches.len(), self.nombre_caches);
+        let premiere_sortie = self.nombre_entrees;
+        let premier_cache = self.nombre_entrees + self.nombre_sorties;
+        valeurs.clear();
+        valeurs.resize(self.nombre_neurones(), 0.0);
+        valeurs[..premiere_sortie].copy_from_slice(entrees);
+        valeurs[premier_cache..].copy_from_slice(etats_caches);
+
+        for etape in &self.etapes[..self.nombre_caches] {
+            let n = etape.neurone;
+            let k = n - premier_cache;
+            let mut somme = self.biais[n - premiere_sortie];
+            for &(source, poids) in &self.liens[etape.debut..etape.fin] {
+                somme += poids * valeurs[source];
+            }
+            let alpha = alphas_caches[k];
+            etats_caches[k] = (1.0 - alpha) * etats_caches[k] + alpha * somme.tanh();
+        }
+
+        valeurs[premier_cache..].copy_from_slice(etats_caches);
+        for etape in &self.etapes[self.nombre_caches..] {
+            let n = etape.neurone;
+            let mut somme = self.biais[n - premiere_sortie];
+            for &(source, poids) in &self.liens[etape.debut..etape.fin] {
+                somme += poids * valeurs[source];
+            }
+            sorties[n - premiere_sortie] = somme.clamp(0.0, 1.0);
+        }
+    }
+
+    /// Ce cerveau fonctionne-t-il en mode CTRNN récurrent ?
+    #[inline]
+    pub fn est_recurrent(&self) -> bool {
+        self.recurrent
     }
 
     /// Masque de bits des entrées (0..64) qui peuvent influencer au moins une

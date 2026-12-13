@@ -65,6 +65,9 @@ pub fn muter_avec_internes(
     perturber_corps(genome, e, g);
     perturber_poids(genome, e, g);
     perturber_biais(genome, e, g);
+    if v.memoire_recurrente {
+        perturber_taus(genome, v, g);
+    }
     if genome.paires_yeux.len() < PAIRES_YEUX_MAX && tirer(g, e.proba_ajouter_yeux) {
         ajouter_paire_yeux(genome, g);
     }
@@ -74,11 +77,12 @@ pub fn muter_avec_internes(
         retirer_paire_yeux(genome, id);
     }
     if tirer(g, e.proba_ajouter_cable) {
-        ajouter_cable_avec_internes(
+        ajouter_cable_complet(
             genome,
             e.poids_nouveau_cable_max,
             p.nombre_canaux(),
             v.nombre_entrees(),
+            v.memoire_recurrente,
             g,
         );
     }
@@ -86,10 +90,43 @@ pub fn muter_avec_internes(
         desactiver_cable(genome, g);
     }
     if tirer(g, e.proba_inserer_neurone) {
-        inserer_neurone(genome, g);
+        let tau_init = if v.memoire_recurrente {
+            Some(tirer_tau_log_uniforme(v.tau_min, v.tau_max, g))
+        } else {
+            None
+        };
+        inserer_neurone_avec_tau(genome, tau_init, g);
     }
     if p.actif {
         muter_predation(genome, p, g);
+    }
+}
+
+/// Tire une constante de temps `τ` uniformément en échelle logarithmique dans
+/// `[tau_min ; tau_max]`, pour couvrir réflexes rapides (0,05 s) et mémoires
+/// longues (120 s) de manière équilibrée.
+fn tirer_tau_log_uniforme(tau_min: f32, tau_max: f32, g: &mut Generateur) -> f32 {
+    if tau_max <= tau_min {
+        return tau_min;
+    }
+    let ln_min = tau_min.ln();
+    let ln_max = tau_max.ln();
+    uniforme(g, ln_min, ln_max).exp().clamp(tau_min, tau_max)
+}
+
+/// Mute la constante de temps `τ` de chaque neurone caché (étape 7b, CTRNN) :
+/// bruit multiplicatif log-normal `tau *= exp(N(0, ecart_type_log_tau))`,
+/// borné à `[tau_min ; tau_max]`.
+fn perturber_taus(genome: &mut Genome, v: &ConfigVieInterieure, g: &mut Generateur) {
+    for n in &mut genome.neurones_caches {
+        if tirer(g, v.proba_perturber_tau) {
+            if n.tau <= 0.0 {
+                n.tau = tirer_tau_log_uniforme(v.tau_min, v.tau_max, g);
+            } else {
+                let facteur = gaussienne(g, v.ecart_type_log_tau).exp();
+                n.tau = (n.tau * facteur).clamp(v.tau_min, v.tau_max);
+            }
+        }
     }
 }
 
@@ -217,26 +254,46 @@ pub fn ajouter_cable_avec_internes(
     nb_internes: usize,
     g: &mut Generateur,
 ) -> bool {
+    ajouter_cable_complet(genome, poids_max, nombre_canaux, nb_internes, false, g)
+}
+
+/// Variante complète de [`ajouter_cable`] : quand `recurrent` est vrai (étape
+/// 7b, CTRNN), les cycles et auto-boucles entre neurones cachés sont autorisés
+/// (seuls les doublons orientés `(source, cible)` sont évités).
+pub fn ajouter_cable_complet(
+    genome: &mut Genome,
+    poids_max: f32,
+    nombre_canaux: usize,
+    nb_internes: usize,
+    recurrent: bool,
+    g: &mut Generateur,
+) -> bool {
     let caches = genome.caches();
     let mut sources = genome.entrees_avec_internes(nombre_canaux, nb_internes);
     sources.extend(&caches);
     let mut cibles = caches;
     cibles.extend(Genome::sorties());
-    // Cibles de chaque neurone (tous câbles), pour la recherche de cycle.
+    // Cibles de chaque neurone (tous câbles), pour la recherche de cycle hors CTRNN.
     let mut suivants: BTreeMap<RefNeurone, Vec<RefNeurone>> = BTreeMap::new();
     let mut relies: BTreeSet<(RefNeurone, RefNeurone)> = BTreeSet::new();
     for c in &genome.cables {
-        suivants.entry(c.source).or_default().push(c.cible);
         relies.insert((c.source, c.cible));
-        relies.insert((c.cible, c.source));
+        if !recurrent {
+            suivants.entry(c.source).or_default().push(c.cible);
+            relies.insert((c.cible, c.source));
+        }
     }
     for _ in 0..ESSAIS_AJOUT_CABLE {
         let source = sources[choisir(g, sources.len())];
         let cible = cibles[choisir(g, cibles.len())];
-        if source == cible
-            || relies.contains(&(source, cible))
-            || chemin_existe(&suivants, cible, source)
-        {
+        let interdit = if recurrent {
+            relies.contains(&(source, cible))
+        } else {
+            source == cible
+                || relies.contains(&(source, cible))
+                || chemin_existe(&suivants, cible, source)
+        };
+        if interdit {
             continue;
         }
         let poids = uniforme(g, -poids_max, poids_max);
@@ -298,6 +355,10 @@ pub fn desactiver_cable(genome: &mut Genome, g: &mut Generateur) -> bool {
 ///    signal passe désormais par `tanh`. Renvoie `false` s'il n'y a aucun
 ///    câble actif.
 pub fn inserer_neurone(genome: &mut Genome, g: &mut Generateur) -> bool {
+    inserer_neurone_avec_tau(genome, None, g)
+}
+
+fn inserer_neurone_avec_tau(genome: &mut Genome, tau: Option<f32>, g: &mut Generateur) -> bool {
     let actifs = cables_actifs(genome);
     if actifs.is_empty() {
         return false;
@@ -306,7 +367,11 @@ pub fn inserer_neurone(genome: &mut Genome, g: &mut Generateur) -> bool {
     let ancien = genome.cables[i];
     genome.cables[i].actif = false;
     let id = genome.nouvel_identifiant();
-    genome.neurones_caches.push(NeuroneCache { id, biais: 0.0 });
+    genome.neurones_caches.push(NeuroneCache {
+        id,
+        biais: 0.0,
+        tau: tau.unwrap_or(0.0),
+    });
     let n = RefNeurone::Cache { id };
     genome.cables.push(CableGene {
         source: ancien.source,

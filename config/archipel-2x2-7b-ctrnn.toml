@@ -1,0 +1,152 @@
+# Continent 2 × 2 — Étape 7b : Mémoire récurrente multi-échelles (CTRNN) + saisons rapides (2026-12-13)
+#
+# Strictement identique à config/archipel-2x2-7a-saisons.toml (mêmes 4 biomes,
+# mêmes graines, même zone fertile qui tourne toutes les 120 s = 2 min), avec
+# la seule activation de `memoire_recurrente = true` (CTRNN : constantes de
+# temps τ_i évolutives de 0,05 s à 120 s + boucles récurrentes entre neurones cachés).
+
+pas_synchronisation = 30
+cooldown_migration = 30.0
+taux_reequilibrage_reservoir = 0.005
+config_base = "config/climat-grand-equilibre.toml"
+
+[vie_interieure]
+actif = true
+duree_peur = 6.0
+seuil_effort_fatigue = 0.5
+duree_sprint = 12.0
+duree_repos = 8.0
+penalite_fatigue = 0.30
+memoire_recurrente = true
+tau_min = 0.05
+tau_max = 120.0
+proba_perturber_tau = 0.10
+ecart_type_log_tau = 0.50
+
+[[ilots]]
+nom = "savane"
+graine = 1
+largeur = 150.0
+hauteur = 150.0
+energie_totale_max = 270000.0
+debit_nourriture = 90.0
+granules_initiales = 1125
+gradient_nord_sud = 0.8
+periode_saison_nourriture = 120.0
+cout_froid_nord = 0.0
+population_initiale = 225
+population_min = 45
+population_max = 2250
+carnivores_min = 12
+
+[[ilots.liens]]
+bord_depart = "est"
+vers = "foret"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots.liens]]
+bord_depart = "nord"
+vers = "polaire"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.15, periode = 600.0, duree_ouverture = 120.0, phase = 0.0, debit_max = 10 }
+
+[[ilots]]
+nom = "foret"
+graine = 2
+largeur = 150.0
+hauteur = 150.0
+energie_totale_max = 270000.0
+debit_nourriture = 90.0
+granules_initiales = 1125
+gradient_nord_sud = 0.8
+periode_saison_nourriture = 120.0
+cout_froid_nord = 0.0
+population_initiale = 225
+population_min = 45
+population_max = 2250
+carnivores_min = 12
+
+[[ilots.fourres]]
+centre = [40.0, 40.0]
+cote = 14.0
+epaisseur = 2.0
+passage = 2.3
+
+[[ilots.fourres]]
+centre = [110.0, 40.0]
+cote = 14.0
+epaisseur = 2.0
+passage = 2.3
+
+[[ilots.fourres]]
+centre = [40.0, 110.0]
+cote = 14.0
+epaisseur = 2.0
+passage = 2.3
+
+[[ilots.fourres]]
+centre = [110.0, 110.0]
+cote = 14.0
+epaisseur = 2.0
+passage = 2.3
+
+[[ilots.liens]]
+bord_depart = "ouest"
+vers = "savane"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots.liens]]
+bord_depart = "nord"
+vers = "aride"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots]]
+nom = "polaire"
+graine = 3
+largeur = 150.0
+hauteur = 150.0
+energie_totale_max = 270000.0
+debit_nourriture = 90.0
+granules_initiales = 1125
+gradient_nord_sud = 0.8
+periode_saison_nourriture = 120.0
+cout_froid_nord = 1.2
+population_initiale = 225
+population_min = 45
+population_max = 2250
+carnivores_min = 12
+
+[[ilots.liens]]
+bord_depart = "sud"
+vers = "savane"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.15, periode = 600.0, duree_ouverture = 120.0, phase = 0.0, debit_max = 10 }
+
+[[ilots.liens]]
+bord_depart = "est"
+vers = "aride"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.15, periode = 600.0, duree_ouverture = 120.0, phase = 300.0, debit_max = 10 }
+
+[[ilots]]
+nom = "aride"
+graine = 4
+largeur = 150.0
+hauteur = 150.0
+energie_totale_max = 270000.0
+debit_nourriture = 54.0
+granules_initiales = 675
+gradient_nord_sud = 0.8
+periode_saison_nourriture = 120.0
+cout_froid_nord = 0.0
+population_initiale = 225
+population_min = 45
+population_max = 2250
+carnivores_min = 12
+
+[[ilots.liens]]
+bord_depart = "sud"
+vers = "foret"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots.liens]]
+bord_depart = "ouest"
+vers = "polaire"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.15, periode = 600.0, duree_ouverture = 120.0, phase = 300.0, debit_max = 10 }

@@ -54,9 +54,12 @@ pub struct CreatureExportee {
     /// Délai anti ping-pong restant (en pas) avant une nouvelle migration.
     #[serde(default)]
     pub cooldown_migration: u32,
-    /// Emplacement réservé pour l'étape 7 (états internes : faim, peur, fatigue).
+    /// États internes `[faim, peur, fatigue]` (étape 7a).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub etats_internes: Option<Vec<f32>>,
+    /// États cachés persistants `h_i(t)` du CTRNN (étape 7b, dans `[−1 ; 1]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub etats_caches: Option<Vec<f32>>,
 }
 
 fn version_defaut() -> u32 {
@@ -72,6 +75,11 @@ impl CreatureExportee {
             } else {
                 None
             };
+        let etats_caches = if !creature.etats_caches.is_empty() {
+            Some(creature.etats_caches.clone())
+        } else {
+            None
+        };
         Self {
             version: VERSION_EXPORT,
             genome: creature.genome.clone(),
@@ -86,6 +94,7 @@ impl CreatureExportee {
             vitesse: creature.corps.vitesse,
             cooldown_migration: creature.cooldown_migration,
             etats_internes,
+            etats_caches,
         }
     }
 
@@ -121,6 +130,13 @@ impl CreatureExportee {
         {
             return Err("états internes invalides (attendu dans [0, 1])".to_string());
         }
+        if let Some(caches) = &self.etats_caches
+            && caches
+                .iter()
+                .any(|&v| !v.is_finite() || !(-1.0..=1.0).contains(&v))
+        {
+            return Err("états cachés CTRNN invalides (attendu dans [-1, 1])".to_string());
+        }
         Ok(())
     }
 }
@@ -148,6 +164,7 @@ mod tests {
             vitesse: Vec2::new(1.5, -0.5),
             cooldown_migration: 900,
             etats_internes: None,
+            etats_caches: None,
         };
         export.valider().unwrap();
         assert_eq!(export.energie_totale(), Energie(85_000));

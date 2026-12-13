@@ -30,7 +30,8 @@ const SECONDES_PAR_BILAN: f64 = 3600.0;
 const ENTETE_STATS_ILOT: &str = "temps_s,pas,population,herbivores,omnivores,carnivores,\
 rayon_moyen,rayon_herbivores,rayon_carnivores,cables_actifs_moyens,generation_moyenne,\
 migrations_sortantes,migrations_entrantes,natifs,migrants_presents,energie_ilot,reservoir,\
-pct_faim,pct_peur,pct_fatigue,faim_moy,peur_moy,fatigue_moy,effort_moy";
+pct_faim,pct_peur,pct_fatigue,faim_moy,peur_moy,fatigue_moy,effort_moy,\
+pct_recurrent,cables_rec_moy,tau_moy";
 
 const ENTETE_MIGRATIONS: &str =
     "temps_s,depuis_ilot,vers_ilot,classe,rayon,generation,code_ilot_origine";
@@ -81,6 +82,8 @@ struct ConfigIlotToml {
     granules_initiales: Option<u32>,
     #[serde(default)]
     gradient_nord_sud: Option<f32>,
+    #[serde(default)]
+    periode_saison_nourriture: Option<f32>,
     #[serde(default)]
     cout_froid_nord: Option<f32>,
     #[serde(default)]
@@ -163,6 +166,9 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
         if let Some(v) = entree.gradient_nord_sud {
             cfg.gradient_nord_sud = v;
         }
+        if let Some(v) = entree.periode_saison_nourriture {
+            cfg.periode_saison_nourriture = v;
+        }
         if let Some(v) = entree.cout_froid_nord {
             cfg.cout_froid_nord = v;
         }
@@ -214,6 +220,10 @@ fn ligne_stats_ilot(ilot: &Ilot) -> String {
     let mut sum_peur = 0.0f64;
     let mut sum_fatigue = 0.0f64;
     let mut sum_effort = 0.0f64;
+    let mut nb_recurrent = 0u64;
+    let mut sum_cables_rec = 0.0f64;
+    let mut sum_tau = 0.0f64;
+    let mut nb_tau = 0u64;
 
     for c in creatures {
         let k = c.genome.classe().rang();
@@ -221,10 +231,26 @@ fn ligne_stats_ilot(ilot: &Ilot) -> String {
         sum_rayon_total += f64::from(c.genome.rayon);
         sum_rayon_classe[k] += f64::from(c.genome.rayon);
         let mut a_etat = [false; 3];
+        let mut a_rec = false;
         for cb in c.genome.cables.iter().filter(|cb| cb.actif) {
             sum_cables += 1.0;
             if let RefNeurone::Interne { etat } = cb.source {
                 a_etat[etat.rang()] = true;
+            }
+            if matches!(cb.source, RefNeurone::Cache { .. })
+                && matches!(cb.cible, RefNeurone::Cache { .. })
+            {
+                a_rec = true;
+                sum_cables_rec += 1.0;
+            }
+        }
+        if a_rec {
+            nb_recurrent += 1;
+        }
+        for nc in &c.genome.neurones_caches {
+            if nc.tau > 0.0 {
+                sum_tau += f64::from(nc.tau);
+                nb_tau += 1;
             }
         }
         for (i, &present) in a_etat.iter().enumerate() {
@@ -255,7 +281,7 @@ fn ligne_stats_ilot(ilot: &Ilot) -> String {
         }
     };
     format!(
-        "{:.2},{},{},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{:.3},{:.3},{:.1},{:.1},{:.1},{:.3},{:.3},{:.3},{:.3}",
+        "{:.2},{},{},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{:.3},{:.3},{:.1},{:.1},{:.1},{:.3},{:.3},{:.3},{:.3},{:.1},{:.2},{:.3}",
         ilot.monde.temps_simule(),
         ilot.monde.nombre_de_pas(),
         n,
@@ -286,6 +312,9 @@ fn ligne_stats_ilot(ilot: &Ilot) -> String {
         moy(sum_peur, n),
         moy(sum_fatigue, n),
         moy(sum_effort, n),
+        pct(nb_recurrent),
+        moy(sum_cables_rec, n),
+        moy(sum_tau, nb_tau),
     )
 }
 
@@ -554,6 +583,7 @@ pub(crate) fn commande_exporter_creature(
         vitesse: genofauna_core::geometrie::Vec2::ZERO,
         cooldown_migration: 0,
         etats_internes: None,
+        etats_caches: None,
     };
     export.valider()?;
     ecrire_json(sortie, &export)?;
@@ -764,5 +794,14 @@ mod tests {
         assert!(cfg_vi.ilots.iter().all(|i| i.config.vie_interieure.actif));
         let a_vi = Archipel::nouveau(cfg_vi, None).expect("Archipel 7a instanciable");
         assert_eq!(a_vi.energie_totale_exacte(), a_vi.budget_energie_exact());
+
+        for fichier in [
+            "config/archipel-2x2-7a-saisons.toml",
+            "config/archipel-2x2-7b-ctrnn.toml",
+        ] {
+            let cfg_s = charger_config_archipel(&racine.join(fichier)).expect(fichier);
+            let a_s = Archipel::nouveau(cfg_s, None).expect(fichier);
+            assert_eq!(a_s.energie_totale_exacte(), a_s.budget_energie_exact());
+        }
     }
 }

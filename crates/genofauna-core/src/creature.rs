@@ -107,6 +107,12 @@ pub struct Creature {
     pub faim: f32,
     pub peur: f32,
     pub fatigue: f32,
+    /// États persistants `h_i(t)` des neurones cachés en mode CTRNN récurrent
+    /// (étape 7b, dans `[−1 ; 1]` ; vide hors mode CTRNN).
+    pub etats_caches: Vec<f32>,
+    /// Facteurs `α_i = 1 − exp(−dt / τ_i)` précalculés à la naissance pour le
+    /// CTRNN (vide hors mode CTRNN).
+    pub(crate) alphas_caches: Vec<f32>,
     /// Paramètres trigonométriques précalculés des yeux (hors empreinte,
     /// dérivés du plan du corps à la naissance).
     pub(crate) yeux_precalcules: Vec<OeilPrecalcule>,
@@ -182,6 +188,16 @@ impl Creature {
         } else {
             0.0
         };
+        let nb_caches = if vie_interieure.memoire_recurrente {
+            match &pilote {
+                Pilote::Cerveau(c) => c.nombre_caches,
+                Pilote::Hasard => 0,
+            }
+        } else {
+            0
+        };
+        let etats_caches = vec![0.0; nb_caches];
+        let alphas_caches = vec![1.0; nb_caches];
         Ok(Self {
             id,
             genome,
@@ -216,8 +232,31 @@ impl Creature {
             faim,
             peur: 0.0,
             fatigue: 0.0,
+            etats_caches,
+            alphas_caches,
             yeux_precalcules,
         })
+    }
+
+    /// Précalcule les facteurs `α_i = 1 − exp(−dt / τ_i)` des neurones cachés
+    /// CTRNN une fois pour toute la vie de la créature.
+    pub fn initialiser_ctrnn(&mut self, dt: f32) {
+        let Pilote::Cerveau(cerveau) = &self.pilote else {
+            return;
+        };
+        if !cerveau.est_recurrent() {
+            return;
+        }
+        self.etats_caches.resize(cerveau.nombre_caches, 0.0);
+        self.alphas_caches.clear();
+        self.alphas_caches
+            .extend(self.genome.neurones_caches.iter().map(|n| {
+                if n.tau <= 0.0 {
+                    1.0
+                } else {
+                    (1.0 - (-dt / n.tau).exp()).clamp(0.0, 1.0)
+                }
+            }));
     }
 
     /// Donne au corps la taille `facteur × rayon adulte` (étape 5c,

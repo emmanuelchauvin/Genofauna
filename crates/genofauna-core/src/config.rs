@@ -40,6 +40,10 @@ pub struct ConfigMonde {
     /// moyenne au sud (`y = 0`) et `1 − g` au nord (`y = hauteur`), en ligne
     /// droite entre les deux. 0 = monde homogène, comme avant l'étape 5c.
     pub gradient_nord_sud: f32,
+    /// Période de rotation de la zone fertile des granules, en secondes
+    /// simulées (étape 7b, saisons rapides : ex. 120 s). 0 (défaut) : zone
+    /// fertile fixe au sud selon `gradient_nord_sud`.
+    pub periode_saison_nourriture: f32,
     /// Coût du froid au nord (étape 5c, choix Y — règle de Bergmann), par
     /// seconde pour un corps de rayon 1 au bord nord (`y = hauteur`) :
     /// `cout_froid_nord × (y / hauteur) / rayon_adulte²`. Les petits corps
@@ -661,6 +665,21 @@ pub struct ConfigVieInterieure {
     /// Réduction maximale de la poussée des déplaceurs à fatigue = 1, dans
     /// `[0 ; 1[` (défaut : 0,30, soit −30 %).
     pub penalite_fatigue: f32,
+    /// Active la mémoire récurrente multi-échelles CTRNN (étape 7b) :
+    /// neurones cachés à constante de temps `τ_i` évolutive et connexions
+    /// récurrentes autorisées entre neurones cachés. Faux par défaut.
+    pub memoire_recurrente: bool,
+    /// Constante de temps minimale `τ_min` d'un neurone caché CTRNN, en
+    /// secondes simulées (défaut : 0,05 s, réflexes rapides).
+    pub tau_min: f32,
+    /// Constante de temps maximale `τ_max` d'un neurone caché CTRNN, en
+    /// secondes simulées (défaut : 120,0 s, mémoire de saison / territoire).
+    pub tau_max: f32,
+    /// Probabilité de muter `τ` pour chaque neurone caché (défaut : 0,10).
+    pub proba_perturber_tau: f32,
+    /// Écart-type gaussien en échelle logarithmique pour la mutation de `τ`
+    /// (`tau *= exp(N(0, ecart_type_log_tau))`, défaut : 0,50).
+    pub ecart_type_log_tau: f32,
 }
 
 impl Default for ConfigVieInterieure {
@@ -672,6 +691,11 @@ impl Default for ConfigVieInterieure {
             duree_sprint: 12.0,
             duree_repos: 8.0,
             penalite_fatigue: 0.30,
+            memoire_recurrente: false,
+            tau_min: 0.05,
+            tau_max: 120.0,
+            proba_perturber_tau: 0.10,
+            ecart_type_log_tau: 0.50,
         }
     }
 }
@@ -705,6 +729,7 @@ impl Default for ConfigMonde {
             energie_par_granule: 10.0,
             granules_initiales: 200,
             gradient_nord_sud: 0.0,
+            periode_saison_nourriture: 0.0,
             cout_froid_nord: 0.0,
             rayon_granule: 0.5,
             frottement: 2.0,
@@ -783,6 +808,12 @@ impl ConfigMonde {
                 "gradient_nord_sud doit être compris entre 0 (inclus) et 1 (exclu) \
                  (valeur actuelle : {})",
                 self.gradient_nord_sud
+            ));
+        }
+        if !self.periode_saison_nourriture.is_finite() || self.periode_saison_nourriture < 0.0 {
+            problemes.push(format!(
+                "periode_saison_nourriture doit être positif ou nul (valeur actuelle : {})",
+                self.periode_saison_nourriture
             ));
         }
 
@@ -907,6 +938,30 @@ fn valider_vie_interieure(problemes: &mut Vec<String>, v: &ConfigVieInterieure) 
         problemes.push(format!(
             "vie_interieure.penalite_fatigue doit être dans [0, 1[ (valeur actuelle : {})",
             v.penalite_fatigue
+        ));
+    }
+    if !v.tau_min.is_finite() || v.tau_min <= 0.0 {
+        problemes.push(format!(
+            "vie_interieure.tau_min doit être strictement positif (valeur actuelle : {})",
+            v.tau_min
+        ));
+    }
+    if !v.tau_max.is_finite() || v.tau_max < v.tau_min {
+        problemes.push(format!(
+            "vie_interieure.tau_max ({}) doit être supérieur ou égal à tau_min ({})",
+            v.tau_max, v.tau_min
+        ));
+    }
+    if !(0.0..=1.0).contains(&v.proba_perturber_tau) {
+        problemes.push(format!(
+            "vie_interieure.proba_perturber_tau doit être entre 0 et 1 (valeur actuelle : {})",
+            v.proba_perturber_tau
+        ));
+    }
+    if !v.ecart_type_log_tau.is_finite() || v.ecart_type_log_tau < 0.0 {
+        problemes.push(format!(
+            "vie_interieure.ecart_type_log_tau doit être positif ou nul (valeur actuelle : {})",
+            v.ecart_type_log_tau
         ));
     }
 }

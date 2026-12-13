@@ -352,14 +352,17 @@ impl Monde {
         }
         if let Err(erreur) = genome.valider() {
             problemes.push(format!("génome refusé : {erreur}"));
-        } else if let Err(erreur) = genome.cerveau_avec_internes(
+        } else if let Err(erreur) = genome.cerveau_complet(
             config.predation.nombre_canaux(),
             config.vie_interieure.nombre_entrees(),
+            config.vie_interieure.memoire_recurrente,
         ) {
             let detail = if !config.predation.actif {
                 "dans un monde sans prédation (section [predation], actif = false)"
             } else if !config.vie_interieure.actif {
                 "dans un monde sans vie intérieure (section [vie_interieure], actif = false)"
+            } else if !config.vie_interieure.memoire_recurrente {
+                "dans un monde sans mémoire récurrente (vie_interieure.memoire_recurrente = false)"
             } else {
                 "dans ce monde"
             };
@@ -403,14 +406,17 @@ impl Monde {
         for (rang, (genome, _)) in population.iter().enumerate() {
             if let Err(erreur) = genome.valider() {
                 problemes.push(format!("génome {} refusé : {erreur}", rang + 1));
-            } else if let Err(erreur) = genome.cerveau_avec_internes(
+            } else if let Err(erreur) = genome.cerveau_complet(
                 config.predation.nombre_canaux(),
                 config.vie_interieure.nombre_entrees(),
+                config.vie_interieure.memoire_recurrente,
             ) {
                 let detail = if !config.predation.actif {
                     "dans un monde sans prédation (section [predation], actif = false)"
                 } else if !config.vie_interieure.actif {
                     "dans un monde sans vie intérieure (section [vie_interieure], actif = false)"
+                } else if !config.vie_interieure.memoire_recurrente {
+                    "dans un monde sans mémoire récurrente (vie_interieure.memoire_recurrente = false)"
                 } else {
                     "dans ce monde"
                 };
@@ -976,6 +982,18 @@ impl Monde {
                 e.ecrire_f32(creature.fatigue);
             }
         }
+        // Mémoire récurrente CTRNN : seulement si elle est active (étape 7b).
+        if self.config.vie_interieure.memoire_recurrente {
+            for creature in &self.creatures {
+                for n in &creature.genome.neurones_caches {
+                    e.ecrire_f32(n.tau);
+                }
+                e.ecrire_u64(creature.etats_caches.len() as u64);
+                for &h in &creature.etats_caches {
+                    e.ecrire_f32(h);
+                }
+            }
+        }
         e.valeur()
     }
 
@@ -1172,11 +1190,21 @@ impl Monde {
         for creature in &mut self.creatures {
             match &creature.pilote {
                 Pilote::Cerveau(cerveau) => {
-                    cerveau.evaluer_avec(
-                        &creature.entrees,
-                        &mut creature.commandes,
-                        &mut self.tampon_neurones,
-                    );
+                    if cerveau.est_recurrent() {
+                        cerveau.evaluer_ctrnn_avec(
+                            &creature.entrees,
+                            &mut creature.commandes,
+                            &mut creature.etats_caches,
+                            &creature.alphas_caches,
+                            &mut self.tampon_neurones,
+                        );
+                    } else {
+                        cerveau.evaluer_avec(
+                            &creature.entrees,
+                            &mut creature.commandes,
+                            &mut self.tampon_neurones,
+                        );
+                    }
                 }
                 Pilote::Hasard => {
                     for commande in creature.commandes.iter_mut() {
@@ -2050,6 +2078,7 @@ impl Monde {
 
     /// Inscrit une créature qui vient de naître : journal, liste, cumuls.
     fn inscrire(&mut self, mut creature: Creature) {
+        creature.initialiser_ctrnn(self.config.pas_de_temps);
         creature.bilan.pas_naissance = self.nombre_de_pas;
         creature.bilan.energie_naissance = creature.energie;
         self.noter(|| Evenement::Naissance(DescriptionCreature::de(&creature)));
@@ -2120,6 +2149,22 @@ impl Monde {
         let g = self.config.gradient_nord_sud;
         if g == 0.0 {
             return self.position_au_hasard(marge);
+        }
+        let periode = self.config.periode_saison_nourriture;
+        if periode > 0.0 {
+            // Saisons rapides (étape 7b) : la zone fertile tourne autour de
+            // l'îlot avec une période `periode` (en secondes simulées).
+            let phi =
+                (TAU as f64 * (self.temps_simule() / f64::from(periode)).rem_euclid(1.0)) as f32;
+            let (sin_p, cos_p) = phi.sin_cos();
+            let ux: f32 = self.generateur.random();
+            let uy: f32 = self.generateur.random();
+            let tx = inverser_gradient_signe(g * cos_p, ux);
+            let ty = inverser_gradient_signe(g * sin_p, uy);
+            return Vec2::new(
+                marge + tx * (self.config.largeur - 2.0 * marge),
+                marge + ty * (self.config.hauteur - 2.0 * marge),
+            );
         }
         let x = self
             .generateur
@@ -2468,6 +2513,14 @@ impl Monde {
             creature.peur = etats[1].clamp(0.0, 1.0);
             creature.fatigue = etats[2].clamp(0.0, 1.0);
         }
+        if self.config.vie_interieure.memoire_recurrente
+            && let Some(caches) = &export.etats_caches
+            && caches.len() == creature.etats_caches.len()
+        {
+            for (dst, &src) in creature.etats_caches.iter_mut().zip(caches) {
+                *dst = src.clamp(-1.0, 1.0);
+            }
+        }
         creature.origine = OrigineCreature::Depart;
         creature.generation = export.generation;
         if export.fondateur != 0 {
@@ -2608,6 +2661,14 @@ impl Monde {
             creature.peur = etats[1].clamp(0.0, 1.0);
             creature.fatigue = etats[2].clamp(0.0, 1.0);
         }
+        if self.config.vie_interieure.memoire_recurrente
+            && let Some(caches) = &migrant.etats_caches
+            && caches.len() == creature.etats_caches.len()
+        {
+            for (dst, &src) in creature.etats_caches.iter_mut().zip(caches) {
+                *dst = src.clamp(-1.0, 1.0);
+            }
+        }
         creature.origine = OrigineCreature::Depart;
         creature.generation = migrant.generation;
         creature.age = migrant.age;
@@ -2634,6 +2695,18 @@ impl Monde {
         }
         self.inscrire(creature);
         Ok(id)
+    }
+}
+
+/// Inversion exacte de la fonction de répartition d'une densité linéaire
+/// `1 + w × (1 − 2t)` sur `[0 ; 1]`, pour `w ∈ [−1 ; 1]`.
+fn inverser_gradient_signe(w: f32, u: f32) -> f32 {
+    if w >= 0.0 {
+        let un_plus_w = 1.0 + w;
+        let disc = (un_plus_w * un_plus_w - 4.0 * w * u).max(0.0);
+        (2.0 * u / (un_plus_w + disc.sqrt())).clamp(0.0, 1.0)
+    } else {
+        1.0 - inverser_gradient_signe(-w, 1.0 - u)
     }
 }
 
@@ -5473,5 +5546,117 @@ mod tests {
         let imp = creature(&b, id_dst);
         assert_eq!((imp.faim, imp.peur, imp.fatigue), (0.42, 0.77, 0.33));
         assert_eq!(b.energie_totale_exacte(), budget);
+    }
+
+    #[test]
+    fn ctrnn_memoire_persistante_cycles_saisons_et_export() {
+        use crate::config::ConfigVieInterieure;
+        use crate::genome::{CableGene, NeuroneCache};
+
+        // 1. Un neurone caché CTRNN avec auto-boucle et grand tau (2 s) retient
+        //    son état bien après le retour à zéro des entrées, et reste dans [-1, 1].
+        let mut cfg = ConfigMonde {
+            graine: 12,
+            largeur: 100.0,
+            hauteur: 100.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            gradient_nord_sud: 0.8,
+            periode_saison_nourriture: 120.0,
+            vie_interieure: ConfigVieInterieure {
+                actif: true,
+                memoire_recurrente: true,
+                ..ConfigVieInterieure::default()
+            },
+            ..ConfigMonde::default()
+        };
+        cfg.creatures.nombre = 0;
+        let mut m = monde(cfg);
+        let mut g = Genome::immobile(&m.config.creatures);
+        let id_cache = g.nouvel_identifiant();
+        g.neurones_caches.push(NeuroneCache {
+            id: id_cache,
+            biais: 0.0,
+            tau: 2.0,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Cache { id: id_cache },
+            cible: RefNeurone::Cache { id: id_cache },
+            poids: 0.8,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Cache { id: id_cache },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 1.0,
+            actif: true,
+        });
+        assert!(g.valider().is_ok());
+        assert!(m.ajouter_creature(
+            Vec2::new(50.0, 50.0),
+            0.0,
+            g,
+            false,
+            OrigineCreature::Depart
+        ));
+        let id = m.creatures[0].id;
+        // Injecter un souvenir h = 0.8 puis simuler 1 s : doit décroître doucement sans s'effacer.
+        m.creatures[0].etats_caches[0] = 0.8;
+        for _ in 0..30 {
+            m.pas();
+        }
+        let h_apres = creature(&m, id).etats_caches[0];
+        assert!(
+            h_apres > 0.3 && h_apres < 0.8,
+            "le neurone CTRNN garde sa mémoire sur 1 s (h = {h_apres})"
+        );
+        // Export & import préservent les états cachés CTRNN.
+        let exp = m.exporter_creature(id, "savane").unwrap();
+        assert_eq!(exp.etats_caches, Some(vec![h_apres]));
+        let id2 = m.importer_creature_manuelle(&exp).unwrap();
+        assert_eq!(creature(&m, id2).etats_caches, vec![h_apres]);
+
+        // 2. Saisons rapides + évolution CTRNN : énergie exacte, déterminisme et
+        //    invariance du journal, + mutations CTRNN valides.
+        let make = || {
+            let mut c = ConfigMonde {
+                graine: 99,
+                largeur: 80.0,
+                hauteur: 80.0,
+                energie_totale_max: 25_000.0,
+                debit_nourriture: 30.0,
+                granules_initiales: 200,
+                gradient_nord_sud: 0.8,
+                periode_saison_nourriture: 120.0,
+                ..ConfigMonde::default()
+            };
+            c.evolution.actif = true;
+            c.evolution.population_initiale = 30;
+            c.evolution.population_min = 12;
+            c.evolution.population_max = 120;
+            c.evolution.proba_ajouter_cable = 0.4;
+            c.evolution.proba_inserer_neurone = 0.2;
+            c.predation.actif = true;
+            c.vie_interieure = ConfigVieInterieure {
+                actif: true,
+                memoire_recurrente: true,
+                ..ConfigVieInterieure::default()
+            };
+            c
+        };
+        let mut a = Monde::nouveau(make()).unwrap();
+        let mut b = Monde::nouveau(make()).unwrap();
+        b.activer_journal();
+        let budget = Energie::depuis_unites(25_000.0);
+        for _ in 0..300 {
+            a.pas();
+            b.pas();
+            assert_eq!(a.energie_totale_exacte(), budget);
+        }
+        assert_eq!(
+            a.empreinte(),
+            b.empreinte(),
+            "CTRNN + saisons rapides : déterministe et invariant au journal"
+        );
     }
 }

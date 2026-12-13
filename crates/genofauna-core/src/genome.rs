@@ -148,11 +148,14 @@ impl Classe {
     }
 }
 
-/// Un neurone caché (activation `tanh`).
+/// Un neurone caché (activation `tanh`, constante de temps CTRNN `tau` en
+/// secondes simulées à l'étape 7b ; `0.0` par défaut = instantané).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct NeuroneCache {
     pub id: u32,
     pub biais: f32,
+    #[serde(default)]
+    pub tau: f32,
 }
 
 /// État interne ressenti par la créature (étape 7a : vie intérieure).
@@ -451,15 +454,23 @@ impl Genome {
     }
 
     /// Le cerveau décrit par le génome, dans un monde à `nombre_canaux`
-    /// canaux et `nb_internes` entrées internes (0 ou 3). Refusé si un câble
-    /// part d'un canal ou état interne absent de ce monde.
+    /// canaux et `nb_internes` entrées internes (sans récurrence).
     pub fn cerveau_avec_internes(
         &self,
         nombre_canaux: usize,
         nb_internes: usize,
     ) -> Result<Cerveau, ErreurGenome> {
-        // Table identifiant → rang des neurones cachés (une recherche par
-        // câble resterait lente sur un gros cerveau).
+        self.cerveau_complet(nombre_canaux, nb_internes, false)
+    }
+
+    /// Le cerveau complet décrit par le génome (canaux de perception, entrées
+    /// internes de 7a et mode CTRNN récurrent de 7b).
+    pub fn cerveau_complet(
+        &self,
+        nombre_canaux: usize,
+        nb_internes: usize,
+        recurrent: bool,
+    ) -> Result<Cerveau, ErreurGenome> {
         let rangs: BTreeMap<u32, usize> = self
             .neurones_caches
             .iter()
@@ -485,14 +496,13 @@ impl Genome {
         }
         let mut biais = self.biais_sorties.to_vec();
         biais.extend(self.neurones_caches.iter().map(|n| n.biais));
-        Cerveau::nouveau(
-            self.nombre_entrees_avec_internes(nombre_canaux, nb_internes),
-            2,
-            self.neurones_caches.len(),
-            cables,
-            biais,
-        )
-        .map_err(|e| ErreurGenome(e.0))
+        let nb_entrees = self.nombre_entrees_avec_internes(nombre_canaux, nb_internes);
+        let resultat = if recurrent {
+            Cerveau::nouveau_ctrnn(nb_entrees, 2, self.neurones_caches.len(), cables, biais)
+        } else {
+            Cerveau::nouveau(nb_entrees, 2, self.neurones_caches.len(), cables, biais)
+        };
+        resultat.map_err(|e| ErreurGenome(e.0))
     }
 
     /// Le plan du corps décrit par le génome, à la taille adulte.
@@ -561,7 +571,11 @@ impl Genome {
         vie_interieure: &ConfigVieInterieure,
     ) -> Result<Phenotype, ErreurGenome> {
         let nombre_canaux = predation.nombre_canaux();
-        let cerveau = self.cerveau_avec_internes(nombre_canaux, vie_interieure.nombre_entrees())?;
+        let cerveau = self.cerveau_complet(
+            nombre_canaux,
+            vie_interieure.nombre_entrees(),
+            vie_interieure.memoire_recurrente,
+        )?;
         let facteur = self.facteur_taille(c);
         // Supplément des canaux, appliqué seulement avec la prédation (un
         // facteur 1 exact sinon : aucun calcul en plus).
@@ -672,6 +686,13 @@ impl Genome {
         {
             problemes.push("biais ou poids non fini".to_string());
         }
+        if self
+            .neurones_caches
+            .iter()
+            .any(|n| !n.tau.is_finite() || n.tau < 0.0)
+        {
+            problemes.push("constante de temps tau invalide (négative ou non finie)".to_string());
+        }
         let mut ids: Vec<u32> = self
             .paires_yeux
             .iter()
@@ -693,9 +714,10 @@ impl Genome {
             problemes.push("deux câbles relient les mêmes neurones".to_string());
         }
         // Le cerveau doit être valide dans le monde le plus riche (3 canaux
-        // de perception + 3 états internes) ; un monde qui n'active pas ces
-        // options refusera un câble correspondant à la construction.
-        if let Err(e) = self.cerveau_avec_internes(CANAUX.len(), EtatInterne::TOUS.len()) {
+        // de perception + 3 états internes + récurrence CTRNN) ; un monde qui
+        // n'active pas ces options refusera un câble correspondant à la
+        // construction.
+        if let Err(e) = self.cerveau_complet(CANAUX.len(), EtatInterne::TOUS.len(), true) {
             problemes.push(e.0);
         }
         if problemes.is_empty() {
