@@ -34,7 +34,7 @@ Architecture retenue :
 | 4. Visionneuse Unity 2D | ✅ | On rejoue et inspecte une simulation enregistrée (`.gfrj`) dans Unity |
 | 5. Évolution et écosystème stable (**Jalon 1**) | ✅ | Proies et prédateurs spécialisés qui évoluent et coexistent durablement (**8/8 sur 40 h**, 0 réensemencement, 0 omnivore) |
 | 6. Continent `2 × 2` & migrations (local) | ✅ | 4 îlots locaux aux biomes variés (savane, forêt à obstacles, froid, aride), migrations hybrides (*Stepping-Stone*), rééquilibrage des réservoirs, différenciation mesurée sur 20 h et export autonome (JSON) |
-| 7. Vie intérieure & apprentissage | ⏳ | États internes (faim, peur, fatigue) et plasticité pendant la vie pour s'adapter aux saisons et aux nouveaux biomes |
+| 7. Vie intérieure & apprentissage | ⏳ | **7a ✅** : faim, peur, fatigue + essoufflement (+10 % pop, fuite vs immobilisation selon le biome) ; **7b ⏳** : mémoire récurrente multi-échelles (CTRNN, `τ_i` évolutif) & variations rapides |
 | 8a. Temps réel interactif 2D (Unity 6.7) | ⏳ | Branchement FFI temps réel dans Unity 6.7, carte interactive du `2 × 2`, inspection, capture et import/export manuel |
 | 8b. Planète jouable en 3D (**Jalon 2**) | ⏳ | Rendu 3D des biomes et reliefs, habillage 3D des organes et animation procédurale (cinématique inverse, ressorts) |
 | 9. Planète *Cubed Sphere* & monde central | ⏳ | Planète complète (6 faces de cube, pôles/équateur, continents et îlots) et échanges asynchrones avec le serveur central Genofauna |
@@ -57,10 +57,10 @@ Architecture retenue :
 
 ### Étape 7 — Vie intérieure & apprentissage
 
-- **États internes :** faim, peur, fatigue — ajoutés comme entrées du cerveau pour moduler les comportements.
-- **Apprentissage pendant la vie :** plasticité hebbienne neuromodulée (signaux de récompense quand la faim baisse, stress quand la peur monte ou lors d'une morsure), avec règles réglées par l'évolution.
-- **Variations intra-vie & ablation (anti effet Baldwin) :** les variations environnementales (déplacement des zones de nourriture, chocs post-migration) évoluent sur une échelle de **1 à 3 min** (inférieure ou comparable à l'espérance de vie d'un individu) pour éviter que l'évolution ne fige tout dans les poids innés ; une **comparaison avec vs sans plasticité** dans `genofauna-lab` vérifie le gain réel.
-- **Export autonome enrichi :** les états internes et la plasticité apprise sont préservés dans le format d'export de créature.
+- **7a — États internes (✅ validé) :** faim, peur, fatigue + essoufflement musculaire, ajoutés comme entrées du cerveau pour moduler les comportements (+10 % de population dans les 4 biomes, rythme de croisière sur la fatigue, fuite en savane vs immobilisation en forêt).
+- **7b — Mémoire récurrente multi-échelles (CTRNN) :** neurones cachés récurrents à constante de temps `τ_i` évolutive (`0,05 s` à `120 s`) pour l'adaptation en contexte (*in-context adaptation*) sans dérive des poids, plus légère en CPU et en sérialisation qu'une plasticité synaptique hebbienne ; traces d'éligibilité à 3 facteurs gardées en réserve si l'ablation montre une limite.
+- **Variations intra-vie & ablation (anti effet Baldwin) :** variations environnementales sur une échelle de **1 à 3 min** (déplacement cyclique des zones fertiles, chocs post-migration) et comparaison stricte **7a seul vs 7a + 7b** dans `genofauna-lab`.
+- **Export autonome enrichi :** les états internes (`[faim, peur, fatigue]`) et le vecteur d'états cachés `h(t)` sont préservés dans le format d'export de créature.
 
 ### Étape 8a — Temps réel interactif 2D (Unity 6.7)
 
@@ -70,6 +70,7 @@ Architecture retenue :
 ### Étape 8b — Planète jouable en 3D (**Jalon 2**)
 
 - **Passage en 3D :** rendu 3D des îlots et des biomes (relief simple, végétation/obstacles, climat).
+- **Diversité alimentaire & ressources :** prévoir à terme plusieurs types de nourriture selon les biomes et les saisons (plantes variées, baies nourrissantes ou toxiques), ouvrant aussi la voie à une **micro-mémoire associative à règle Delta** (apprentissage *one-shot* déclenché par les événements saillants : repas, intoxication, morsure).
 - **Créatures expressives :** habillage 3D des organes (pattes, yeux, mâchoire) et animation procédurale (cinématique inverse, ressorts secondaires).
 
 ### Étape 9 — Planète *Cubed Sphere* & monde central

@@ -59,13 +59,34 @@ Nouvelle section optionnelle `[vie_interieure]` dans `ConfigMonde` (`actif = fal
   - valeurs moyennes de `faim`, `peur`, `fatigue` et de l'effort moteur (`effort_moyen`).
 - **Preuve d'ablation 7a** : comparaison sur le continent `2 × 2` (`20 h`, ~18–20 min de calcul grâce à l'optimisation ×2,23) **avec** vs **sans** vie intérieure, + vérification qu'une fraction significative des créatures câble et exploite `faim`, `peur` et `fatigue` pour moduler son allure.
 
+### 2.4 Résultats validés de l'étape 7a (run d'ablation 20 h, `target/archipel-2x2-7a-20h`)
+
+Comparaison directe contre le témoin étape 6 (`target/archipel-2x2-20h-v2`, mêmes 4 biomes, mêmes graines, 26 min 34 s de calcul, empreinte `d5963b649b6604c6`) :
+- **+10 % de population vivante** en moyenne sur 16 h – 20 h dans les **4 biomes sans exception** (`savane` `414 → 465`, `foret` `416 → 465`, `polaire` `366 → 395`, `aride` `274 → 282`, 0 omnivore, énergie globale exacte `1 080 000,0`).
+- **Câblage massif des 3 états internes** (de `0 %` au départ à `56,8 %` faim, `49,5 %` peur, `81,0 %` fatigue en moyenne à 20 h) avec stratégies émergentes distinctes :
+  - **Fatigue (frein universel)** : jusqu'à `99,3 %` des herbivores (`foret`/`polaire`) et `91,8 %` des carnivores (`aride`), poids moteurs massivement négatifs (`−0,66` à `−2,68`), effort moyen calé à `0,47` juste sous le seuil de sprint (`0,50`).
+  - **Peur (« fuite » vs « immobilisation » selon le biome)** : en `savane` ouverte, `71,2 %` des herbivores câblent `peur` en **positif (`+0,69`)** (sprint de fuite) ; en `foret` à fourrés, `72,1 %` la câblent en **négatif (`−0,33`)** (ralentissement / immobilisation) ; `0,0 %` chez les carnivores au sommet du `polaire`.
+  - **Faim** : accélération chez les proies affamées (`savane` `+0,27`, `polaire` `+0,49`) ; économie à l'affût chez les prédateurs (`savane` `−1,12`, `polaire` `−1,26`).
+
 ---
 
-## 3. Aperçu de l'étape 7b — Apprentissage pendant la vie (à affiner après 7a)
+## 3. Étape 7b — Mémoire récurrente multi-échelles (CTRNN) & adaptation en contexte
 
-Une fois 7a validée, 7b s'appuiera directement sur ses signaux internes :
-- **Plasticité hebbienne neuromodulée (3 facteurs)** : chaque câble porte un paramètre évolutif `plasticite` (`η`, 0 par défaut), modulé par la **récompense** (baisse de faim après un repas) et la **douleur / stress** (hausse brutale de peur / morsure), avec rappel doux vers le poids inné et bornage pour éviter toute divergence.
-- **Terrain d'apprentissage (anti effet Baldwin)** :
-  1. **Variations locales rapides (1 à 3 min)** dans chaque îlot (zone fertile mobile / saisons rapides) afin que *chaque* individu tire profit de l'apprentissage au cours de sa vie ;
+Arbitrage technique du 13 décembre 2026 : plutôt qu'une plasticité hebbienne synaptique instantanée (sensible au problème de récompense retardée et coûteuse à sérialiser), l'étape 7b s'appuie sur des **réseaux récurrents à temps continu (CTRNN)** :
+
+- **Neurones cachés à constante de temps `τ_i` évolutive** : chaque neurone caché porte une constante de temps `τ_i` évoluée sur échelle logarithmique (de **`0,05 s`** pour les réflexes rapides jusqu'à **`120 s`** pour une mémoire de territoire, de poursuite ou de saison) et un état interne continu `h_i(t)` mis à jour par intégration exponentielle inconditionnellement stable :
+  `h_i(t + dt) = (1 − α_i) · h_i(t) + α_i · tanh(biais_i + Σ w_ij · val_j(t))`, avec `α_i = 1 − exp(−dt / τ_i)` précalculé à la naissance.
+- **Connexions récurrentes autorisées** entre neurones cachés (y compris auto-boucles), activées par une option de configuration (`[vie_interieure]` / `memoire_recurrente = false` par défaut → empreintes des étapes 1 à 7a inchangées).
+- **Sérialisation légère** : `CreatureExportee` transporte simplement le petit vecteur d'états cachés `etats_caches: Option<Vec<f32>>` (1 à 6 flottants) lors des migrations entre îlots et des exports/imports manuels.
+- **Terrain d'adaptation (anti effet Baldwin)** :
+  1. **Variations locales rapides (1 à 3 min)** dans chaque îlot (ex. déplacement cyclique de la zone fertile / saisons rapides) afin que chaque individu profite de son adaptation en contexte pendant sa vie ;
   2. **Choc post-migration** dans le continent `2 × 2` comme test grandeur nature d'adaptation à un biome inconnu.
-- **Test d'ablation honnête** : comparaison stricte **avec vs sans plasticité** (survie, taux de colonisation des migrants, persistance des taux de plasticité non nuls après 20 h). Si les chiffres montrent que l'hebbien neuromodulé apporte peu dans nos mondes, on évaluera l'ajout de **neurones récurrents (mémoire courte)**.
+- **Test d'ablation honnête** : comparaison stricte **7a seul vs 7a + 7b (CTRNN)** sur mêmes graines (survie, modulation, adaptation aux variations rapides et taux de colonisation des migrants).
+
+---
+
+## 4. Horizon ultérieur — Diversité alimentaire & micro-mémoire associative (DeltaNet)
+
+Point acté le 13 décembre 2026 pour la planète jouable finale :
+- **Diversité de nourriture / ressources** : à terme, les biomes devront proposer plusieurs types de ressources (plantes, baies, nutriments saisonniers, voire espèces toxiques selon le biome) plutôt qu'un unique type de granule uniforme.
+- **Micro-mémoire associative à règle Delta (`M_t`)** : dès que les créatures devront distinguer plusieurs signatures sensorielles distinctes (aliments nourrissants vs toxiques dans un nouvel îlot, ou reconnaissance individuelle des humains à l'étape 10), on pourra coupler le CTRNN moteur à une **micro-matrice associative** (`8 × 8`, mise à jour par règle Delta `v_t − M k_t` déclenchée uniquement sur événements saillants : repas, intoxication, morsure) pour obtenir un véritable apprentissage *one-shot* en cours de vie sans alourdir la sérialisation ni le budget CPU.
