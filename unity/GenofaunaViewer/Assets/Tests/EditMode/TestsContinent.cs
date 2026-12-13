@@ -87,10 +87,10 @@ namespace Genofauna.Tests
             Assert.AreEqual(4, archipel.NombreIlots);
 
             double budget = archipel.BudgetGlobal();
-            Assert.AreEqual(1_280_000.0, budget, 1e-2);
+            Assert.AreEqual(1_080_000.0, budget, 1e-2);
             Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
 
-            // Les 4 îlots doivent exposer une grille 65×65 avec eau et relief.
+            // Les 4 îlots doivent exposer une grille 65×65 avec eau, relief et fertilité en patchs.
             for (int r = 0; r < 4; r++)
             {
                 TerrainIlot t = archipel.TerrainsParIlot[r];
@@ -98,14 +98,18 @@ namespace Genofauna.Tests
                 Assert.IsTrue(t.Actif, $"Terrain inactif sur îlot {r}");
                 Assert.AreEqual(64, t.Resolution);
                 Assert.AreEqual(65 * 65, t.Hauteurs.Length);
+                Assert.AreEqual(65 * 65, t.Fertilites.Length);
                 bool aEau = false;
+                bool aPatchFertile = false;
                 float maxH = float.NegativeInfinity;
                 for (int i = 0; i < t.Hauteurs.Length; i++)
                 {
                     if (t.Hauteurs[i] < t.NiveauEau) aEau = true;
                     if (t.Hauteurs[i] > maxH) maxH = t.Hauteurs[i];
+                    if (t.Fertilites[i] > 0.75f) aPatchFertile = true;
                 }
                 Assert.IsTrue(aEau, $"Îlot {r} doit avoir de l'eau");
+                Assert.IsTrue(aPatchFertile, $"Îlot {r} doit avoir des patchs fertiles");
                 Assert.Greater(maxH, 6f, $"Îlot {r} doit avoir du relief");
             }
 
@@ -115,7 +119,7 @@ namespace Genofauna.Tests
             // Avance d'un quart de jour (45 s = 1350 pas) : lumière monte de l'aube vers midi.
             archipel.Avancer(1350);
             Assert.IsTrue(archipel.StatsIlot(0, out GfStatIlot st1));
-            Assert.Greater(Mathf.Abs(st1.Lumiere - st0.Lumiere), 0.35f);
+            Assert.Greater(Mathf.Abs(st1.Lumiere - st0.Lumiere), 0.25f);
             Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
 
             // Les créatures terrestres doivent rester hors eau (`Altitude >= NiveauEau`).

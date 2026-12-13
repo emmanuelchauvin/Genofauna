@@ -356,7 +356,12 @@ namespace Genofauna.Planete3D
         private void DessinerConesVision3D(
             Vector3 orig, EtatIlot3D ilot, in GfCreature c, DetailCreature d, float lumiere)
         {
-            float factVue = Mathf.Clamp(lumiere + (1f - lumiere) * Mathf.Clamp01(c.VisionNocturne), 0.05f, 1f);
+            float v = Mathf.Clamp01(c.VisionNocturne);
+            float jourNorm = Mathf.Clamp01((lumiere - 0.35f) / 0.65f);
+            float vueNoct = Mathf.Clamp(1f - 0.60f * jourNorm, 0.10f, 1f);
+            float factVue = lumiere >= 0.999f && v <= 0.001f
+                ? 1f
+                : Mathf.Clamp(lumiere * (1f - v) + vueNoct * v, 0.05f, 1f);
             Color col = new Color(1.0f, 0.90f, 0.45f, 0.22f);
             float cosC = Mathf.Cos(c.Orientation);
             float sinC = Mathf.Sin(c.Orientation);

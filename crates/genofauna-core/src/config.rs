@@ -743,9 +743,13 @@ impl ConfigVieInterieure {
 pub struct ConfigClimat {
     /// Durée d'un cycle jour/nuit complet, en secondes simulées (0 = inactif).
     pub duree_jour: f32,
-    /// Éclairement minimal à minuit, dans `]0 ; 1]` (défaut : 0,20).
+    /// Éclairement minimal à minuit, dans `]0 ; 1]` (défaut : 0,35).
     /// Un individu purement diurne voit sa portée réduite à ce facteur la nuit.
     pub lumiere_nuit_min: f32,
+    /// Perte fractionnaire de portée en plein midi pour un individu purement
+    /// nocturne (`vision_nocturne = 1`), dans `[0 ; 0,9]` (défaut : 0,60 →
+    /// ébloui à 40 % à midi, 100 % à minuit : empêche un « super-œil » 24 h/24).
+    pub eblouissement_jour: f32,
     /// Coût métabolique supplémentaire de froid à minuit (comme `cout_froid_nord`,
     /// modulé par `1 / r²`, défaut : 0,35).
     pub froid_nuit: f32,
@@ -765,7 +769,8 @@ impl Default for ConfigClimat {
     fn default() -> Self {
         Self {
             duree_jour: 0.0,
-            lumiere_nuit_min: 0.20,
+            lumiere_nuit_min: 0.35,
+            eblouissement_jour: 0.60,
             froid_nuit: 0.35,
             cout_vision_nocturne: 0.35,
             proba_perturber_vision_nocturne: 0.10,
@@ -798,9 +803,21 @@ impl ConfigClimat {
     }
 
     /// Facteur de portée effective d'un œil pour un gène `vision_nocturne ∈ [0 ; 1]`.
+    ///
+    /// Compromis biologique réel :
+    /// - diurne (`0`) : `1,0` à midi, `lumiere_nuit_min` à minuit ;
+    /// - nocturne (`1`) : `1,0` à minuit, `1 - eblouissement_jour` à midi (ébloui).
     #[inline]
     pub fn facteur_vue(&self, lumiere: f32, vision_nocturne: f32) -> f32 {
-        (lumiere + (1.0 - lumiere) * vision_nocturne.clamp(0.0, 1.0)).clamp(0.05, 1.0)
+        if self.duree_jour <= 0.0 {
+            return 1.0;
+        }
+        let v = vision_nocturne.clamp(0.0, 1.0);
+        let denom = (1.0 - self.lumiere_nuit_min).max(1e-4);
+        let jour_norm = ((lumiere - self.lumiere_nuit_min) / denom).clamp(0.0, 1.0);
+        let vue_diurne = lumiere;
+        let vue_nocturne = (1.0 - self.eblouissement_jour * jour_norm).clamp(0.10, 1.0);
+        (vue_diurne * (1.0 - v) + vue_nocturne * v).clamp(0.05, 1.0)
     }
 
     /// Facteur multiplicatif du débit de nourriture selon la saison (`1.0` si inactif).
@@ -1107,6 +1124,12 @@ fn valider_terrain(problemes: &mut Vec<String>, t: &crate::terrain::ConfigTerrai
             t.cout_pente
         ));
     }
+    if !t.patchs_nourriture.is_finite() || !(0.0..=1.0).contains(&t.patchs_nourriture) {
+        problemes.push(format!(
+            "terrain.patchs_nourriture doit être dans [0 ; 1] (valeur actuelle : {})",
+            t.patchs_nourriture
+        ));
+    }
 }
 
 fn valider_climat(problemes: &mut Vec<String>, c: &ConfigClimat) {
@@ -1120,6 +1143,12 @@ fn valider_climat(problemes: &mut Vec<String>, c: &ConfigClimat) {
         problemes.push(format!(
             "climat.lumiere_nuit_min doit être dans ]0 ; 1] (valeur actuelle : {})",
             c.lumiere_nuit_min
+        ));
+    }
+    if !c.eblouissement_jour.is_finite() || !(0.0..=0.9).contains(&c.eblouissement_jour) {
+        problemes.push(format!(
+            "climat.eblouissement_jour doit être dans [0 ; 0,9] (valeur actuelle : {})",
+            c.eblouissement_jour
         ));
     }
     for (nom, val) in [

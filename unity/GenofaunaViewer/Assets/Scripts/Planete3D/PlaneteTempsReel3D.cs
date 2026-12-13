@@ -99,7 +99,7 @@ namespace Genofauna.Planete3D
             Directory.CreateDirectory(dossierBestiaire);
             RafraichirBestiaire();
 
-            string dossierChampions = TrouverDossierChampions();
+            string dossierChampions = TrouverDossierChampions(true);
             ChargerMonde(true, dossierChampions != null);
         }
 
@@ -126,14 +126,21 @@ namespace Genofauna.Planete3D
             return candidat;
         }
 
-        private string TrouverDossierChampions()
+        private string TrouverDossierChampions(bool grandsEspaces3D)
         {
-            // Préfère les champions équilibrés 30 h (vague 2 CTRNN), sinon vague 1 (40 h).
-            string[] candidats =
-            {
-                Path.Combine(racineDepot, "target", "plan-a-vague2-7b-fix-30h"),
-                Path.Combine(racineDepot, "target", "plan-a-vague1-7b-40h"),
-            };
+            string[] candidats = grandsEspaces3D
+                ? new[]
+                {
+                    Path.Combine(racineDepot, "target", "evolution-8b1-20h"),
+                    Path.Combine(racineDepot, "target", "stabilite-8b1-option-b-4h"),
+                    Path.Combine(racineDepot, "target", "plan-a-vague2-7b-fix-30h"),
+                    Path.Combine(racineDepot, "target", "plan-a-vague1-7b-40h"),
+                }
+                : new[]
+                {
+                    Path.Combine(racineDepot, "target", "plan-a-vague2-7b-fix-30h"),
+                    Path.Combine(racineDepot, "target", "plan-a-vague1-7b-40h"),
+                };
             foreach (string d in candidats)
             {
                 if (Directory.Exists(Path.Combine(d, "savane"))) return d;
@@ -155,10 +162,12 @@ namespace Genofauna.Planete3D
                 : "archipel-2x2-7b-ctrnn.toml";
             string configToml = Path.Combine(racineDepot, "config", fichierCfg);
 
-            string dossierPop = chargerChampions ? TrouverDossierChampions() : null;
+            string dossierPop = chargerChampions ? TrouverDossierChampions(grandsEspaces3D) : null;
             string specDepart = dossierPop != null
                 ? null
-                : "genomes/proies-5a.json:210;genomes/predateur-amorce.json:15";
+                : (grandsEspaces3D
+                    ? "genomes/proies-5a.json:210;genomes/predateur-grands-espaces.json:18"
+                    : "genomes/proies-5a.json:210;genomes/predateur-amorce.json:15");
 
             archipel = ArchipelNatif.Creer(configToml, dossierPop, specDepart, out string erreur);
             if (archipel == null)
@@ -571,13 +580,13 @@ namespace Genofauna.Planete3D
             x += 28f;
 
             if (GUI.Button(new Rect(x, y, 108f, 24f), modeGrandsEspaces ? "▶ 3D 400×400" : "3D 400×400"))
-                ChargerMonde(true, TrouverDossierChampions() != null);
+                ChargerMonde(true, TrouverDossierChampions(true) != null);
             x += 112f;
             if (GUI.Button(new Rect(x, y, 78f, 24f), "Départ neuf"))
                 ChargerMonde(modeGrandsEspaces, false);
             x += 82f;
             if (GUI.Button(new Rect(x, y, 76f, 24f), !modeGrandsEspaces ? "▶ 150×150" : "150×150"))
-                ChargerMonde(false, TrouverDossierChampions() != null);
+                ChargerMonde(false, TrouverDossierChampions(false) != null);
             x += 82f;
 
             if (monde3D != null)

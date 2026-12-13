@@ -224,7 +224,10 @@ namespace Genofauna.Planete3D
                     float dhdz = (grilleH[zp * cote + ix] - grilleH[zm * cote + ix]) / ((zp - zm) * dz);
                     Vector3 n = new Vector3(-dhdx, 1f, -dhdz).normalized;
 
-                    Color c = CouleurTerrain(nom, u, v, alt, eau, hmax, n.y, froidNord);
+                    float fert = (actif && terrain.Fertilites != null && terrain.Fertilites.Length == cote * cote)
+                        ? terrain.Fertilites[iz * cote + ix]
+                        : 0.5f;
+                    Color c = CouleurTerrain(nom, u, v, alt, eau, hmax, n.y, froidNord, fert);
 
                     som.Add(new Vector3(wx, alt, wz));
                     nor.Add(n);
@@ -286,7 +289,7 @@ namespace Genofauna.Planete3D
         }
 
         private static Color CouleurTerrain(
-            string nom, float u, float v, float alt, float eau, float hmax, float ny, float froidNord)
+            string nom, float u, float v, float alt, float eau, float hmax, float ny, float froidNord, float fertilite)
         {
             // Fond sous-marin (lac, rivière, oasis).
             if (alt < eau)
@@ -299,47 +302,44 @@ namespace Genofauna.Planete3D
             float ratioAlt = Mathf.Clamp01(auDessus / hmax);
             float pente = Mathf.Clamp01((0.96f - ny) * 5.2f);
 
-            Color plaine, colline, roche, sommet, berge;
+            Color plaineSeche, prairieFertile, colline, roche, sommet;
             if (nom.Contains("savane"))
             {
-                berge = new Color(0.38f, 0.56f, 0.24f);
-                plaine = new Color(0.50f, 0.49f, 0.24f);
-                colline = new Color(0.58f, 0.44f, 0.22f);
+                plaineSeche = new Color(0.62f, 0.53f, 0.30f);
+                prairieFertile = new Color(0.28f, 0.54f, 0.22f);
+                colline = new Color(0.56f, 0.43f, 0.23f);
                 roche = new Color(0.38f, 0.33f, 0.28f);
                 sommet = new Color(0.56f, 0.50f, 0.43f);
             }
             else if (nom.Contains("foret"))
             {
-                berge = new Color(0.22f, 0.52f, 0.26f);
-                plaine = new Color(0.16f, 0.38f, 0.20f);
-                colline = new Color(0.12f, 0.29f, 0.16f);
+                plaineSeche = new Color(0.28f, 0.35f, 0.22f);
+                prairieFertile = new Color(0.14f, 0.48f, 0.22f);
+                colline = new Color(0.18f, 0.28f, 0.18f);
                 roche = new Color(0.30f, 0.32f, 0.30f);
                 sommet = new Color(0.46f, 0.48f, 0.45f);
             }
             else if (nom.Contains("polaire"))
             {
-                berge = new Color(0.30f, 0.39f, 0.45f);
-                plaine = new Color(0.28f, 0.37f, 0.45f);
-                colline = new Color(0.42f, 0.51f, 0.60f);
+                plaineSeche = new Color(0.36f, 0.43f, 0.50f);
+                prairieFertile = new Color(0.24f, 0.46f, 0.36f);
+                colline = new Color(0.44f, 0.52f, 0.61f);
                 roche = new Color(0.26f, 0.31f, 0.38f);
                 sommet = new Color(0.84f, 0.90f, 0.96f);
             }
             else // aride
             {
-                berge = new Color(0.24f, 0.56f, 0.28f); // oasis verdoyante !
-                plaine = new Color(0.64f, 0.44f, 0.25f);
+                plaineSeche = new Color(0.68f, 0.47f, 0.27f);
+                prairieFertile = new Color(0.24f, 0.56f, 0.26f); // oasis et canyons fertiles !
                 colline = new Color(0.58f, 0.34f, 0.19f);
                 roche = new Color(0.44f, 0.22f, 0.15f);
                 sommet = new Color(0.68f, 0.48f, 0.32f);
             }
 
-            // Transition berge fertile -> plaine -> colline -> sommet.
-            Color c = Color.Lerp(plaine, colline, Mathf.SmoothStep(0.08f, 0.48f, ratioAlt));
-            if (auDessus < 1.9f)
-            {
-                float tBerge = 1f - Mathf.Clamp01((auDessus - 0.15f) / 1.75f);
-                c = Color.Lerp(c, berge, tBerge * 0.88f);
-            }
+            // Teinte pilotée par la carte de fertilité réelle du cœur Rust (patchs/enclaves/berges).
+            float tFert = Mathf.SmoothStep(0.18f, 0.85f, fertilite);
+            Color baseSol = Color.Lerp(plaineSeche, prairieFertile, tFert);
+            Color c = Color.Lerp(baseSol, colline, Mathf.SmoothStep(0.12f, 0.55f, ratioAlt) * (1f - tFert * 0.5f));
 
             // Falaises rocheuses sur pentes raides (signale les zones impraticables).
             c = Color.Lerp(c, roche, Mathf.SmoothStep(0.15f, 0.72f, pente));

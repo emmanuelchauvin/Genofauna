@@ -291,6 +291,18 @@ int32_t gf_archipel_terrain_ilot(const struct ArchipelFfi *archipel,
                                  float *out_niveau_eau,
                                  float *out_hauteur_max);
 
+// Carte de fertilité végétale (`[0 ; 1]`) de l'îlot `rang_ilot`, sur la même
+// grille `(resolution + 1)²` que `gf_archipel_terrain_ilot`. Renvoie la taille
+// (ou `0` sans terrain actif, `-1` hors bornes).
+//
+// # Safety
+//
+// `out_fertilites` doit être nul ou contenir au moins `capacite` `f32`.
+int32_t gf_archipel_fertilite_ilot(const struct ArchipelFfi *archipel,
+                                   uint32_t rang_ilot,
+                                   float *out_fertilites,
+                                   uint32_t capacite);
+
 // État temps réel des liens frontaliers de l'îlot `rang_ilot`. Renvoie le
 // nombre de liens (ou `-1`).
 //

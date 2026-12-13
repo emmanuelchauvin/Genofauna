@@ -110,13 +110,14 @@ namespace Genofauna.Continent
         public byte _pad2;
     }
 
-    /// <summary>Carte d'altitude 3D d'un îlot, lue une fois depuis le cœur Rust.</summary>
+    /// <summary>Carte d'altitude 3D et de fertilité d'un îlot, lue une fois depuis le cœur Rust.</summary>
     public sealed class TerrainIlot
     {
         public int Resolution;
         public float NiveauEau;
         public float HauteurMax;
         public float[] Hauteurs;
+        public float[] Fertilites;
         public bool Actif => Resolution > 0 && Hauteurs != null && Hauteurs.Length == (Resolution + 1) * (Resolution + 1);
 
         /// <summary>Altitude interpolée bilinéairement aux coordonnées locales (x, y) de l'îlot.</summary>
@@ -251,6 +252,10 @@ namespace Genofauna.Continent
         private static extern int gf_archipel_terrain_ilot(
             IntPtr archipel, uint rangIlot, float[] outHauteurs, uint capacite,
             out uint outResolution, out float outNiveauEau, out float outHauteurMax);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int gf_archipel_fertilite_ilot(
+            IntPtr archipel, uint rangIlot, float[] outFertilites, uint capacite);
 
         [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
         private static extern int gf_archipel_liens_ilot(IntPtr archipel, uint rangIlot, [Out] GfLienFrontiere[] sortie, uint capacite);
@@ -445,12 +450,16 @@ namespace Genofauna.Continent
                 out res, out eau, out hmax);
             if (lu != n)
                 return new TerrainIlot { Resolution = 0, NiveauEau = 0f, HauteurMax = 0f, Hauteurs = Array.Empty<float>() };
+            var fert = new float[n];
+            int nFert = gf_archipel_fertilite_ilot(poignee, (uint)rang, fert, (uint)n);
+            if (nFert != n) fert = Array.Empty<float>();
             return new TerrainIlot
             {
                 Resolution = (int)res,
                 NiveauEau = eau,
                 HauteurMax = hmax,
-                Hauteurs = buf
+                Hauteurs = buf,
+                Fertilites = fert
             };
         }
 

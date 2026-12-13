@@ -1085,6 +1085,46 @@ pub unsafe extern "C" fn gf_archipel_terrain_ilot(
     .unwrap_or(-1)
 }
 
+/// Carte de fertilité végétale (`[0 ; 1]`) de l'îlot `rang_ilot`, sur la même
+/// grille `(resolution + 1)²` que `gf_archipel_terrain_ilot`. Renvoie la taille
+/// (ou `0` sans terrain actif, `-1` hors bornes).
+///
+/// # Safety
+///
+/// `out_fertilites` doit être nul ou contenir au moins `capacite` `f32`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_fertilite_ilot(
+    archipel: *const ArchipelFfi,
+    rang_ilot: u32,
+    out_fertilites: *mut f32,
+    capacite: u32,
+) -> i32 {
+    if archipel.is_null() {
+        return -1;
+    }
+    let etat = unsafe { &*archipel };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(ilot) = etat.archipel.ilots.get(rang_ilot as usize) else {
+            return -1;
+        };
+        let Some(terrain) = ilot.monde.terrain() else {
+            return 0;
+        };
+        let fert = terrain.fertilites();
+        let Ok(n) = i32::try_from(fert.len()) else {
+            return -1;
+        };
+        if out_fertilites.is_null() || (capacite as usize) < fert.len() {
+            return n;
+        }
+        unsafe {
+            std::ptr::copy_nonoverlapping(fert.as_ptr(), out_fertilites, fert.len());
+        }
+        n
+    }))
+    .unwrap_or(-1)
+}
+
 /// État temps réel des liens frontaliers de l'îlot `rang_ilot`. Renvoie le
 /// nombre de liens (ou `-1`).
 ///
@@ -1558,9 +1598,9 @@ mod tests {
             );
             assert_eq!(gf_archipel_nombre_ilots(a), 4);
             let budget = gf_archipel_budget_global(a);
-            assert!((budget - 1_280_000.0).abs() < 1e-3);
+            assert!((budget - 1_080_000.0).abs() < 1e-3);
 
-            // Chaque îlot 8b.1 possède un terrain 65×65 avec relief et eau.
+            // Chaque îlot 8b.1 possède un terrain 65×65 avec relief, eau et fertilité en patchs.
             for rang in 0..4u32 {
                 let mut res = 0u32;
                 let mut eau = 0.0f32;
@@ -1595,6 +1635,13 @@ mod tests {
                     h.iter().copied().fold(f32::NEG_INFINITY, f32::max) > 6.0,
                     "îlot {rang} doit avoir du relief"
                 );
+                let mut f = vec![0.0f32; n as usize];
+                let nf = gf_archipel_fertilite_ilot(a, rang, f.as_mut_ptr(), n as u32);
+                assert_eq!(nf, n);
+                assert!(
+                    f.iter().any(|&v| v > 0.75),
+                    "îlot {rang} doit avoir des patchs fertiles"
+                );
             }
 
             // Avance d'un quart de jour (45 s à 30 pas/s = 1350 pas) pour vérifier le cycle lumineux.
@@ -1605,7 +1652,7 @@ mod tests {
             let mut st1 = GfStatIlot::default();
             assert_eq!(gf_archipel_stats_ilot(a, 0, &mut st1), 0);
             assert!(
-                (st1.lumiere - st0.lumiere).abs() > 0.35,
+                (st1.lumiere - st0.lumiere).abs() > 0.25,
                 "la lumière doit varier entre aube ({}) et midi ({})",
                 st0.lumiere,
                 st1.lumiere

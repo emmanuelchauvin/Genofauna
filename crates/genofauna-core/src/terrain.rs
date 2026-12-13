@@ -52,6 +52,10 @@ pub struct ConfigTerrain {
     pub seuil_pente_bloquant: f32,
     /// Frein de propulsion en montée (`1 / (1 + cout_pente * pente_pos)`, défaut : 1,2).
     pub cout_pente: f32,
+    /// Regroupement de la végétation en patchs fertiles (berges, enclaves, oasis,
+    /// clairières) dans `[0 ; 1]` : `0` = uniforme selon l'altitude, `0,8` = patchs
+    /// nets séparés par de grandes plaines clairsemées (défaut : 0,0).
+    pub patchs_nourriture: f32,
 }
 
 impl Default for ConfigTerrain {
@@ -64,11 +68,12 @@ impl Default for ConfigTerrain {
             niveau_eau: 0.0,
             seuil_pente_bloquant: 0.55,
             cout_pente: 1.2,
+            patchs_nourriture: 0.0,
         }
     }
 }
 
-/// Carte d'altitude précalculée en mémoire pour un îlot.
+/// Carte d'altitude et de fertilité précalculée en mémoire pour un îlot.
 #[derive(Debug, Clone)]
 pub struct Terrain {
     largeur: f32,
@@ -82,6 +87,8 @@ pub struct Terrain {
     cout_pente: f32,
     /// Grille `(resolution + 1) × (resolution + 1)` rangée par ligne `iy * (res + 1) + ix`.
     hauteurs: Vec<f32>,
+    /// Carte de fertilité végétale précalculée dans `[0 ; 1]` sur la même grille.
+    fertilites: Vec<f32>,
 }
 
 impl Terrain {
@@ -93,7 +100,9 @@ impl Terrain {
         let pas_x = largeur / res as f32;
         let pas_y = hauteur / res as f32;
         let hmax = config.hauteur_max.max(1.0);
+        let patchs = config.patchs_nourriture.clamp(0.0, 1.0);
         let mut hauteurs = vec![0.0f32; cote * cote];
+        let mut fertilites = vec![0.0f32; cote * cote];
 
         for iy in 0..cote {
             let v = iy as f32 / res as f32; // [0 ; 1] sud -> nord
@@ -105,8 +114,18 @@ impl Terrain {
                 let bord = u.min(1.0 - u).min(v).min(1.0 - v);
                 let fondu = smoothstep(0.02, 0.08, bord);
                 let h_plaine = (config.niveau_eau + 1.8).min(hmax * 0.15);
-                let h = h_plaine + (h_brut - h_plaine) * fondu;
-                hauteurs[iy * cote + ix] = h.clamp(-hmax * 0.35, hmax);
+                let h = (h_plaine + (h_brut - h_plaine) * fondu).clamp(-hmax * 0.35, hmax);
+                hauteurs[iy * cote + ix] = h;
+                fertilites[iy * cote + ix] = eval_fertilite(
+                    config.profil,
+                    graine,
+                    u,
+                    v,
+                    h,
+                    config.niveau_eau,
+                    hmax,
+                    patchs,
+                );
             }
         }
 
@@ -121,6 +140,7 @@ impl Terrain {
             seuil_pente_bloquant: config.seuil_pente_bloquant,
             cout_pente: config.cout_pente,
             hauteurs,
+            fertilites,
         }
     }
 
@@ -138,6 +158,10 @@ impl Terrain {
 
     pub fn hauteurs(&self) -> &[f32] {
         &self.hauteurs
+    }
+
+    pub fn fertilites(&self) -> &[f32] {
+        &self.fertilites
     }
 
     /// Altitude interpolée bilinéairement à la position `(x, y)`.
@@ -201,21 +225,28 @@ impl Terrain {
         g.x * g.x + g.y * g.y <= self.seuil_pente_bloquant * self.seuil_pente_bloquant
     }
 
-    /// Facteur de fertilité locale dans `[0,25 ; 1,0]` : maximal sur les berges
-    /// proches de l'eau (`0,15 <= h <= 3,5`) et en plaine, plus faible en altitude.
+    /// Facteur de fertilité locale dans `[0,0 ; 1,0]` (interpolé depuis la
+    /// carte de fertilité précalculée : berges, enclaves, oasis et bosquets).
     #[inline]
     pub fn fertilite(&self, pos: Vec2) -> f32 {
         let h = self.hauteur(pos);
         if h < self.niveau_eau + 0.15 || h > self.hauteur_max * 0.72 {
             return 0.0;
         }
-        let au_dessus = h - self.niveau_eau;
-        if au_dessus <= 3.5 {
-            1.0
-        } else {
-            let ratio = ((au_dessus - 3.5) / (self.hauteur_max * 0.65)).clamp(0.0, 1.0);
-            1.0 - 0.7 * ratio
-        }
+        let fx = (pos.x / self.pas_x).clamp(0.0, self.resolution as f32);
+        let fy = (pos.y / self.pas_y).clamp(0.0, self.resolution as f32);
+        let ix = (fx.floor() as usize).min(self.resolution - 1);
+        let iy = (fy.floor() as usize).min(self.resolution - 1);
+        let tx = fx - ix as f32;
+        let ty = fy - iy as f32;
+        let cote = self.resolution + 1;
+        let f00 = self.fertilites[iy * cote + ix];
+        let f10 = self.fertilites[iy * cote + ix + 1];
+        let f01 = self.fertilites[(iy + 1) * cote + ix];
+        let f11 = self.fertilites[(iy + 1) * cote + ix + 1];
+        let a = f00 + (f10 - f00) * tx;
+        let b = f01 + (f11 - f01) * tx;
+        (a + (b - a) * ty).clamp(0.0, 1.0)
     }
 
     /// Multiplicateur de poussée selon la pente dans la direction `orientation`.
@@ -333,67 +364,196 @@ fn fbm(graine: u64, u: f32, v: f32, freq: f32) -> f32 {
     total / norm
 }
 
+/// Enclave naturelle en couronne rocheuse autour de `centre` percée de
+/// deux passages orientés aux angles `angles` (en radians).
+fn anneau_enclave(
+    u: f32,
+    v: f32,
+    centre: (f32, f32),
+    r_centre: f32,
+    epaisseur: f32,
+    angles: (f32, f32),
+) -> f32 {
+    let dx = u - centre.0;
+    let dy = v - centre.1;
+    let r = (dx * dx + dy * dy).sqrt();
+    let profil_r = (-((r - r_centre) / epaisseur).powi(2)).exp();
+    if profil_r < 0.01 {
+        return 0.0;
+    }
+    let ang = dy.atan2(dx);
+    let d1 = (ang - angles.0).sin().atan2((ang - angles.0).cos()).abs();
+    let d2 = (ang - angles.1).sin().atan2((ang - angles.1).cos()).abs();
+    let ouverture = smoothstep(0.22, 0.52, d1) * smoothstep(0.22, 0.52, d2);
+    profil_r * ouverture
+}
+
 fn eval_profil(profil: ProfilTerrain, graine: u64, u: f32, v: f32, hmax: f32) -> f32 {
     let n = fbm(graine, u, v, 4.0);
     let n_fin = fbm(graine ^ 0xA5A5_5A5A, u, v, 9.0);
     match profil {
         ProfilTerrain::Plat => 1.0,
         ProfilTerrain::SavaneLac => {
-            // Collines douces + grand lac central-ouest + petite crête rocheuse à l'est.
-            let collines = 1.2 + (n * 0.75 + n_fin * 0.25) * (hmax * 0.30);
-            let dx = (u - 0.38) * 1.15;
-            let dy = (v - 0.52) * 1.0;
+            // Collines douces + grand lac ouest abritant une ÎLE-ENCLAVE reliée
+            // par un isthme étroit à l'est + crique-enclave au nord-est.
+            let collines = 1.4 + (n * 0.75 + n_fin * 0.25) * (hmax * 0.24);
+            let dx = u - 0.35;
+            let dy = v - 0.50;
             let dist_lac = (dx * dx + dy * dy).sqrt();
-            let cuvette = (1.0 - smoothstep(0.08, 0.22, dist_lac)) * (hmax * 0.42);
-            // Crête rocheuse au nord-est avec large passage.
-            let dr = ((u - 0.74) / 0.14).powi(2) + ((v - 0.72) / 0.10).powi(2);
-            let crete = (-dr).exp() * (hmax * 0.55);
-            collines + crete - cuvette
+            let cuvette = (1.0 - smoothstep(0.14, 0.24, dist_lac)) * (hmax * 0.44);
+            // Île-enclave fertile au cœur du lac (diamètre ~70 unités).
+            let ile = (1.0 - smoothstep(0.055, 0.105, dist_lac)) * (hmax * 0.42);
+            // Isthme étroit reliant l'île à la rive est (v ≈ 0,50, u ∈ [0,40 ; 0,60]).
+            let isthme_y = (-((v - 0.50) / 0.026).powi(2)).exp();
+            let isthme_x = smoothstep(0.37, 0.43, u) * (1.0 - smoothstep(0.54, 0.61, u));
+            let isthme = isthme_x * isthme_y * (hmax * 0.36);
+            // Enclave en fer à cheval au nord-est (ouverte vers le sud-ouest).
+            let crique = anneau_enclave(u, v, (0.78, 0.75), 0.125, 0.032, (-2.35, -2.35))
+                * (hmax * 0.56)
+                * (0.80 + 0.30 * n_fin);
+            collines + ile + isthme + crique - cuvette
         }
         ProfilTerrain::ForetRiviere => {
-            // Vallée boisée coupée nord-sud par une rivière sinueuse + deux gués.
-            let base = 1.6 + (n * 0.7 + n_fin * 0.3) * (hmax * 0.34);
-            let centre_riviere = 0.50 + 0.09 * (v * std::f32::consts::TAU * 1.2).sin();
+            // Vallée boisée coupée nord-sud par une rivière sinueuse à deux gués,
+            // encadrée par DEUX CLAIRIÈRES-ENCLAVES naturelles (remplacent les 4 boîtes).
+            let base = 1.6 + (n * 0.7 + n_fin * 0.3) * (hmax * 0.24);
+            let centre_riviere = 0.50 + 0.075 * (v * std::f32::consts::TAU * 1.15).sin();
             let dist_riv = (u - centre_riviere).abs();
-            // Deux gués naturels à v = 0,28 et v = 0,72 (coupent la profondeur).
+            // Deux gués naturels à v = 0,28 et v = 0,72.
             let gue1 = (-((v - 0.28) / 0.06).powi(2)).exp();
             let gue2 = (-((v - 0.72) / 0.06).powi(2)).exp();
             let facteur_gue = (1.0 - 0.88 * gue1.max(gue2)).clamp(0.12, 1.0);
-            let lit = (1.0 - smoothstep(0.025, 0.085, dist_riv)) * (hmax * 0.40) * facteur_gue;
-            // Petits reliefs boisés sur les flancs.
-            let flancs = smoothstep(0.15, 0.42, dist_riv) * (hmax * 0.22) * n;
-            base + flancs - lit
+            let lit = (1.0 - smoothstep(0.024, 0.080, dist_riv)) * (hmax * 0.42) * facteur_gue;
+            // Enclave Ouest (u=0,22, v=0,32) ouverte vers le gué sud (Est) et le Nord.
+            let enc_o = anneau_enclave(u, v, (0.22, 0.32), 0.125, 0.028, (0.0, 1.55))
+                * (hmax * 0.60)
+                * (0.85 + 0.25 * n_fin);
+            // Enclave Est (u=0,78, v=0,68) ouverte vers le gué nord (Ouest) et le Sud.
+            let enc_e = anneau_enclave(
+                u,
+                v,
+                (0.78, 0.68),
+                0.125,
+                0.028,
+                (std::f32::consts::PI, -1.55),
+            ) * (hmax * 0.60)
+                * (0.85 + 0.25 * n_fin);
+            base + enc_o + enc_e - lit
         }
         ProfilTerrain::PolaireMontagnes => {
-            // Chaîne alpine est-ouest avec un col central franchissable + pente nord.
-            let base = 1.4 + (n * 0.65 + n_fin * 0.35) * (hmax * 0.24) + v * (hmax * 0.14);
+            // Chaîne alpine est-ouest avec col central + lac glaciaire sud-ouest
+            // + cirque alpin abrité au nord-est.
+            let base = 1.4 + (n * 0.65 + n_fin * 0.35) * (hmax * 0.20) + v * (hmax * 0.12);
             let dist_chaine = (v - 0.52 - 0.05 * (u * std::f32::consts::PI * 2.0).sin()).abs();
-            // Col central autour de u = 0,50 (largeur confortable).
             let col = (-((u - 0.50) / 0.11).powi(2)).exp();
-            let crete = (1.0 - smoothstep(0.03, 0.19, dist_chaine))
+            let crete = (1.0 - smoothstep(0.03, 0.18, dist_chaine))
                 * (1.0 - 0.85 * col)
                 * (hmax * 0.82)
-                * (0.75 + 0.35 * n_fin);
-            // Petit lac glaciaire au sud-ouest.
-            let dl = ((u - 0.26) / 0.11).powi(2) + ((v - 0.25) / 0.09).powi(2);
-            let lac = (-dl).exp() * (hmax * 0.32);
-            base + crete - lac
+                * (0.78 + 0.30 * n_fin);
+            let dl = ((u - 0.26) / 0.11).powi(2) + ((v - 0.24) / 0.09).powi(2);
+            let lac = (-dl).exp() * (hmax * 0.34);
+            // Cirque nord-est abrité, ouvert vers l'ouest (vers le col).
+            let cirque = anneau_enclave(
+                u,
+                v,
+                (0.79, 0.78),
+                0.115,
+                0.030,
+                (std::f32::consts::PI, -2.5),
+            ) * (hmax * 0.55)
+                * (0.85 + 0.25 * n_fin);
+            base + crete + cirque - lac
         }
         ProfilTerrain::ArideOasis => {
-            // Mesas rocheuses périphériques entourant une oasis centrale (plan d'eau).
-            let base = 1.5 + (n * 0.7 + n_fin * 0.3) * (hmax * 0.28);
+            // Oasis centrale fertile entourée de mesas et de deux canyons-enclaves.
+            let base = 1.5 + (n * 0.7 + n_fin * 0.3) * (hmax * 0.22);
             let dx = u - 0.50;
             let dy = v - 0.50;
             let dist_centre = (dx * dx + dy * dy).sqrt();
-            // Oasis (petit bassin d'eau au centre + berge fertile).
-            let bassin = (1.0 - smoothstep(0.05, 0.14, dist_centre)) * (hmax * 0.38);
-            // Deux mesas à l'ouest et à l'est (laissant des canyons nord/sud/centre).
-            let m1 = (-(((u - 0.22) / 0.11).powi(2) + ((v - 0.64) / 0.16).powi(2))).exp();
-            let m2 = (-(((u - 0.78) / 0.12).powi(2) + ((v - 0.36) / 0.16).powi(2))).exp();
-            let mesas = (m1 + m2).min(1.0) * (hmax * 0.68);
-            base + mesas - bassin
+            let bassin = (1.0 - smoothstep(0.05, 0.135, dist_centre)) * (hmax * 0.40);
+            let m1 = (-(((u - 0.22) / 0.11).powi(2) + ((v - 0.68) / 0.14).powi(2))).exp();
+            let m2 = (-(((u - 0.78) / 0.11).powi(2) + ((v - 0.32) / 0.14).powi(2))).exp();
+            let mesas = (m1 + m2).min(1.0) * (hmax * 0.72);
+            // Deux cirques-canyons enclavés au sud-ouest et au nord-est.
+            let c1 = anneau_enclave(u, v, (0.22, 0.26), 0.115, 0.028, (0.75, 0.75)) * (hmax * 0.56);
+            let c2 =
+                anneau_enclave(u, v, (0.78, 0.74), 0.115, 0.028, (-2.35, -2.35)) * (hmax * 0.56);
+            base + mesas + c1 + c2 - bassin
         }
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn eval_fertilite(
+    profil: ProfilTerrain,
+    graine: u64,
+    u: f32,
+    v: f32,
+    h: f32,
+    niveau_eau: f32,
+    hmax: f32,
+    patchs: f32,
+) -> f32 {
+    if h < niveau_eau + 0.15 || h > hmax * 0.72 {
+        return 0.0;
+    }
+    let au_dessus = h - niveau_eau;
+    let fert_altitude = if au_dessus <= 3.5 {
+        1.0
+    } else {
+        let ratio = ((au_dessus - 3.5) / (hmax * 0.65)).clamp(0.0, 1.0);
+        1.0 - 0.7 * ratio
+    };
+    if patchs <= 0.0 {
+        return fert_altitude;
+    }
+
+    // Bosquets / prairies naturelles par bruit multi-échelle.
+    let n_patch = fbm(graine ^ 0x51C3_91B7, u, v, 5.2);
+    let bosquet = smoothstep(0.48, 0.68, n_patch);
+    // Berges proches de l'eau (très fertiles).
+    let berge = 1.0 - smoothstep(0.25, 3.0, au_dessus);
+
+    // Bonus fort au cœur des enclaves naturelles et oasis de chaque biome.
+    let coeur_enclave = match profil {
+        ProfilTerrain::Plat => 0.0,
+        ProfilTerrain::SavaneLac => {
+            let d_ile = ((u - 0.35).powi(2) + (v - 0.50).powi(2)).sqrt();
+            let d_criq = ((u - 0.78).powi(2) + (v - 0.75).powi(2)).sqrt();
+            (1.0 - smoothstep(0.04, 0.10, d_ile)).max(1.0 - smoothstep(0.06, 0.11, d_criq))
+        }
+        ProfilTerrain::ForetRiviere => {
+            let d1 = ((u - 0.22).powi(2) + (v - 0.32).powi(2)).sqrt();
+            let d2 = ((u - 0.78).powi(2) + (v - 0.68).powi(2)).sqrt();
+            (1.0 - smoothstep(0.06, 0.11, d1)).max(1.0 - smoothstep(0.06, 0.11, d2))
+        }
+        ProfilTerrain::PolaireMontagnes => {
+            let d_cirq = ((u - 0.79).powi(2) + (v - 0.78).powi(2)).sqrt();
+            let d_lac = ((u - 0.26).powi(2) + (v - 0.24).powi(2)).sqrt();
+            (1.0 - smoothstep(0.06, 0.11, d_cirq)).max(1.0 - smoothstep(0.08, 0.18, d_lac))
+        }
+        ProfilTerrain::ArideOasis => {
+            let d_oasis = ((u - 0.50).powi(2) + (v - 0.50).powi(2)).sqrt();
+            let d_c1 = ((u - 0.22).powi(2) + (v - 0.26).powi(2)).sqrt();
+            let d_c2 = ((u - 0.78).powi(2) + (v - 0.74).powi(2)).sqrt();
+            let oasis = 1.0 - smoothstep(0.11, 0.24, d_oasis);
+            let canyons =
+                (1.0 - smoothstep(0.05, 0.10, d_c1)).max(1.0 - smoothstep(0.05, 0.10, d_c2)) * 0.85;
+            oasis.max(canyons)
+        }
+    };
+
+    // Fond très clairsemé (~0,04) hors patchs + zones denses (0,85..1,0) dans les
+    // enclaves, berges, oasis et bosquets pour former de vrais troupeaux.
+    let fond_sec = match profil {
+        ProfilTerrain::ArideOasis => 0.025,
+        _ => 0.045,
+    };
+    let intensite_patch = (fond_sec
+        + (1.0 - fond_sec) * (bosquet * 0.72).max(berge * 0.95).max(coeur_enclave))
+    .clamp(0.0, 1.0);
+    let fert_patch = intensite_patch * (0.35 + 0.65 * fert_altitude);
+    (fert_altitude + (fert_patch - fert_altitude) * patchs).clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
@@ -486,5 +646,71 @@ mod tests {
             "les pics ({h_pic_est:.1}) doivent dominer le col central ({h_col:.1})"
         );
         assert!(t.est_praticable(Vec2::new(200.0, 208.0)));
+    }
+
+    #[test]
+    fn savane_contient_une_ile_enclave_reliee_par_un_isthme_et_des_patchs_fertiles() {
+        let cfg = ConfigTerrain {
+            actif: true,
+            profil: ProfilTerrain::SavaneLac,
+            patchs_nourriture: 0.80,
+            ..ConfigTerrain::default()
+        };
+        let t = Terrain::generer(101, 400.0, 400.0, &cfg);
+        assert_eq!(t.fertilites().len(), t.hauteurs().len());
+        // Centre de l'île dans le lac (u=0,35, v=0,50 -> 140, 200) : terre ferme fertile !
+        let centre_ile = Vec2::new(140.0, 200.0);
+        assert!(
+            t.est_praticable(centre_ile),
+            "l'île centrale doit être praticable"
+        );
+        assert!(
+            t.fertilite(centre_ile) > 0.75,
+            "l'île centrale doit être fertile"
+        );
+        // Eau tout autour au nord/sud/ouest de l'île (ex. u=0,35, v=0,64 -> 140, 256).
+        assert!(
+            t.est_dans_l_eau(Vec2::new(140.0, 256.0)),
+            "un anneau d'eau doit entourer l'île"
+        );
+        // Isthme à l'est (u=0,49, v=0,50 -> 196, 200) : passage sec vers la rive !
+        assert!(
+            !t.est_dans_l_eau(Vec2::new(196.0, 200.0)),
+            "l'isthme est doit relier l'île à sec (h={})",
+            t.hauteur(Vec2::new(196.0, 200.0))
+        );
+        // Contraste entre zones riches (>0,75) et plaines clairsemées (<0,35).
+        let nb_riches = t.fertilites().iter().filter(|&&f| f > 0.75).count();
+        let nb_clairs = t
+            .fertilites()
+            .iter()
+            .filter(|&&f| f > 0.05 && f < 0.35)
+            .count();
+        assert!(
+            nb_riches > 200 && nb_clairs > 400,
+            "riches={nb_riches} clairs={nb_clairs}"
+        );
+    }
+
+    #[test]
+    fn foret_possede_deux_clairieres_enclaves_praticables_et_fertiles() {
+        let cfg = ConfigTerrain {
+            actif: true,
+            profil: ProfilTerrain::ForetRiviere,
+            patchs_nourriture: 0.80,
+            ..ConfigTerrain::default()
+        };
+        let t = Terrain::generer(102, 400.0, 400.0, &cfg);
+        for (nom, centre) in [
+            ("enclave ouest", Vec2::new(88.0, 128.0)),
+            ("enclave est", Vec2::new(312.0, 272.0)),
+        ] {
+            assert!(t.est_praticable(centre), "{nom} doit être praticable");
+            assert!(
+                t.fertilite(centre) > 0.75,
+                "{nom} doit être fertile ({})",
+                t.fertilite(centre)
+            );
+        }
     }
 }

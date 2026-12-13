@@ -1,14 +1,17 @@
-# Continent 2 × 2 — Étape 8b.1 : Grands espaces (400 × 400), relief 3D,
-# hydrologie, cycle jour/nuit et saisons asymétriques (2026-12-13)
+# Continent 2 × 2 — Étape 8b.1 Option B : Grands espaces (400 × 400), enclaves
+# naturelles (« îlots dans les îlots »), nourriture en patchs serrés, compromis
+# biologique diurne/nocturne et saisons asymétriques (2026-12-13)
 #
-# 4 biomes contrastés (7,1× plus vastes que les îlots 150 × 150) :
-# - savane  : collines douces, grand lac central-ouest et crête rocheuse à l'est
-# - foret   : vallée boisée coupée nord-sud par une rivière sinueuse à deux gués + 4 fourrés
-# - polaire : chaîne de montagnes est-ouest avec col central, lac glaciaire et froid au nord
-# - aride   : mesas et canyons entourant une oasis centrale fertile
+# 4 biomes contrastés (7,1× plus vastes que 150 × 150) sans boîtes artificielles :
+# - savane  : grand lac avec île-enclave centrale reliée par un isthme + crique nord-est
+# - foret   : rivière sinueuse à 2 gués encadrée de 2 clairières-enclaves boisées
+# - polaire : chaîne alpine à col central, lac glaciaire, cirque nord-est et froid au nord
+# - aride   : oasis centrale entourée de mesas et 2 canyons-enclaves
 #
-# Cycle jour/nuit de 180 s (3 min simulées) + année saisonnière asymétrique de
-# 360 s (débit végétal oscillant entre 65 % en hiver et 135 % en été).
+# La végétation est fortement concentrée dans les enclaves, berges, oasis et
+# bosquets (`patchs_nourriture = 0,88`) pour regrouper les herbivores en vrais
+# troupeaux chassables par les carnivores tout en gardant de vastes espaces
+# calmes entre les patchs.
 
 pas_synchronisation = 30
 cooldown_migration = 45.0
@@ -32,8 +35,9 @@ poids_initial_recurrent_max = 0.25
 
 [climat]
 duree_jour = 180.0
-lumiere_nuit_min = 0.20
-froid_nuit = 0.35
+lumiere_nuit_min = 0.35
+eblouissement_jour = 0.60
+froid_nuit = 0.25
 cout_vision_nocturne = 0.35
 proba_perturber_vision_nocturne = 0.12
 ecart_type_vision_nocturne = 0.08
@@ -45,9 +49,9 @@ graine = 101
 largeur = 400.0
 hauteur = 400.0
 taille_cellule_grille = 8.0
-energie_totale_max = 320000.0
-debit_nourriture = 95.0
-granules_initiales = 1400
+energie_totale_max = 270000.0
+debit_nourriture = 92.0
+granules_initiales = 1250
 gradient_nord_sud = 0.8
 periode_saison_nourriture = 360.0
 cout_froid_nord = 0.0
@@ -60,10 +64,11 @@ carnivores_min = 12
 actif = true
 profil = "savane_lac"
 resolution = 64
-hauteur_max = 22.0
+hauteur_max = 24.0
 niveau_eau = 0.0
-seuil_pente_bloquant = 0.52
-cout_pente = 1.2
+seuil_pente_bloquant = 0.50
+cout_pente = 1.25
+patchs_nourriture = 0.88
 
 [[ilots.liens]]
 bord_depart = "est"
@@ -81,9 +86,9 @@ graine = 102
 largeur = 400.0
 hauteur = 400.0
 taille_cellule_grille = 8.0
-energie_totale_max = 320000.0
-debit_nourriture = 95.0
-granules_initiales = 1400
+energie_totale_max = 270000.0
+debit_nourriture = 92.0
+granules_initiales = 1250
 gradient_nord_sud = 0.8
 periode_saison_nourriture = 360.0
 cout_froid_nord = 0.0
@@ -96,34 +101,11 @@ carnivores_min = 12
 actif = true
 profil = "foret_riviere"
 resolution = 64
-hauteur_max = 20.0
+hauteur_max = 24.0
 niveau_eau = 0.0
-seuil_pente_bloquant = 0.52
-cout_pente = 1.2
-
-[[ilots.fourres]]
-centre = [85.0, 110.0]
-cote = 22.0
-epaisseur = 2.5
-passage = 3.2
-
-[[ilots.fourres]]
-centre = [315.0, 110.0]
-cote = 22.0
-epaisseur = 2.5
-passage = 3.2
-
-[[ilots.fourres]]
-centre = [85.0, 290.0]
-cote = 22.0
-epaisseur = 2.5
-passage = 3.2
-
-[[ilots.fourres]]
-centre = [315.0, 290.0]
-cote = 22.0
-epaisseur = 2.5
-passage = 3.2
+seuil_pente_bloquant = 0.50
+cout_pente = 1.25
+patchs_nourriture = 0.88
 
 [[ilots.liens]]
 bord_depart = "ouest"
@@ -141,9 +123,9 @@ graine = 103
 largeur = 400.0
 hauteur = 400.0
 taille_cellule_grille = 8.0
-energie_totale_max = 320000.0
-debit_nourriture = 95.0
-granules_initiales = 1400
+energie_totale_max = 270000.0
+debit_nourriture = 92.0
+granules_initiales = 1250
 gradient_nord_sud = 0.8
 periode_saison_nourriture = 360.0
 cout_froid_nord = 1.2
@@ -156,10 +138,11 @@ carnivores_min = 12
 actif = true
 profil = "polaire_montagnes"
 resolution = 64
-hauteur_max = 28.0
+hauteur_max = 30.0
 niveau_eau = 0.0
-seuil_pente_bloquant = 0.50
-cout_pente = 1.3
+seuil_pente_bloquant = 0.48
+cout_pente = 1.35
+patchs_nourriture = 0.88
 
 [[ilots.liens]]
 bord_depart = "sud"
@@ -177,8 +160,8 @@ graine = 104
 largeur = 400.0
 hauteur = 400.0
 taille_cellule_grille = 8.0
-energie_totale_max = 320000.0
-debit_nourriture = 58.0
+energie_totale_max = 270000.0
+debit_nourriture = 62.0
 granules_initiales = 850
 gradient_nord_sud = 0.8
 periode_saison_nourriture = 360.0
@@ -192,10 +175,11 @@ carnivores_min = 12
 actif = true
 profil = "aride_oasis"
 resolution = 64
-hauteur_max = 26.0
+hauteur_max = 28.0
 niveau_eau = 0.0
-seuil_pente_bloquant = 0.52
-cout_pente = 1.2
+seuil_pente_bloquant = 0.50
+cout_pente = 1.25
+patchs_nourriture = 0.88
 
 [[ilots.liens]]
 bord_depart = "sud"
