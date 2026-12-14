@@ -789,7 +789,7 @@ namespace Genofauna.Planete3D
                 string momentJour = LibelleMomentJour(st0.PhaseJour, st0.Lumiere);
                 string saison = st0.SaisonFacteur > 1.05f ? $"Été {st0.SaisonFacteur * 100f:0}%"
                     : (st0.SaisonFacteur < 0.95f ? $"Hiver {st0.SaisonFacteur * 100f:0}%" : "Équinoxe");
-                string info = $"{momentJour} · {saison}  |  {FormaterTemps(st0.TempsS)}  |  Pop {popTot}  |  E {eTot:0}/{bud:0}  |  {fps:0} FPS";
+                string info = $"{momentJour} · {saison} | {FormaterTemps(st0.TempsS)} | Pop {popTot} | E {eTot / 1000.0:0}k | {fps:0} FPS";
                 GUI.Label(new Rect(x, y + 3f, Mathf.Max(120f, barre.xMax - x - 8f), 20f), info, stylePetit);
             }
         }

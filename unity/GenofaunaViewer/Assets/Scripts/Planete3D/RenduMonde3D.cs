@@ -486,7 +486,7 @@ namespace Genofauna.Planete3D
                 float longCar = longCorps * (0.86f + 0.22f * carapace);
                 float hautCar = hautCorps * (0.48f + 0.42f * carapace);
                 float largCar = largCorps * (0.94f + 0.26f * carapace);
-                AjouterEllipsoide3D(pCar, fwdCorps, upCorps, right, longCar, hautCar, largCar, cCarHaut, cCarBase, cCarBas, emissifCorps);
+                AjouterEllipsoide3D(pCar, fwdCorps, upCorps, right, longCar, hautCar, largCar, cCarHaut, cCarBase, cCarBas, emissifCorps, 1.0f);
                 if (carapace > 0.45f)
                 {
                     Color cPlaque = Color.Lerp(cCarHaut, new Color(0.88f, 0.84f, 0.72f), 0.35f);
@@ -733,12 +733,16 @@ namespace Genofauna.Planete3D
                 }
             }
 
-            // Ombre portée au sol sous un oiseau en vol (repère immédiat d'altitude 3D).
+            // Ombre de contact douce au sol sous chaque créature (ou ombre portée plus large en vol).
             if (enVol)
             {
                 float atten = Mathf.Clamp01(1f - hVol / 26f);
                 float rOmb = r * (0.65f + 0.35f * atten);
-                AjouterAnneauSurcouche(posSol + hautC * 0.18f, estC, nordC, 0.01f, rOmb, new Color(0.04f, 0.06f, 0.09f, 0.18f + 0.24f * atten));
+                AjouterAnneauSurcouche(posSol + hautC * 0.16f, estC, nordC, 0.01f, rOmb, new Color(0.03f, 0.05f, 0.08f, 0.18f + 0.24f * atten));
+            }
+            else if (!dansEau)
+            {
+                AjouterAnneauSurcouche(posSol + hautC * 0.07f, estC, nordC, 0.01f, r * 1.12f, new Color(0.02f, 0.03f, 0.05f, 0.25f));
             }
 
             // Onde / halo de cri bioluminescent (étape 8b.3b).
@@ -782,22 +786,23 @@ namespace Genofauna.Planete3D
             Vector3 pDos = posC + hautC * (r * 1.04f);
 
             int baseIdx = oSom.Count;
+            Vector2 uvCrea = new Vector2(0f, 0.75f);
             oSom.Add(pDos + fwd * (r * 0.08f));
-            oNor.Add(hautC); oCol.Add(coulClair); oUv.Add(Vector2.zero);
+            oNor.Add(hautC); oCol.Add(coulClair); oUv.Add(uvCrea);
 
             for (int i = 0; i < 6; i++)
             {
                 Vector3 dir = fwd * (Cos6[i] * r * 1.15f) + right * (Sin6[i] * r * 0.90f);
                 Vector3 n = (fwd * Cos6[i] + right * Sin6[i] + hautC * 0.55f).normalized;
                 oSom.Add(pTaille + dir);
-                oNor.Add(n); oCol.Add(coul); oUv.Add(Vector2.zero);
+                oNor.Add(n); oCol.Add(coul); oUv.Add(uvCrea);
             }
             for (int i = 0; i < 6; i++)
             {
                 Vector3 dir = fwd * (Cos6[i] * r * 0.85f) + right * (Sin6[i] * r * 0.68f);
                 Vector3 n = (fwd * Cos6[i] + right * Sin6[i] - hautC * 0.25f).normalized;
                 oSom.Add(pBas + dir);
-                oNor.Add(n); oCol.Add(coulSombre); oUv.Add(Vector2.zero);
+                oNor.Add(n); oCol.Add(coulSombre); oUv.Add(uvCrea);
             }
             for (int i = 0; i < 6; i++)
             {
@@ -827,9 +832,9 @@ namespace Genofauna.Planete3D
 
         private void AjouterEllipsoide3D(
             Vector3 c, Vector3 fwd, Vector3 up, Vector3 right,
-            float rx, float ry, float rz, Color cHaut, Color cMil, Color cBas, float emissif)
+            float rx, float ry, float rz, Color cHaut, Color cMil, Color cBas, float emissif, float matId = 0.75f)
         {
-            Vector2 uv = new Vector2(emissif, 0f);
+            Vector2 uv = new Vector2(emissif, matId);
             int b = oSom.Count;
             // 0 : sommet haut, 1 : sommet bas, 2..7 : anneau médian
             oSom.Add(c + up * ry); oNor.Add(up); oCol.Add(cHaut); oUv.Add(uv);
@@ -862,7 +867,7 @@ namespace Genofauna.Planete3D
             Vector3 rt = Vector3.Cross(refUp, f).normalized * r;
             Vector3 up = Vector3.Cross(f, rt).normalized * r;
 
-            Vector2 uv = new Vector2(emissif, 0f);
+            Vector2 uv = new Vector2(emissif, 0.75f);
             int k = oSom.Count;
             // 4 sommets à la base a, 4 sommets à l'extrémité bPt (légèrement effilé ×0,72).
             Vector3[] off = { up, rt, -up, -rt };
@@ -886,7 +891,7 @@ namespace Genofauna.Planete3D
         private void AjouterOeil3D(Vector3 p, Vector3 fwd, Vector3 up, Vector3 latOut, float r, Color c, float emissif)
         {
             AjouterEllipsoide3D(p, fwd, up, latOut, r, r, r,
-                Color.Lerp(c, Color.white, 0.25f), c, c * 0.7f, emissif);
+                Color.Lerp(c, Color.white, 0.25f), c, c * 0.7f, emissif, 1.0f);
         }
 
         private void AjouterAileron(Vector3 p, Vector3 fwd, Vector3 up, Vector3 right, float demiL, float h, Color c, float emissif)
@@ -1105,7 +1110,7 @@ namespace Genofauna.Planete3D
         private void AjouterPyramideGranule(float x, float y, float z, float r, float h, Color c, float emissif)
         {
             int b = oSom.Count;
-            Vector2 uv = new Vector2(emissif, 0f);
+            Vector2 uv = new Vector2(emissif, 0.50f);
             Vector3 pTop = new Vector3(x, y + h, z);
             oSom.Add(pTop); oNor.Add(Vector3.up); oCol.Add(Color.Lerp(c, Color.white, 0.25f)); oUv.Add(uv);
             oSom.Add(new Vector3(x + r, y, z)); oNor.Add(new Vector3(0.8f, 0.6f, 0f)); oCol.Add(c * 0.85f); oUv.Add(uv);
@@ -1123,7 +1128,7 @@ namespace Genofauna.Planete3D
             Vector3 p, Vector3 est, Vector3 nord, Vector3 haut, float r, float h, Color c, float emissif)
         {
             int b = oSom.Count;
-            Vector2 uv = new Vector2(emissif, 0f);
+            Vector2 uv = new Vector2(emissif, 0.50f);
             Color cBase = c * 0.85f;
             oSom.Add(p + haut * h); oNor.Add(haut); oCol.Add(Color.Lerp(c, Color.white, 0.25f)); oUv.Add(uv);
             oSom.Add(p + est * r); oNor.Add(est * 0.8f + haut * 0.6f); oCol.Add(cBase); oUv.Add(uv);
@@ -1141,7 +1146,7 @@ namespace Genofauna.Planete3D
         {
             Vector3 n = Vector3.Cross(b - a, c - a).normalized;
             if (n.sqrMagnitude < 0.01f) n = Vector3.up;
-            Vector2 uv = new Vector2(emissif, 0f);
+            Vector2 uv = new Vector2(emissif, 0.75f);
             int k = oSom.Count;
             oSom.Add(a); oSom.Add(b); oSom.Add(c);
             oNor.Add(n); oNor.Add(n); oNor.Add(n);

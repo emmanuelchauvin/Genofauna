@@ -14,6 +14,8 @@
 using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace Genofauna.Planete3D
 {
@@ -53,11 +55,57 @@ namespace Genofauna.Planete3D
             CameraUnity.fieldOfView = 45f;
             CameraUnity.nearClipPlane = 0.8f;
             CameraUnity.farClipPlane = 9500f;
+            CameraUnity.allowHDR = true;
+            ConfigurerPostTraitementUrp();
             cibleVisee = Cible;
             distanceVisee = Distance;
             lacetVise = LacetDeg;
             tangageVise = TangageDeg;
             AppliquerTransform(true);
+        }
+
+        private void ConfigurerPostTraitementUrp()
+        {
+            var urpCam = GetComponent<UniversalAdditionalCameraData>();
+            if (urpCam == null) urpCam = gameObject.AddComponent<UniversalAdditionalCameraData>();
+            urpCam.renderPostProcessing = true;
+            urpCam.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            urpCam.antialiasingQuality = AntialiasingQuality.High;
+
+            var existant = transform.Find("PostTraitementCinema");
+            if (existant != null) return;
+            var go = new GameObject("PostTraitementCinema");
+            go.transform.SetParent(transform, false);
+            var vol = go.AddComponent<Volume>();
+            vol.isGlobal = true;
+            vol.priority = 10f;
+
+            var profil = ScriptableObject.CreateInstance<VolumeProfile>();
+            var tone = profil.Add<Tonemapping>(true);
+            tone.mode.overrideState = true;
+            tone.mode.value = TonemappingMode.ACES;
+
+            var bloom = profil.Add<Bloom>(true);
+            bloom.threshold.overrideState = true;
+            bloom.threshold.value = 1.05f;
+            bloom.intensity.overrideState = true;
+            bloom.intensity.value = 0.34f;
+            bloom.scatter.overrideState = true;
+            bloom.scatter.value = 0.64f;
+
+            var couleur = profil.Add<ColorAdjustments>(true);
+            couleur.contrast.overrideState = true;
+            couleur.contrast.value = 7f;
+            couleur.saturation.overrideState = true;
+            couleur.saturation.value = 9f;
+
+            var vignette = profil.Add<Vignette>(true);
+            vignette.intensity.overrideState = true;
+            vignette.intensity.value = 0.14f;
+            vignette.smoothness.overrideState = true;
+            vignette.smoothness.value = 0.45f;
+
+            vol.sharedProfile = profil;
         }
 
         public void ConfigurerLimites(Bounds limites, bool modeSphere = false, float rayonSphere = 255f)

@@ -20,6 +20,8 @@ namespace Genofauna.Planete3D
         private static readonly int IdSolCouleur = Shader.PropertyToID("_GfSolCouleur");
         private static readonly int IdBrouillardCouleur = Shader.PropertyToID("_GfBrouillardCouleur");
         private static readonly int IdBrouillardDensite = Shader.PropertyToID("_GfBrouillardDensite");
+        private static readonly int IdModeSphere = Shader.PropertyToID("_GfModeSphere");
+        private static readonly int IdRayonSphere = Shader.PropertyToID("_GfRayonSphere");
 
         public Material materiauTerrain;
         public Material materiauEau;
@@ -43,6 +45,9 @@ namespace Genofauna.Planete3D
         private Mesh maillageEau;
         private Mesh maillagePonts;
         private Mesh maillageDecors;
+        private GameObject objetAtmosphere;
+        private GameObject objetNuages;
+        private GameObject objetEtoiles;
         private bool afficherDecors = true;
 
         private readonly List<Vector3> pSom = new List<Vector3>(2048);
@@ -280,6 +285,103 @@ namespace Genofauna.Planete3D
             if (maillageEau != null) maillageEau.Clear();
             if (maillagePonts != null) maillagePonts.Clear();
             if (maillageDecors != null) maillageDecors.Clear();
+            if (objetAtmosphere != null) objetAtmosphere.SetActive(false);
+            if (objetNuages != null) objetNuages.SetActive(false);
+            if (objetEtoiles != null) objetEtoiles.SetActive(false);
+        }
+
+        private void MettreAJourCouchesPlaneteSphere()
+        {
+            if (!ModeSphere)
+            {
+                if (objetAtmosphere != null) objetAtmosphere.SetActive(false);
+                if (objetNuages != null) objetNuages.SetActive(false);
+                if (objetEtoiles != null) objetEtoiles.SetActive(false);
+                return;
+            }
+
+            if (objetAtmosphere == null)
+            {
+                Mesh sph = ConstruireSphereUv(44, 28);
+                objetAtmosphere = CreerCoucheSphere("AtmospherePlanete", sph, "Genofauna/Atmosphere3D");
+                objetNuages = CreerCoucheSphere("NuagesPlanete", sph, "Genofauna/Nuages3D");
+                objetEtoiles = CreerCoucheSphere("CielEtoile", ConstruireSphereUv(32, 20), "Genofauna/Etoiles3D");
+            }
+
+            if (objetAtmosphere != null)
+            {
+                objetAtmosphere.SetActive(true);
+                float rAtmo = RayonSphere * (ModePlanete96 ? 1.042f : 1.068f);
+                objetAtmosphere.transform.localScale = Vector3.one * rAtmo;
+            }
+            if (objetNuages != null)
+            {
+                objetNuages.SetActive(true);
+                float rNuages = RayonSphere + (ModePlanete96 ? 34f : 22f);
+                objetNuages.transform.localScale = Vector3.one * rNuages;
+            }
+            if (objetEtoiles != null)
+            {
+                objetEtoiles.SetActive(true);
+                objetEtoiles.transform.localScale = Vector3.one * 7400f;
+            }
+        }
+
+        private GameObject CreerCoucheSphere(string nom, Mesh mesh, string nomShader)
+        {
+            Shader sh = Shader.Find(nomShader);
+            if (sh == null) return null;
+            var existant = transform.Find(nom);
+            GameObject go = existant != null ? existant.gameObject : new GameObject(nom);
+            go.transform.SetParent(transform, false);
+            var mf = go.GetComponent<MeshFilter>();
+            if (mf == null) mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = mesh;
+            var mr = go.GetComponent<MeshRenderer>();
+            if (mr == null) mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = new Material(sh);
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            return go;
+        }
+
+        private static Mesh ConstruireSphereUv(int segLon, int segLat)
+        {
+            var som = new List<Vector3>((segLon + 1) * (segLat + 1));
+            var nor = new List<Vector3>((segLon + 1) * (segLat + 1));
+            var idx = new List<int>(segLon * segLat * 6);
+            for (int lat = 0; lat <= segLat; lat++)
+            {
+                float phi = Mathf.PI * lat / segLat;
+                float sinP = Mathf.Sin(phi);
+                float cosP = Mathf.Cos(phi);
+                for (int lon = 0; lon <= segLon; lon++)
+                {
+                    float theta = Mathf.PI * 2f * lon / segLon;
+                    Vector3 n = new Vector3(sinP * Mathf.Cos(theta), cosP, sinP * Mathf.Sin(theta));
+                    som.Add(n);
+                    nor.Add(n);
+                }
+            }
+            int stride = segLon + 1;
+            for (int lat = 0; lat < segLat; lat++)
+            {
+                for (int lon = 0; lon < segLon; lon++)
+                {
+                    int i00 = lat * stride + lon;
+                    int i10 = i00 + 1;
+                    int i01 = i00 + stride;
+                    int i11 = i01 + 1;
+                    idx.Add(i00); idx.Add(i10); idx.Add(i11);
+                    idx.Add(i00); idx.Add(i11); idx.Add(i01);
+                }
+            }
+            var mesh = new Mesh { name = "SphereUvProc" };
+            mesh.SetVertices(som);
+            mesh.SetNormals(nor);
+            mesh.SetTriangles(idx, 0, true);
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         /// <summary>Construit une seule fois les terrains 3D, les plans d'eau et les décors.</summary>
@@ -457,6 +559,10 @@ namespace Genofauna.Planete3D
             maillageEau.SetTriangles(eauIdx, 0, true);
             maillageEau.RecalculateBounds();
 
+            for (int i = 0; i < decUv.Count; i++)
+            {
+                decUv[i] = new Vector2(decUv[i].x, 0.50f);
+            }
             maillageDecors.Clear();
             maillageDecors.SetVertices(decSom);
             maillageDecors.SetNormals(decNor);
@@ -464,6 +570,10 @@ namespace Genofauna.Planete3D
             maillageDecors.SetUVs(0, decUv);
             maillageDecors.SetTriangles(decIdx, 0, true);
             maillageDecors.RecalculateBounds();
+
+            Shader.SetGlobalFloat(IdModeSphere, ModeSphere ? 1f : 0f);
+            Shader.SetGlobalFloat(IdRayonSphere, RayonSphere);
+            MettreAJourCouchesPlaneteSphere();
         }
 
         private static void ConstruireIlot(
@@ -719,7 +829,7 @@ namespace Genofauna.Planete3D
                     som.Add(pos);
                     nor.Add(n);
                     col.Add(c);
-                    uv.Add(Vector2.zero);
+                    uv.Add(new Vector2(0f, 0.25f));
                 }
             }
 
@@ -1067,7 +1177,9 @@ namespace Genofauna.Planete3D
             Shader.SetGlobalColor(IdCielCouleur, colCiel);
             Shader.SetGlobalColor(IdSolCouleur, colSol);
             Shader.SetGlobalColor(IdBrouillardCouleur, colFond);
-            Shader.SetGlobalFloat(IdBrouillardDensite, ModeSphere ? 0.00004f : 0.00032f);
+            Shader.SetGlobalFloat(IdBrouillardDensite, ModeSphere ? 0.00003f : 0.00032f);
+            Shader.SetGlobalFloat(IdModeSphere, ModeSphere ? 1f : 0f);
+            Shader.SetGlobalFloat(IdRayonSphere, RayonSphere);
 
             if (cam != null)
             {

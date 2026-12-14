@@ -2,8 +2,8 @@ Shader "Genofauna/Eau3D"
 {
     Properties
     {
-        _CouleurProfonde ("Couleur profonde", Color) = (0.07, 0.24, 0.42, 0.84)
-        _CouleurSurface ("Couleur surface", Color) = (0.16, 0.48, 0.68, 0.78)
+        _CouleurProfonde ("Couleur profonde", Color) = (0.04, 0.17, 0.36, 0.90)
+        _CouleurSurface ("Couleur surface", Color) = (0.12, 0.52, 0.72, 0.76)
         _VaguesEchelle ("Echelle vagues", Float) = 0.22
         _VaguesVitesse ("Vitesse vagues", Float) = 1.15
     }
@@ -17,7 +17,7 @@ Shader "Genofauna/Eau3D"
             "RenderPipeline" = "UniversalPipeline"
         }
 
-        Cull Off
+        Cull Back
         ZWrite Off
         ZTest LEqual
         Blend SrcAlpha OneMinusSrcAlpha
@@ -44,6 +44,7 @@ Shader "Genofauna/Eau3D"
             float4 _GfCielCouleur;
             float4 _GfBrouillardCouleur;
             float _GfBrouillardDensite;
+            float _GfModeSphere;
 
             struct Attributes
             {
@@ -69,36 +70,66 @@ Shader "Genofauna/Eau3D"
 
             half4 Frag(Varyings input) : SV_Target
             {
-                float dist = length(_WorldSpaceCameraPos.xyz - input.positionWS);
-                // Atténue les vagues à longue distance pour éviter tout moiré sur l'océan.
-                float atten = 1.0 / (1.0 + dist * 0.0065);
+                float3 versCam = _WorldSpaceCameraPos.xyz - input.positionWS;
+                float dist = length(versCam);
+                float3 v = versCam / max(dist, 0.0001);
+
+                bool estSphere = _GfModeSphere > 0.5;
+                float3 upEau = estSphere ? normalize(input.positionWS) : float3(0.0, 1.0, 0.0);
+
+                // Repère tangent local sur la sphère ou le plan plat.
+                float3 refA = abs(upEau.y) < 0.92 ? float3(0.0, 1.0, 0.0) : float3(0.0, 0.0, 1.0);
+                float3 t1 = normalize(cross(refA, upEau));
+                float3 t2 = cross(upEau, t1);
+
+                // Atténue les vagues haute fréquence à grande distance (zéro moiré orbital).
+                float atten = 1.0 / (1.0 + dist * 0.0055);
                 float t = _Time.y * _VaguesVitesse;
-                float2 p = input.positionWS.xz * (_VaguesEchelle * 0.55);
+                float3 p = input.positionWS * (_VaguesEchelle * 0.52);
 
-                // Ondulations douces à trois fréquences non alignées.
-                float w1 = sin(p.x * 0.93 + p.y * 0.41 + t);
-                float w2 = cos(p.x * 0.37 - p.y * 1.12 + t * 0.78);
-                float w3 = sin((p.x - p.y) * 0.24 - t * 0.52);
-                float onde = (w1 * 0.45 + w2 * 0.35 + w3 * 0.20) * atten;
+                // Vagues 3D multi-directionnelles sans couture sur la sphère !
+                float w1 = sin(dot(p, float3(0.93, 0.61, 0.41)) + t);
+                float w2 = cos(dot(p, float3(-0.37, 0.77, 1.12)) + t * 0.82);
+                float w3 = sin(dot(p, float3(0.48, -0.52, -0.84)) - t * 0.58);
+                float w4 = cos(dot(p * 2.4, float3(0.81, -0.63, 0.72)) + t * 1.45);
+                float onde = (w1 * 0.38 + w2 * 0.30 + w3 * 0.20 + w4 * 0.12) * atten;
 
-                float3 n = normalize(float3((w1 - w2) * 0.032 * atten, 1.0, (w1 + w2) * 0.032 * atten));
+                float dw1 = (w1 - w2 + 0.55 * w4) * 0.048 * atten;
+                float dw2 = (w2 + w3 - 0.55 * w4) * 0.048 * atten;
+                float3 n = normalize(upEau + t1 * dw1 + t2 * dw2);
 
                 float3 l = normalize(_GfSoleilDir.xyz + float3(0.0, 0.0001, 0.0));
-                float3 v = normalize(_WorldSpaceCameraPos.xyz - input.positionWS);
                 float3 h = normalize(l + v);
 
-                float fresnel = pow(1.0 - saturate(dot(n, v)), 3.2);
-                float spec = pow(saturate(dot(n, h)), 56.0) * (0.75 * atten + 0.15);
+                float jourHemi = estSphere ? smoothstep(-0.25, 0.25, dot(upEau, l)) : 1.0;
+                float fresnel = pow(1.0 - saturate(dot(n, v)), 3.4);
 
-                float3 teinte = lerp(_CouleurProfonde.rgb, _CouleurSurface.rgb, saturate(0.45 + 0.30 * onde)) * input.color.rgb;
-                float3 eclaire = teinte * (_GfCielCouleur.rgb * 0.72 + _GfSoleilCouleur.rgb * 0.65);
-                eclaire = lerp(eclaire, _GfCielCouleur.rgb * 1.05, fresnel * 0.40);
-                eclaire += _GfSoleilCouleur.rgb * spec;
+                // Caustiques solaires subtiles visibles de près en regardant sous la surface.
+                float caust = pow(saturate(0.5 + 0.5 * sin(w1 * 2.6 + w2 * 2.4)), 4.0) * atten * (1.0 - fresnel) * jourHemi;
+
+                // Double reflet spéculaire : miroitement large + étincelles solaires HDR.
+                float ndh = saturate(dot(n, h));
+                float specFin = pow(ndh, 140.0) * (1.25 * atten + 0.30) * jourHemi;
+                float specLarge = pow(ndh, 24.0) * 0.26 * jourHemi;
+
+                // Couleur de l'eau : turquoise lumineux en vue plongeante / bleu abyssal au large.
+                float3 teinteBase = lerp(_CouleurProfonde.rgb, _CouleurSurface.rgb, saturate(0.45 + 0.32 * onde)) * input.color.rgb;
+                teinteBase += float3(0.10, 0.28, 0.32) * (caust * 0.55);
+
+                float3 lum = _GfCielCouleur.rgb * 0.78 + _GfSoleilCouleur.rgb * (0.72 * lerp(0.16, 1.05, jourHemi));
+                float3 eclaire = teinteBase * lum;
+
+                // Reflet du ciel par effet Fresnel.
+                float3 refletCiel = lerp(_GfCielCouleur.rgb * 0.55, _GfCielCouleur.rgb * 1.35 + float3(0.08, 0.14, 0.22), jourHemi);
+                eclaire = lerp(eclaire, refletCiel, fresnel * 0.58);
+                eclaire += _GfSoleilCouleur.rgb * (specFin + specLarge);
 
                 float fog = 1.0 - exp(-dist * _GfBrouillardDensite);
-                eclaire = lerp(eclaire, _GfBrouillardCouleur.rgb, saturate(fog * 0.85));
+                eclaire = lerp(eclaire, _GfBrouillardCouleur.rgb, saturate(fog * 0.80));
 
-                float alpha = saturate(_CouleurSurface.a * input.color.a + fresnel * 0.14);
+                // Transparente de près en plongée (pour bien voir les poissons !), plus opaque vers l'horizon.
+                float alphaProche = lerp(0.56, 0.86, saturate(dist / 220.0));
+                float alpha = saturate(lerp(alphaProche, 0.94, fresnel) * input.color.a);
                 return half4(eclaire, alpha);
             }
             ENDHLSL
