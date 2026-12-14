@@ -99,7 +99,11 @@ namespace Genofauna.Planete3D
 
         private void Start()
         {
-            if (camera3D != null) camera3D.SourisSurInterface = SourisSurInterface;
+            if (camera3D != null)
+            {
+                camera3D.SourisSurInterface = SourisSurInterface;
+                camera3D.HauteurSolMonde = pos => terrain3D != null ? terrain3D.HauteurSolSousPoint3D(pos, ilots) : 0f;
+            }
             tailleInterface = Mathf.Clamp(PlayerPrefs.GetFloat(CleTailleInterface, 1f), 0.6f, 2.5f);
             racineDepot = TrouverRacineDepot();
             dossierBestiaire = Path.Combine(racineDepot, "bestiaire");

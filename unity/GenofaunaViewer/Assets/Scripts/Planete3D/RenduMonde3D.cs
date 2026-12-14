@@ -156,8 +156,9 @@ namespace Genofauna.Planete3D
                     DessinerZoneSaison3D(terrain3D, r, orig, ilot);
                 }
 
-                // 2. Granules (touffes feuillues 3D de près, bourgeon léger de loin, carcasses).
+                // 2. Granules (vraies plantes 3D variées par climat de près, silhouette légère de loin, carcasses).
                 float rGran = Mathf.Max(0.45f, ilot.Stats.RayonGranule * 1.15f);
+                int biomePlante = ClasserBiomePlante(ilot.Nom);
                 for (int k = 0; k < ilot.NbGranules; k++)
                 {
                     GfGranule g = ilot.Granules[k];
@@ -228,10 +229,10 @@ namespace Genofauna.Planete3D
                             cPlante = Color.Lerp(cPlante, new Color(0.14f, 0.78f, 0.66f), 0.48f);
                         if (proche)
                         {
-                            if (g.Espece == 0)
-                                AjouterTouffePlante3D(gx, gy, gz, rGran, cPlante);
-                            else
-                                AjouterBuissonBaies3D(gx, gy, gz, rGran, cPlante);
+                            float hDet = Mathf.Abs(Mathf.Sin(g.X * 12.9898f + g.Y * 78.233f) * 43758.5453f);
+                            float rotPl = (hDet - Mathf.Floor(hDet)) * (Mathf.PI * 2f);
+                            float echPl = 0.84f + 0.36f * Mathf.Repeat(hDet * 3.17f, 1f);
+                            AjouterPlanteClimat3D(gx, gy, gz, rGran * echPl, g.Espece, cPlante, biomePlante, estAlgue, rotPl, tempsHorloge);
                         }
                         else
                         {
@@ -918,24 +919,260 @@ namespace Genofauna.Planete3D
             }
         }
 
-        private void AjouterBuissonBaies3D(float x, float y, float z, float r, Color couleurBaie)
+        private static int ClasserBiomePlante(string nomIlot)
         {
-            Color feuillage = new Color(0.16f, 0.44f, 0.22f);
-            AjouterTouffePlante3D(x, y, z, r * 0.95f, feuillage);
-            float rb = r * 0.44f;
-            float hb = r * 1.05f;
-            AjouterPyramideGranule(x, y + hb, z, rb, rb * 1.4f, couleurBaie, 0.32f);
-            AjouterPyramideGranule(x + r * 0.42f, y + hb * 0.72f, z + r * 0.25f, rb * 0.82f, rb * 1.1f, couleurBaie * 0.94f, 0.28f);
-            AjouterPyramideGranule(x - r * 0.38f, y + hb * 0.76f, z - r * 0.28f, rb * 0.82f, rb * 1.1f, couleurBaie * 0.94f, 0.28f);
+            if (string.IsNullOrEmpty(nomIlot)) return 0;
+            string n = nomIlot.ToLowerInvariant();
+            if (n.Contains("foret")) return 1;
+            if (n.Contains("polaire") || n.Contains("arctique") || n.Contains("antarctique")) return 2;
+            if (n.Contains("aride")) return 3;
+            if (n.Contains("ocean")) return 4;
+            return 0; // savane
         }
 
-        private void AjouterTouffePlante3D(float x, float y, float z, float r, Color c)
+        private void AjouterPlanteClimat3D(
+            float x, float y, float z, float r, byte espece, Color cEsp, int biome, bool estAlgue, float rot, float temps)
         {
-            // 3 brins feuillus inclinés + bourgeon central vert tendre.
-            Color cClair = Color.Lerp(c, new Color(0.72f, 0.98f, 0.38f), 0.35f);
-            AjouterPyramideGranule(x, y, z, r * 0.85f, r * 1.55f, cClair, 0.08f);
-            AjouterPyramideGranule(x + r * 0.55f, y, z + r * 0.30f, r * 0.58f, r * 1.05f, c * 0.92f, 0.04f);
-            AjouterPyramideGranule(x - r * 0.45f, y, z + r * 0.42f, r * 0.54f, r * 0.95f, c * 0.88f, 0.04f);
+            Vector3 p = new Vector3(x, y, z);
+            if (estAlgue)
+            {
+                AjouterAlgueKelp3D(p, r, espece, cEsp, rot, temps);
+                return;
+            }
+
+            if (espece == 0)
+            {
+                switch (biome)
+                {
+                    case 1: AjouterFougere3D(p, r, rot, new Color(0.14f, 0.48f, 0.20f), new Color(0.32f, 0.72f, 0.28f)); break;
+                    case 2: AjouterMousseArctique3D(p, r, rot); break;
+                    case 3: AjouterAgaveDesert3D(p, r, rot); break;
+                    case 4: AjouterFougere3D(p, r * 1.15f, rot, new Color(0.12f, 0.56f, 0.28f), new Color(0.36f, 0.82f, 0.34f)); break;
+                    default: AjouterHerbeSavane3D(p, r, rot); break;
+                }
+                return;
+            }
+
+            // Espèces riches/toxiques (1 = Or, 2 = Pourpre, 3 = Cyan) : flore distincte par climat.
+            switch (biome)
+            {
+                case 3: // Aride : figuier de Barbarie / cactus fleuri
+                    AjouterCactusFleuri3D(p, r, cEsp, rot);
+                    break;
+                case 1: // Forêt : champignons lumineux (espèces 2/3) ou buisson de baies (espèce 1)
+                    if (espece >= 2 || rot > Mathf.PI)
+                        AjouterChampignon3D(p, r, cEsp, rot);
+                    else
+                        AjouterArbusteBaies3D(p, r, cEsp, rot, new Color(0.14f, 0.42f, 0.20f));
+                    break;
+                case 2: // Polaire : rosette givrée à baies alpines éclatantes
+                    AjouterBaiesPolaires3D(p, r, cEsp, rot);
+                    break;
+                case 4: // Océan / îles tropicales : fleur / hibiscus tropical à cœur fruité
+                    AjouterFleurTropicale3D(p, r, cEsp, rot);
+                    break;
+                default: // Savane : buisson fleuri / baies de savane
+                    AjouterArbusteBaies3D(p, r, cEsp, rot, new Color(0.36f, 0.52f, 0.20f));
+                    break;
+            }
+        }
+
+        private void AjouterFeuilleCourbe3D(
+            Vector3 basePt, Vector3 dirHoriz, float longueur, float largeur, float hauteur, float retombe,
+            Color cBase, Color cPointe, float emissif)
+        {
+            Vector3 lat = new Vector3(-dirHoriz.z, 0f, dirHoriz.x) * (largeur * 0.5f);
+            Vector3 pMid = basePt + dirHoriz * (longueur * 0.52f) + Vector3.up * hauteur;
+            Vector3 pTip = basePt + dirHoriz * longueur + Vector3.up * Mathf.Max(0.05f, hauteur - retombe);
+            AjouterTrianglePlante(basePt, pMid + lat, pMid - lat, cBase, emissif);
+            AjouterTrianglePlante(basePt, pMid - lat, pMid + lat, cBase * 0.90f, emissif);
+            AjouterTrianglePlante(pMid - lat, pMid + lat, pTip, cPointe, emissif);
+            AjouterTrianglePlante(pMid + lat, pMid - lat, pTip, cPointe * 0.90f, emissif);
+        }
+
+        private void AjouterTrianglePlante(Vector3 a, Vector3 b, Vector3 c, Color col, float emissif)
+        {
+            Vector3 n = Vector3.Cross(b - a, c - a).normalized;
+            if (n.sqrMagnitude < 0.01f) n = Vector3.up;
+            Vector2 uv = new Vector2(emissif, 0.50f);
+            int k = oSom.Count;
+            oSom.Add(a); oSom.Add(b); oSom.Add(c);
+            oNor.Add(n); oNor.Add(n); oNor.Add(n);
+            oCol.Add(col); oCol.Add(col); oCol.Add(col);
+            oUv.Add(uv); oUv.Add(uv); oUv.Add(uv);
+            oIdx.Add(k); oIdx.Add(k + 1); oIdx.Add(k + 2);
+        }
+
+        private void AjouterHerbeSavane3D(Vector3 p, float r, float rot)
+        {
+            Color cBas = new Color(0.42f, 0.52f, 0.18f);
+            Color cHaut = new Color(0.76f, 0.74f, 0.28f);
+            for (int i = 0; i < 5; i++)
+            {
+                float a = rot + i * (Mathf.PI * 2f / 5f);
+                Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                float ech = 0.82f + 0.34f * ((i * 37) % 5) / 4f;
+                AjouterFeuilleCourbe3D(p, d, r * 1.45f * ech, r * 0.38f, r * 1.75f * ech, r * 0.45f, cBas, cHaut, 0.04f);
+            }
+        }
+
+        private void AjouterFougere3D(Vector3 p, float r, float rot, Color cBas, Color cPointe)
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                float a = rot + i * (Mathf.PI * 2f / 5f);
+                Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                AjouterFeuilleCourbe3D(p + Vector3.up * (r * 0.08f), d, r * 1.95f, r * 0.72f, r * 1.05f, r * 0.52f, cBas, cPointe, 0.05f);
+            }
+        }
+
+        private void AjouterMousseArctique3D(Vector3 p, float r, float rot)
+        {
+            // Coussinet bas de mousse arctique + brins givrés bleu-vert.
+            Color cMousse = new Color(0.32f, 0.56f, 0.48f);
+            Color cGivre = new Color(0.70f, 0.86f, 0.84f);
+            AjouterEllipsoide3D(p + Vector3.up * (r * 0.28f), Vector3.forward, Vector3.up, Vector3.right,
+                r * 1.05f, r * 0.42f, r * 0.92f, cGivre, cMousse, cMousse * 0.72f, 0.04f, 0.50f);
+            for (int i = 0; i < 3; i++)
+            {
+                float a = rot + i * (Mathf.PI * 2f / 3f);
+                Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                AjouterFeuilleCourbe3D(p + Vector3.up * (r * 0.32f), d, r * 0.95f, r * 0.34f, r * 0.75f, r * 0.22f, cMousse, cGivre, 0.06f);
+            }
+        }
+
+        private void AjouterAgaveDesert3D(Vector3 p, float r, float rot)
+        {
+            // Rosette d'agave / aloès rigide vert-glauque.
+            Color cBas = new Color(0.24f, 0.46f, 0.34f);
+            Color cTip = new Color(0.56f, 0.74f, 0.52f);
+            for (int i = 0; i < 6; i++)
+            {
+                float a = rot + i * (Mathf.PI / 3f);
+                Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                bool interieur = (i % 2) == 0;
+                AjouterFeuilleCourbe3D(p, d,
+                    r * (interieur ? 1.15f : 1.75f),
+                    r * 0.52f,
+                    r * (interieur ? 1.55f : 0.95f),
+                    r * 0.12f,
+                    cBas, cTip, 0.04f);
+            }
+        }
+
+        private void AjouterAlgueKelp3D(Vector3 p, float r, byte espece, Color cEsp, float rot, float temps)
+        {
+            // 3 rubans d'algues ondulant doucement dans le courant.
+            Color cBase = new Color(0.08f, 0.44f, 0.38f);
+            Color cHaut = Color.Lerp(new Color(0.18f, 0.82f, 0.62f), cEsp, espece > 0 ? 0.52f : 0.15f);
+            float ondul = Mathf.Sin(temps * 2.0f + rot) * (r * 0.42f);
+            for (int i = 0; i < 3; i++)
+            {
+                float a = rot + i * (Mathf.PI * 2f / 3f);
+                Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                Vector3 pBase = p + d * (r * 0.25f) - Vector3.up * (r * 0.65f);
+                Vector3 dOnd = (d * 0.55f + new Vector3(ondul, 0f, -ondul * 0.7f)).normalized;
+                AjouterFeuilleCourbe3D(pBase, dOnd, r * 1.15f, r * 0.44f, r * 1.35f, r * 0.15f, cBase, cHaut, espece > 0 ? 0.28f : 0.12f);
+            }
+            if (espece > 0)
+            {
+                AjouterEllipsoide3D(p + Vector3.up * (r * 0.35f), Vector3.forward, Vector3.up, Vector3.right,
+                    r * 0.36f, r * 0.36f, r * 0.36f, Color.Lerp(cEsp, Color.white, 0.3f), cEsp, cEsp * 0.75f, 0.42f, 0.50f);
+            }
+        }
+
+        private void AjouterChampignon3D(Vector3 p, float r, Color cChapeau, float rot)
+        {
+            // Grand champignon forestier + petit voisin.
+            Color pied = new Color(0.88f, 0.84f, 0.74f);
+            Vector3 cime = p + Vector3.up * (r * 1.25f);
+            AjouterSegment3D(p, cime, r * 0.24f, pied, 0.04f);
+            AjouterEllipsoide3D(cime + Vector3.up * (r * 0.12f), Vector3.forward, Vector3.up, Vector3.right,
+                r * 0.96f, r * 0.46f, r * 0.96f, Color.Lerp(cChapeau, Color.white, 0.25f), cChapeau, cChapeau * 0.62f, 0.36f, 0.50f);
+
+            Vector3 off = new Vector3(Mathf.Cos(rot), 0f, Mathf.Sin(rot)) * (r * 0.78f);
+            Vector3 cime2 = p + off + Vector3.up * (r * 0.78f);
+            AjouterSegment3D(p + off, cime2, r * 0.16f, pied * 0.94f, 0.04f);
+            AjouterEllipsoide3D(cime2 + Vector3.up * (r * 0.08f), Vector3.forward, Vector3.up, Vector3.right,
+                r * 0.58f, r * 0.30f, r * 0.58f, Color.Lerp(cChapeau, Color.white, 0.20f), cChapeau * 0.94f, cChapeau * 0.60f, 0.30f, 0.50f);
+        }
+
+        private void AjouterCactusFleuri3D(Vector3 p, float r, Color cFleur, float rot)
+        {
+            // Figuier de Barbarie : raquettes ovales vertes + fleurs/figues colorées au sommet.
+            Vector3 fwd = new Vector3(Mathf.Cos(rot), 0f, Mathf.Sin(rot));
+            Vector3 right = new Vector3(-fwd.z, 0f, fwd.x);
+            Color cCact = new Color(0.20f, 0.52f, 0.26f);
+            Vector3 p1 = p + Vector3.up * (r * 0.68f);
+            AjouterEllipsoide3D(p1, fwd, Vector3.up, right, r * 0.72f, r * 0.82f, r * 0.26f, cCact * 1.1f, cCact, cCact * 0.72f, 0.04f, 0.50f);
+            Vector3 p2 = p1 + fwd * (r * 0.55f) + Vector3.up * (r * 0.72f);
+            AjouterEllipsoide3D(p2, fwd, Vector3.up, right, r * 0.52f, r * 0.60f, r * 0.22f, cCact * 1.15f, cCact, cCact * 0.74f, 0.04f, 0.50f);
+            // Fleurs / fruits lumineux au sommet des raquettes.
+            AjouterEllipsoide3D(p2 + Vector3.up * (r * 0.62f), fwd, Vector3.up, right, r * 0.38f, r * 0.34f, r * 0.38f,
+                Color.Lerp(cFleur, Color.white, 0.32f), cFleur, cFleur * 0.75f, 0.40f, 0.50f);
+            AjouterEllipsoide3D(p1 - fwd * (r * 0.35f) + Vector3.up * (r * 0.82f), fwd, Vector3.up, right, r * 0.30f, r * 0.28f, r * 0.30f,
+                Color.Lerp(cFleur, Color.white, 0.28f), cFleur, cFleur * 0.75f, 0.36f, 0.50f);
+        }
+
+        private void AjouterBaiesPolaires3D(Vector3 p, float r, Color cBaie, float rot)
+        {
+            // Rosette basse de feuilles sombres givrées + 3 baies alpines bien contrastées sur la neige.
+            Color cFeuille = new Color(0.16f, 0.34f, 0.32f);
+            Color cPointe = new Color(0.48f, 0.68f, 0.68f);
+            for (int i = 0; i < 4; i++)
+            {
+                float a = rot + i * (Mathf.PI * 0.5f);
+                Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                AjouterFeuilleCourbe3D(p, d, r * 1.35f, r * 0.55f, r * 0.62f, r * 0.26f, cFeuille, cPointe, 0.04f);
+            }
+            for (int b = 0; b < 3; b++)
+            {
+                float a = rot + b * (Mathf.PI * 2f / 3f) + 0.4f;
+                Vector3 pb = p + new Vector3(Mathf.Cos(a) * r * 0.42f, r * (0.62f + 0.14f * (b % 2)), Mathf.Sin(a) * r * 0.42f);
+                AjouterEllipsoide3D(pb, Vector3.forward, Vector3.up, Vector3.right, r * 0.34f, r * 0.34f, r * 0.34f,
+                    Color.Lerp(cBaie, Color.white, 0.35f), cBaie, cBaie * 0.72f, 0.42f, 0.50f);
+            }
+        }
+
+        private void AjouterFleurTropicale3D(Vector3 p, float r, Color cFleur, float rot)
+        {
+            // Feuilles larges + grande corolle tropicale à 5 pétales et cœur fruité.
+            Color cFeuille = new Color(0.14f, 0.54f, 0.26f);
+            for (int i = 0; i < 3; i++)
+            {
+                float a = rot + i * (Mathf.PI * 2f / 3f);
+                Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                AjouterFeuilleCourbe3D(p, d, r * 1.65f, r * 0.78f, r * 0.75f, r * 0.35f, cFeuille, cFeuille * 1.25f, 0.04f);
+            }
+            Vector3 coeur = p + Vector3.up * (r * 0.95f);
+            for (int i = 0; i < 5; i++)
+            {
+                float a = rot + i * (Mathf.PI * 2f / 5f);
+                Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                AjouterFeuilleCourbe3D(coeur, d, r * 0.95f, r * 0.56f, r * 0.38f, r * 0.18f, cFleur, Color.Lerp(cFleur, Color.white, 0.32f), 0.32f);
+            }
+            AjouterEllipsoide3D(coeur + Vector3.up * (r * 0.15f), Vector3.forward, Vector3.up, Vector3.right,
+                r * 0.34f, r * 0.28f, r * 0.34f, Color.white, new Color(1.0f, 0.88f, 0.30f), cFleur, 0.46f, 0.50f);
+        }
+
+        private void AjouterArbusteBaies3D(Vector3 p, float r, Color cBaie, float rot, Color cFeuillage)
+        {
+            // Tige courte + 4 feuilles étalées + grappe de 3 fruits lumineux.
+            Vector3 cime = p + Vector3.up * (r * 0.72f);
+            AjouterSegment3D(p, cime, r * 0.14f, new Color(0.42f, 0.28f, 0.18f), 0.02f);
+            for (int i = 0; i < 4; i++)
+            {
+                float a = rot + i * (Mathf.PI * 0.5f);
+                Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                AjouterFeuilleCourbe3D(cime, d, r * 1.45f, r * 0.68f, r * 0.65f, r * 0.30f, cFeuillage, cFeuillage * 1.28f, 0.05f);
+            }
+            for (int b = 0; b < 3; b++)
+            {
+                float a = rot + b * (Mathf.PI * 2f / 3f) + 0.35f;
+                Vector3 pb = cime + new Vector3(Mathf.Cos(a) * r * 0.48f, r * (0.48f + 0.18f * (b == 0 ? 1f : 0f)), Mathf.Sin(a) * r * 0.48f);
+                AjouterEllipsoide3D(pb, Vector3.forward, Vector3.up, Vector3.right, r * 0.34f, r * 0.34f, r * 0.34f,
+                    Color.Lerp(cBaie, Color.white, 0.35f), cBaie, cBaie * 0.72f, 0.40f, 0.50f);
+            }
         }
 
         // -------------------------------------------------------------------

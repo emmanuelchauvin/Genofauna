@@ -23,6 +23,7 @@ namespace Genofauna.Planete3D
     public class Camera3D : MonoBehaviour
     {
         public Func<Vector2, bool> SourisSurInterface;
+        public Func<Vector3, float> HauteurSolMonde;
 
         public Vector3 Cible { get; private set; } = new Vector3(416f, 4f, 416f);
         public float Distance { get; private set; } = 640f;
@@ -283,19 +284,21 @@ namespace Genofauna.Planete3D
             {
                 if (!Suivre)
                 {
-                    // Garde la cible ancrée juste au-dessus de la croûte sphérique.
+                    // Garde la cible posée au-dessus du relief réel (montagnes, mesas, collines).
                     Vector3 up = repereSurfaceVise * Vector3.up;
-                    cibleVisee = up * (RayonSphere + 4f);
+                    float rSolCible = HauteurSolMonde != null ? HauteurSolMonde(up * RayonSphere) : RayonSphere;
+                    cibleVisee = up * (Mathf.Max(RayonSphere, rSolCible) + 3.0f);
                 }
             }
             else
             {
-                // Borne la cible au voisinage du continent plat.
+                // Borne la cible au voisinage du continent plat et au-dessus du relief réel.
                 Vector3 mn = limitesMonde.min;
                 Vector3 mx = limitesMonde.max;
                 cibleVisee.x = Mathf.Clamp(cibleVisee.x, mn.x - 40f, mx.x + 40f);
                 cibleVisee.z = Mathf.Clamp(cibleVisee.z, mn.z - 40f, mx.z + 40f);
-                cibleVisee.y = Mathf.Clamp(cibleVisee.y, -4f, 45f);
+                float ySol = HauteurSolMonde != null ? HauteurSolMonde(cibleVisee) : 0f;
+                cibleVisee.y = Suivre ? Mathf.Clamp(cibleVisee.y, ySol, 60f) : Mathf.Clamp(ySol + 2.5f, 0f, 45f);
             }
 
             AppliquerTransform(false);
@@ -352,8 +355,9 @@ namespace Genofauna.Planete3D
                 Vector3 upLocal = repereSurface * Vector3.up;
                 Vector3 dirMonde = repereSurface * dirLocale;
                 Vector3 posCam = Cible + dirMonde * Distance;
-                // Sécurité absolue : la caméra reste toujours à l'extérieur de la sphère.
-                float rayonMinCam = RayonSphere + 4.5f;
+                // Collision réelle avec le relief (montagnes, falaises, mesas) + croûte planétaire.
+                float rSolCam = HauteurSolMonde != null ? HauteurSolMonde(posCam) : RayonSphere;
+                float rayonMinCam = Mathf.Max(RayonSphere + 4.0f, rSolCam + 4.5f);
                 float rCam = posCam.magnitude;
                 if (rCam < rayonMinCam)
                 {
@@ -364,7 +368,13 @@ namespace Genofauna.Planete3D
             }
             else
             {
-                transform.position = Cible + dirLocale * Distance;
+                Vector3 posCam = Cible + dirLocale * Distance;
+                if (HauteurSolMonde != null)
+                {
+                    float yMin = HauteurSolMonde(posCam) + 3.8f;
+                    if (posCam.y < yMin) posCam.y = yMin;
+                }
+                transform.position = posCam;
                 transform.LookAt(Cible, Vector3.up);
             }
         }

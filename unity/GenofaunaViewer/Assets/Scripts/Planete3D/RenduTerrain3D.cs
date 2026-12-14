@@ -228,28 +228,96 @@ namespace Genofauna.Planete3D
             if (t <= 0f) return false;
 
             Vector3 p = (rayon.origin + rayon.direction * t).normalized;
-            float ax = Mathf.Abs(p.x), ay = Mathf.Abs(p.y), az = Mathf.Abs(p.z);
-            int face;
-            float u, v;
-            if (az >= ax && az >= ay)
-            {
-                if (p.z >= 0f) { face = 0; u = -p.x / az; v = p.y / az; }
-                else { face = 2; u = p.x / az; v = p.y / az; }
-            }
-            else if (ax >= ay)
-            {
-                if (p.x < 0f) { face = 1; u = -p.z / ax; v = p.y / ax; }
-                else { face = 3; u = p.z / ax; v = p.y / ax; }
-            }
-            else
-            {
-                if (p.y >= 0f) { face = 4; u = -p.x / ay; v = -p.z / ay; }
-                else { face = 5; u = -p.x / ay; v = p.z / ay; }
-            }
+            DirectionVersCube(p, out int face, out float u, out float v);
             int gx = Mathf.Clamp(Mathf.FloorToInt((u + 1f) * 0.5f * CartePlanete96.GrilleParFace), 0, CartePlanete96.GrilleParFace - 1);
             int gy = Mathf.Clamp(Mathf.FloorToInt((v + 1f) * 0.5f * CartePlanete96.GrilleParFace), 0, CartePlanete96.GrilleParFace - 1);
             idParcelle = face * CartePlanete96.ParcellesParFace + gy * CartePlanete96.GrilleParFace + gx;
             return idParcelle >= 0 && idParcelle < Parcelles96.Length;
+        }
+
+        private static void DirectionVersCube(Vector3 dir, out int face, out float u, out float v)
+        {
+            float ax = Mathf.Abs(dir.x), ay = Mathf.Abs(dir.y), az = Mathf.Abs(dir.z);
+            if (az >= ax && az >= ay)
+            {
+                if (dir.z >= 0f) { face = 0; u = -dir.x / az; v = dir.y / az; }
+                else { face = 2; u = dir.x / az; v = dir.y / az; }
+            }
+            else if (ax >= ay)
+            {
+                if (dir.x < 0f) { face = 1; u = -dir.z / ax; v = dir.y / ax; }
+                else { face = 3; u = dir.z / ax; v = dir.y / ax; }
+            }
+            else
+            {
+                if (dir.y >= 0f) { face = 4; u = -dir.x / ay; v = -dir.z / ay; }
+                else { face = 5; u = -dir.x / ay; v = dir.z / ay; }
+            }
+        }
+
+        /// <summary>
+        /// Renvoie la hauteur réelle du sol (ou le rayon planétaire réel en mode sphère)
+        /// sous `posMonde` pour empêcher la caméra de traverser montagnes et mesas.
+        /// </summary>
+        public float HauteurSolSousPoint3D(Vector3 posMonde, EtatIlot3D[] ilots)
+        {
+            if (ilots == null || ilots.Length == 0) return ModeSphere ? RayonSphere : 0f;
+
+            if (!ModeSphere)
+            {
+                float altMax = 0f;
+                for (int r = 0; r < ilots.Length; r++)
+                {
+                    Vector3 orig = OrigineIlot(r);
+                    float l = ilots[r].Stats.Largeur;
+                    float h = ilots[r].Stats.Hauteur;
+                    if (posMonde.x >= orig.x && posMonde.x <= orig.x + l && posMonde.z >= orig.z && posMonde.z <= orig.z + h)
+                    {
+                        TerrainIlot t = ilots[r].Terrain;
+                        if (t != null && t.Actif)
+                            altMax = Mathf.Max(t.NiveauEau, t.Hauteur(posMonde.x - orig.x, posMonde.z - orig.z, l, h));
+                        return altMax;
+                    }
+                }
+                return 0f;
+            }
+
+            if (posMonde.sqrMagnitude < 1e-4f) return RayonSphere;
+            DirectionVersCube(posMonde.normalized, out int face, out float u, out float v);
+            float u01 = Mathf.Clamp01((u + 1f) * 0.5f);
+            float v01 = Mathf.Clamp01((v + 1f) * 0.5f);
+
+            if (ModePlanete96 && Parcelles96 != null)
+            {
+                int gx = Mathf.Clamp(Mathf.FloorToInt(u01 * CartePlanete96.GrilleParFace), 0, CartePlanete96.GrilleParFace - 1);
+                int gy = Mathf.Clamp(Mathf.FloorToInt(v01 * CartePlanete96.GrilleParFace), 0, CartePlanete96.GrilleParFace - 1);
+                int id = face * CartePlanete96.ParcellesParFace + gy * CartePlanete96.GrilleParFace + gx;
+                InfoParcelle96 p = Parcelles96[id];
+                float lu = u01 * CartePlanete96.GrilleParFace - gx;
+                float lv = v01 * CartePlanete96.GrilleParFace - gy;
+                if (p.RangIlotActif >= 0 && p.RangIlotActif < ilots.Length)
+                {
+                    EtatIlot3D il = ilots[p.RangIlotActif];
+                    if (il.Terrain != null && il.Terrain.Actif)
+                    {
+                        float alt = Mathf.Max(il.Terrain.NiveauEau, il.Terrain.Hauteur(lu * il.Stats.Largeur, lv * il.Stats.Hauteur, il.Stats.Largeur, il.Stats.Hauteur));
+                        return RayonSphere + alt;
+                    }
+                }
+                float altVer = Mathf.Max(0f, CartePlanete96.AltitudeParcelleVerrouillee(in p, lu, lv));
+                return RayonSphere + altVer;
+            }
+
+            if (face >= 0 && face < ilots.Length)
+            {
+                EtatIlot3D il = ilots[face];
+                if (il.Terrain != null && il.Terrain.Actif)
+                {
+                    float alt = Mathf.Max(il.Terrain.NiveauEau, il.Terrain.Hauteur(u01 * il.Stats.Largeur, v01 * il.Stats.Hauteur, il.Stats.Largeur, il.Stats.Hauteur));
+                    return RayonSphere + alt;
+                }
+            }
+            return RayonSphere;
         }
 
         public void SelectionnerParcelle96(int idParcelle)
