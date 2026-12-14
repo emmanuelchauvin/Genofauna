@@ -58,6 +58,8 @@ typedef struct GfStatIlot {
   float cri_moy;
   // Moyenne du gène `aquatique` dans la population vivante (`[0 ; 1]`, étape 8b.3c).
   float aquatique_moy;
+  // Moyenne du gène `vol` dans la population vivante (`[0 ; 1]`, étape 9a).
+  float vol_moy;
 } GfStatIlot;
 
 // État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -140,6 +142,10 @@ typedef struct GfCreature {
   float segmentation;
   // Teinte de peau propre à la lignée (`[0 ; 1]`).
   float teinte;
+  // Aptitude au vol 3D (`[0 ; 1]`, étape 9a).
+  float vol;
+  // Hauteur de vol 3D courante au-dessus du sol/eau (u, étape 9a).
+  float hauteur_vol;
 } GfCreature;
 
 // Instantané plat d'une granule (plante ou carcasse).

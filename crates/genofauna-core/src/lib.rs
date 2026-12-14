@@ -31,6 +31,7 @@ pub mod rng;
 pub mod social;
 pub mod terrain;
 pub mod version;
+pub mod vol;
 
 pub use config::{
     ConfigClimat, ConfigCreatures, ConfigEvolution, ConfigMonde, ConfigVieInterieure, ErreurConfig,
@@ -48,3 +49,4 @@ pub use monde::{
 pub use social::ConfigSocial;
 pub use terrain::{ConfigTerrain, ProfilTerrain, Terrain};
 pub use version::version;
+pub use vol::ConfigVol;

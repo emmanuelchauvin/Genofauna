@@ -300,15 +300,19 @@ namespace Genofauna.Planete3D
 
             float cx = orig.x + c.X;
             bool dansEau = ilot.Terrain != null && ilot.Terrain.Actif && c.Altitude < ilot.Terrain.NiveauEau;
-            float cy = dansEau ? (ilot.Terrain.NiveauEau - 0.12f) : c.Altitude;
+            float altSol = dansEau ? (ilot.Terrain.NiveauEau - 0.12f) : c.Altitude;
+            float hVol = Mathf.Max(0f, c.HauteurVol);
+            bool enVol = hVol > 0.35f;
+            float cy = altSol + hVol;
             float cz = orig.z + c.Y;
             float r = Mathf.Max(0.45f, c.Rayon);
             float force = c.ForceMoteur > 0.1f ? c.ForceMoteur : 1f;
             float portee = c.PorteeOeil > 1f ? c.PorteeOeil : 15f;
             float aq = Mathf.Clamp01(c.Aquatique);
+            float volG = Mathf.Clamp01(c.Vol);
 
-            // Normale locale du terrain (verticale en nage dans l'eau).
-            Vector3 upSol = dansEau ? Vector3.up : NormaleTerrain(ilot, c.X, c.Y);
+            // Normale locale du terrain (verticale en nage ou en vol).
+            Vector3 upSol = (dansEau || enVol) ? Vector3.up : NormaleTerrain(ilot, c.X, c.Y);
             Vector3 dirHoriz = new Vector3(Mathf.Cos(c.Orientation), 0f, Mathf.Sin(c.Orientation));
             Vector3 fwd = Vector3.ProjectOnPlane(dirHoriz, upSol);
             if (fwd.sqrMagnitude < 1e-4f) fwd = dirHoriz;
@@ -445,6 +449,46 @@ namespace Genofauna.Planete3D
                 Color cVoile = Color.Lerp(coul, new Color(0.55f, 0.90f, 1.0f), 0.45f);
                 Vector3 pDors = centre + upCorps * (hautCorps * 0.88f) - fwdCorps * (longCorps * 0.05f);
                 AjouterAileron(pDors, fwdCorps, upCorps, right, longCorps * 0.55f, r * 0.58f, cVoile, 0.12f);
+            }
+
+            // 1d. Ailes battantes 3D (étape 9a : oiseaux & rapaces dès `vol >= 0,25`).
+            if (volG >= 0.25f)
+            {
+                float envergure = r * (1.25f + 1.55f * volG);
+                float batt = enVol
+                    ? Mathf.Sin(tempsHorloge * (7.2f + 2.8f * vitFact) + (c.Id % 23) * 0.4f)
+                    : -0.65f;
+                Color cAileBase = Color.Lerp(coulDos, Color.white, 0.24f);
+                Color cAileBout = Color.Lerp(coul, new Color(0.14f, 0.14f, 0.18f), 0.42f);
+                for (int sIdx = 0; sIdx < 2; sIdx++)
+                {
+                    float cote = sIdx == 0 ? -1f : 1f;
+                    Vector3 epaule = centre + fwdCorps * (longCorps * 0.20f) + right * (cote * largCorps * 0.78f) + upCorps * (hautCorps * 0.35f);
+                    if (enVol)
+                    {
+                        float elev1 = batt * 0.55f + 0.12f;
+                        float elev2 = batt * 0.85f - 0.08f;
+                        Vector3 coude = epaule + right * (cote * envergure * 0.52f) + up * (envergure * elev1) - fwd * (envergure * 0.10f);
+                        Vector3 pointe = coude + right * (cote * envergure * 0.56f) + up * (envergure * elev2) - fwd * (envergure * 0.28f);
+                        Vector3 bordAr = epaule - fwd * (longCorps * 0.65f) + right * (cote * envergure * 0.18f);
+                        Vector3 bordAr2 = coude - fwd * (longCorps * 0.52f);
+                        AjouterSegment3D(epaule, coude, r * 0.11f, cAileBase, emissifCorps);
+                        AjouterSegment3D(coude, pointe, r * 0.07f, cAileBout, emissifCorps);
+                        // Voilure double-face (visible dessus et dessous).
+                        AjouterTrianglePlat(epaule, coude, bordAr, cAileBase, emissifCorps);
+                        AjouterTrianglePlat(epaule, bordAr, coude, cAileBase * 0.85f, emissifCorps);
+                        AjouterTrianglePlat(coude, bordAr2, bordAr, cAileBase, emissifCorps);
+                        AjouterTrianglePlat(coude, bordAr, bordAr2, cAileBase * 0.85f, emissifCorps);
+                        AjouterTrianglePlat(coude, pointe, bordAr2, cAileBout, emissifCorps);
+                        AjouterTrianglePlat(coude, bordAr2, pointe, cAileBout * 0.85f, emissifCorps);
+                    }
+                    else
+                    {
+                        // Ailes repliées le long des flancs au sol.
+                        Vector3 pointeRep = epaule - fwdCorps * (longCorps * 0.92f) + right * (cote * r * 0.22f) + upCorps * (r * 0.10f);
+                        AjouterAileron((epaule + pointeRep) * 0.5f, -fwdCorps, upCorps, right * cote, longCorps * 0.48f, r * 0.28f, cAileBase, emissifCorps);
+                    }
+                }
             }
 
             // 2. Crête dorsale CTRNN (petits cristaux dorés sur l'échine si récurrent).
@@ -592,7 +636,7 @@ namespace Genofauna.Planete3D
                     AjouterAileron(baseNag, dirNag, up, fwd * cote, r * 0.42f, r * 0.18f, cNag, 0.08f);
                 }
             }
-            else if (!estRampant)
+            else if (!estRampant && !enVol)
             {
                 int nbPairesPattes = Mathf.Clamp(c.PairesPattes, 1, 4);
                 float epPatte = r * Mathf.Lerp(0.14f, 0.07f, elanc) * (estBipede ? 1.25f : 1f);
@@ -627,6 +671,14 @@ namespace Genofauna.Planete3D
                 }
             }
 
+            // Ombre portée au sol sous un oiseau en vol (repère immédiat d'altitude 3D).
+            if (enVol)
+            {
+                float atten = Mathf.Clamp01(1f - hVol / 26f);
+                float rOmb = r * (0.65f + 0.35f * atten);
+                AjouterAnneauSurcouche(cx, altSol + 0.18f, cz, 0.01f, rOmb, new Color(0.04f, 0.06f, 0.09f, 0.18f + 0.24f * atten));
+            }
+
             // Onde / halo de cri bioluminescent (étape 8b.3b).
             if (c.Cri > 0.10f)
             {
@@ -656,7 +708,8 @@ namespace Genofauna.Planete3D
         {
             float cx = orig.x + c.X;
             bool dansEau = ilot.Terrain != null && ilot.Terrain.Actif && c.Altitude < ilot.Terrain.NiveauEau;
-            float cy = dansEau ? (ilot.Terrain.NiveauEau - 0.08f) : c.Altitude;
+            float altSol = dansEau ? (ilot.Terrain.NiveauEau - 0.08f) : c.Altitude;
+            float cy = altSol + Mathf.Max(0f, c.HauteurVol);
             float cz = orig.z + c.Y;
             float r = Mathf.Max(0.45f, c.Rayon);
             float cos = Mathf.Cos(c.Orientation);
@@ -1093,9 +1146,10 @@ namespace Genofauna.Planete3D
                 for (int k = 0; k < ilot.NbCreatures; k++)
                 {
                     GfCreature c = ilot.Creatures[k];
-                    float altVisuelle = (ilot.Terrain != null && ilot.Terrain.Actif && c.Altitude < ilot.Terrain.NiveauEau)
+                    float altSol = (ilot.Terrain != null && ilot.Terrain.Actif && c.Altitude < ilot.Terrain.NiveauEau)
                         ? (ilot.Terrain.NiveauEau - 0.12f)
                         : c.Altitude;
+                    float altVisuelle = altSol + Mathf.Max(0f, c.HauteurVol);
                     Vector3 centre = new Vector3(orig.x + c.X, altVisuelle + c.Rayon * 0.6f, orig.z + c.Y);
                     Vector3 vers = centre - rayon.origin;
                     float proj = Vector3.Dot(vers, rayon.direction);

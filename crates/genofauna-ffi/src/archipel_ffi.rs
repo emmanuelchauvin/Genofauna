@@ -31,6 +31,7 @@ use genofauna_core::obstacles::{Fourre, obstacles_des_fourres};
 use genofauna_core::organes::TypeOrgane;
 use genofauna_core::{
     ConfigClimat, ConfigFlore, ConfigMonde, ConfigSocial, ConfigTerrain, ConfigVieInterieure,
+    ConfigVol,
 };
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -101,6 +102,8 @@ pub struct GfStatIlot {
     pub cri_moy: f32,
     /// Moyenne du gène `aquatique` dans la population vivante (`[0 ; 1]`, étape 8b.3c).
     pub aquatique_moy: f32,
+    /// Moyenne du gène `vol` dans la population vivante (`[0 ; 1]`, étape 9a).
+    pub vol_moy: f32,
 }
 
 /// État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -187,6 +190,10 @@ pub struct GfCreature {
     pub segmentation: f32,
     /// Teinte de peau propre à la lignée (`[0 ; 1]`).
     pub teinte: f32,
+    /// Aptitude au vol 3D (`[0 ; 1]`, étape 9a).
+    pub vol: f32,
+    /// Hauteur de vol 3D courante au-dessus du sol/eau (u, étape 9a).
+    pub hauteur_vol: f32,
 }
 
 /// Instantané plat d'une granule (plante ou carcasse).
@@ -223,6 +230,8 @@ struct ConfigArchipelToml {
     flore: Option<ConfigFlore>,
     #[serde(default)]
     social: Option<ConfigSocial>,
+    #[serde(default)]
+    vol: Option<ConfigVol>,
     #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
@@ -283,6 +292,8 @@ struct ConfigIlotToml {
     flore: Option<ConfigFlore>,
     #[serde(default)]
     social: Option<ConfigSocial>,
+    #[serde(default)]
+    vol: Option<ConfigVol>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -401,6 +412,12 @@ fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, String> {
         }
         if let Some(sc) = item.social {
             cfg.social = sc;
+        }
+        if let Some(ref vl) = brut.vol {
+            cfg.vol = vl.clone();
+        }
+        if let Some(vl) = item.vol {
+            cfg.vol = vl;
         }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;
@@ -563,6 +580,9 @@ struct DetailCreatureJson {
     biais_cri: f32,
     vie_aquatique: bool,
     aquatique: f32,
+    vol_actif: bool,
+    vol: f32,
+    hauteur_vol: f32,
     morphologie_resume: String,
     est_recurrent: bool,
     nb_yeux: usize,
@@ -697,6 +717,9 @@ fn construire_detail_creature(
         biais_cri: creature.genome.biais_cri,
         vie_aquatique: cfg.terrain.actif && cfg.terrain.vie_aquatique,
         aquatique: creature.genome.aquatique,
+        vol_actif: cfg.vol.actif,
+        vol: creature.genome.vol,
+        hauteur_vol: creature.hauteur_vol,
         morphologie_resume: creature
             .genome
             .morphologie
@@ -1020,6 +1043,7 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
         let mut sum_carapace = 0.0f32;
         let mut sum_cri = 0.0f32;
         let mut sum_aquatique = 0.0f32;
+        let mut sum_vol = 0.0f32;
         for cr in creatures {
             match cr.genome.classe() {
                 Classe::Herbivore => h += 1,
@@ -1044,6 +1068,7 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             sum_carapace += cr.genome.carapace;
             sum_cri += cr.cri;
             sum_aquatique += cr.genome.aquatique;
+            sum_vol += cr.genome.vol;
         }
         let n = creatures.len() as f32;
         let stats = GfStatIlot {
@@ -1089,6 +1114,7 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             carapace_moy: if n > 0.0 { sum_carapace / n } else { 0.0 },
             cri_moy: if n > 0.0 { sum_cri / n } else { 0.0 },
             aquatique_moy: if n > 0.0 { sum_aquatique / n } else { 0.0 },
+            vol_moy: if n > 0.0 { sum_vol / n } else { 0.0 },
         };
         // SAFETY : sortie est non nul et valide (contrat).
         unsafe { *sortie = stats };
@@ -1406,6 +1432,8 @@ pub unsafe extern "C" fn gf_archipel_creatures_ilot(
                 longueur_queue: morph.longueur_queue,
                 segmentation: morph.segmentation,
                 teinte: morph.teinte,
+                vol: c.genome.vol,
+                hauteur_vol: c.hauteur_vol,
             };
             unsafe { *sortie.add(i) = item };
         }

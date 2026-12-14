@@ -432,6 +432,10 @@ pub struct Genome {
     /// pur (nage rapide, bloqué sur terre). `0.0` par défaut.
     #[serde(default)]
     pub aquatique: f32,
+    /// Aptitude au vol 3D (étape 9a) dans `[0 ; 1]` : `< seuil_vol` = non volant,
+    /// `≥ seuil_vol` = oiseau/rapace capable de décoller et franchir montagnes et lacs.
+    #[serde(default)]
+    pub vol: f32,
     /// Traits morphologiques héritables (aspect 3D, pattes/bipédie/rampant,
     /// cou, queue, bouche, peau et motifs). Sans effet sur la physique.
     #[serde(default)]
@@ -497,6 +501,7 @@ impl Genome {
             carapace: 0.0,
             biais_cri: 0.0,
             aquatique: 0.0,
+            vol: 0.0,
             morphologie: Morphologie::default(),
         }
     }
@@ -845,8 +850,7 @@ impl Genome {
         // Supplément des canaux, appliqué seulement avec la prédation (basé sur
         // les 3 canaux de prédation afin de ne pas surtaxer les yeux longue
         // portée quand le canal social `Allie` est activé).
-        let supplement_canaux =
-            1.0 + predation.cout_canal * (predation.nombre_canaux() - 1) as f32;
+        let supplement_canaux = 1.0 + predation.cout_canal * (predation.nombre_canaux() - 1) as f32;
         let cout_oeil = |p: &PaireYeux| {
             let cout =
                 c.cout_oeil * (p.portee / c.portee_oeil) * (p.demi_angle / c.demi_angle_oeil);
@@ -946,6 +950,7 @@ impl Genome {
         dans("plasticite_delta", self.plasticite_delta, 0.0, 1.0);
         dans("carapace", self.carapace, 0.0, 1.0);
         dans("aquatique", self.aquatique, 0.0, 1.0);
+        dans("vol", self.vol, 0.0, 1.0);
         dans(
             "morphologie.elancement",
             self.morphologie.elancement,

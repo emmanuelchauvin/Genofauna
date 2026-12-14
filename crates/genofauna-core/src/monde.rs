@@ -1077,6 +1077,13 @@ impl Monde {
                 e.ecrire_f32(creature.genome.aquatique);
             }
         }
+        // Faune aérienne / vol 3D : seulement si actif (étape 9a).
+        if self.config.vol.actif {
+            for creature in &self.creatures {
+                e.ecrire_f32(creature.genome.vol);
+                e.ecrire_f32(creature.hauteur_vol);
+            }
+        }
         e.valeur()
     }
 
@@ -1219,11 +1226,14 @@ impl Monde {
             let pos_corps = creature.corps.position;
             let ori_corps = creature.corps.orientation;
             let (sin_corps, cos_corps) = ori_corps.sin_cos();
-            let facteur_portee = if jour_actif {
+            let mut facteur_portee = if jour_actif {
                 climat.facteur_vue(lumiere, creature.genome.vision_nocturne)
             } else {
                 1.0
             };
+            if self.config.vol.actif && creature.hauteur_vol > 0.1 {
+                facteur_portee *= self.config.vol.facteur_vue(creature.hauteur_vol);
+            }
             let valences = if flore_actif {
                 creature.memoire_delta.valences()
             } else {
@@ -1464,7 +1474,9 @@ impl Monde {
             if vie_interieure_actif {
                 force_effective *= self.config.vie_interieure.facteur_force(creature.fatigue);
             }
-            if let Some(terrain) = &self.terrain {
+            if self.config.vol.actif && creature.hauteur_vol > 0.5 {
+                force_effective *= self.config.vol.facteur_poussee_vol(creature.genome.vol);
+            } else if let Some(terrain) = &self.terrain {
                 force_effective *= terrain.facteur_propulsion(
                     creature.corps.position,
                     creature.corps.orientation,
@@ -1498,19 +1510,58 @@ impl Monde {
     fn integrer_et_contraindre(&mut self, dt: f32) {
         let c = &self.config;
         let terrain = self.terrain.as_ref();
+        let vol_actif = c.vol.actif;
+        let nb_canaux = c.nombre_canaux();
         for cr in &mut self.creatures {
             let pos_avant = cr.corps.position;
             cr.corps.integrer(dt, c.frottement, c.frottement_angulaire);
             cr.corps
                 .contraindre_aux_murs(c.largeur, c.hauteur, c.restitution_murs);
-            repousser_des_obstacles(&mut cr.corps, &self.obstacles, c.restitution_murs);
-            if let Some(t) = terrain {
-                t.contraindre_corps_pour(
-                    &mut cr.corps,
-                    pos_avant,
-                    c.restitution_murs,
-                    cr.genome.aquatique,
-                );
+            if vol_actif && c.vol.peut_voler(cr.genome.vol) {
+                let nb_moteurs = cr.commandes.len().min(2);
+                let effort = if nb_moteurs == 0 {
+                    0.0
+                } else {
+                    cr.commandes[..nb_moteurs].iter().sum::<f32>() / nb_moteurs as f32
+                };
+                let sur_obstacle = terrain.is_some_and(|t| {
+                    !t.est_praticable_pour(cr.corps.position, cr.genome.aquatique)
+                });
+                let est_carn = cr.genome.machoire.is_some() && cr.genome.regime >= 0.5;
+                let canal_cible = if est_carn && nb_canaux >= 3 { 1 } else { 0 };
+                let mut attrait_sol = 0.0f32;
+                let nb_yeux = cr.yeux_precalcules.len();
+                for o in 0..nb_yeux {
+                    let idx = crate::perception::numero_entree(o, canal_cible, nb_canaux);
+                    if let Some(&v) = cr.entrees.get(idx)
+                        && v > attrait_sol
+                    {
+                        attrait_sol = v;
+                    }
+                }
+                let veut_piquer =
+                    !sur_obstacle && (attrait_sol > 0.35 || effort <= 0.28 || cr.fatigue >= 0.85);
+                let h_cible = if veut_piquer {
+                    0.0
+                } else {
+                    c.vol.altitude_croisiere(cr.genome.vol)
+                };
+                if cr.hauteur_vol < h_cible {
+                    cr.hauteur_vol = (cr.hauteur_vol + 8.0 * dt).min(h_cible);
+                } else if cr.hauteur_vol > h_cible {
+                    cr.hauteur_vol = (cr.hauteur_vol - 12.0 * dt).max(h_cible);
+                }
+            }
+            if !vol_actif || cr.hauteur_vol <= 1.0 {
+                repousser_des_obstacles(&mut cr.corps, &self.obstacles, c.restitution_murs);
+                if let Some(t) = terrain {
+                    t.contraindre_corps_pour(
+                        &mut cr.corps,
+                        pos_avant,
+                        c.restitution_murs,
+                        cr.genome.aquatique,
+                    );
+                }
             }
         }
         for b in &mut self.billes {
@@ -1645,6 +1696,11 @@ impl Monde {
         let mut voisins = std::mem::take(&mut self.tampon_voisins);
         for i in 0..self.creatures.len() {
             if self.creatures[i].energie >= self.energie_max_creature {
+                continue;
+            }
+            if self.config.vol.actif
+                && self.creatures[i].hauteur_vol > crate::vol::HAUTEUR_CONTACT_VOL
+            {
                 continue;
             }
             let nombre_bouches = self.creatures[i].plan.nombre(TypeOrgane::Bouche);
@@ -1796,11 +1852,12 @@ impl Monde {
                 continue;
             }
             let point = mordeur.vers_monde(Vec2::new(mordeur.corps.rayon, 0.0));
-            let (id_mordeur, rayon_mordeur, lignee_mordeur, classe_mordeur) = (
+            let (id_mordeur, rayon_mordeur, lignee_mordeur, classe_mordeur, hauteur_mordeur) = (
                 mordeur.id,
                 mordeur.corps.rayon,
                 mordeur.fondateur,
                 mordeur.genome.classe(),
+                mordeur.hauteur_vol,
             );
             let fraction = self
                 .config
@@ -1818,6 +1875,9 @@ impl Monde {
                 let victime = &self.creatures[j];
                 if j == i
                     || victime.morte
+                    || (self.config.vol.actif
+                        && (hauteur_mordeur - victime.hauteur_vol).abs()
+                            > crate::vol::HAUTEUR_CONTACT_VOL)
                     || !self.config.predation.peut_mordre(
                         rayon_mordeur,
                         lignee_mordeur,
@@ -1998,8 +2058,20 @@ impl Monde {
             } else {
                 (0.0, 0.0)
             };
+            let cout_vol = if self.config.vol.actif {
+                let rapport = creature.genome.rayon / self.config.creatures.rayon;
+                self.config.vol.cout_par_seconde(
+                    creature.genome.vol,
+                    creature.hauteur_vol,
+                    creature.genome.carapace,
+                    rapport * rapport,
+                )
+            } else {
+                0.0
+            };
             let cout_total_par_s = cout_corps
                 + cout_carapace
+                + cout_vol
                 + cout_deplaceur * poussee
                 + cout_yeux
                 + creature.cout_cerveau
@@ -2026,7 +2098,7 @@ impl Monde {
                 |valeur: f32| f64::from(valeur) * f64::from(facteur_depense) * f64::from(dt) * part;
             let b = &mut creature.bilan;
             b.depense_totale += preleve;
-            b.depense_corps += poste(cout_corps + cout_carapace);
+            b.depense_corps += poste(cout_corps + cout_carapace + cout_vol);
             b.depense_yeux += poste(cout_yeux);
             b.depense_cerveau += poste(creature.cout_cerveau + cout_cri);
             b.depense_machoire += poste(creature.cout_machoire);
@@ -2219,6 +2291,7 @@ impl Monde {
                 &mut generateur,
             );
             mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
+            mutation::muter_vol(&mut genome, &self.config.vol, &mut generateur);
             // Mutation morphologique sur un sous-générateur dédié (active en mode
             // planète 3D / écologie 8b) : 100 % déterministe, zéro impact sur les
             // tirages physiques ni sur les empreintes historiques.
@@ -2227,7 +2300,8 @@ impl Monde {
                     || self.config.flore.actif
                     || self.config.social.actif)
             {
-                let mut gen_morph = rng::deriver(self.config.graine ^ 0x4D4F_5250, self.prochain_id);
+                let mut gen_morph =
+                    rng::deriver(self.config.graine ^ 0x4D4F_5250, self.prochain_id);
                 mutation::muter_morphologie(
                     &mut genome,
                     parent.fondateur,
@@ -6584,6 +6658,76 @@ mod tests {
             a.empreinte(),
             b.empreinte(),
             "la vie aquatique doit être 100 % déterministe"
+        );
+    }
+
+    #[test]
+    fn vol_3d_decollage_immunite_sol_conservation_energie_et_determinisme() {
+        let make = || {
+            let mut c = ConfigMonde {
+                graine: 9001,
+                largeur: 120.0,
+                hauteur: 120.0,
+                energie_totale_max: 30_000.0,
+                granules_initiales: 0,
+                debit_nourriture: 0.0,
+                ..ConfigMonde::default()
+            };
+            c.predation.actif = true;
+            c.predation.force_morsure = 60.0;
+            c.predation.portee_machoire = 2.5;
+            c.terrain.actif = true;
+            c.terrain.profil = crate::terrain::ProfilTerrain::SavaneLac;
+            c.terrain.resolution = 24;
+            c.vol.actif = true;
+
+            let mut g_oiseau = Genome::immobile(&c.creatures);
+            g_oiseau.rayon = 1.0;
+            g_oiseau.vol = 0.90;
+            g_oiseau.biais_sorties = [0.8, 0.8]; // vole activement
+
+            let mut g_pred = Genome::immobile(&c.creatures);
+            g_pred.rayon = 1.5;
+            g_pred.machoire = Some(crate::genome::Machoire { taille: 1.0 });
+            g_pred.regime = 1.0;
+            g_pred.vol = 0.0; // prédateur terrestre au sol
+
+            let (mut monde, _) =
+                Monde::nouveau_avec_population(c, vec![(g_oiseau, 1), (g_pred, 1)]).unwrap();
+            monde.creatures[0].corps.position = Vec2::new(60.0, 60.0);
+            monde.creatures[0].corps.orientation = 0.0;
+            monde.creatures[0].hauteur_vol = 8.0; // déjà en vol
+            monde.creatures[1].corps.position = Vec2::new(58.0, 60.0);
+            monde.creatures[1].corps.orientation = 0.0;
+            monde.grille_corps_a_jour = false;
+            monde
+        };
+
+        let mut a = make();
+        let mut b = make();
+        let budget = Energie::depuis_unites(30_000.0);
+
+        for _ in 0..90 {
+            a.pas();
+            b.pas();
+            assert_eq!(a.energie_totale_exacte(), budget);
+        }
+
+        // L'oiseau en altitude reste hors d'atteinte du prédateur au sol et vole haut.
+        assert!(
+            a.creatures[0].hauteur_vol > 5.0,
+            "l'oiseau doit maintenir son altitude de vol ({})",
+            a.creatures[0].hauteur_vol
+        );
+        assert_eq!(
+            a.creatures[0].bilan.perdu_morsures,
+            Energie::ZERO,
+            "un prédateur terrestre ne doit pas pouvoir mordre un oiseau en altitude"
+        );
+        assert_eq!(
+            a.empreinte(),
+            b.empreinte(),
+            "le vol 3D doit être 100 % déterministe"
         );
     }
 }

@@ -124,6 +124,9 @@ pub struct Creature {
     /// Intensité du cri / signal bioluminescent émis au pas courant dans `[0 ; 1]`
     /// (étape 8b.3b ; toujours `0.0` tant que `[social]` est inactif).
     pub cri: f32,
+    /// Hauteur de vol 3D au-dessus du sol ou du niveau de l'eau (étape 9a ;
+    /// `0.0` au sol ou tant que `[vol]` est inactif).
+    pub hauteur_vol: f32,
 }
 
 impl Creature {
@@ -277,6 +280,7 @@ impl Creature {
             yeux_precalcules,
             memoire_delta: MemoireDelta::nouvelle(),
             cri: 0.0,
+            hauteur_vol: 0.0,
         })
     }
 

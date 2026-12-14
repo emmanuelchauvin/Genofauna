@@ -258,5 +258,35 @@ namespace Genofauna.Tests
             Assert.GreaterOrEqual(detail.aquatique, 0f);
             Assert.LessOrEqual(detail.aquatique, 1f);
         }
+
+        [Test]
+        public void ArchipelNatif9aOiseauxEtVol3D()
+        {
+            string config = Path.Combine(RacineDepot(), "config", "archipel-2x2-9a-oiseaux.toml");
+            Assert.IsTrue(File.Exists(config), $"Config absente : {config}");
+
+            using var archipel = ArchipelNatif.Creer(
+                config,
+                null,
+                "genomes/proies-5a.json:12;genomes/predateur-champion-8b1.json:3",
+                out string erreur);
+            Assert.IsNotNull(archipel, $"Création archipel 9a échouée : {erreur}");
+            Assert.AreEqual(4, archipel.NombreIlots);
+
+            double budget = archipel.BudgetGlobal();
+            Assert.AreEqual(1_080_000.0, budget, 1e-2);
+            archipel.Avancer(180);
+            Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
+
+            GfCreature[] cr = null;
+            int nbCr = archipel.LireCreatures(0, ref cr);
+            Assert.Greater(nbCr, 0);
+            DetailCreature detail = archipel.DetailCreature(0, cr[0].Id);
+            Assert.IsNotNull(detail);
+            Assert.IsTrue(detail.vol_actif);
+            Assert.GreaterOrEqual(detail.vol, 0f);
+            Assert.LessOrEqual(detail.vol, 1f);
+            Assert.GreaterOrEqual(detail.hauteur_vol, 0f);
+        }
     }
 }

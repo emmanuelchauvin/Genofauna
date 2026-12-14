@@ -1,0 +1,289 @@
+# Continent 2 × 2 — Étape 9a : Terre + Eau + Air (Oiseaux & vol 3D)
+#
+# Cumule tout 8b.3c (relief 400×400, jour/nuit, flore+DeltaNet, carapace+meutes/cri,
+# vie aquatique & amphibie, morphologie héritable) + faune aérienne `[vol]` :
+# - vol >= 0,30 : décollage, franchissement libre des montagnes/falaises/lacs,
+#   vision étendue (+55 % en altitude), vitesse accrue (+35 %), piqué pour manger
+#   ou chasser, et compromis portance vs carapace (les oiseaux lourds/blindés
+#   paient un fort surcoût métabolique).
+
+pas_synchronisation = 30
+cooldown_migration = 45.0
+taux_reequilibrage_reservoir = 0.005
+energie_max_creature = 240.0
+duree_carcasse = 150.0
+config_base = "config/climat-grand-equilibre.toml"
+
+[vie_interieure]
+actif = true
+duree_peur = 6.0
+seuil_effort_fatigue = 0.5
+duree_sprint = 12.0
+duree_repos = 8.0
+penalite_fatigue = 0.30
+memoire_recurrente = true
+tau_min = 0.05
+tau_max = 120.0
+proba_perturber_tau = 0.10
+ecart_type_log_tau = 0.50
+proba_cable_recurrent = 0.20
+poids_initial_recurrent_max = 0.25
+
+[climat]
+duree_jour = 180.0
+lumiere_nuit_min = 0.35
+eblouissement_jour = 0.60
+froid_nuit = 0.15
+cout_vision_nocturne = 0.35
+proba_perturber_vision_nocturne = 0.12
+ecart_type_vision_nocturne = 0.08
+amplitude_saison_debit = 0.35
+
+[social]
+actif = true
+reduction_degats_carapace = 0.75
+surcout_masse_carapace = 1.0
+cout_carapace = 0.35
+proba_perturber_carapace = 0.12
+ecart_type_carapace = 0.10
+poids_presence_allie = 0.35
+portee_cri = 40.0
+cout_cri = 0.15
+rayon_meute = 14.0
+bonus_meute = 0.75
+
+[vol]
+actif = true
+seuil_vol = 0.30
+altitude_croisiere_max = 16.0
+bonus_portee_vue = 0.55
+bonus_vitesse_vol = 0.35
+cout_vol = 0.95
+cout_ailes_sol = 0.18
+surcout_carapace_vol = 2.0
+proba_perturber_vol = 0.12
+ecart_type_vol = 0.12
+
+[[ilots]]
+nom = "savane"
+graine = 101
+largeur = 400.0
+hauteur = 400.0
+taille_cellule_grille = 8.0
+energie_totale_max = 270000.0
+debit_nourriture = 118.0
+granules_initiales = 1500
+gradient_nord_sud = 0.8
+periode_saison_nourriture = 360.0
+cout_froid_nord = 0.0
+population_initiale = 225
+population_min = 45
+population_max = 2250
+carnivores_min = 16
+
+[ilots.terrain]
+actif = true
+profil = "savane_lac"
+resolution = 64
+hauteur_max = 24.0
+niveau_eau = 0.0
+seuil_pente_bloquant = 0.50
+cout_pente = 1.25
+patchs_nourriture = 0.90
+vie_aquatique = true
+fertilite_aquatique = 0.85
+seuil_terrestre = 0.25
+seuil_aquatique = 0.75
+proba_perturber_aquatique = 0.12
+ecart_type_aquatique = 0.12
+
+[ilots.flore]
+actif = true
+part_fruits = 0.22
+part_toxiques = 0.14
+facteur_energie_fruit = 2.0
+cout_toxine = 20.0
+espece_fruit = 1
+espece_toxique = 2
+cout_plasticite_delta = 0.25
+proba_perturber_delta = 0.12
+ecart_type_delta = 0.10
+declin_memoire = 0.995
+
+[[ilots.liens]]
+bord_depart = "est"
+vers = "foret"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots.liens]]
+bord_depart = "nord"
+vers = "polaire"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.18, periode = 600.0, duree_ouverture = 200.0, phase = 0.0, debit_max = 8 }
+
+[[ilots]]
+nom = "foret"
+graine = 102
+largeur = 400.0
+hauteur = 400.0
+taille_cellule_grille = 8.0
+energie_totale_max = 270000.0
+debit_nourriture = 118.0
+granules_initiales = 1500
+gradient_nord_sud = 0.8
+periode_saison_nourriture = 360.0
+cout_froid_nord = 0.0
+population_initiale = 225
+population_min = 45
+population_max = 2250
+carnivores_min = 16
+
+[ilots.terrain]
+actif = true
+profil = "foret_riviere"
+resolution = 64
+hauteur_max = 24.0
+niveau_eau = 0.0
+seuil_pente_bloquant = 0.50
+cout_pente = 1.25
+patchs_nourriture = 0.90
+vie_aquatique = true
+fertilite_aquatique = 0.85
+seuil_terrestre = 0.25
+seuil_aquatique = 0.75
+proba_perturber_aquatique = 0.12
+ecart_type_aquatique = 0.12
+
+[ilots.flore]
+actif = true
+part_fruits = 0.22
+part_toxiques = 0.14
+facteur_energie_fruit = 2.0
+cout_toxine = 20.0
+espece_fruit = 2
+espece_toxique = 3
+cout_plasticite_delta = 0.25
+proba_perturber_delta = 0.12
+ecart_type_delta = 0.10
+declin_memoire = 0.995
+
+[[ilots.liens]]
+bord_depart = "ouest"
+vers = "savane"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots.liens]]
+bord_depart = "nord"
+vers = "aride"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots]]
+nom = "polaire"
+graine = 103
+largeur = 400.0
+hauteur = 400.0
+taille_cellule_grille = 8.0
+energie_totale_max = 270000.0
+debit_nourriture = 118.0
+granules_initiales = 1500
+gradient_nord_sud = 0.8
+periode_saison_nourriture = 360.0
+cout_froid_nord = 0.9
+population_initiale = 225
+population_min = 45
+population_max = 2250
+carnivores_min = 16
+
+[ilots.terrain]
+actif = true
+profil = "polaire_montagnes"
+resolution = 64
+hauteur_max = 30.0
+niveau_eau = 0.0
+seuil_pente_bloquant = 0.48
+cout_pente = 1.25
+patchs_nourriture = 0.90
+vie_aquatique = true
+fertilite_aquatique = 0.85
+seuil_terrestre = 0.25
+seuil_aquatique = 0.75
+proba_perturber_aquatique = 0.12
+ecart_type_aquatique = 0.12
+
+[ilots.flore]
+actif = true
+part_fruits = 0.22
+part_toxiques = 0.14
+facteur_energie_fruit = 2.0
+cout_toxine = 20.0
+espece_fruit = 3
+espece_toxique = 1
+cout_plasticite_delta = 0.25
+proba_perturber_delta = 0.12
+ecart_type_delta = 0.10
+declin_memoire = 0.995
+
+[[ilots.liens]]
+bord_depart = "sud"
+vers = "savane"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.18, periode = 600.0, duree_ouverture = 200.0, phase = 0.0, debit_max = 8 }
+
+[[ilots.liens]]
+bord_depart = "est"
+vers = "aride"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.18, periode = 600.0, duree_ouverture = 200.0, phase = 300.0, debit_max = 8 }
+
+[[ilots]]
+nom = "aride"
+graine = 104
+largeur = 400.0
+hauteur = 400.0
+taille_cellule_grille = 8.0
+energie_totale_max = 270000.0
+debit_nourriture = 86.0
+granules_initiales = 1100
+gradient_nord_sud = 0.8
+periode_saison_nourriture = 360.0
+cout_froid_nord = 0.0
+population_initiale = 225
+population_min = 45
+population_max = 2250
+carnivores_min = 16
+
+[ilots.terrain]
+actif = true
+profil = "aride_oasis"
+resolution = 64
+hauteur_max = 28.0
+niveau_eau = 0.0
+seuil_pente_bloquant = 0.50
+cout_pente = 1.25
+patchs_nourriture = 0.90
+vie_aquatique = true
+fertilite_aquatique = 0.85
+seuil_terrestre = 0.25
+seuil_aquatique = 0.75
+proba_perturber_aquatique = 0.12
+ecart_type_aquatique = 0.12
+
+[ilots.flore]
+actif = true
+part_fruits = 0.22
+part_toxiques = 0.14
+facteur_energie_fruit = 2.0
+cout_toxine = 20.0
+espece_fruit = 1
+espece_toxique = 3
+cout_plasticite_delta = 0.25
+proba_perturber_delta = 0.12
+ecart_type_delta = 0.10
+declin_memoire = 0.995
+
+[[ilots.liens]]
+bord_depart = "sud"
+vers = "foret"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots.liens]]
+bord_depart = "ouest"
+vers = "polaire"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.18, periode = 600.0, duree_ouverture = 200.0, phase = 300.0, debit_max = 8 }

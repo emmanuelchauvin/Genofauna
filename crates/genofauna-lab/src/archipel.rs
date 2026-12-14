@@ -19,7 +19,7 @@ use genofauna_core::genome::{Classe, EtatInterne, RefNeurone};
 use genofauna_core::obstacles::Fourre;
 use genofauna_core::{
     ConfigClimat, ConfigFlore, ConfigMonde, ConfigSocial, ConfigTerrain, ConfigVieInterieure,
-    Genome, Monde,
+    ConfigVol, Genome, Monde,
 };
 use rayon::prelude::*;
 use serde::Deserialize;
@@ -55,6 +55,8 @@ struct ConfigArchipelToml {
     flore: Option<ConfigFlore>,
     #[serde(default)]
     social: Option<ConfigSocial>,
+    #[serde(default)]
+    vol: Option<ConfigVol>,
     #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
@@ -117,6 +119,8 @@ struct ConfigIlotToml {
     flore: Option<ConfigFlore>,
     #[serde(default)]
     social: Option<ConfigSocial>,
+    #[serde(default)]
+    vol: Option<ConfigVol>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -231,6 +235,12 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
         }
         if let Some(sc) = entree.social {
             cfg.social = sc;
+        }
+        if let Some(ref vl) = brut.vol {
+            cfg.vol = vl.clone();
+        }
+        if let Some(vl) = entree.vol {
+            cfg.vol = vl;
         }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;

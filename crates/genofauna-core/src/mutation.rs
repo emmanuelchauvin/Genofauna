@@ -203,6 +203,15 @@ pub fn muter_aquatique(
     }
 }
 
+/// Mute le gène `vol` lorsque `vol.actif` (étape 9a). Inactif par défaut :
+/// aucun tirage aléatoire consommé sinon.
+pub fn muter_vol(genome: &mut Genome, vol: &crate::vol::ConfigVol, g: &mut Generateur) {
+    if vol.actif && tirer(g, vol.proba_perturber_vol) {
+        let bruit = gaussienne(g, vol.ecart_type_vol);
+        genome.vol = (genome.vol + bruit).clamp(0.0, 1.0);
+    }
+}
+
 /// Mute doucement les traits morphologiques héritables (`Genome::morphologie`)
 /// avec un générateur dédié afin de ne jamais perturber le flux aléatoire
 /// physique ni les empreintes historiques.

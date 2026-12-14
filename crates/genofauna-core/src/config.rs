@@ -94,6 +94,9 @@ pub struct ConfigMonde {
     /// Carapace défensive, canal allié, cri et chasse en meute (section `[social]`,
     /// étape 8b.3b). Inactif par défaut (`actif = false`).
     pub social: crate::social::ConfigSocial,
+    /// Faune aérienne : oiseaux, rapaces et vol 3D (section `[vol]`, étape 9a).
+    /// Inactif par défaut (`actif = false`).
+    pub vol: crate::vol::ConfigVol,
 }
 
 /// Cerveau des créatures créées au démarrage.
@@ -868,6 +871,7 @@ impl Default for ConfigMonde {
             climat: ConfigClimat::default(),
             flore: crate::flore::ConfigFlore::default(),
             social: crate::social::ConfigSocial::default(),
+            vol: crate::vol::ConfigVol::default(),
         }
     }
 }
@@ -1039,6 +1043,9 @@ impl ConfigMonde {
         }
         if self.social.actif && !self.predation.actif {
             problemes.push("social.actif nécessite predation.actif = true".to_string());
+        }
+        if let Err(msg) = self.vol.valider() {
+            problemes.push(msg);
         }
 
         // Fourrés : chacun dans le monde et bien formé, aucun chevauchement.
