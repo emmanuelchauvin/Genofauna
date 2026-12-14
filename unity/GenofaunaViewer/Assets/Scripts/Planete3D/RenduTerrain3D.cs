@@ -609,6 +609,12 @@ namespace Genofauna.Planete3D
             // Teinte pilotée par la carte de fertilité réelle du cœur Rust (patchs/enclaves/berges).
             float tFert = Mathf.SmoothStep(0.18f, 0.85f, fertilite);
             Color baseSol = Color.Lerp(plaineSeche, prairieFertile, tFert);
+            if (nom.Contains("ocean") && auDessus < 2.2f)
+            {
+                // Plages de sable doré le long des côtes et atolls de la face océanique.
+                float plage = 1f - Mathf.SmoothStep(0.4f, 2.2f, auDessus);
+                baseSol = Color.Lerp(baseSol, new Color(0.82f, 0.74f, 0.50f), plage * 0.85f);
+            }
             Color c = Color.Lerp(baseSol, colline, Mathf.SmoothStep(0.12f, 0.55f, ratioAlt) * (1f - tFert * 0.5f));
 
             // Falaises rocheuses sur pentes raides (signale les zones impraticables).

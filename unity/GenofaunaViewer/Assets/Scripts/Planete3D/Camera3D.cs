@@ -1,12 +1,15 @@
-// Caméra 3D orbitale libre pour la planète Genofauna (étape 8b.1).
+// Caméra 3D orbitale libre pour la planète Genofauna (étapes 8b.1 & 9b).
 //
-// Contrôles fluides et intuitifs :
-// - Clic droit + glisser : orbiter (lacet 360° + tangage 16°..86°) ;
-// - Clic milieu + glisser (ou Shift + clic droit) : glisser le sol (pan) ;
-// - ZQSD / WASD / Flèches : déplacer la cible sur le plan du monde ;
-// - Molette : zoom continu de la macro (distance 14) jusqu'au satellite (1 100) ;
-// - Mode Suivi : suit la créature sélectionnée en 3D tout en laissant orbiter
-//   et zoomer librement autour d'elle.
+// Contrôles fluides et intuitifs (diorama plat 2×2 ET globe 3D Cubed Sphere) :
+// - Clic droit + glisser : orbiter localement (lacet 360° + tangage 8°..88°
+//   au-dessus du sol local — permet de poser la caméra à l'horizontale sur le sol) ;
+// - Clic milieu + glisser (ou Shift + clic droit) : glisser le long de la surface
+//   (en mode sphère, roule le long de la courbure du globe sans jamais entrer dedans) ;
+// - ZQSD / WASD / Flèches : se déplacer tangentiellement sur le sol ;
+// - Molette : zoom continu de la macro (10 m au-dessus du sol) jusqu'à l'orbite
+//   complète du globe, sans jamais pouvoir pénétrer sous la croûte planétaire ;
+// - Mode Suivi : suit la créature sélectionnée en 3D en gardant toujours le sol
+//   horizontal sous elle.
 
 using System;
 using UnityEngine;
@@ -24,16 +27,20 @@ namespace Genofauna.Planete3D
         public float LacetDeg { get; private set; } = 0f;
         public float TangageDeg { get; private set; } = 48f;
         public bool Suivre { get; set; }
-        public bool ModeSphere { get; set; }
+        public bool ModeSphere { get; private set; }
+        public float RayonSphere { get; private set; } = 255f;
 
         private Vector3 cibleVisee;
         private float distanceVisee;
         private float lacetVise;
         private float tangageVise;
+        private Quaternion repereSurface = Quaternion.identity;
+        private Quaternion repereSurfaceVise = Quaternion.identity;
+
         private bool enOrbite;
         private bool enDeplacement;
         private Vector2 derniereSouris;
-        private float tailleMinZoom = 12f;
+        private float tailleMinZoom = 10f;
         private float tailleMaxZoom = 1200f;
         private Bounds limitesMonde = new Bounds(new Vector3(416f, 0f, 416f), new Vector3(1000f, 100f, 1000f));
 
@@ -44,7 +51,7 @@ namespace Genofauna.Planete3D
             CameraUnity = GetComponent<Camera>();
             CameraUnity.orthographic = false;
             CameraUnity.fieldOfView = 45f;
-            CameraUnity.nearClipPlane = 0.8f;
+            CameraUnity.nearClipPlane = 0.6f;
             CameraUnity.farClipPlane = 3500f;
             cibleVisee = Cible;
             distanceVisee = Distance;
@@ -53,21 +60,36 @@ namespace Genofauna.Planete3D
             AppliquerTransform(true);
         }
 
-        public void ConfigurerLimites(Bounds limites, bool modeSphere = false)
+        public void ConfigurerLimites(Bounds limites, bool modeSphere = false, float rayonSphere = 255f)
         {
             ModeSphere = modeSphere;
+            RayonSphere = Mathf.Max(50f, rayonSphere);
             limitesMonde = limites;
-            float diag = Mathf.Max(limites.size.x, limites.size.z);
-            tailleMaxZoom = Mathf.Max(450f, diag * 1.45f);
-            tailleMinZoom = 10f;
+            if (ModeSphere)
+            {
+                tailleMinZoom = 10f;
+                tailleMaxZoom = RayonSphere * 2.85f;
+            }
+            else
+            {
+                float diag = Mathf.Max(limites.size.x, limites.size.z);
+                tailleMaxZoom = Mathf.Max(450f, diag * 1.45f);
+                tailleMinZoom = 10f;
+            }
         }
 
         public void Cadrer(Vector3 centre, float distance, float tangage = 46f, float lacet = 0f, bool instantane = false)
         {
             Suivre = false;
+            if (ModeSphere)
+            {
+                Vector3 up = centre.sqrMagnitude > 1e-4f ? centre.normalized : Vector3.forward;
+                CadrerPointSphere(up * (RayonSphere + 4f), distance, tangage, lacet, instantane);
+                return;
+            }
             cibleVisee = centre;
             distanceVisee = Mathf.Clamp(distance, tailleMinZoom, tailleMaxZoom);
-            tangageVise = Mathf.Clamp(tangage, ModeSphere ? -85f : 16f, 86f);
+            tangageVise = Mathf.Clamp(tangage, 12f, 86f);
             lacetVise = lacet;
             if (instantane)
             {
@@ -79,19 +101,27 @@ namespace Genofauna.Planete3D
             }
         }
 
-        /// <summary>Positionne la caméra à l'extérieur de la sphère face à `pointSurface`.</summary>
-        public void CadrerPointSphere(Vector3 pointSurface, float distance, bool instantane = false)
+        /// <summary>
+        /// Cadre un point à la surface du globe en alignant le repère local `(nord, haut)`
+        /// pour que le sol soit parfaitement horizontal à l'écran.
+        /// </summary>
+        public void CadrerPointSphere(
+            Vector3 pointSurface, float distance, float tangage = 42f, float lacet = 0f, bool instantane = false)
         {
             Suivre = false;
-            cibleVisee = pointSurface;
+            Vector3 up = pointSurface.sqrMagnitude > 1e-4f ? pointSurface.normalized : Vector3.forward;
+            Vector3 nord = Mathf.Abs(up.y) < 0.92f
+                ? Vector3.ProjectOnPlane(Vector3.up, up).normalized
+                : (up.y > 0f ? Vector3.back : Vector3.forward);
+            repereSurfaceVise = Quaternion.LookRotation(nord, up);
+            float rayon = Mathf.Max(RayonSphere + 2f, pointSurface.magnitude);
+            cibleVisee = up * rayon;
             distanceVisee = Mathf.Clamp(distance, tailleMinZoom, tailleMaxZoom);
-            Vector3 dir = pointSurface.sqrMagnitude > 1e-4f ? pointSurface.normalized : Vector3.forward;
-            float tang = Mathf.Asin(Mathf.Clamp(dir.y, -0.996f, 0.996f)) * Mathf.Rad2Deg;
-            float lacet = Mathf.Atan2(-dir.x, -dir.z) * Mathf.Rad2Deg;
-            tangageVise = Mathf.Clamp(tang, -85f, 85f);
+            tangageVise = Mathf.Clamp(tangage, 8f, 88f);
             lacetVise = lacet;
             if (instantane)
             {
+                repereSurface = repereSurfaceVise;
                 Cible = cibleVisee;
                 Distance = distanceVisee;
                 TangageDeg = tangageVise;
@@ -106,9 +136,8 @@ namespace Genofauna.Planete3D
             distanceVisee = Mathf.Clamp(Mathf.Min(distanceVisee, distanceSouhaitee), tailleMinZoom, tailleMaxZoom);
             if (ModeSphere && position.sqrMagnitude > 1e-4f)
             {
-                Vector3 dir = position.normalized;
-                tangageVise = Mathf.Clamp(Mathf.Asin(Mathf.Clamp(dir.y, -0.996f, 0.996f)) * Mathf.Rad2Deg, -85f, 85f);
-                lacetVise = Mathf.Atan2(-dir.x, -dir.z) * Mathf.Rad2Deg;
+                AlignerRepereSurNormale(position.normalized);
+                if (tangageVise > 52f) tangageVise = 28f;
             }
             else if (tangageVise > 62f)
             {
@@ -120,6 +149,17 @@ namespace Genofauna.Planete3D
         {
             if (!Suivre) return;
             cibleVisee = positionCreature;
+            if (ModeSphere && positionCreature.sqrMagnitude > 1e-4f)
+            {
+                AlignerRepereSurNormale(positionCreature.normalized);
+            }
+        }
+
+        private void AlignerRepereSurNormale(Vector3 nouvelleNormale)
+        {
+            Vector3 ancienHaut = repereSurfaceVise * Vector3.up;
+            Quaternion rot = Quaternion.FromToRotation(ancienHaut, nouvelleNormale);
+            repereSurfaceVise = (rot * repereSurfaceVise).normalized;
         }
 
         private void Update()
@@ -154,7 +194,9 @@ namespace Genofauna.Planete3D
                 if (enOrbite && delta.sqrMagnitude > 0f)
                 {
                     lacetVise += delta.x * 0.28f;
-                    tangageVise = Mathf.Clamp(tangageVise - delta.y * 0.24f, ModeSphere ? -85f : 16f, 86f);
+                    float tangMin = ModeSphere ? 8f : 12f;
+                    float tangMax = ModeSphere ? 88f : 86f;
+                    tangageVise = Mathf.Clamp(tangageVise - delta.y * 0.24f, tangMin, tangMax);
                 }
                 else if (enDeplacement && delta.sqrMagnitude > 0f)
                 {
@@ -189,14 +231,24 @@ namespace Genofauna.Planete3D
                 if (clavier.eKey.isPressed) lacetVise += 65f * Time.unscaledDeltaTime;
             }
 
-            // Borne la cible au voisinage du continent ou de la sphère.
-            Vector3 mn = limitesMonde.min;
-            Vector3 mx = limitesMonde.max;
-            cibleVisee.x = Mathf.Clamp(cibleVisee.x, mn.x - 40f, mx.x + 40f);
-            cibleVisee.z = Mathf.Clamp(cibleVisee.z, mn.z - 40f, mx.z + 40f);
-            cibleVisee.y = ModeSphere
-                ? Mathf.Clamp(cibleVisee.y, mn.y - 40f, mx.y + 40f)
-                : Mathf.Clamp(cibleVisee.y, -4f, 45f);
+            if (ModeSphere)
+            {
+                if (!Suivre)
+                {
+                    // Garde la cible ancrée juste au-dessus de la croûte sphérique.
+                    Vector3 up = repereSurfaceVise * Vector3.up;
+                    cibleVisee = up * (RayonSphere + 4f);
+                }
+            }
+            else
+            {
+                // Borne la cible au voisinage du continent plat.
+                Vector3 mn = limitesMonde.min;
+                Vector3 mx = limitesMonde.max;
+                cibleVisee.x = Mathf.Clamp(cibleVisee.x, mn.x - 40f, mx.x + 40f);
+                cibleVisee.z = Mathf.Clamp(cibleVisee.z, mn.z - 40f, mx.z + 40f);
+                cibleVisee.y = Mathf.Clamp(cibleVisee.y, -4f, 45f);
+            }
 
             AppliquerTransform(false);
         }
@@ -205,14 +257,28 @@ namespace Genofauna.Planete3D
         {
             if (ModeSphere)
             {
-                Vector3 rightCam = transform.right;
-                Vector3 upCam = transform.up;
-                cibleVisee += (rightCam * droite + upCam * avant) * echelle;
+                float rad = lacetVise * Mathf.Deg2Rad;
+                Vector3 fwdLocale = new Vector3(Mathf.Sin(rad), 0f, Mathf.Cos(rad));
+                Vector3 rightLocale = new Vector3(Mathf.Cos(rad), 0f, -Mathf.Sin(rad));
+                Vector3 depl = repereSurfaceVise * (rightLocale * droite + fwdLocale * avant) * echelle;
+                float dist = depl.magnitude;
+                if (dist > 1e-5f)
+                {
+                    Vector3 up = repereSurfaceVise * Vector3.up;
+                    Vector3 axe = Vector3.Cross(up, depl / dist);
+                    if (axe.sqrMagnitude > 1e-6f)
+                    {
+                        float angleDeg = (dist / RayonSphere) * Mathf.Rad2Deg;
+                        Quaternion deltaRot = Quaternion.AngleAxis(angleDeg, axe.normalized);
+                        repereSurfaceVise = (deltaRot * repereSurfaceVise).normalized;
+                        cibleVisee = (repereSurfaceVise * Vector3.up) * (RayonSphere + 4f);
+                    }
+                }
                 return;
             }
-            float rad = lacetVise * Mathf.Deg2Rad;
-            Vector3 fwd = new Vector3(Mathf.Sin(rad), 0f, Mathf.Cos(rad));
-            Vector3 right = new Vector3(Mathf.Cos(rad), 0f, -Mathf.Sin(rad));
+            float radPlat = lacetVise * Mathf.Deg2Rad;
+            Vector3 fwd = new Vector3(Mathf.Sin(radPlat), 0f, Mathf.Cos(radPlat));
+            Vector3 right = new Vector3(Mathf.Cos(radPlat), 0f, -Mathf.Sin(radPlat));
             cibleVisee += (right * droite + fwd * avant) * echelle;
         }
 
@@ -227,14 +293,32 @@ namespace Genofauna.Planete3D
             float radLacet = LacetDeg * Mathf.Deg2Rad;
             float radTangage = TangageDeg * Mathf.Deg2Rad;
             float cosT = Mathf.Cos(radTangage);
-            // Caméra placée au sud (-Z) pour lacet = 0, regardant vers le nord (+Z).
-            Vector3 dirDepuisCible = new Vector3(
+            Vector3 dirLocale = new Vector3(
                 -Mathf.Sin(radLacet) * cosT,
                 Mathf.Sin(radTangage),
                 -Mathf.Cos(radLacet) * cosT);
 
-            transform.position = Cible + dirDepuisCible * Distance;
-            transform.LookAt(Cible, Vector3.up);
+            if (ModeSphere)
+            {
+                repereSurface = instantane ? repereSurfaceVise : Quaternion.Slerp(repereSurface, repereSurfaceVise, k);
+                Vector3 upLocal = repereSurface * Vector3.up;
+                Vector3 dirMonde = repereSurface * dirLocale;
+                Vector3 posCam = Cible + dirMonde * Distance;
+                // Sécurité absolue : la caméra reste toujours à l'extérieur de la sphère.
+                float rayonMinCam = RayonSphere + 4.5f;
+                float rCam = posCam.magnitude;
+                if (rCam < rayonMinCam)
+                {
+                    posCam = (rCam > 1e-4f ? posCam / rCam : upLocal) * rayonMinCam;
+                }
+                transform.position = posCam;
+                transform.LookAt(Cible, upLocal);
+            }
+            else
+            {
+                transform.position = Cible + dirLocale * Distance;
+                transform.LookAt(Cible, Vector3.up);
+            }
         }
     }
 }

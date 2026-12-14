@@ -298,13 +298,13 @@ namespace Genofauna.Tests
             using var archipel = ArchipelNatif.Creer(
                 config,
                 null,
-                "genomes/proies-5a.json:10;genomes/predateur-champion-8b1.json:2",
+                "genomes/herbivore-champion-8b3c.json:6;genomes/oiseau-champion-9a.json:3;genomes/poisson-champion-8b3c.json:3;genomes/meute-carnivore-8b3c.json:2;genomes/requin-champion-9a.json:2",
                 out string erreur);
             Assert.IsNotNull(archipel, $"Création planète 9b échouée : {erreur}");
             Assert.AreEqual(6, archipel.NombreIlots);
 
             double budget = archipel.BudgetGlobal();
-            Assert.AreEqual(1_620_000.0, budget, 1e-2);
+            Assert.AreEqual(1_080_000.0, budget, 1e-2);
             archipel.Avancer(180);
             Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
 

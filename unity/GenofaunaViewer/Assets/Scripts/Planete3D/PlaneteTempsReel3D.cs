@@ -238,7 +238,7 @@ namespace Genofauna.Planete3D
             string specDepart = dossierPop != null
                 ? null
                 : (modeGlobe
-                    ? "genomes/proies-5a.json:156;genomes/predateur-champion-8b1.json:14;genomes/predateur-champion-8b1-amphibie.json:10"
+                    ? "genomes/herbivore-champion-8b3c.json:68;genomes/oiseau-champion-9a.json:36;genomes/poisson-champion-8b3c.json:36;genomes/meute-carnivore-8b3c.json:10;genomes/requin-champion-9a.json:6"
                     : (grandsEspaces3D
                         ? "genomes/proies-5a.json:210;genomes/predateur-grands-espaces.json:18"
                         : "genomes/proies-5a.json:210;genomes/predateur-amorce.json:15"));
@@ -289,7 +289,9 @@ namespace Genofauna.Planete3D
                             : (modeFloreDelta
                                 ? "Planète 3D 400×400 (flore diverse + DeltaNet)"
                                 : (grandsEspaces3D ? "Planète 3D 400×400 (relief + jour/nuit)" : "Continent 150×150 (plat)")))));
-            string popLbl = dossierPop != null ? "champions CTRNN" : "départ neuf";
+            string popLbl = dossierPop != null
+                ? "champions 9b"
+                : (modeGlobe ? "écosystème complet (Terre+Eau+Air)" : "départ neuf");
             AfficherMessage($"{etiquette} · {popLbl} chargé.", false);
         }
 
@@ -503,10 +505,11 @@ namespace Genofauna.Planete3D
             if (terrain3D == null || camera3D == null) return;
             ilotActif = -1;
             Bounds b = terrain3D.LimitesContinent();
-            camera3D.ConfigurerLimites(b, terrain3D.ModeSphere);
+            camera3D.ConfigurerLimites(b, terrain3D.ModeSphere, terrain3D.RayonSphere);
             if (terrain3D.ModeSphere)
             {
-                camera3D.Cadrer(Vector3.zero, terrain3D.RayonSphere * 2.95f, 18f, 180f, instantane);
+                Vector3 centreSavane = terrain3D.PositionCentreIlot3D(0, 4f);
+                camera3D.CadrerPointSphere(centreSavane, terrain3D.RayonSphere * 2.15f, 82f, 0f, instantane);
                 return;
             }
             float dist = Mathf.Max(b.size.x, b.size.z) * 0.96f;
@@ -520,7 +523,7 @@ namespace Genofauna.Planete3D
             if (terrain3D.ModeSphere)
             {
                 Vector3 centreSph = terrain3D.PositionCentreIlot3D(rang, 4f);
-                camera3D.CadrerPointSphere(centreSph, 240f, false);
+                camera3D.CadrerPointSphere(centreSph, 145f, 34f, 0f, false);
                 return;
             }
             Vector3 orig = terrain3D.OrigineIlot(rang);

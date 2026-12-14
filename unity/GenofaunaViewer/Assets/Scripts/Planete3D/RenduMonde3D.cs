@@ -139,12 +139,15 @@ namespace Genofauna.Planete3D
             float tempsHorloge = Time.unscaledTime;
             const float SeuilLodDetailSq = 155f * 155f;
             const float SeuilLodPlanteSq = 135f * 135f;
+            bool modeSphereGlobal = terrain3D.ModeSphere;
+            float seuilHorizonGran = terrain3D.RayonSphere - 26f;
+            float seuilHorizonCrea = terrain3D.RayonSphere - 44f;
 
             for (int r = 0; r < ilots.Length; r++)
             {
                 EtatIlot3D ilot = ilots[r];
                 Vector3 orig = terrain3D.OrigineIlot(r);
-                bool modeSphere = terrain3D.ModeSphere;
+                bool modeSphere = modeSphereGlobal;
                 float lumiere = ilot.Stats.Lumiere > 0f ? ilot.Stats.Lumiere : 1f;
 
                 // 1. Zone fertile saisonnière drapée sur le relief.
@@ -160,10 +163,13 @@ namespace Genofauna.Planete3D
                     GfGranule g = ilot.Granules[k];
                     bool estAlgue = ilot.Terrain != null && ilot.Terrain.Actif && g.Altitude < ilot.Terrain.NiveauEau;
                     float wy = estAlgue ? (ilot.Terrain.NiveauEau - 0.04f) : g.Altitude;
-                    Vector3 posG, nordG = Vector3.forward, hautG = Vector3.up;
+                    Vector3 posG, estG = Vector3.right, nordG = Vector3.forward, hautG = Vector3.up;
                     if (modeSphere)
                     {
-                        terrain3D.ConvertirVersMonde3D(r, g.X, g.Y, wy, out posG, out _, out nordG, out hautG);
+                        terrain3D.ConvertirVersMonde3D(r, g.X, g.Y, wy, out posG, out estG, out nordG, out hautG);
+                        // Occultation rapide de l'hémisphère caché derrière la planète (gain ×2,5–×4 FPS).
+                        if (hautG.x * posCamera.x + hautG.y * posCamera.y + hautG.z * posCamera.z < seuilHorizonGran)
+                            continue;
                     }
                     else
                     {
@@ -173,6 +179,27 @@ namespace Genofauna.Planete3D
                     float dy = posG.y - posCamera.y;
                     float dz = posG.z - posCamera.z;
                     bool proche = (dx * dx + dy * dy + dz * dz) <= SeuilLodPlanteSq;
+
+                    if (modeSphere && !proche)
+                    {
+                        // Chemin rapide LOD sur sphère : zéro Quaternion.LookRotation ni boucle de transformation.
+                        if (g.EstCarcasse != 0)
+                        {
+                            float f = Mathf.Clamp01(g.Fraicheur);
+                            Color cCarc = Color.Lerp(new Color(0.42f, 0.30f, 0.24f), new Color(0.84f, 0.22f, 0.20f), f);
+                            float ech = 0.72f + 0.48f * f;
+                            AjouterPyramideOrientee(posG, estG, nordG, hautG, rGran * 1.35f * ech, rGran * 0.85f * ech, cCarc, 0f);
+                        }
+                        else
+                        {
+                            Color cPlante = CouleurEspecePlante(g.Espece);
+                            if (estAlgue)
+                                cPlante = Color.Lerp(cPlante, new Color(0.14f, 0.78f, 0.66f), 0.48f);
+                            float hautLoin = g.Espece == 0 ? rGran * 1.45f : rGran * 1.95f;
+                            AjouterPyramideOrientee(posG, estG, nordG, hautG, rGran * (g.Espece == 0 ? 1f : 1.18f), hautLoin, cPlante, g.Espece == 0 ? 0.08f : 0.25f);
+                        }
+                        continue;
+                    }
 
                     int debutO = oSom.Count;
                     float gx = modeSphere ? 0f : posG.x;
@@ -233,6 +260,8 @@ namespace Genofauna.Planete3D
                     float altSol = dansEau ? (ilot.Terrain.NiveauEau - 0.12f) : c.Altitude;
                     float hVol = Mathf.Max(0f, c.HauteurVol);
                     terrain3D.ConvertirVersMonde3D(r, c.X, c.Y, altSol, out Vector3 posSol, out Vector3 estC, out Vector3 nordC, out Vector3 hautC);
+                    if (modeSphere && !selectionnee && (hautC.x * posCamera.x + hautC.y * posCamera.y + hautC.z * posCamera.z < seuilHorizonCrea))
+                        continue;
                     Vector3 posC = posSol + hautC * hVol;
                     float dx = posC.x - posCamera.x;
                     float dy = posC.y - posCamera.y;
@@ -1083,6 +1112,24 @@ namespace Genofauna.Planete3D
             oSom.Add(new Vector3(x, y, z + r)); oNor.Add(new Vector3(0f, 0.6f, 0.8f)); oCol.Add(c * 0.85f); oUv.Add(uv);
             oSom.Add(new Vector3(x - r, y, z)); oNor.Add(new Vector3(-0.8f, 0.6f, 0f)); oCol.Add(c * 0.85f); oUv.Add(uv);
             oSom.Add(new Vector3(x, y, z - r)); oNor.Add(new Vector3(0f, 0.6f, -0.8f)); oCol.Add(c * 0.85f); oUv.Add(uv);
+
+            oIdx.Add(b); oIdx.Add(b + 2); oIdx.Add(b + 1);
+            oIdx.Add(b); oIdx.Add(b + 3); oIdx.Add(b + 2);
+            oIdx.Add(b); oIdx.Add(b + 4); oIdx.Add(b + 3);
+            oIdx.Add(b); oIdx.Add(b + 1); oIdx.Add(b + 4);
+        }
+
+        private void AjouterPyramideOrientee(
+            Vector3 p, Vector3 est, Vector3 nord, Vector3 haut, float r, float h, Color c, float emissif)
+        {
+            int b = oSom.Count;
+            Vector2 uv = new Vector2(emissif, 0f);
+            Color cBase = c * 0.85f;
+            oSom.Add(p + haut * h); oNor.Add(haut); oCol.Add(Color.Lerp(c, Color.white, 0.25f)); oUv.Add(uv);
+            oSom.Add(p + est * r); oNor.Add(est * 0.8f + haut * 0.6f); oCol.Add(cBase); oUv.Add(uv);
+            oSom.Add(p + nord * r); oNor.Add(nord * 0.8f + haut * 0.6f); oCol.Add(cBase); oUv.Add(uv);
+            oSom.Add(p - est * r); oNor.Add(-est * 0.8f + haut * 0.6f); oCol.Add(cBase); oUv.Add(uv);
+            oSom.Add(p - nord * r); oNor.Add(-nord * 0.8f + haut * 0.6f); oCol.Add(cBase); oUv.Add(uv);
 
             oIdx.Add(b); oIdx.Add(b + 2); oIdx.Add(b + 1);
             oIdx.Add(b); oIdx.Add(b + 3); oIdx.Add(b + 2);
