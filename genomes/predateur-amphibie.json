@@ -1,0 +1,61 @@
+{
+  "version": 2,
+  "rayon": 1.5,
+  "paires_yeux": [
+    {
+      "id": 1,
+      "angle": 0.48,
+      "demi_angle": 0.85,
+      "portee": 22.0
+    }
+  ],
+  "paire_deplaceurs": {
+    "id": 2,
+    "force": 1.15
+  },
+  "biais_sorties": [
+    0.35,
+    0.35
+  ],
+  "neurones_caches": [],
+  "cables": [
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 1
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "poids": 1.0,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 1
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "poids": 1.0,
+      "actif": true
+    }
+  ],
+  "prochain_id": 3,
+  "machoire": {
+    "taille": 0.65
+  },
+  "regime": 0.75,
+  "aquatique": 0.5
+}

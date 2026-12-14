@@ -2219,6 +2219,22 @@ impl Monde {
                 &mut generateur,
             );
             mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
+            // Mutation morphologique sur un sous-générateur dédié (active en mode
+            // planète 3D / écologie 8b) : 100 % déterministe, zéro impact sur les
+            // tirages physiques ni sur les empreintes historiques.
+            if self.config.evolution.proba_perturber_corps > 0.0
+                && (self.config.terrain.actif
+                    || self.config.flore.actif
+                    || self.config.social.actif)
+            {
+                let mut gen_morph = rng::deriver(self.config.graine ^ 0x4D4F_5250, self.prochain_id);
+                mutation::muter_morphologie(
+                    &mut genome,
+                    parent.fondateur,
+                    parent.ilot_origine,
+                    &mut gen_morph,
+                );
+            }
             // Garde-fou biologique : un petit ne peut pas naître bloqué hors de
             // son milieu (un aquatique pur naît dans l'eau, un terrestre sur terre).
             if let Some(terrain) = &self.terrain

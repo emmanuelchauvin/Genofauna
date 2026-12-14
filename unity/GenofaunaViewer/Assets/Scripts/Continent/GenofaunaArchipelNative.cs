@@ -105,6 +105,16 @@ namespace Genofauna.Continent
         public float Carapace;
         public float Cri;
         public float Aquatique;
+        public float AngleOeilPrincipal;
+        public byte PairesPattes;
+        public byte TypeBouche;
+        public byte Motif;
+        public byte _padMorph;
+        public float Elancement;
+        public float LongueurCou;
+        public float LongueurQueue;
+        public float Segmentation;
+        public float Teinte;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -219,6 +229,7 @@ namespace Genofauna.Continent
         public float biais_cri;
         public bool vie_aquatique;
         public float aquatique;
+        public string morphologie_resume;
         public bool est_recurrent;
         public int nb_yeux;
         public int nb_canaux;

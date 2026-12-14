@@ -206,6 +206,187 @@ pub struct CableGene {
     pub actif: bool,
 }
 
+/// Traits morphologiques héritables (aspect 3D, plan d'organisation, bouche,
+/// peau et motifs) — sans effet sur la physique ni sur les empreintes
+/// historiques (point 1 : diversité visuelle héritable + dérivée des gènes).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Morphologie {
+    /// Faux tant que le génome provient d'un fichier antérieur sans morphologie
+    /// explicite (dans ce cas, `Morphologie::resolue` la dérive de façon
+    /// déterministe depuis la lignée et les gènes physiques).
+    pub personnalisee: bool,
+    /// Nombre de paires de pattes (`0` = rampant/serpent, `1` = bipède,
+    /// `2` = quadrupède, `3` = hexapode/insecte, `4` = arachnide).
+    pub paires_pattes: u8,
+    /// Corpulence dans `[0 ; 1]` (`0` = lourd/trapu, `0,5` = équilibré, `1` = svelte/fin).
+    pub elancement: f32,
+    /// Longueur du cou dans `[0 ; 1]` (`0` = tête soudée au corps, `1` = long cou).
+    pub longueur_cou: f32,
+    /// Longueur de la queue dans `[0 ; 1]` (`0` = sans queue, `1` = longue queue/fouet).
+    pub longueur_queue: f32,
+    /// Segmentation / aspect squelettique dans `[0 ; 1]` (`0` = lisse, `1` = segments & côtes marqués).
+    pub segmentation: f32,
+    /// Organe buccal : `0` = museau/bouche, `1` = bec, `2` = mandibules/pinces, `3` = ventouse/trompe.
+    pub type_bouche: u8,
+    /// Teinte de peau propre à la lignée dans `[0 ; 1]`.
+    pub teinte: f32,
+    /// Motif dorsal : `0` = uni, `1` = bande dorsale, `2` = rayures, `3` = taches/bicolore.
+    pub motif: u8,
+}
+
+impl Default for Morphologie {
+    fn default() -> Self {
+        Self {
+            personnalisee: false,
+            paires_pattes: 2,
+            elancement: 0.5,
+            longueur_cou: 0.25,
+            longueur_queue: 0.5,
+            segmentation: 0.2,
+            type_bouche: 0,
+            teinte: 0.5,
+            motif: 0,
+        }
+    }
+}
+
+impl Morphologie {
+    /// Renvoie une morphologie prête pour le rendu 3D : si `self.personnalisee`
+    /// est vrai, renvoie `self` ; sinon, dérive de façon 100 % déterministe une
+    /// morphologie riche et cohérente à partir de la lignée (`fondateur`), du
+    /// biome d'origine et des gènes physiques du génome (utile pour les
+    /// populations sauvegardées antérieures).
+    pub fn resolue(&self, fondateur: u64, ilot_origine: u16, g: &Genome) -> Self {
+        if self.personnalisee {
+            return *self;
+        }
+        let h0 = hash_morph(fondateur, u64::from(ilot_origine) ^ 0xA511_E9B3);
+        let h1 = hash_morph(h0, 1);
+        let h2 = hash_morph(h0, 2);
+        let h3 = hash_morph(h0, 3);
+        let h4 = hash_morph(h0, 4);
+        let u = |h: u64| ((h >> 40) as f32) / ((1u64 << 24) as f32);
+
+        let est_carn = g.machoire.is_some() && g.regime >= 0.5;
+        let force_n =
+            ((g.paire_deplaceurs.force - FORCE_MIN) / (FORCE_MAX - FORCE_MIN)).clamp(0.0, 1.0);
+        // Paires de pattes (0..=4) : influencées par la lignée et le blindage/aquatique.
+        let paires_pattes = if g.carapace > 0.45 {
+            if (h0 & 1) == 0 { 2 } else { 3 }
+        } else {
+            let r = (h0 % 100) as u8;
+            if r < 14 {
+                0 // rampant / serpent
+            } else if r < 34 {
+                1 // bipède / sauteur
+            } else if r < 66 {
+                2 // quadrupède
+            } else if r < 86 {
+                3 // hexapode / insecte
+            } else {
+                4 // arachnide / mille-pattes
+            }
+        };
+        let elancement =
+            (0.20 + 0.65 * u(h1) + 0.20 * force_n - 0.35 * g.carapace).clamp(0.05, 1.0);
+        let longueur_cou = if paires_pattes == 0 {
+            0.10 + 0.25 * u(h2)
+        } else if paires_pattes == 1 {
+            0.35 + 0.60 * u(h2)
+        } else {
+            u(h2) * (1.0 - 0.5 * g.carapace)
+        }
+        .clamp(0.0, 1.0);
+        let longueur_queue = if paires_pattes == 1 {
+            // Les bipèdes ont souvent une queue balancier.
+            (0.45 + 0.55 * u(h3)).clamp(0.0, 1.0)
+        } else if (h3 & 7) == 0 {
+            0.0 // ~12 % sans queue (grenouille / crabe / scarabée)
+        } else {
+            u(h3)
+        };
+        let segmentation = if paires_pattes >= 3 || paires_pattes == 0 {
+            (0.45 + 0.55 * u(h4)).clamp(0.0, 1.0)
+        } else {
+            (u(h4) * 0.85).clamp(0.0, 1.0)
+        };
+        let type_bouche = if est_carn {
+            if (h1 & 3) == 0 { 1 } else { 2 } // mandibules ou bec rapace
+        } else if g.aquatique > 0.35 && (h1 & 1) == 0 {
+            3 // ventouse / trompe chez les brouteurs d'algues
+        } else {
+            ((h1 >> 8) % 4) as u8
+        };
+        let teinte = u(hash_morph(h0, 5));
+        let motif = ((h2 >> 16) % 4) as u8;
+        Self {
+            personnalisee: true,
+            paires_pattes,
+            elancement,
+            longueur_cou,
+            longueur_queue,
+            segmentation,
+            type_bouche,
+            teinte,
+            motif,
+        }
+    }
+
+    /// Résumé lisible en français pour l'inspecteur Unity.
+    pub fn resume_fr(&self, aquatique: f32) -> String {
+        let loco = if aquatique > 0.75 {
+            "Nageur"
+        } else {
+            match self.paires_pattes {
+                0 => "Rampant",
+                1 => "Bipède",
+                2 => "Quadrupède",
+                3 => "Hexapode",
+                _ => "Arachnide",
+            }
+        };
+        let corps = if self.segmentation > 0.65 && self.elancement > 0.55 {
+            "Squelettique"
+        } else if self.elancement > 0.68 {
+            "Svelte"
+        } else if self.elancement < 0.32 {
+            "Trapu"
+        } else if self.segmentation > 0.60 {
+            "Segmenté"
+        } else {
+            "Équilibré"
+        };
+        let bouche = match self.type_bouche {
+            1 => "Bec",
+            2 => "Mandibules",
+            3 => "Ventouse",
+            _ => "Museau",
+        };
+        let queue = if self.longueur_queue < 0.12 {
+            "Sans queue"
+        } else if self.longueur_queue > 0.72 {
+            "Longue queue"
+        } else {
+            "Queue"
+        };
+        let motif = match self.motif {
+            1 => "Bande",
+            2 => "Rayé",
+            3 => "Tacheté",
+            _ => "Uni",
+        };
+        format!("{loco} · {corps} · {bouche} · {queue} · {motif}")
+    }
+}
+
+fn hash_morph(a: u64, b: u64) -> u64 {
+    let mut x = a.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ b.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^ (x >> 31)
+}
+
 /// Le génome d'une créature.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Genome {
@@ -251,6 +432,10 @@ pub struct Genome {
     /// pur (nage rapide, bloqué sur terre). `0.0` par défaut.
     #[serde(default)]
     pub aquatique: f32,
+    /// Traits morphologiques héritables (aspect 3D, pattes/bipédie/rampant,
+    /// cou, queue, bouche, peau et motifs). Sans effet sur la physique.
+    #[serde(default)]
+    pub morphologie: Morphologie,
 }
 
 /// Ce que donne un génome : le corps, le cerveau, et les grandeurs qui en
@@ -312,6 +497,7 @@ impl Genome {
             carapace: 0.0,
             biais_cri: 0.0,
             aquatique: 0.0,
+            morphologie: Morphologie::default(),
         }
     }
 
@@ -656,9 +842,11 @@ impl Genome {
             vie_interieure.memoire_recurrente,
         )?;
         let facteur = self.facteur_taille(c);
-        // Supplément des canaux, appliqué seulement avec la prédation (un
-        // facteur 1 exact sinon : aucun calcul en plus).
-        let supplement_canaux = 1.0 + predation.cout_canal * (nombre_canaux - 1) as f32;
+        // Supplément des canaux, appliqué seulement avec la prédation (basé sur
+        // les 3 canaux de prédation afin de ne pas surtaxer les yeux longue
+        // portée quand le canal social `Allie` est activé).
+        let supplement_canaux =
+            1.0 + predation.cout_canal * (predation.nombre_canaux() - 1) as f32;
         let cout_oeil = |p: &PaireYeux| {
             let cout =
                 c.cout_oeil * (p.portee / c.portee_oeil) * (p.demi_angle / c.demi_angle_oeil);
@@ -758,6 +946,40 @@ impl Genome {
         dans("plasticite_delta", self.plasticite_delta, 0.0, 1.0);
         dans("carapace", self.carapace, 0.0, 1.0);
         dans("aquatique", self.aquatique, 0.0, 1.0);
+        dans(
+            "morphologie.elancement",
+            self.morphologie.elancement,
+            0.0,
+            1.0,
+        );
+        dans(
+            "morphologie.longueur_cou",
+            self.morphologie.longueur_cou,
+            0.0,
+            1.0,
+        );
+        dans(
+            "morphologie.longueur_queue",
+            self.morphologie.longueur_queue,
+            0.0,
+            1.0,
+        );
+        dans(
+            "morphologie.segmentation",
+            self.morphologie.segmentation,
+            0.0,
+            1.0,
+        );
+        dans("morphologie.teinte", self.morphologie.teinte, 0.0, 1.0);
+        if self.morphologie.paires_pattes > 4 {
+            problemes.push("morphologie.paires_pattes doit être dans 0..=4".to_string());
+        }
+        if self.morphologie.type_bouche > 3 {
+            problemes.push("morphologie.type_bouche doit être dans 0..=3".to_string());
+        }
+        if self.morphologie.motif > 3 {
+            problemes.push("morphologie.motif doit être dans 0..=3".to_string());
+        }
         if self.paires_yeux.is_empty() || self.paires_yeux.len() > PAIRES_YEUX_MAX {
             problemes.push(format!(
                 "{} paires d'yeux (de 1 à {PAIRES_YEUX_MAX})",

@@ -168,6 +168,25 @@ pub struct GfCreature {
     pub cri: f32,
     /// Spécialisation aquatique (`[0 ; 1]`, étape 8b.3c : `0` terrestre, `0,5` amphibie, `1` aquatique).
     pub aquatique: f32,
+    /// Angle réel de la première paire d'yeux (radians `[0 ; 1,5]` : frontal → latéral).
+    pub angle_oeil_principal: f32,
+    /// Morphologie héritable : `0` rampant, `1` bipède, `2` quadrupède, `3` hexapode, `4` arachnide.
+    pub paires_pattes: u8,
+    /// Organe buccal : `0` museau, `1` bec, `2` mandibules, `3` ventouse/trompe.
+    pub type_bouche: u8,
+    /// Motif dorsal : `0` uni, `1` bande, `2` rayures, `3` taches.
+    pub motif: u8,
+    pub _pad_morph: u8,
+    /// Corpulence (`0` trapu/lourd → `1` svelte/fin).
+    pub elancement: f32,
+    /// Longueur du cou (`0` tête soudée → `1` long cou).
+    pub longueur_cou: f32,
+    /// Longueur de la queue (`0` sans queue → `1` longue queue/fouet).
+    pub longueur_queue: f32,
+    /// Segmentation / aspect squelettique (`0` lisse → `1` segments/côtes marqués).
+    pub segmentation: f32,
+    /// Teinte de peau propre à la lignée (`[0 ; 1]`).
+    pub teinte: f32,
 }
 
 /// Instantané plat d'une granule (plante ou carcasse).
@@ -544,6 +563,7 @@ struct DetailCreatureJson {
     biais_cri: f32,
     vie_aquatique: bool,
     aquatique: f32,
+    morphologie_resume: String,
     est_recurrent: bool,
     nb_yeux: usize,
     nb_canaux: usize,
@@ -677,6 +697,11 @@ fn construire_detail_creature(
         biais_cri: creature.genome.biais_cri,
         vie_aquatique: cfg.terrain.actif && cfg.terrain.vie_aquatique,
         aquatique: creature.genome.aquatique,
+        morphologie_resume: creature
+            .genome
+            .morphologie
+            .resolue(creature.fondateur, creature.ilot_origine, &creature.genome)
+            .resume_fr(creature.genome.aquatique),
         est_recurrent,
         nb_yeux,
         nb_canaux,
@@ -1332,6 +1357,10 @@ pub unsafe extern "C" fn gf_archipel_creatures_ilot(
                 .iter()
                 .map(|p| p.portee)
                 .fold(0.0f32, f32::max);
+            let morph = c
+                .genome
+                .morphologie
+                .resolue(c.fondateur, c.ilot_origine, &c.genome);
             let item = GfCreature {
                 id: c.id,
                 fondateur: c.fondateur,
@@ -1367,6 +1396,16 @@ pub unsafe extern "C" fn gf_archipel_creatures_ilot(
                 carapace: c.genome.carapace,
                 cri: c.cri,
                 aquatique: c.genome.aquatique,
+                angle_oeil_principal: c.genome.paires_yeux.first().map_or(0.5, |p| p.angle),
+                paires_pattes: morph.paires_pattes,
+                type_bouche: morph.type_bouche,
+                motif: morph.motif,
+                _pad_morph: 0,
+                elancement: morph.elancement,
+                longueur_cou: morph.longueur_cou,
+                longueur_queue: morph.longueur_queue,
+                segmentation: morph.segmentation,
+                teinte: morph.teinte,
             };
             unsafe { *sortie.add(i) = item };
         }

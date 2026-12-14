@@ -136,6 +136,9 @@ namespace Genofauna.Planete3D
             {
                 candidats = new[]
                 {
+                    Path.Combine(racineDepot, "target", "evolution-8b3c-12h"),
+                    Path.Combine(racineDepot, "target", "evolution-8b3c-20h"),
+                    Path.Combine(racineDepot, "target", "evolution-8b3c-80h"),
                     Path.Combine(racineDepot, "target", "evolution-8b3c-4h"),
                     Path.Combine(racineDepot, "target", "evolution-8b3b-4h"),
                     Path.Combine(racineDepot, "target", "evolution-8b3a-4h"),
@@ -451,7 +454,10 @@ namespace Genofauna.Planete3D
             {
                 if (il.Creatures[k].Id == id)
                 {
-                    pos = new Vector3(orig.x + il.Creatures[k].X, il.Creatures[k].Altitude + il.Creatures[k].Rayon * 0.5f, orig.z + il.Creatures[k].Y);
+                    float altVisuelle = (il.Terrain != null && il.Terrain.Actif && il.Creatures[k].Altitude < il.Terrain.NiveauEau)
+                        ? (il.Terrain.NiveauEau - 0.12f)
+                        : il.Creatures[k].Altitude;
+                    pos = new Vector3(orig.x + il.Creatures[k].X, altVisuelle + il.Creatures[k].Rayon * 0.5f, orig.z + il.Creatures[k].Y);
                     return true;
                 }
             }
@@ -994,7 +1000,13 @@ namespace Genofauna.Planete3D
             GUI.Label(new Rect(x, y, iw, 18f), lBio, stylePetit);
             y += 18f;
             GUI.Label(new Rect(x, y, iw, 18f), lOrig, stylePetit);
-            y += 24f;
+            y += 18f;
+            if (!string.IsNullOrEmpty(d.morphologie_resume))
+            {
+                GUI.Label(new Rect(x, y, iw, 18f), d.morphologie_resume, stylePetit);
+                y += 18f;
+            }
+            y += 4f;
 
             float ratioE = d.energie_max > 0f ? Mathf.Clamp01(d.energie / d.energie_max) : 0f;
             DessinInterface.Barre(new Rect(x, y, iw, 17f), ratioE, new Color(0.25f, 0.55f, 0.95f),

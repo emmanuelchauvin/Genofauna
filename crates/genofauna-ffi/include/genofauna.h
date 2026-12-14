@@ -121,6 +121,25 @@ typedef struct GfCreature {
   float cri;
   // Spécialisation aquatique (`[0 ; 1]`, étape 8b.3c : `0` terrestre, `0,5` amphibie, `1` aquatique).
   float aquatique;
+  // Angle réel de la première paire d'yeux (radians `[0 ; 1,5]` : frontal → latéral).
+  float angle_oeil_principal;
+  // Morphologie héritable : `0` rampant, `1` bipède, `2` quadrupède, `3` hexapode, `4` arachnide.
+  uint8_t paires_pattes;
+  // Organe buccal : `0` museau, `1` bec, `2` mandibules, `3` ventouse/trompe.
+  uint8_t type_bouche;
+  // Motif dorsal : `0` uni, `1` bande, `2` rayures, `3` taches.
+  uint8_t motif;
+  uint8_t _pad_morph;
+  // Corpulence (`0` trapu/lourd → `1` svelte/fin).
+  float elancement;
+  // Longueur du cou (`0` tête soudée → `1` long cou).
+  float longueur_cou;
+  // Longueur de la queue (`0` sans queue → `1` longue queue/fouet).
+  float longueur_queue;
+  // Segmentation / aspect squelettique (`0` lisse → `1` segments/côtes marqués).
+  float segmentation;
+  // Teinte de peau propre à la lignée (`[0 ; 1]`).
+  float teinte;
 } GfCreature;
 
 // Instantané plat d'une granule (plante ou carcasse).

@@ -58,15 +58,15 @@ largeur = 400.0
 hauteur = 400.0
 taille_cellule_grille = 8.0
 energie_totale_max = 270000.0
-debit_nourriture = 92.0
-granules_initiales = 1250
+debit_nourriture = 118.0
+granules_initiales = 1500
 gradient_nord_sud = 0.8
 periode_saison_nourriture = 360.0
 cout_froid_nord = 0.0
 population_initiale = 225
 population_min = 45
 population_max = 2250
-carnivores_min = 12
+carnivores_min = 16
 
 [ilots.terrain]
 actif = true
@@ -87,7 +87,7 @@ ecart_type_aquatique = 0.12
 [ilots.flore]
 actif = true
 part_fruits = 0.22
-part_toxiques = 0.18
+part_toxiques = 0.14
 facteur_energie_fruit = 2.0
 cout_toxine = 20.0
 espece_fruit = 1
@@ -114,15 +114,15 @@ largeur = 400.0
 hauteur = 400.0
 taille_cellule_grille = 8.0
 energie_totale_max = 270000.0
-debit_nourriture = 92.0
-granules_initiales = 1250
+debit_nourriture = 118.0
+granules_initiales = 1500
 gradient_nord_sud = 0.8
 periode_saison_nourriture = 360.0
 cout_froid_nord = 0.0
 population_initiale = 225
 population_min = 45
 population_max = 2250
-carnivores_min = 12
+carnivores_min = 16
 
 [ilots.terrain]
 actif = true
@@ -143,7 +143,7 @@ ecart_type_aquatique = 0.12
 [ilots.flore]
 actif = true
 part_fruits = 0.22
-part_toxiques = 0.18
+part_toxiques = 0.14
 facteur_energie_fruit = 2.0
 cout_toxine = 20.0
 espece_fruit = 2
@@ -170,15 +170,15 @@ largeur = 400.0
 hauteur = 400.0
 taille_cellule_grille = 8.0
 energie_totale_max = 270000.0
-debit_nourriture = 92.0
-granules_initiales = 1250
+debit_nourriture = 118.0
+granules_initiales = 1500
 gradient_nord_sud = 0.8
 periode_saison_nourriture = 360.0
 cout_froid_nord = 0.9
 population_initiale = 225
 population_min = 45
 population_max = 2250
-carnivores_min = 12
+carnivores_min = 16
 
 [ilots.terrain]
 actif = true
@@ -199,7 +199,7 @@ ecart_type_aquatique = 0.12
 [ilots.flore]
 actif = true
 part_fruits = 0.22
-part_toxiques = 0.18
+part_toxiques = 0.14
 facteur_energie_fruit = 2.0
 cout_toxine = 20.0
 espece_fruit = 3
@@ -226,15 +226,15 @@ largeur = 400.0
 hauteur = 400.0
 taille_cellule_grille = 8.0
 energie_totale_max = 270000.0
-debit_nourriture = 64.0
-granules_initiales = 880
+debit_nourriture = 86.0
+granules_initiales = 1100
 gradient_nord_sud = 0.8
 periode_saison_nourriture = 360.0
 cout_froid_nord = 0.0
 population_initiale = 225
 population_min = 45
 population_max = 2250
-carnivores_min = 12
+carnivores_min = 16
 
 [ilots.terrain]
 actif = true
@@ -255,7 +255,7 @@ ecart_type_aquatique = 0.12
 [ilots.flore]
 actif = true
 part_fruits = 0.22
-part_toxiques = 0.18
+part_toxiques = 0.14
 facteur_energie_fruit = 2.0
 cout_toxine = 20.0
 espece_fruit = 1

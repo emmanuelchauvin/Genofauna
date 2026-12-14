@@ -203,6 +203,46 @@ pub fn muter_aquatique(
     }
 }
 
+/// Mute doucement les traits morphologiques héritables (`Genome::morphologie`)
+/// avec un générateur dédié afin de ne jamais perturber le flux aléatoire
+/// physique ni les empreintes historiques.
+pub fn muter_morphologie(
+    genome: &mut Genome,
+    fondateur: u64,
+    ilot_origine: u16,
+    g: &mut Generateur,
+) {
+    let mut m = genome.morphologie.resolue(fondateur, ilot_origine, genome);
+    if tirer(g, 0.14) {
+        m.elancement = (m.elancement + gaussienne(g, 0.08)).clamp(0.0, 1.0);
+    }
+    if tirer(g, 0.14) {
+        m.longueur_cou = (m.longueur_cou + gaussienne(g, 0.08)).clamp(0.0, 1.0);
+    }
+    if tirer(g, 0.14) {
+        m.longueur_queue = (m.longueur_queue + gaussienne(g, 0.09)).clamp(0.0, 1.0);
+    }
+    if tirer(g, 0.12) {
+        m.segmentation = (m.segmentation + gaussienne(g, 0.08)).clamp(0.0, 1.0);
+    }
+    if tirer(g, 0.18) {
+        m.teinte = (m.teinte + gaussienne(g, 0.04)).rem_euclid(1.0);
+    }
+    // Transitions discrètes lentes (conservent l'identité d'espèce sur de nombreuses générations).
+    if tirer(g, 0.025) {
+        let delta: i8 = if tirer(g, 0.5) { 1 } else { -1 };
+        m.paires_pattes = (m.paires_pattes as i8 + delta).clamp(0, 4) as u8;
+    }
+    if tirer(g, 0.025) {
+        m.type_bouche = choisir(g, 4) as u8;
+    }
+    if tirer(g, 0.03) {
+        m.motif = choisir(g, 4) as u8;
+    }
+    m.personnalisee = true;
+    genome.morphologie = m;
+}
+
 /// Mute la constante de temps `τ` de chaque neurone caché (étape 7b, CTRNN) :
 /// bruit multiplicatif log-normal `tau *= exp(N(0, ecart_type_log_tau))`,
 /// borné à `[tau_min ; tau_max]`. Un neurone hérité sans `τ` (`<= 0`) repart

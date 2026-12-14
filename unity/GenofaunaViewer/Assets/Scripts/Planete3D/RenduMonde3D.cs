@@ -322,28 +322,100 @@ namespace Genofauna.Planete3D
             Vector3 right = rightBase * cr + upBase * sr;
             Vector3 up = upBase * cr - rightBase * sr;
 
+            // Morphologie héritable & dérivée du génome.
+            bool estCarn = c.Classe == 2;
+            bool estNageur = aq > 0.68f;
+            bool estRampant = !estNageur && c.PairesPattes == 0;
+            bool estBipede = !estNageur && c.PairesPattes == 1;
+            float elanc = Mathf.Clamp01(c.Elancement);
+            float lCou = Mathf.Clamp01(c.LongueurCou);
+            float lQueue = Mathf.Clamp01(c.LongueurQueue);
+            float segm = Mathf.Clamp01(c.Segmentation);
+
             // Hauteur de caisse, balancement de foulée, abaissement en fatigue et frémissement de peur.
             float vitFact = Mathf.Clamp01(c.Vitesse / 7.5f);
-            float rebond = Mathf.Abs(Mathf.Sin(anim.PhaseMarche)) * (0.09f * r * vitFact);
+            float rebond = Mathf.Abs(Mathf.Sin(anim.PhaseMarche)) * ((estBipede ? 0.16f : 0.09f) * r * vitFact);
             float respiration = Mathf.Sin(tempsHorloge * 2.4f + (c.Id % 31)) * (0.025f * r);
             float affaissementFatigue = Mathf.Clamp01(c.Fatigue) * (0.14f * r);
-            float gardeAuSol = r * 0.38f + rebond + respiration - affaissementFatigue;
-            Vector3 centre = new Vector3(cx, cy, cz) + upSol * Mathf.Max(r * 0.22f, gardeAuSol);
+            float baseGarde = estRampant ? r * 0.24f : (estBipede ? r * 0.72f : r * (0.34f + 0.18f * elanc));
+            float gardeAuSol = baseGarde + rebond + respiration - affaissementFatigue;
+            Vector3 centre = new Vector3(cx, cy, cz) + upSol * Mathf.Max(r * 0.18f, gardeAuSol);
+
+            // Posture bipède : redresse légèrement le torse vers l'avant-haut.
+            Vector3 fwdCorps = estBipede ? (fwd * 0.84f + up * 0.54f).normalized : fwd;
+            Vector3 upCorps = Vector3.Cross(fwdCorps, right).normalized;
 
             Color coul = CouleurCreature(in c);
             if (aq > 0.30f)
-                coul = Color.Lerp(coul, new Color(0.18f, 0.72f, 0.96f), (aq - 0.30f) * 0.45f);
-            Color coulVentre = coul * 0.68f;
-            Color coulDos = Color.Lerp(coul, Color.white, 0.18f);
+                coul = Color.Lerp(coul, new Color(0.18f, 0.72f, 0.96f), (aq - 0.30f) * 0.38f);
+            Color coulVentre = c.Motif == 3 ? Color.Lerp(coul, new Color(0.92f, 0.90f, 0.82f), 0.50f) : coul * 0.68f;
+            Color coulDos = c.Motif == 1
+                ? Color.Lerp(coul * 0.45f, new Color(0.14f, 0.14f, 0.16f), 0.45f)
+                : Color.Lerp(coul, Color.white, c.Motif == 3 ? 0.32f : 0.18f);
+            Color coulRayure = Color.Lerp(coul * 0.52f, new Color(0.12f, 0.12f, 0.14f), 0.35f);
             Color coulMembre = Color.Lerp(coul * 0.58f, new Color(0.16f, 0.15f, 0.14f), 0.35f);
             float emissifCorps = selectionnee ? 0.25f : 0f;
 
-            // 1. Torse sculpté (ellipsoïde 3D fuselé selon régime, force et aquatique).
-            bool estCarn = c.Classe == 2;
-            float longCorps = r * (estCarn ? 1.16f : 1.02f) * (1f + 0.20f * aq);
-            float largCorps = r * (0.76f + 0.10f * Mathf.Clamp01(force - 0.5f)) * (1f - 0.16f * aq);
-            float hautCorps = r * (estCarn ? 0.54f : 0.62f);
-            AjouterEllipsoide3D(centre, fwd, up, right, longCorps, hautCorps, largCorps, coulDos, coul, coulVentre, emissifCorps);
+            // 1. Torse sculpté selon morphologie (rampant ondulant, segmenté/squelettique, svelte ou trapu).
+            float multLong = Mathf.Lerp(0.86f, 1.32f, elanc) * (1f + 0.20f * aq);
+            float multLarg = Mathf.Lerp(1.16f, 0.62f, elanc) * (1f - 0.18f * aq);
+            float multHaut = Mathf.Lerp(1.14f, 0.68f, elanc);
+            float longCorps = r * (estCarn ? 1.12f : 1.00f) * multLong;
+            float largCorps = r * (0.76f + 0.08f * Mathf.Clamp01(force - 0.5f)) * multLarg;
+            float hautCorps = r * (estCarn ? 0.54f : 0.62f) * multHaut;
+
+            if (estRampant)
+            {
+                // Corps serpentiforme / anguilliforme en 5 segments qui ondulent latéralement.
+                Vector3 prevSeg = centre + fwd * (longCorps * 0.72f);
+                for (int s = 0; s < 5; s++)
+                {
+                    float tS = s / 4f;
+                    float ond = Mathf.Sin(anim.PhaseMarche * 1.4f - s * 1.15f) * (0.22f + 0.28f * vitFact) * r;
+                    Vector3 posS = centre + fwd * (longCorps * (0.55f - tS * 1.65f)) + right * ond;
+                    float rSeg = Mathf.Lerp(largCorps * 0.88f, largCorps * 0.36f, tS);
+                    Color cSeg = (c.Motif == 2 && (s % 2 == 1)) ? coulRayure : coul;
+                    AjouterEllipsoide3D(posS, fwd, up, right, longCorps * 0.34f, hautCorps * (0.95f - 0.35f * tS), rSeg,
+                        coulDos, cSeg, coulVentre, emissifCorps);
+                    if (s > 0) AjouterSegment3D(prevSeg, posS, rSeg * 0.62f, cSeg * 0.9f, emissifCorps);
+                    prevSeg = posS;
+                }
+            }
+            else if (segm > 0.50f)
+            {
+                // Corps segmenté / squelettique en 3 anneaux (thorax, taille fine, abdomen).
+                float pincement = Mathf.Lerp(0.76f, 0.44f, (segm - 0.50f) * 2f);
+                Vector3 pAv = centre + fwdCorps * (longCorps * 0.42f);
+                Vector3 pAr = centre - fwdCorps * (longCorps * 0.48f);
+                AjouterEllipsoide3D(pAv, fwdCorps, upCorps, right, longCorps * 0.46f, hautCorps * 0.96f, largCorps * 0.96f,
+                    coulDos, coul, coulVentre, emissifCorps);
+                AjouterEllipsoide3D(centre, fwdCorps, upCorps, right, longCorps * 0.32f, hautCorps * pincement, largCorps * pincement,
+                    coulDos, c.Motif == 2 ? coulRayure : coul * 0.92f, coulVentre, emissifCorps);
+                AjouterEllipsoide3D(pAr, fwdCorps, upCorps, right, longCorps * 0.50f, hautCorps * 0.90f, largCorps * 0.92f,
+                    coulDos, coul, coulVentre, emissifCorps);
+                if (elanc > 0.55f)
+                {
+                    // Côtes / arceaux dorsaux visibles pour un aspect squelettique / insectoïde.
+                    Color cOs = Color.Lerp(coulDos, new Color(0.92f, 0.88f, 0.78f), 0.45f);
+                    for (int k = -1; k <= 1; k++)
+                    {
+                        Vector3 pC = centre + fwdCorps * (longCorps * 0.28f * k) + upCorps * (hautCorps * 0.30f);
+                        AjouterSegment3D(pC - right * (largCorps * 0.85f), pC + upCorps * (hautCorps * 0.55f), r * 0.06f, cOs, emissifCorps);
+                        AjouterSegment3D(pC + right * (largCorps * 0.85f), pC + upCorps * (hautCorps * 0.55f), r * 0.06f, cOs, emissifCorps);
+                    }
+                }
+            }
+            else
+            {
+                AjouterEllipsoide3D(centre, fwdCorps, upCorps, right, longCorps, hautCorps, largCorps, coulDos, coul, coulVentre, emissifCorps);
+                if (c.Motif == 1 || c.Motif == 2)
+                {
+                    // Bande dorsale ou rayures contrastées.
+                    Vector3 pB = centre + upCorps * (hautCorps * 0.76f);
+                    AjouterEllipsoide3D(pB, fwdCorps, upCorps, right, longCorps * 0.78f, hautCorps * 0.24f, largCorps * 0.32f,
+                        coulRayure, coulRayure, coulDos, emissifCorps);
+                }
+            }
 
             // 1b. Carapace dorsale 3D (étape 8b.3b : bouclier chitineux proportionnel au gène `carapace`).
             float carapace = Mathf.Clamp01(c.Carapace);
@@ -352,33 +424,40 @@ namespace Genofauna.Planete3D
                 Color cCarBase = Color.Lerp(new Color(0.46f, 0.42f, 0.34f), coul * 0.72f, 0.35f);
                 Color cCarHaut = Color.Lerp(cCarBase, new Color(0.76f, 0.72f, 0.62f), 0.30f);
                 Color cCarBas = cCarBase * 0.62f;
-                Vector3 pCar = centre + up * (hautCorps * (0.34f + 0.18f * carapace)) - fwd * (longCorps * 0.06f);
+                Vector3 pCar = centre + upCorps * (hautCorps * (0.34f + 0.18f * carapace)) - fwdCorps * (longCorps * 0.06f);
                 float longCar = longCorps * (0.86f + 0.22f * carapace);
                 float hautCar = hautCorps * (0.48f + 0.42f * carapace);
                 float largCar = largCorps * (0.94f + 0.26f * carapace);
-                AjouterEllipsoide3D(pCar, fwd, up, right, longCar, hautCar, largCar, cCarHaut, cCarBase, cCarBas, emissifCorps);
+                AjouterEllipsoide3D(pCar, fwdCorps, upCorps, right, longCar, hautCar, largCar, cCarHaut, cCarBase, cCarBas, emissifCorps);
                 if (carapace > 0.45f)
                 {
-                    // Plaques / épines dorsales renforçant la silhouette blindée.
                     Color cPlaque = Color.Lerp(cCarHaut, new Color(0.88f, 0.84f, 0.72f), 0.35f);
-                    Vector3 pP1 = pCar + up * (hautCar * 0.78f) + fwd * (longCar * 0.24f);
-                    Vector3 pP2 = pCar + up * (hautCar * 0.74f) - fwd * (longCar * 0.24f);
-                    AjouterAileron(pP1, fwd, up, right, r * (0.16f + 0.14f * carapace), r * (0.18f + 0.20f * carapace), cPlaque, 0.05f);
-                    AjouterAileron(pP2, fwd, up, right, r * (0.14f + 0.12f * carapace), r * (0.15f + 0.18f * carapace), cPlaque * 0.92f, 0.05f);
+                    Vector3 pP1 = pCar + upCorps * (hautCar * 0.78f) + fwdCorps * (longCar * 0.24f);
+                    Vector3 pP2 = pCar + upCorps * (hautCar * 0.74f) - fwdCorps * (longCar * 0.24f);
+                    AjouterAileron(pP1, fwdCorps, upCorps, right, r * (0.16f + 0.14f * carapace), r * (0.18f + 0.20f * carapace), cPlaque, 0.05f);
+                    AjouterAileron(pP2, fwdCorps, upCorps, right, r * (0.14f + 0.12f * carapace), r * (0.15f + 0.18f * carapace), cPlaque * 0.92f, 0.05f);
                 }
+            }
+
+            // 1c. Nageoire dorsale en voile pour les nageurs aquatiques purs.
+            if (estNageur)
+            {
+                Color cVoile = Color.Lerp(coul, new Color(0.55f, 0.90f, 1.0f), 0.45f);
+                Vector3 pDors = centre + upCorps * (hautCorps * 0.88f) - fwdCorps * (longCorps * 0.05f);
+                AjouterAileron(pDors, fwdCorps, upCorps, right, longCorps * 0.55f, r * 0.58f, cVoile, 0.12f);
             }
 
             // 2. Crête dorsale CTRNN (petits cristaux dorés sur l'échine si récurrent).
             if (c.EstRecurrent != 0)
             {
                 Color cCrete = new Color(0.98f, 0.82f, 0.24f);
-                Vector3 pC1 = centre + up * (hautCorps * 0.92f) + fwd * (longCorps * 0.18f);
-                Vector3 pC2 = centre + up * (hautCorps * 0.86f) - fwd * (longCorps * 0.26f);
-                AjouterAileron(pC1, fwd, up, right, r * 0.24f, r * 0.34f, cCrete, 0.35f);
-                AjouterAileron(pC2, fwd, up, right, r * 0.18f, r * 0.24f, cCrete * 0.9f, 0.25f);
+                Vector3 pC1 = centre + upCorps * (hautCorps * 0.92f) + fwdCorps * (longCorps * 0.18f);
+                Vector3 pC2 = centre + upCorps * (hautCorps * 0.86f) - fwdCorps * (longCorps * 0.26f);
+                AjouterAileron(pC1, fwdCorps, upCorps, right, r * 0.24f, r * 0.34f, cCrete, 0.35f);
+                AjouterAileron(pC2, fwdCorps, upCorps, right, r * 0.18f, r * 0.24f, cCrete * 0.9f, 0.25f);
             }
 
-            // 3. Tête articulée (tourne dans le virage, s'abaisse en fatigue, frémit en peur).
+            // 3. Cou & tête articulée (place de la tête selon `longueur_cou`, baisse en fatigue, frémit en peur).
             float frissonPeur = c.Peur > 0.25f
                 ? Mathf.Sin(tempsHorloge * 28f + (c.Id % 19)) * (0.07f * c.Peur)
                 : 0f;
@@ -386,9 +465,16 @@ namespace Genofauna.Planete3D
             float cyT = Mathf.Cos(yawTete), syT = Mathf.Sin(yawTete);
             Vector3 fwdTete = (fwd * cyT + right * syT).normalized;
             Vector3 rightTete = Vector3.Cross(up, fwdTete).normalized;
-            float baisseTete = Mathf.Clamp01(c.Fatigue) * 0.20f * r;
-            Vector3 centreTete = centre + fwd * (longCorps * 0.96f) + up * (hautCorps * 0.22f - baisseTete);
-            float rTete = r * (estCarn ? 0.50f : 0.46f);
+            float baisseTete = Mathf.Clamp01(c.Fatigue) * 0.22f * r;
+            Vector3 attacheCou = centre + fwdCorps * (longCorps * 0.86f) + upCorps * (hautCorps * 0.18f);
+            float distCou = estNageur ? r * 0.06f : r * (0.04f + 0.82f * lCou);
+            float elevCou = estNageur ? 0f : r * (0.10f + 0.52f * lCou) - baisseTete;
+            Vector3 centreTete = attacheCou + fwdTete * distCou + up * elevCou;
+            if (distCou > r * 0.20f)
+            {
+                AjouterSegment3D(attacheCou, centreTete, r * Mathf.Lerp(0.24f, 0.15f, elanc), coul, emissifCorps);
+            }
+            float rTete = r * (estCarn ? 0.50f : 0.44f) * Mathf.Lerp(1.12f, 0.86f, elanc);
             float emissifTete = Mathf.Max(emissifCorps, Mathf.Clamp01(c.Cri) * 0.55f);
             Color cTete = c.Cri > 0.15f
                 ? Color.Lerp(coul, estCarn ? new Color(1f, 0.48f, 0.18f) : new Color(0.28f, 0.92f, 0.98f), Mathf.Clamp01(c.Cri) * 0.45f)
@@ -396,44 +482,63 @@ namespace Genofauna.Planete3D
             AjouterEllipsoide3D(centreTete, fwdTete, up, rightTete, rTete * 1.08f, rTete * 0.86f, rTete * 0.92f,
                 Color.Lerp(coulDos, Color.white, 0.10f), cTete, coulVentre, emissifTete);
 
-            // 4. Yeux 3D dérivés du génome (`nb_yeux` : 1 à 3 paires, taille selon `portee_oeil`).
+            // 4. Yeux 3D dérivés du génome (`nb_yeux` 1–3 paires, taille selon `portee_oeil` + nocturne,
+            //    placement réel selon `AngleOeilPrincipal` : frontal → latéral).
             int nbPaires = Mathf.Clamp((c.NbYeux + 1) / 2, 1, 3);
-            float factPortee = Mathf.Clamp01((portee - 6f) / 19f);
-            float rOeil = r * (0.13f + 0.09f * factPortee);
+            float factPortee = Mathf.Clamp01((portee - 5f) / 20f);
             float noct = Mathf.Clamp01(c.VisionNocturne);
+            float rOeil = r * (0.09f + 0.14f * factPortee + 0.07f * noct);
             float lueurNuit = Mathf.Clamp01(noct * Mathf.Clamp01((0.82f - lumiere) * 2.4f));
             if (modeCouleur == ModeCouleur3D.Nocturne) lueurNuit = Mathf.Max(lueurNuit, noct);
             Color cOeil = Color.Lerp(new Color(0.06f, 0.08f, 0.12f), new Color(1.0f, 0.86f, 0.22f), lueurNuit);
+            float angleO = Mathf.Clamp(c.AngleOeilPrincipal, 0.05f, 1.50f);
 
             for (int pIdx = 0; pIdx < nbPaires; pIdx++)
             {
-                float av = pIdx == 0 ? 0.58f : (pIdx == 1 ? 0.12f : -0.35f);
-                float lat = pIdx == 0 ? 0.52f : (pIdx == 1 ? 0.78f : 0.68f);
-                float hO = pIdx == 0 ? 0.44f : 0.36f;
-                float rP = pIdx == 0 ? rOeil : rOeil * 0.76f;
+                float ang = pIdx == 0 ? angleO : Mathf.Clamp(angleO + pIdx * 0.45f, 0.2f, 1.85f);
+                float av = Mathf.Cos(ang) * 0.82f;
+                float lat = Mathf.Max(0.26f, Mathf.Sin(ang) * 0.88f);
+                float hO = pIdx == 0 ? 0.42f : 0.34f;
+                float rP = pIdx == 0 ? rOeil : rOeil * 0.72f;
                 Vector3 pG = centreTete + fwdTete * (rTete * av) - rightTete * (rTete * lat) + up * (rTete * hO);
                 Vector3 pD = centreTete + fwdTete * (rTete * av) + rightTete * (rTete * lat) + up * (rTete * hO);
                 AjouterOeil3D(pG, fwdTete, up, rightTete, rP, cOeil, lueurNuit);
                 AjouterOeil3D(pD, fwdTete, up, rightTete, rP, cOeil, lueurNuit);
             }
 
-            // 5. Mâchoires / mandibules animées (carnivores) ou oreilles/museau (herbivores).
-            if (c.Machoire > 0.08f)
+            // 5. Organe buccal (`type_bouche` : mandibules, bec, ventouse/trompe ou museau) + antennes DeltaNet.
+            if (c.Machoire > 0.08f || c.TypeBouche == 2)
             {
-                float tailleM = Mathf.Clamp01(c.Machoire);
+                float tailleM = c.Machoire > 0.08f ? Mathf.Clamp01(c.Machoire) : 0.45f;
                 float ouverture = 0.18f + 0.34f * (0.5f + 0.5f * Mathf.Sin(anim.Machoire));
-                float longM = r * (0.52f + 0.48f * tailleM);
-                Color cCrocs = new Color(0.96f, 0.90f, 0.76f);
+                float longM = r * (0.46f + 0.50f * tailleM);
+                Color cCrocs = c.Machoire > 0.08f ? new Color(0.96f, 0.90f, 0.76f) : coulDos;
                 Vector3 baseMG = centreTete + fwdTete * (rTete * 0.80f) - rightTete * (rTete * 0.36f) - up * (rTete * 0.10f);
                 Vector3 baseMD = centreTete + fwdTete * (rTete * 0.80f) + rightTete * (rTete * 0.36f) - up * (rTete * 0.10f);
                 Vector3 tipG = baseMG + fwdTete * longM - rightTete * (longM * ouverture * 0.55f);
                 Vector3 tipD = baseMD + fwdTete * longM + rightTete * (longM * ouverture * 0.55f);
-                AjouterSegment3D(baseMG, tipG, r * (0.11f + 0.06f * tailleM), cCrocs, emissifCorps);
-                AjouterSegment3D(baseMD, tipD, r * (0.11f + 0.06f * tailleM), cCrocs, emissifCorps);
+                AjouterSegment3D(baseMG, tipG, r * (0.10f + 0.06f * tailleM), cCrocs, emissifCorps);
+                AjouterSegment3D(baseMD, tipD, r * (0.10f + 0.06f * tailleM), cCrocs, emissifCorps);
+            }
+            else if (c.TypeBouche == 1)
+            {
+                // Bec conique pointu.
+                Color cBec = new Color(0.92f, 0.72f, 0.24f);
+                Vector3 baseBec = centreTete + fwdTete * (rTete * 0.88f) - up * (rTete * 0.08f);
+                AjouterSegment3D(baseBec, baseBec + fwdTete * (r * 0.58f) - up * (r * 0.10f), r * 0.16f, cBec, emissifCorps);
+            }
+            else if (c.TypeBouche == 3)
+            {
+                // Ventouse / trompe + 2 courts palpes buccaux.
+                Color cVent = Color.Lerp(coulVentre, new Color(0.88f, 0.62f, 0.68f), 0.55f);
+                Vector3 baseV = centreTete + fwdTete * (rTete * 0.84f) - up * (rTete * 0.14f);
+                Vector3 boutV = baseV + fwdTete * (r * 0.42f) - up * (r * 0.18f);
+                AjouterSegment3D(baseV, boutV, r * 0.14f, cVent, emissifCorps);
+                AjouterEllipsoide3D(boutV, fwdTete, up, rightTete, r * 0.10f, r * 0.22f, r * 0.22f, cVent, cVent * 0.88f, cVent * 0.75f, emissifCorps);
             }
             else
             {
-                // Petites oreilles/antennes qui se couchent en arrière quand la peur monte !
+                // Oreilles mobiles chez les herbivores à museau.
                 float repliPeur = Mathf.Clamp01(c.Peur);
                 Vector3 dirOreille = (up * (1f - 0.65f * repliPeur) - fwdTete * (0.25f + 0.75f * repliPeur)).normalized;
                 float longO = r * 0.46f;
@@ -443,25 +548,39 @@ namespace Genofauna.Planete3D
                 AjouterSegment3D(bOD, bOD + (dirOreille + rightTete * 0.35f) * longO, r * 0.09f, coulDos, emissifCorps);
             }
 
-            // 6. Queue articulée à 2 segments avec ressort secondaire (oscillation + inertie virage).
-            float longQ = r * (estCarn ? 1.25f : 0.68f);
-            float balai = Mathf.Sin(anim.PhaseMarche) * (0.22f * vitFact) + anim.Queue;
-            Vector3 q0 = centre - fwd * (longCorps * 0.90f) + up * (hautCorps * 0.05f);
-            Vector3 dirQ1 = (-fwd + right * (balai * 0.55f) - up * 0.10f).normalized;
-            Vector3 q1 = q0 + dirQ1 * (longQ * 0.55f);
-            Vector3 dirQ2 = (-fwd + right * (balai * 1.15f) + up * 0.06f).normalized;
-            Vector3 q2 = q1 + dirQ2 * (longQ * 0.50f);
-            AjouterSegment3D(q0, q1, r * (estCarn ? 0.22f : 0.26f), coul, emissifCorps);
-            AjouterSegment3D(q1, q2, r * (estCarn ? 0.12f : 0.14f), coulVentre, emissifCorps);
-            if (aq > 0.30f)
+            // Antennes gustatives DeltaNet (organe sensoriel d'apprentissage gustatif).
+            if (c.PlasticiteDelta > 0.45f)
             {
-                // Nageoire caudale verticale (étape 8b.3c : amphibiens et poissons).
-                Color cNag = Color.Lerp(coul, new Color(0.55f, 0.90f, 1.0f), 0.45f);
-                AjouterAileron(q2, dirQ2, up, right, r * (0.28f + 0.22f * aq), r * (0.34f + 0.30f * aq), cNag, 0.10f);
+                float frim = Mathf.Sin(tempsHorloge * 7f + (c.Id % 11)) * 0.18f;
+                float longA = r * (0.35f + 0.35f * c.PlasticiteDelta);
+                Color cAnt = Color.Lerp(coulDos, new Color(0.95f, 0.78f, 0.32f), 0.55f);
+                Vector3 aG = centreTete + fwdTete * (rTete * 0.55f) - rightTete * (rTete * 0.25f) + up * (rTete * 0.68f);
+                Vector3 aD = centreTete + fwdTete * (rTete * 0.55f) + rightTete * (rTete * 0.25f) + up * (rTete * 0.68f);
+                AjouterSegment3D(aG, aG + (fwdTete * 0.7f + up * 0.6f - rightTete * (0.35f + frim)).normalized * longA, r * 0.045f, cAnt, 0.15f);
+                AjouterSegment3D(aD, aD + (fwdTete * 0.7f + up * 0.6f + rightTete * (0.35f - frim)).normalized * longA, r * 0.045f, cAnt, 0.15f);
             }
 
-            // 7. Nageoires pectorales (aquatiques purs) ou pattes articulées IK (terrestres & amphibiens).
-            if (aq > 0.68f)
+            // 6. Queue articulée (`longueur_queue` : 0 = sans queue, 1 = longue queue / balancier).
+            if (!estRampant && (lQueue >= 0.12f || estNageur))
+            {
+                float longQ = r * (estNageur ? Mathf.Max(0.85f, 1.35f * lQueue) : (0.35f + 1.45f * lQueue));
+                float balai = Mathf.Sin(anim.PhaseMarche) * (0.22f * vitFact) + anim.Queue;
+                Vector3 q0 = centre - fwdCorps * (longCorps * 0.90f) + upCorps * (hautCorps * 0.05f);
+                Vector3 dirQ1 = (-fwd + right * (balai * 0.55f) - up * (estBipede ? 0.02f : 0.10f)).normalized;
+                Vector3 q1 = q0 + dirQ1 * (longQ * 0.55f);
+                Vector3 dirQ2 = (-fwd + right * (balai * 1.15f) + up * 0.06f).normalized;
+                Vector3 q2 = q1 + dirQ2 * (longQ * 0.50f);
+                AjouterSegment3D(q0, q1, r * (estCarn ? 0.20f : 0.24f) * Mathf.Lerp(1.1f, 0.75f, elanc), coul, emissifCorps);
+                AjouterSegment3D(q1, q2, r * (estCarn ? 0.11f : 0.13f) * Mathf.Lerp(1.1f, 0.75f, elanc), coulVentre, emissifCorps);
+                if (aq > 0.30f)
+                {
+                    Color cNag = Color.Lerp(coul, new Color(0.55f, 0.90f, 1.0f), 0.45f);
+                    AjouterAileron(q2, dirQ2, up, right, r * (0.28f + 0.24f * aq), r * (0.36f + 0.32f * aq), cNag, 0.10f);
+                }
+            }
+
+            // 7. Nageoires pectorales (nageurs), 0 patte (rampants), bipède (2 pattes) ou 2–4 paires IK.
+            if (estNageur)
             {
                 Color cNag = Color.Lerp(coul, new Color(0.55f, 0.90f, 1.0f), 0.45f);
                 float battement = Mathf.Sin(anim.PhaseMarche * 1.3f) * 0.32f;
@@ -470,41 +589,42 @@ namespace Genofauna.Planete3D
                     float cote = sIdx == 0 ? -1f : 1f;
                     Vector3 baseNag = centre + fwd * (longCorps * 0.18f) + right * (cote * largCorps * 0.85f) - up * (hautCorps * 0.10f);
                     Vector3 dirNag = (right * cote - fwd * (0.35f + battement * cote)).normalized;
-                    AjouterAileron(baseNag, dirNag, up, fwd * cote, r * 0.36f, r * 0.16f, cNag, 0.08f);
+                    AjouterAileron(baseNag, dirNag, up, fwd * cote, r * 0.42f, r * 0.18f, cNag, 0.08f);
                 }
             }
-            else
+            else if (!estRampant)
             {
-            int nbPairesPattes = (r >= 1.38f || force >= 1.22f) ? 4 : (r >= 1.08f ? 3 : 2);
-            float epPatte = r * (0.10f + 0.04f * Mathf.Clamp01(force - 0.5f));
-            float ampFoule = r * (0.42f * vitFact);
-            float levePied = r * (0.30f * vitFact);
-            float ecartPied = largCorps + r * 0.42f;
+                int nbPairesPattes = Mathf.Clamp(c.PairesPattes, 1, 4);
+                float epPatte = r * Mathf.Lerp(0.14f, 0.07f, elanc) * (estBipede ? 1.25f : 1f);
+                float ampFoule = r * ((estBipede ? 0.62f : 0.42f) * vitFact);
+                float levePied = r * ((estBipede ? 0.40f : 0.28f) * vitFact);
+                float ecartPied = largCorps + r * (estBipede ? 0.22f : Mathf.Lerp(0.32f, 0.52f, elanc));
 
-            for (int pIdx = 0; pIdx < nbPairesPattes; pIdx++)
-            {
-                float tLong = nbPairesPattes == 1 ? 0f : Mathf.Lerp(0.55f, -0.55f, (float)pIdx / (nbPairesPattes - 1));
-                for (int sIdx = 0; sIdx < 2; sIdx++)
+                for (int pIdx = 0; pIdx < nbPairesPattes; pIdx++)
                 {
-                    float cote = sIdx == 0 ? -1f : 1f;
-                    float phasePatte = anim.PhaseMarche + pIdx * 2.15f + (sIdx == 1 ? Mathf.PI : 0f);
-                    float swing = Mathf.Cos(phasePatte) * ampFoule;
-                    float lift = Mathf.Max(0f, Mathf.Sin(phasePatte)) * levePied;
+                    float tLong = nbPairesPattes == 1 ? -0.18f : Mathf.Lerp(0.55f, -0.55f, (float)pIdx / (nbPairesPattes - 1));
+                    for (int sIdx = 0; sIdx < 2; sIdx++)
+                    {
+                        float cote = sIdx == 0 ? -1f : 1f;
+                        float phasePatte = anim.PhaseMarche + pIdx * 2.15f + (sIdx == 1 ? Mathf.PI : 0f);
+                        float swing = Mathf.Cos(phasePatte) * ampFoule;
+                        float lift = Mathf.Max(0f, Mathf.Sin(phasePatte)) * levePied;
 
-                    Vector3 hanche = centre + fwd * (longCorps * tLong) + right * (cote * largCorps * 0.72f) - up * (hautCorps * 0.18f);
-                    Vector3 piedBase = new Vector3(cx, cy, cz)
-                        + fwd * (longCorps * tLong + swing)
-                        + rightBase * (cote * ecartPied);
-                    float altPied = dansEau ? cy : AltitudeSure(ilot, piedBase.x - orig.x, piedBase.z - orig.z);
-                    Vector3 pied = new Vector3(piedBase.x, altPied + 0.04f + lift, piedBase.z);
+                        Vector3 hanche = centre + fwdCorps * (longCorps * tLong) + right * (cote * largCorps * 0.72f) - upCorps * (hautCorps * 0.24f);
+                        Vector3 piedBase = new Vector3(cx, cy, cz)
+                            + fwd * (longCorps * tLong + swing)
+                            + rightBase * (cote * ecartPied);
+                        float altPied = dansEau ? cy : AltitudeSure(ilot, piedBase.x - orig.x, piedBase.z - orig.z);
+                        Vector3 pied = new Vector3(piedBase.x, altPied + 0.04f + lift, piedBase.z);
 
-                    // Genou analytique (IK simple 2 segments : poussé vers l'extérieur et le haut).
-                    Vector3 genou = (hanche + pied) * 0.5f + right * (cote * r * 0.24f) + upSol * (r * 0.26f);
+                        Vector3 genou = estBipede
+                            ? (hanche + pied) * 0.5f - fwd * (r * 0.28f) + upSol * (r * 0.14f)
+                            : (hanche + pied) * 0.5f + right * (cote * r * 0.24f) + upSol * (r * 0.26f);
 
-                    AjouterSegment3D(hanche, genou, epPatte * 1.15f, coulMembre, emissifCorps);
-                    AjouterSegment3D(genou, pied, epPatte * 0.82f, coulMembre * 0.85f, emissifCorps);
+                        AjouterSegment3D(hanche, genou, epPatte * 1.15f, coulMembre, emissifCorps);
+                        AjouterSegment3D(genou, pied, epPatte * 0.82f, coulMembre * 0.85f, emissifCorps);
+                    }
                 }
-            }
             }
 
             // Onde / halo de cri bioluminescent (étape 8b.3b).
@@ -778,7 +898,7 @@ namespace Genofauna.Planete3D
                 float oy = c.Y + (org.x * sinC + org.y * cosC) * echelle;
                 float dir = c.Orientation + org.orientation;
                 float portee = org.portee * factVue;
-                float y0 = AltitudeSure(ilot, ox, oy) + 0.65f;
+                float y0 = Mathf.Max(AltitudeSure(ilot, ox, oy), ilot.Terrain != null && ilot.Terrain.Actif ? ilot.Terrain.NiveauEau : float.MinValue) + 0.65f;
 
                 const int tranches = 10;
                 int bCentre = sSom.Count;
@@ -789,7 +909,10 @@ namespace Genofauna.Planete3D
                     float a = dir - org.demi_angle + (2f * org.demi_angle * i / tranches);
                     float px = ox + Mathf.Cos(a) * portee;
                     float py = oy + Mathf.Sin(a) * portee;
-                    float pyAlt = AltitudeSure(ilot, px, py) + 0.55f;
+                    float altPt = AltitudeSure(ilot, px, py);
+                    if (ilot.Terrain != null && ilot.Terrain.Actif && altPt < ilot.Terrain.NiveauEau)
+                        altPt = ilot.Terrain.NiveauEau;
+                    float pyAlt = altPt + 0.55f;
                     sSom.Add(new Vector3(orig.x + px, pyAlt, orig.z + py));
                     sCol.Add(new Color(col.r, col.g, col.b, col.a * 0.45f));
                 }
@@ -911,9 +1034,23 @@ namespace Genofauna.Planete3D
                 }
                 default:
                 {
-                    if (c.Classe == 2) return new Color(0.92f, 0.28f, 0.24f);
-                    if (c.Classe == 1) return new Color(0.94f, 0.66f, 0.22f);
-                    return new Color(0.26f, 0.84f, 0.48f);
+                    float t = Mathf.Clamp01(c.Teinte);
+                    float noctAssombri = 1f - 0.24f * Mathf.Clamp01(c.VisionNocturne);
+                    if (c.Classe == 2)
+                    {
+                        // Carnivores : palette chaude variée (cramoisi, corail, orange brûlé, bordeaux, pourpre).
+                        float h = Mathf.Repeat(0.95f + t * 0.14f, 1f);
+                        return Color.HSVToRGB(h, 0.72f, 0.86f * noctAssombri);
+                    }
+                    if (c.Classe == 1)
+                    {
+                        float h = 0.08f + t * 0.07f;
+                        return Color.HSVToRGB(h, 0.74f, 0.90f * noctAssombri);
+                    }
+                    // Herbivores : riche palette naturelle par lignée (ocre, olive, émeraude, menthe, turquoise, azur, glacier).
+                    float hH = 0.14f + t * 0.44f;
+                    float sat = 0.46f + 0.28f * Mathf.Sin(t * Mathf.PI);
+                    return Color.HSVToRGB(hH, sat, 0.86f * noctAssombri);
                 }
             }
         }
@@ -956,7 +1093,10 @@ namespace Genofauna.Planete3D
                 for (int k = 0; k < ilot.NbCreatures; k++)
                 {
                     GfCreature c = ilot.Creatures[k];
-                    Vector3 centre = new Vector3(orig.x + c.X, c.Altitude + c.Rayon * 0.6f, orig.z + c.Y);
+                    float altVisuelle = (ilot.Terrain != null && ilot.Terrain.Actif && c.Altitude < ilot.Terrain.NiveauEau)
+                        ? (ilot.Terrain.NiveauEau - 0.12f)
+                        : c.Altitude;
+                    Vector3 centre = new Vector3(orig.x + c.X, altVisuelle + c.Rayon * 0.6f, orig.z + c.Y);
                     Vector3 vers = centre - rayon.origin;
                     float proj = Vector3.Dot(vers, rayon.direction);
                     if (proj <= 0f) continue;
