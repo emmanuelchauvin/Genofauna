@@ -122,13 +122,15 @@ namespace Genofauna.Tests
             Assert.Greater(Mathf.Abs(st1.Lumiere - st0.Lumiere), 0.25f);
             Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
 
-            // Les créatures terrestres doivent rester hors eau (`Altitude >= NiveauEau`).
+            // Les créatures terrestres doivent rester hors eau et exposer leurs champs d'animation 8b.2.
             GfCreature[] creatures = null;
             int nb = archipel.LireCreatures(0, ref creatures);
             Assert.Greater(nb, 0);
             for (int i = 0; i < nb; i++)
             {
                 Assert.GreaterOrEqual(creatures[i].Altitude, archipel.TerrainsParIlot[0].NiveauEau - 0.05f);
+                Assert.Greater(creatures[i].ForceMoteur, 0.2f);
+                Assert.Greater(creatures[i].PorteeOeil, 4f);
             }
         }
     }

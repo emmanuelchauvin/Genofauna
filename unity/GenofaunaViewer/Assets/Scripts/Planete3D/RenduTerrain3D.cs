@@ -31,9 +31,12 @@ namespace Genofauna.Planete3D
         private MeshFilter filtreTerrain;
         private MeshFilter filtreEau;
         private MeshFilter filtrePonts;
+        private MeshFilter filtreDecors;
         private Mesh maillageTerrain;
         private Mesh maillageEau;
         private Mesh maillagePonts;
+        private Mesh maillageDecors;
+        private bool afficherDecors = true;
 
         private readonly List<Vector3> pSom = new List<Vector3>(2048);
         private readonly List<Vector3> pNor = new List<Vector3>(2048);
@@ -48,6 +51,18 @@ namespace Genofauna.Planete3D
                 filtreTerrain = CreerEnfantMaillage("ReliefContinent", materiauTerrain, out maillageTerrain);
                 filtreEau = CreerEnfantMaillage("EauContinent", materiauEau, out maillageEau);
                 filtrePonts = CreerEnfantMaillage("PontsEtPassages", materiauTerrain, out maillagePonts);
+                filtreDecors = CreerEnfantMaillage("DecorsContinent", materiauTerrain, out maillageDecors);
+                filtreDecors.gameObject.SetActive(afficherDecors);
+            }
+        }
+
+        public bool AfficherDecors
+        {
+            get => afficherDecors;
+            set
+            {
+                afficherDecors = value;
+                if (filtreDecors != null) filtreDecors.gameObject.SetActive(value);
             }
         }
 
@@ -89,6 +104,7 @@ namespace Genofauna.Planete3D
             if (maillageTerrain != null) maillageTerrain.Clear();
             if (maillageEau != null) maillageEau.Clear();
             if (maillagePonts != null) maillagePonts.Clear();
+            if (maillageDecors != null) maillageDecors.Clear();
         }
 
         /// <summary>Construit une seule fois les 4 terrains 3D, les plans d'eau et les fourrés.</summary>
@@ -114,6 +130,12 @@ namespace Genofauna.Planete3D
             var eauSom = new List<Vector3>(1024);
             var eauCol = new List<Color>(1024);
             var eauIdx = new List<int>(2048);
+
+            var decSom = new List<Vector3>(32768);
+            var decNor = new List<Vector3>(32768);
+            var decCol = new List<Color>(32768);
+            var decUv = new List<Vector2>(32768);
+            var decIdx = new List<int>(65536);
 
             // Grand océan calme autour et sous les 4 îlots (diorama insulaire).
             float totX = 2f * LargeurIlot + EcartIlots;
@@ -166,6 +188,11 @@ namespace Genofauna.Planete3D
                             cMur, 0f);
                     }
                 }
+                // Décors 3D procéduraux par biome (arbres, acacias, sapins, palmiers, cactus et rochers).
+                if (t != null && t.Actif)
+                {
+                    ConstruireDecorsIlot(decSom, decNor, decCol, decUv, decIdx, orig, l, h, t, nom, (uint)(r + 1));
+                }
             }
 
             maillageTerrain.Clear();
@@ -181,6 +208,14 @@ namespace Genofauna.Planete3D
             maillageEau.SetColors(eauCol);
             maillageEau.SetTriangles(eauIdx, 0, true);
             maillageEau.RecalculateBounds();
+
+            maillageDecors.Clear();
+            maillageDecors.SetVertices(decSom);
+            maillageDecors.SetNormals(decNor);
+            maillageDecors.SetColors(decCol);
+            maillageDecors.SetUVs(0, decUv);
+            maillageDecors.SetTriangles(decIdx, 0, true);
+            maillageDecors.RecalculateBounds();
         }
 
         private static void ConstruireIlot(
@@ -548,6 +583,279 @@ namespace Genofauna.Planete3D
             uv.Add(e); uv.Add(e); uv.Add(e); uv.Add(e);
             idx.Add(k); idx.Add(k + 1); idx.Add(k + 2);
             idx.Add(k); idx.Add(k + 2); idx.Add(k + 3);
+        }
+
+        // -------------------------------------------------------------------
+        // Décors 3D procéduraux par biome (étape 8b.2 : arbres, palmiers, rochers)
+        // -------------------------------------------------------------------
+
+        private static float HasardDet(ref uint etat)
+        {
+            etat = etat * 1664525u + 1013904223u;
+            return ((etat >> 8) & 0xFFFFFFu) / 16777216f;
+        }
+
+        private static void ConstruireDecorsIlot(
+            List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
+            Vector3 orig, float l, float h, TerrainIlot terrain, string nom, uint graine)
+        {
+            uint rng = 0x8B20_1000u ^ (graine * 7919u);
+            int grille = l >= 300f ? 22 : 11;
+            float pasX = l / grille;
+            float pasZ = h / grille;
+            int cote = terrain.Resolution + 1;
+            bool aFert = terrain.Fertilites != null && terrain.Fertilites.Length == cote * cote;
+
+            for (int iz = 1; iz < grille - 1; iz++)
+            {
+                for (int ix = 1; ix < grille - 1; ix++)
+                {
+                    float lx = (ix + 0.18f + 0.64f * HasardDet(ref rng)) * pasX;
+                    float lz = (iz + 0.18f + 0.64f * HasardDet(ref rng)) * pasZ;
+                    float tirage = HasardDet(ref rng);
+                    float echelle = 0.78f + 0.55f * HasardDet(ref rng);
+                    float rot = HasardDet(ref rng) * Mathf.PI * 2f;
+
+                    float alt = terrain.Hauteur(lx, lz, l, h);
+                    if (alt < terrain.NiveauEau + 0.45f) continue;
+
+                    // Pente locale estimée.
+                    float hx = terrain.Hauteur(Mathf.Min(l, lx + 3f), lz, l, h) - terrain.Hauteur(Mathf.Max(0f, lx - 3f), lz, l, h);
+                    float hz = terrain.Hauteur(lx, Mathf.Min(h, lz + 3f), l, h) - terrain.Hauteur(lx, Mathf.Max(0f, lz - 3f), l, h);
+                    float pente = Mathf.Sqrt(hx * hx + hz * hz) / 6f;
+
+                    float fert = 0.5f;
+                    if (aFert)
+                    {
+                        int gx = Mathf.Clamp(Mathf.RoundToInt(lx / l * terrain.Resolution), 0, terrain.Resolution);
+                        int gz = Mathf.Clamp(Mathf.RoundToInt(lz / h * terrain.Resolution), 0, terrain.Resolution);
+                        fert = terrain.Fertilites[gz * cote + gx];
+                    }
+
+                    Vector3 pos = new Vector3(orig.x + lx, alt - 0.18f, orig.z + lz);
+
+                    // Rochers sur les crêtes, pentes raides et bordures d'enclaves.
+                    if (pente > 0.24f || alt > terrain.HauteurMax * 0.52f)
+                    {
+                        if (tirage < 0.58f)
+                        {
+                            Color cRoc = nom.Contains("aride")
+                                ? new Color(0.56f, 0.29f, 0.19f)
+                                : nom.Contains("polaire")
+                                    ? new Color(0.50f, 0.56f, 0.64f)
+                                    : nom.Contains("savane")
+                                        ? new Color(0.46f, 0.41f, 0.34f)
+                                        : new Color(0.36f, 0.39f, 0.35f);
+                            AjouterRocher(som, nor, col, uv, idx, pos, (1.4f + 1.5f * echelle), (1.1f + 1.4f * echelle), rot, cRoc);
+                        }
+                        continue;
+                    }
+
+                    // Végétation 3D spécifique au biome (dégagée en bas pour laisser voir les créatures !).
+                    if (nom.Contains("savane"))
+                    {
+                        if (fert > 0.32f && tirage < 0.42f)
+                            AjouterAcacia(som, nor, col, uv, idx, pos, echelle, rot);
+                        else if (tirage < 0.10f)
+                            AjouterRocher(som, nor, col, uv, idx, pos, 1.3f * echelle, 0.9f * echelle, rot, new Color(0.48f, 0.42f, 0.34f));
+                    }
+                    else if (nom.Contains("foret"))
+                    {
+                        if (fert > 0.28f && tirage < 0.68f)
+                        {
+                            if (tirage < 0.38f)
+                                AjouterSapin(som, nor, col, uv, idx, pos, echelle * 1.05f, rot, false);
+                            else
+                                AjouterFeuillu(som, nor, col, uv, idx, pos, echelle, rot);
+                        }
+                    }
+                    else if (nom.Contains("polaire"))
+                    {
+                        if (fert > 0.22f && alt < terrain.HauteurMax * 0.42f && tirage < 0.50f)
+                            AjouterSapin(som, nor, col, uv, idx, pos, echelle * 0.95f, rot, true);
+                        else if (tirage < 0.16f)
+                            AjouterRocher(som, nor, col, uv, idx, pos, 1.5f * echelle, 1.2f * echelle, rot, new Color(0.62f, 0.70f, 0.78f));
+                    }
+                    else // aride
+                    {
+                        if (fert > 0.46f && tirage < 0.64f)
+                            AjouterPalmier(som, nor, col, uv, idx, pos, echelle, rot);
+                        else if (fert <= 0.32f && tirage < 0.18f)
+                            AjouterCactus(som, nor, col, uv, idx, pos, echelle, rot);
+                    }
+                }
+            }
+        }
+
+        private static void AjouterSapin(
+            List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
+            Vector3 p, float s, float rot, bool enneige)
+        {
+            Color tronc = new Color(0.36f, 0.24f, 0.16f);
+            Color bas = enneige ? new Color(0.16f, 0.30f, 0.28f) : new Color(0.13f, 0.36f, 0.18f);
+            Color haut = enneige ? new Color(0.76f, 0.86f, 0.94f) : new Color(0.20f, 0.50f, 0.24f);
+            AjouterPrisme(som, nor, col, uv, idx, p, 0.42f * s, 0.26f * s, 2.2f * s, 5, rot, tronc);
+            AjouterCone(som, nor, col, uv, idx, p + Vector3.up * (1.8f * s), 2.1f * s, 3.0f * s, 5, rot, bas);
+            AjouterCone(som, nor, col, uv, idx, p + Vector3.up * (3.6f * s), 1.55f * s, 2.7f * s, 5, rot + 0.5f, Color.Lerp(bas, haut, 0.45f));
+            AjouterCone(som, nor, col, uv, idx, p + Vector3.up * (5.2f * s), 0.95f * s, 2.1f * s, 5, rot + 1.0f, haut);
+        }
+
+        private static void AjouterFeuillu(
+            List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
+            Vector3 p, float s, float rot)
+        {
+            AjouterPrisme(som, nor, col, uv, idx, p, 0.45f * s, 0.28f * s, 3.2f * s, 5, rot, new Color(0.40f, 0.27f, 0.17f));
+            AjouterCouronne(som, nor, col, uv, idx, p + Vector3.up * (4.1f * s), 2.3f * s, 2.0f * s, 6, rot, new Color(0.18f, 0.48f, 0.21f));
+            AjouterCouronne(som, nor, col, uv, idx, p + new Vector3(Mathf.Cos(rot) * 1.1f * s, 3.6f * s, Mathf.Sin(rot) * 1.1f * s),
+                1.5f * s, 1.4f * s, 5, rot + 0.7f, new Color(0.24f, 0.56f, 0.25f));
+        }
+
+        private static void AjouterAcacia(
+            List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
+            Vector3 p, float s, float rot)
+        {
+            // Tronc élancé + large ombrelle plate typique de la savane.
+            AjouterPrisme(som, nor, col, uv, idx, p, 0.36f * s, 0.22f * s, 4.4f * s, 5, rot, new Color(0.44f, 0.31f, 0.20f));
+            AjouterCouronne(som, nor, col, uv, idx, p + Vector3.up * (4.7f * s), 3.4f * s, 0.95f * s, 7, rot, new Color(0.32f, 0.48f, 0.20f));
+            AjouterCouronne(som, nor, col, uv, idx, p + new Vector3(Mathf.Cos(rot) * 1.2f * s, 5.15f * s, Mathf.Sin(rot) * 1.2f * s),
+                2.0f * s, 0.70f * s, 6, rot + 0.5f, new Color(0.40f, 0.56f, 0.24f));
+        }
+
+        private static void AjouterPalmier(
+            List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
+            Vector3 p, float s, float rot)
+        {
+            // Tronc légèrement courbé + 5 palmes rayonnantes autour de l'oasis.
+            Vector3 incline = new Vector3(Mathf.Cos(rot) * 0.9f * s, 0f, Mathf.Sin(rot) * 0.9f * s);
+            AjouterPrisme(som, nor, col, uv, idx, p, 0.34f * s, 0.25f * s, 2.8f * s, 5, rot, new Color(0.52f, 0.38f, 0.24f));
+            Vector3 mi = p + Vector3.up * (2.6f * s) + incline * 0.45f;
+            AjouterPrisme(som, nor, col, uv, idx, mi, 0.25f * s, 0.18f * s, 2.5f * s, 5, rot, new Color(0.56f, 0.42f, 0.26f));
+            Vector3 cime = mi + Vector3.up * (2.4f * s);
+            Color palme = new Color(0.22f, 0.62f, 0.26f);
+            for (int k = 0; k < 5; k++)
+            {
+                float a = rot + k * (Mathf.PI * 2f / 5f);
+                Vector3 dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                Vector3 lat = new Vector3(-dir.z, 0f, dir.x) * (0.48f * s);
+                Vector3 pMid = cime + dir * (1.5f * s) + Vector3.up * (0.45f * s);
+                Vector3 pTip = cime + dir * (3.0f * s) - Vector3.up * (0.35f * s);
+                AjouterTriangleSimple(som, nor, col, uv, idx, cime, pMid + lat, pMid - lat, palme);
+                AjouterTriangleSimple(som, nor, col, uv, idx, pMid - lat, pMid + lat, pTip, palme * 0.90f);
+            }
+        }
+
+        private static void AjouterCactus(
+            List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
+            Vector3 p, float s, float rot)
+        {
+            Color c = new Color(0.22f, 0.50f, 0.24f);
+            AjouterPrisme(som, nor, col, uv, idx, p, 0.36f * s, 0.32f * s, 3.2f * s, 5, rot, c);
+            Vector3 d = new Vector3(Mathf.Cos(rot), 0f, Mathf.Sin(rot));
+            AjouterPrisme(som, nor, col, uv, idx, p + d * (0.55f * s) + Vector3.up * (1.3f * s), 0.22f * s, 0.20f * s, 1.4f * s, 5, rot, c * 0.95f);
+            AjouterPrisme(som, nor, col, uv, idx, p - d * (0.50f * s) + Vector3.up * (1.7f * s), 0.20f * s, 0.18f * s, 1.1f * s, 5, rot, c * 0.95f);
+        }
+
+        private static void AjouterRocher(
+            List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
+            Vector3 p, float r, float h, float rot, Color c)
+        {
+            AjouterCouronne(som, nor, col, uv, idx, p + Vector3.up * (h * 0.38f), r, h, 5, rot, c);
+        }
+
+        private static void AjouterPrisme(
+            List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
+            Vector3 baseCentre, float rBas, float rHaut, float hauteur, int cotes, float rot, Color c)
+        {
+            int b = som.Count;
+            for (int i = 0; i < cotes; i++)
+            {
+                float a = rot + i * (Mathf.PI * 2f / cotes);
+                float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+                Vector3 n = new Vector3(ca, 0.15f, sa).normalized;
+                som.Add(baseCentre + new Vector3(ca * rBas, 0f, sa * rBas));
+                nor.Add(n); col.Add(c * 0.82f); uv.Add(Vector2.zero);
+                som.Add(baseCentre + new Vector3(ca * rHaut, hauteur, sa * rHaut));
+                nor.Add(n); col.Add(c); uv.Add(Vector2.zero);
+            }
+            for (int i = 0; i < cotes; i++)
+            {
+                int next = (i + 1) % cotes;
+                int b0 = b + i * 2, t0 = b0 + 1;
+                int b1 = b + next * 2, t1 = b1 + 1;
+                idx.Add(t0); idx.Add(t1); idx.Add(b1);
+                idx.Add(t0); idx.Add(b1); idx.Add(b0);
+            }
+        }
+
+        private static void AjouterCone(
+            List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
+            Vector3 baseCentre, float r, float hauteur, int cotes, float rot, Color c)
+        {
+            int b = som.Count;
+            som.Add(baseCentre + Vector3.up * hauteur);
+            nor.Add(Vector3.up); col.Add(Color.Lerp(c, Color.white, 0.16f)); uv.Add(Vector2.zero);
+            for (int i = 0; i < cotes; i++)
+            {
+                float a = rot + i * (Mathf.PI * 2f / cotes);
+                float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+                som.Add(baseCentre + new Vector3(ca * r, 0f, sa * r));
+                nor.Add(new Vector3(ca, 0.55f, sa).normalized);
+                col.Add(c * 0.86f); uv.Add(Vector2.zero);
+            }
+            for (int i = 0; i < cotes; i++)
+            {
+                int next = (i + 1) % cotes;
+                idx.Add(b); idx.Add(b + 1 + next); idx.Add(b + 1 + i);
+            }
+        }
+
+        private static void AjouterCouronne(
+            List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
+            Vector3 centre, float r, float h, int cotes, float rot, Color c)
+        {
+            int b = som.Count;
+            float demiH = h * 0.5f;
+            // 0 : sommet haut, 1 : sommet bas, 2.. : anneau central
+            som.Add(centre + Vector3.up * demiH);
+            nor.Add(Vector3.up); col.Add(Color.Lerp(c, Color.white, 0.18f)); uv.Add(Vector2.zero);
+            som.Add(centre - Vector3.up * demiH);
+            nor.Add(Vector3.down); col.Add(c * 0.65f); uv.Add(Vector2.zero);
+            for (int i = 0; i < cotes; i++)
+            {
+                float a = rot + i * (Mathf.PI * 2f / cotes);
+                float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+                som.Add(centre + new Vector3(ca * r, 0f, sa * r));
+                nor.Add(new Vector3(ca, 0.35f, sa).normalized);
+                col.Add(c); uv.Add(Vector2.zero);
+            }
+            for (int i = 0; i < cotes; i++)
+            {
+                int next = (i + 1) % cotes;
+                int m0 = b + 2 + i, m1 = b + 2 + next;
+                idx.Add(b); idx.Add(m1); idx.Add(m0);
+                idx.Add(b + 1); idx.Add(m0); idx.Add(m1);
+            }
+        }
+
+        private static void AjouterTriangleSimple(
+            List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
+            Vector3 a, Vector3 b, Vector3 c, Color coul)
+        {
+            Vector3 n = Vector3.Cross(b - a, c - a).normalized;
+            if (n.sqrMagnitude < 0.01f) n = Vector3.up;
+            int k = som.Count;
+            som.Add(a); som.Add(b); som.Add(c);
+            nor.Add(n); nor.Add(n); nor.Add(n);
+            col.Add(coul); col.Add(coul); col.Add(coul);
+            uv.Add(Vector2.zero); uv.Add(Vector2.zero); uv.Add(Vector2.zero);
+            idx.Add(k); idx.Add(k + 1); idx.Add(k + 2);
+            // Double face pour les palmes fines
+            int k2 = som.Count;
+            som.Add(a); som.Add(c); som.Add(b);
+            nor.Add(-n); nor.Add(-n); nor.Add(-n);
+            col.Add(coul * 0.85f); col.Add(coul * 0.85f); col.Add(coul * 0.85f);
+            uv.Add(Vector2.zero); uv.Add(Vector2.zero); uv.Add(Vector2.zero);
+            idx.Add(k2); idx.Add(k2 + 1); idx.Add(k2 + 2);
         }
     }
 }

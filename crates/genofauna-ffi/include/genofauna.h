@@ -98,6 +98,14 @@ typedef struct GfCreature {
   float altitude;
   // Gène de vision nocturne dans `[0 ; 1]` (`0` diurne, `1` nocturne).
   float vision_nocturne;
+  // Vitesse linéaire réelle sur le sol (unités/s), pilote la foulée 3D.
+  float vitesse;
+  // Vitesse angulaire réelle (rad/s), pilote le roulis en virage et la queue.
+  float vitesse_angulaire;
+  // Force génétique des déplaceurs (`[0,5 ; 1,5]`), pilote la musculature/pattes.
+  float force_moteur;
+  // Portée visuelle maximale des yeux (`[5 ; 25]`), pilote la taille des yeux 3D.
+  float portee_oeil;
   uint32_t _pad_fin;
 } GfCreature;
 

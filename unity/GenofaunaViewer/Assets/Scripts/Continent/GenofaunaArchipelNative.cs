@@ -94,6 +94,10 @@ namespace Genofauna.Continent
         public ushort NbCablesActifs;
         public float Altitude;
         public float VisionNocturne;
+        public float Vitesse;
+        public float VitesseAngulaire;
+        public float ForceMoteur;
+        public float PorteeOeil;
         public uint _padFin;
     }
 

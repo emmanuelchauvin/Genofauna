@@ -202,12 +202,17 @@ impl Terrain {
     }
 
     /// La position est-elle praticable par une créature terrestre ?
-    /// (hors eau et pente sous le seuil de falaise).
+    /// (hors eau ; la limite de pente de falaise ne s'applique qu'au-dessus de la
+    /// berge `niveau_eau + 2,5` afin d'éviter tout piège oscillant eau ↔ pente
+    /// raide sur les rives des lacs et rivières).
     #[inline]
     pub fn est_praticable(&self, pos: Vec2) -> bool {
         let h = self.hauteur(pos);
         if h < self.niveau_eau {
             return false;
+        }
+        if h < self.niveau_eau + 2.5 {
+            return true;
         }
         let g = self.pente(pos);
         g.x * g.x + g.y * g.y <= self.seuil_pente_bloquant * self.seuil_pente_bloquant
@@ -267,14 +272,14 @@ impl Terrain {
     }
 
     /// Empêche un corps terrestre d'entrer dans l'eau ou dans une falaise :
-    /// si la nouvelle position est impraticable, ramène le corps vers sa
-    /// position précédente (ou le repousse selon le gradient de hauteur) et
-    /// amortit la composante de vitesse rentrante.
+    /// ramène doucement le corps sur la berge praticable, fait glisser sa vitesse
+    /// le long de la rive (sans rebond tressautant) et dévie légèrement son cap
+    /// vers la tangente lorsqu'il fonce de face dans l'obstacle.
     pub fn contraindre_corps(
         &self,
         corps: &mut CorpsPhysique,
         position_precedente: Vec2,
-        restitution: f32,
+        _restitution: f32,
     ) {
         if self.est_praticable(corps.position) {
             return;
@@ -296,20 +301,50 @@ impl Terrain {
             };
         }
 
-        if self.est_praticable(position_precedente) {
+        // Glissement tangentiel propre le long de la rive si possible, sinon retour doux.
+        let deplacement = corps.position - position_precedente;
+        let dn = deplacement.x * normale.x + deplacement.y * normale.y;
+        let glisse = if dn < 0.0 {
+            Vec2::new(
+                (position_precedente.x + deplacement.x - dn * normale.x)
+                    .clamp(corps.rayon, self.largeur - corps.rayon),
+                (position_precedente.y + deplacement.y - dn * normale.y)
+                    .clamp(corps.rayon, self.hauteur - corps.rayon),
+            )
+        } else {
+            position_precedente
+        };
+
+        if self.est_praticable(glisse) {
+            corps.position = glisse;
+        } else if self.est_praticable(position_precedente) {
             corps.position = position_precedente;
         } else {
-            // Petit pas vers la zone sûre.
+            // Repousse progressivement hors de l'eau (sans grand saut oscillant).
             corps.position = Vec2::new(
-                (corps.position.x + normale.x * 0.6).clamp(corps.rayon, self.largeur - corps.rayon),
-                (corps.position.y + normale.y * 0.6).clamp(corps.rayon, self.hauteur - corps.rayon),
+                (corps.position.x + normale.x * 0.25)
+                    .clamp(corps.rayon, self.largeur - corps.rayon),
+                (corps.position.y + normale.y * 0.25)
+                    .clamp(corps.rayon, self.hauteur - corps.rayon),
             );
         }
+
+        // Annule uniquement la composante rentrante (glissement fluide, zéro tressautement).
         let vn = corps.vitesse.x * normale.x + corps.vitesse.y * normale.y;
         if vn < 0.0 {
-            let rebond = (1.0 + restitution) * vn;
-            corps.vitesse.x -= rebond * normale.x;
-            corps.vitesse.y -= rebond * normale.y;
+            corps.vitesse.x -= vn * normale.x;
+            corps.vitesse.y -= vn * normale.y;
+        }
+
+        // Si le cap pointe vers la rive/falaise, dévie doucement vers la tangente
+        // côté terre ferme pour contourner naturellement lacs et falaises.
+        let (sin_o, cos_o) = corps.orientation.sin_cos();
+        let face = cos_o * normale.x + sin_o * normale.y;
+        if face < 0.15 {
+            let croix = cos_o * normale.y - sin_o * normale.x;
+            let signe = if croix >= 0.0 { 1.0 } else { -1.0 };
+            corps.orientation =
+                (corps.orientation + signe * 0.15).rem_euclid(std::f32::consts::TAU);
         }
     }
 }
@@ -716,5 +751,55 @@ mod tests {
                 t.fertilite(centre)
             );
         }
+    }
+
+    #[test]
+    fn aucun_piege_oscillant_au_bord_de_l_eau() {
+        let cfg = ConfigTerrain {
+            actif: true,
+            profil: ProfilTerrain::ForetRiviere,
+            hauteur_max: 24.0,
+            seuil_pente_bloquant: 0.50,
+            ..ConfigTerrain::default()
+        };
+        let t = Terrain::generer(102, 400.0, 400.0, &cfg);
+        // Place un corps juste sur la rive ouest de la rivière (y=200) fonçant droit vers l'eau (+x).
+        let mut x_rive = 150.0f32;
+        while x_rive < 220.0 && t.est_praticable(Vec2::new(x_rive + 1.0, 200.0)) {
+            x_rive += 1.0;
+        }
+        let mut corps = CorpsPhysique {
+            position: Vec2::new(x_rive - 0.5, 200.0),
+            vitesse: Vec2::new(6.0, 0.0),
+            orientation: 0.0,
+            vitesse_angulaire: 0.0,
+            force: Vec2::ZERO,
+            couple: 0.0,
+            rayon: 1.4,
+            masse: 1.0,
+        };
+        let depart = corps.position;
+        for _ in 0..90 {
+            let prev = corps.position;
+            let (so, co) = corps.orientation.sin_cos();
+            corps.vitesse = Vec2::new(co * 6.0, so * 6.0);
+            corps.position = Vec2::new(
+                corps.position.x + corps.vitesse.x / 30.0,
+                corps.position.y + corps.vitesse.y / 30.0,
+            );
+            t.contraindre_corps(&mut corps, prev, 0.5);
+            assert!(
+                t.est_praticable(corps.position),
+                "le corps ne doit jamais rester bloqué dans l'eau ({:?}, h={})",
+                corps.position,
+                t.hauteur(corps.position)
+            );
+        }
+        // Il doit avoir contourné en longeant la rive (déplacement significatif) au lieu de tressauter sur place.
+        assert!(
+            (corps.position - depart).norme() > 5.0,
+            "le corps doit longer la rive au lieu de rester piégé (dist={})",
+            (corps.position - depart).norme()
+        );
     }
 }

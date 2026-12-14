@@ -240,7 +240,9 @@ namespace Genofauna.Planete3D
 
             if (monde3D != null)
             {
-                monde3D.MettreAJour(terrain3D, ilots, ilotSelection, idSelection, detailSelection, traceSelection);
+                Vector3 posCam = camera3D != null ? camera3D.transform.position : Vector3.zero;
+                float dtAnim = lecture ? Time.unscaledDeltaTime * Mathf.Min(Vitesses[indiceVitesse], 4f) : 0f;
+                monde3D.MettreAJour(terrain3D, ilots, posCam, dtAnim, ilotSelection, idSelection, detailSelection, traceSelection);
             }
         }
 
@@ -275,9 +277,12 @@ namespace Genofauna.Planete3D
             }
             else if (terrain3D != null && ilots.Length > 0)
             {
-                // Garde le rendu/sélection réactif même en pause.
+                // Garde le rendu/LOD/sélection réactif même en pause quand la caméra orbite.
                 if (monde3D != null)
-                    monde3D.MettreAJour(terrain3D, ilots, ilotSelection, idSelection, detailSelection, traceSelection);
+                {
+                    Vector3 posCam = camera3D != null ? camera3D.transform.position : Vector3.zero;
+                    monde3D.MettreAJour(terrain3D, ilots, posCam, 0f, ilotSelection, idSelection, detailSelection, traceSelection);
+                }
             }
         }
 
@@ -346,7 +351,10 @@ namespace Genofauna.Planete3D
                 }
             }
             if (monde3D != null)
-                monde3D.MettreAJour(terrain3D, ilots, ilotSelection, idSelection, detailSelection, traceSelection);
+            {
+                Vector3 posCam = camera3D != null ? camera3D.transform.position : Vector3.zero;
+                monde3D.MettreAJour(terrain3D, ilots, posCam, 0f, ilotSelection, idSelection, detailSelection, traceSelection);
+            }
         }
 
         private void Deselectionner()
@@ -600,8 +608,13 @@ namespace Genofauna.Planete3D
                     if (!lecture) LireEtatComplet();
                 }
                 x += 106f;
-                monde3D.afficherSaisons = GUI.Toggle(new Rect(x, y + 3f, 68f, 20f), monde3D.afficherSaisons, "Saisons");
-                x += 72f;
+                monde3D.afficherSaisons = GUI.Toggle(new Rect(x, y + 3f, 64f, 20f), monde3D.afficherSaisons, "Saisons");
+                x += 66f;
+            }
+            if (terrain3D != null)
+            {
+                terrain3D.AfficherDecors = GUI.Toggle(new Rect(x, y + 3f, 62f, 20f), terrain3D.AfficherDecors, "Décors");
+                x += 64f;
             }
 
             if (GUI.Button(new Rect(x, y, 68f, 24f), ongletTop10 ? "▶ Top 10" : "★ Top 10"))

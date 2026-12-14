@@ -143,6 +143,14 @@ pub struct GfCreature {
     pub altitude: f32,
     /// Gène de vision nocturne dans `[0 ; 1]` (`0` diurne, `1` nocturne).
     pub vision_nocturne: f32,
+    /// Vitesse linéaire réelle sur le sol (unités/s), pilote la foulée 3D.
+    pub vitesse: f32,
+    /// Vitesse angulaire réelle (rad/s), pilote le roulis en virage et la queue.
+    pub vitesse_angulaire: f32,
+    /// Force génétique des déplaceurs (`[0,5 ; 1,5]`), pilote la musculature/pattes.
+    pub force_moteur: f32,
+    /// Portée visuelle maximale des yeux (`[5 ; 25]`), pilote la taille des yeux 3D.
+    pub portee_oeil: f32,
     pub _pad_fin: u32,
 }
 
@@ -1245,6 +1253,12 @@ pub unsafe extern "C" fn gf_archipel_creatures_ilot(
                     }
                 }
             }
+            let portee_oeil = c
+                .genome
+                .paires_yeux
+                .iter()
+                .map(|p| p.portee)
+                .fold(0.0f32, f32::max);
             let item = GfCreature {
                 id: c.id,
                 fondateur: c.fondateur,
@@ -1272,6 +1286,10 @@ pub unsafe extern "C" fn gf_archipel_creatures_ilot(
                 nb_cables_actifs: nb_actifs,
                 altitude: ilot.monde.altitude(c.corps.position),
                 vision_nocturne: c.genome.vision_nocturne,
+                vitesse: c.corps.vitesse.norme(),
+                vitesse_angulaire: c.corps.vitesse_angulaire,
+                force_moteur: c.genome.paire_deplaceurs.force,
+                portee_oeil,
                 _pad_fin: 0,
             };
             unsafe { *sortie.add(i) = item };
