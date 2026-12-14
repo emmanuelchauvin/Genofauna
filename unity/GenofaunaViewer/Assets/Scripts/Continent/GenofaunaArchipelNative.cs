@@ -47,6 +47,9 @@ namespace Genofauna.Continent
         public float SaisonFacteur;
         public float VisionNocturneMoy;
         public float PlasticiteDeltaMoy;
+        public float CarapaceMoy;
+        public float CriMoy;
+        public float AquatiqueMoy;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -99,6 +102,9 @@ namespace Genofauna.Continent
         public float ForceMoteur;
         public float PorteeOeil;
         public float PlasticiteDelta;
+        public float Carapace;
+        public float Cri;
+        public float Aquatique;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -207,6 +213,12 @@ namespace Genofauna.Continent
         public bool flore_actif;
         public int flore_fruit;
         public int flore_toxique;
+        public bool social_actif;
+        public float carapace;
+        public float cri;
+        public float biais_cri;
+        public bool vie_aquatique;
+        public float aquatique;
         public bool est_recurrent;
         public int nb_yeux;
         public int nb_canaux;

@@ -52,6 +52,12 @@ typedef struct GfStatIlot {
   float vision_nocturne_moy;
   // Moyenne du gène `plasticite_delta` dans la population vivante (`[0 ; 1]`).
   float plasticite_delta_moy;
+  // Moyenne du gène `carapace` dans la population vivante (`[0 ; 1]`, étape 8b.3b).
+  float carapace_moy;
+  // Moyenne du signal `cri` dans la population vivante (`[0 ; 1]`, étape 8b.3b).
+  float cri_moy;
+  // Moyenne du gène `aquatique` dans la population vivante (`[0 ; 1]`, étape 8b.3c).
+  float aquatique_moy;
 } GfStatIlot;
 
 // État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -109,6 +115,12 @@ typedef struct GfCreature {
   float portee_oeil;
   // Plasticité associative DeltaNet (`[0 ; 1]`, étape 8b.3a).
   float plasticite_delta;
+  // Carapace défensive (`[0 ; 1]`, étape 8b.3b).
+  float carapace;
+  // Intensité du cri / signal bioluminescent courant (`[0 ; 1]`, étape 8b.3b).
+  float cri;
+  // Spécialisation aquatique (`[0 ; 1]`, étape 8b.3c : `0` terrestre, `0,5` amphibie, `1` aquatique).
+  float aquatique;
 } GfCreature;
 
 // Instantané plat d'une granule (plante ou carcasse).

@@ -48,6 +48,8 @@ namespace Genofauna.Planete3D
         private ulong migrationsSession;
         private bool modeGrandsEspaces = true;
         private bool modeFloreDelta;
+        private bool modeSocialMeutes;
+        private bool modeAquatique;
 
         // Navigation & sélection.
         private int ilotActif = -1;
@@ -127,10 +129,28 @@ namespace Genofauna.Planete3D
             return candidat;
         }
 
-        private string TrouverDossierChampions(bool grandsEspaces3D, bool floreDelta = false)
+        private string TrouverDossierChampions(bool grandsEspaces3D, bool floreDelta = false, bool socialMeutes = false, bool aquatique = false)
         {
             string[] candidats;
-            if (grandsEspaces3D && floreDelta)
+            if (grandsEspaces3D && aquatique)
+            {
+                candidats = new[]
+                {
+                    Path.Combine(racineDepot, "target", "evolution-8b3c-4h"),
+                    Path.Combine(racineDepot, "target", "evolution-8b3b-4h"),
+                    Path.Combine(racineDepot, "target", "evolution-8b3a-4h"),
+                };
+            }
+            else if (grandsEspaces3D && socialMeutes)
+            {
+                candidats = new[]
+                {
+                    Path.Combine(racineDepot, "target", "evolution-8b3b-4h"),
+                    Path.Combine(racineDepot, "target", "evolution-8b3a-4h"),
+                    Path.Combine(racineDepot, "target", "evolution-8b1-20h-v2"),
+                };
+            }
+            else if (grandsEspaces3D && floreDelta)
             {
                 candidats = new[]
                 {
@@ -164,7 +184,7 @@ namespace Genofauna.Planete3D
             return null;
         }
 
-        private void ChargerMonde(bool grandsEspaces3D, bool chargerChampions, bool floreDelta = false)
+        private void ChargerMonde(bool grandsEspaces3D, bool chargerChampions, bool floreDelta = false, bool socialMeutes = false, bool aquatique = false)
         {
             archipel?.Dispose();
             archipel = null;
@@ -172,14 +192,20 @@ namespace Genofauna.Planete3D
             accumulateurPas = 0.0;
             migrationsSession = 0;
             modeGrandsEspaces = grandsEspaces3D;
-            modeFloreDelta = grandsEspaces3D && floreDelta;
+            modeAquatique = grandsEspaces3D && aquatique;
+            modeSocialMeutes = grandsEspaces3D && (socialMeutes || aquatique);
+            modeFloreDelta = grandsEspaces3D && (floreDelta || socialMeutes || aquatique);
 
-            string fichierCfg = modeFloreDelta
-                ? "archipel-2x2-8b3a-flore.toml"
-                : (grandsEspaces3D ? "archipel-2x2-8b-relief.toml" : "archipel-2x2-7b-ctrnn.toml");
+            string fichierCfg = modeAquatique
+                ? "archipel-2x2-8b3c-aquatique.toml"
+                : (modeSocialMeutes
+                    ? "archipel-2x2-8b3b-social.toml"
+                    : (modeFloreDelta
+                        ? "archipel-2x2-8b3a-flore.toml"
+                        : (grandsEspaces3D ? "archipel-2x2-8b-relief.toml" : "archipel-2x2-7b-ctrnn.toml")));
             string configToml = Path.Combine(racineDepot, "config", fichierCfg);
 
-            string dossierPop = chargerChampions ? TrouverDossierChampions(grandsEspaces3D, modeFloreDelta) : null;
+            string dossierPop = chargerChampions ? TrouverDossierChampions(grandsEspaces3D, modeFloreDelta, modeSocialMeutes, modeAquatique) : null;
             string specDepart = dossierPop != null
                 ? null
                 : (grandsEspaces3D
@@ -221,9 +247,13 @@ namespace Genofauna.Planete3D
             LireEtatComplet();
             CadrerContinent(true);
 
-            string etiquette = modeFloreDelta
-                ? "Planète 3D 400×400 (flore diverse + DeltaNet)"
-                : (grandsEspaces3D ? "Planète 3D 400×400 (relief + jour/nuit)" : "Continent 150×150 (plat)");
+            string etiquette = modeAquatique
+                ? "Planète 3D 400×400 (complète 8b.3 : aquatique + meutes + flore)"
+                : (modeSocialMeutes
+                    ? "Planète 3D 400×400 (carapace + meutes + flore)"
+                    : (modeFloreDelta
+                        ? "Planète 3D 400×400 (flore diverse + DeltaNet)"
+                        : (grandsEspaces3D ? "Planète 3D 400×400 (relief + jour/nuit)" : "Continent 150×150 (plat)")));
             string popLbl = dossierPop != null ? "champions CTRNN" : "départ neuf";
             AfficherMessage($"{etiquette} · {popLbl} chargé.", false);
         }
@@ -606,18 +636,24 @@ namespace Genofauna.Planete3D
             if (GUI.Button(new Rect(x, y, 22f, 24f), "+")) indiceVitesse = Mathf.Min(Vitesses.Length - 1, indiceVitesse + 1);
             x += 28f;
 
-            if (GUI.Button(new Rect(x, y, 96f, 24f), (modeGrandsEspaces && !modeFloreDelta) ? "▶ 3D 400×400" : "3D 400×400"))
-                ChargerMonde(true, TrouverDossierChampions(true) != null, false);
+            if (GUI.Button(new Rect(x, y, 88f, 24f), (modeGrandsEspaces && !modeFloreDelta && !modeSocialMeutes && !modeAquatique) ? "▶ 3D 400×400" : "3D 400×400"))
+                ChargerMonde(true, TrouverDossierChampions(true) != null, false, false, false);
+            x += 92f;
+            if (GUI.Button(new Rect(x, y, 96f, 24f), (modeFloreDelta && !modeSocialMeutes && !modeAquatique) ? "▶ Flore+Delta" : "Flore+Delta"))
+                ChargerMonde(true, TrouverDossierChampions(true, true, false, false) != null, true, false, false);
             x += 100f;
-            if (GUI.Button(new Rect(x, y, 96f, 24f), modeFloreDelta ? "▶ Flore+Delta" : "Flore+Delta"))
-                ChargerMonde(true, TrouverDossierChampions(true, true) != null, true);
+            if (GUI.Button(new Rect(x, y, 104f, 24f), (modeSocialMeutes && !modeAquatique) ? "▶ Meutes+Car." : "Meutes+Car."))
+                ChargerMonde(true, TrouverDossierChampions(true, true, true, false) != null, true, true, false);
+            x += 108f;
+            if (GUI.Button(new Rect(x, y, 96f, 24f), modeAquatique ? "▶ Aquatique" : "Aquatique"))
+                ChargerMonde(true, TrouverDossierChampions(true, true, true, true) != null, true, true, true);
             x += 100f;
-            if (GUI.Button(new Rect(x, y, 76f, 24f), "Départ neuf"))
-                ChargerMonde(modeGrandsEspaces, false, modeFloreDelta);
-            x += 80f;
-            if (GUI.Button(new Rect(x, y, 72f, 24f), !modeGrandsEspaces ? "▶ 150×150" : "150×150"))
-                ChargerMonde(false, TrouverDossierChampions(false) != null, false);
-            x += 76f;
+            if (GUI.Button(new Rect(x, y, 86f, 24f), "Départ neuf"))
+                ChargerMonde(modeGrandsEspaces, false, modeFloreDelta, modeSocialMeutes, modeAquatique);
+            x += 90f;
+            if (GUI.Button(new Rect(x, y, 70f, 24f), !modeGrandsEspaces ? "▶ 150×150" : "150×150"))
+                ChargerMonde(false, TrouverDossierChampions(false) != null, false, false, false);
+            x += 74f;
 
             if (monde3D != null)
             {
@@ -1006,6 +1042,27 @@ namespace Genofauna.Planete3D
                     y += 19f;
                 }
             }
+            if (d.social_actif)
+            {
+                string tagCar = d.carapace >= 0.55f ? "Blindée" : (d.carapace >= 0.20f ? "Renforcée" : "Agile");
+                DessinInterface.Barre(new Rect(x, y, iw, 17f), d.carapace, new Color(0.62f, 0.56f, 0.42f),
+                    $"Carapace : {d.carapace * 100f:0} % ({tagCar})");
+                y += 19f;
+                Color colCri = d.classe == 2 ? new Color(0.95f, 0.45f, 0.18f) : new Color(0.24f, 0.86f, 0.94f);
+                DessinInterface.Barre(new Rect(x, y, iw, 17f), d.cri, colCri,
+                    $"Cri / signal : {d.cri * 100f:0} % (biais {d.biais_cri:+0.0;-0.0;0})");
+                y += 19f;
+            }
+            if (d.vie_aquatique)
+            {
+                string tagAq = d.aquatique > 0.75f ? "Aquatique" : (d.aquatique >= 0.25f ? "Amphibie" : "Terrestre");
+                Color colAq = d.aquatique > 0.75f
+                    ? new Color(0.14f, 0.64f, 0.96f)
+                    : (d.aquatique >= 0.25f ? new Color(0.20f, 0.78f, 0.72f) : new Color(0.56f, 0.46f, 0.30f));
+                DessinInterface.Barre(new Rect(x, y, iw, 17f), d.aquatique, colAq,
+                    $"Milieu : {d.aquatique * 100f:0} % ({tagAq})");
+                y += 19f;
+            }
             y += 3f;
 
             GUI.Label(new Rect(x, y, iw, 18f), "Transférer vers un autre îlot :", styleTitre);
@@ -1114,7 +1171,7 @@ namespace Genofauna.Planete3D
                 GUI.Label(new Rect(pos[idx].x + dxLbl, pos[idx].y - 8f, 40f, 16f), tauLbl, stylePetit);
             }
 
-            string[] nomsSorties = { "Mot G", "Mot D" };
+            string[] nomsSorties = { "Mot G", "Mot D", "Cri" };
             for (int k = 0; k < nSorties; k++)
             {
                 int idx = nEntrees + k;
@@ -1201,7 +1258,7 @@ namespace Genofauna.Planete3D
             int oeil = idx / Math.Max(1, d.nb_canaux);
             int canal = idx % Math.Max(1, d.nb_canaux);
             string cote = (oeil % 2 == 0) ? "G" : "D";
-            string c = canal == 0 ? "nr" : (canal == 1 ? "pr" : "dg");
+            string c = canal == 0 ? "nr" : (canal == 1 ? "pr" : (canal == 2 ? "dg" : "al"));
             return $"{cote}{oeil / 2 + 1}.{c}";
         }
 

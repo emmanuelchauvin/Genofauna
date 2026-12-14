@@ -28,6 +28,7 @@ pub mod perception;
 pub mod physique;
 pub mod rejeu;
 pub mod rng;
+pub mod social;
 pub mod terrain;
 pub mod version;
 
@@ -44,5 +45,6 @@ pub use geometrie::Vec2;
 pub use monde::{
     BilanCreatures, EntreeArchive, Monde, RapportDemarrage, Statistiques, StatistiquesEvolution,
 };
+pub use social::ConfigSocial;
 pub use terrain::{ConfigTerrain, ProfilTerrain, Terrain};
 pub use version::version;

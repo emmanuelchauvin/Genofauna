@@ -115,7 +115,7 @@ impl EnteteRejeu {
             rayon_bille: RAYON_BILLE,
             evolution: c.evolution.actif,
             predation: c.predation.actif,
-            nombre_canaux: c.predation.nombre_canaux() as u8,
+            nombre_canaux: c.nombre_canaux() as u8,
         }
     }
 }

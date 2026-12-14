@@ -294,6 +294,8 @@ pub struct Monde {
     tampon_voisins_rangs: Vec<(Identifiant, u32)>,
     /// Tampon des autres créatures vues (perception, prédation).
     tampon_apercus: Vec<Apercu>,
+    /// Tampon des créatures émettant un cri acoustique (étape 8b.3b).
+    tampon_crieurs: Vec<Crieur>,
     ordre_corps: Vec<(Identifiant, Place)>,
     /// Valeurs des neurones pendant l'évaluation d'un cerveau.
     tampon_neurones: Vec<f32>,
@@ -363,9 +365,10 @@ impl Monde {
         }
         if let Err(erreur) = genome.valider() {
             problemes.push(format!("génome refusé : {erreur}"));
-        } else if let Err(erreur) = genome.cerveau_complet(
-            config.predation.nombre_canaux(),
+        } else if let Err(erreur) = genome.cerveau_complet_social(
+            config.nombre_canaux(),
             config.vie_interieure.nombre_entrees(),
+            config.social.actif,
             config.vie_interieure.memoire_recurrente,
         ) {
             let detail = if !config.predation.actif {
@@ -417,9 +420,10 @@ impl Monde {
         for (rang, (genome, _)) in population.iter().enumerate() {
             if let Err(erreur) = genome.valider() {
                 problemes.push(format!("génome {} refusé : {erreur}", rang + 1));
-            } else if let Err(erreur) = genome.cerveau_complet(
-                config.predation.nombre_canaux(),
+            } else if let Err(erreur) = genome.cerveau_complet_social(
+                config.nombre_canaux(),
                 config.vie_interieure.nombre_entrees(),
+                config.social.actif,
                 config.vie_interieure.memoire_recurrente,
             ) {
                 let detail = if !config.predation.actif {
@@ -478,6 +482,7 @@ impl Monde {
             tampon_voisins: Vec::new(),
             tampon_voisins_rangs: Vec::new(),
             tampon_apercus: Vec::new(),
+            tampon_crieurs: Vec::new(),
             ordre_corps: Vec::new(),
             tampon_neurones: Vec::new(),
             archive: Vec::new(),
@@ -1058,6 +1063,20 @@ impl Monde {
                 }
             }
         }
+        // Carapace & vie sociale : seulement si actif (étape 8b.3b).
+        if self.config.social.actif {
+            for creature in &self.creatures {
+                e.ecrire_f32(creature.genome.carapace);
+                e.ecrire_f32(creature.genome.biais_cri);
+                e.ecrire_f32(creature.cri);
+            }
+        }
+        // Vie aquatique & amphibie : seulement si actif (étape 8b.3c).
+        if self.config.terrain.actif && self.config.terrain.vie_aquatique {
+            for creature in &self.creatures {
+                e.ecrire_f32(creature.genome.aquatique);
+            }
+        }
         e.valeur()
     }
 
@@ -1099,7 +1118,8 @@ impl Monde {
     ///    journal de rejeu), saute les yeux et canaux qu'aucun câble actif
     ///    relié aux sorties n'écoute (résultat strictement identique bit à bit).
     fn percevoir_interne(&mut self, tous_canaux: bool) {
-        let nombre_canaux = self.config.predation.nombre_canaux();
+        let nombre_canaux = self.config.nombre_canaux();
+        let social_actif = self.config.social.actif;
         if self.granules_vue_sale {
             let rayon_g = self.config.rayon_granule;
             self.grille_granules_vue.reconstruire(
@@ -1118,6 +1138,8 @@ impl Monde {
         }
         let mut apercus = std::mem::take(&mut self.tampon_apercus);
         apercus.clear();
+        let mut crieurs = std::mem::take(&mut self.tampon_crieurs);
+        crieurs.clear();
         if self.config.predation.actif {
             if !self.grille_corps_a_jour {
                 self.reconstruire_grille_corps();
@@ -1128,9 +1150,25 @@ impl Monde {
                 arme: c.genome.machoire.is_some(),
                 lignee: c.fondateur,
                 classe: c.genome.classe(),
+                cri: c.cri,
             }));
+            if social_actif && self.config.social.portee_cri > 0.0 {
+                for c in &self.creatures {
+                    if c.cri > crate::social::SEUIL_CRI_ACOUSTIQUE {
+                        crieurs.push(Crieur {
+                            id: c.id,
+                            position: c.corps.position,
+                            cri: c.cri,
+                            classe: c.genome.classe(),
+                        });
+                    }
+                }
+            }
         }
         let predation = &self.config.predation;
+        let social = &self.config.social;
+        let portee_cri = social.portee_cri;
+        let portee_cri_carre = portee_cri * portee_cri;
         let vie_interieure_actif = self.config.vie_interieure.actif;
         let facteur_peur = if vie_interieure_actif {
             (-self.config.pas_de_temps / self.config.vie_interieure.duree_peur).exp()
@@ -1162,7 +1200,7 @@ impl Monde {
                     Pilote::Hasard => 0,
                 }
             };
-            let besoin_danger_peur = vie_interieure_actif && nombre_canaux == 3;
+            let besoin_danger_peur = vie_interieure_actif && nombre_canaux >= 3;
             if masque == 0 && !besoin_danger_peur {
                 if vie_interieure_actif {
                     let base = creature.yeux_precalcules.len() * nombre_canaux;
@@ -1197,15 +1235,16 @@ impl Monde {
             for (numero_oeil, pre) in creature.yeux_precalcules.iter().enumerate() {
                 let idx_nour = numero_entree(numero_oeil, 0, nombre_canaux);
                 let lire_nour = est_lu(idx_nour);
-                let (lire_proie, lire_danger) = if nombre_canaux == 3 {
+                let (lire_proie, lire_danger, lire_allie) = if nombre_canaux >= 3 {
                     (
                         est_lu(numero_entree(numero_oeil, 1, nombre_canaux)),
                         est_lu(numero_entree(numero_oeil, 2, nombre_canaux)) || besoin_danger_peur,
+                        nombre_canaux >= 4 && est_lu(numero_entree(numero_oeil, 3, nombre_canaux)),
                     )
                 } else {
-                    (false, false)
+                    (false, false, false)
                 };
-                if !lire_nour && !lire_proie && !lire_danger {
+                if !lire_nour && !lire_proie && !lire_danger && !lire_allie {
                     continue;
                 }
 
@@ -1265,9 +1304,10 @@ impl Monde {
                     }
                 }
 
-                if lire_proie || lire_danger {
+                if lire_proie || lire_danger || lire_allie {
                     let mut intensite_proie = 0.0f32;
                     let mut intensite_danger = 0.0f32;
+                    let mut intensite_allie = 0.0f32;
                     grille_corps.parcourir_boite(oeil_rapide.min, oeil_rapide.max, |entree| {
                         let rang = entree.rang;
                         if rang == u32::MAX {
@@ -1286,6 +1326,7 @@ impl Monde {
                             && predation.peut_mordre(
                                 a.rayon, a.lignee, a.classe, mon_rayon, ma_lignee, ma_classe,
                             );
+                        let est_allie = lire_allie && a.classe == ma_classe;
                         if est_proie && est_danger {
                             let seuil = intensite_proie.min(intensite_danger);
                             let vis = oeil_rapide.visibilite_si_mieux(entree.position, seuil);
@@ -1300,7 +1341,40 @@ impl Monde {
                             intensite_danger =
                                 oeil_rapide.visibilite_si_mieux(entree.position, intensite_danger);
                         }
+                        if est_allie {
+                            let mult = social.intensite_signal_visuel(a.cri);
+                            if mult > 0.0 {
+                                let vis = oeil_rapide
+                                    .visibilite_si_mieux(entree.position, intensite_allie / mult);
+                                let eff = vis * mult;
+                                if eff > intensite_allie {
+                                    intensite_allie = eff;
+                                }
+                            }
+                        }
                     });
+                    if lire_allie && portee_cri > 0.0 && !crieurs.is_empty() {
+                        let oeil_cri = crate::perception::Oeil {
+                            position: oeil_rapide.oeil.position,
+                            direction: oeil_rapide.oeil.direction,
+                            portee: portee_cri,
+                            demi_angle: pre.demi_angle,
+                        };
+                        for c in &crieurs {
+                            if c.id == moi || c.classe != ma_classe || c.cri <= intensite_allie {
+                                continue;
+                            }
+                            let dx = c.position.x - oeil_cri.position.x;
+                            let dy = c.position.y - oeil_cri.position.y;
+                            if dx * dx + dy * dy >= portee_cri_carre {
+                                continue;
+                            }
+                            let eff = oeil_cri.visibilite(c.position) * c.cri;
+                            if eff > intensite_allie {
+                                intensite_allie = eff;
+                            }
+                        }
+                    }
                     if lire_proie {
                         creature.entrees[numero_entree(numero_oeil, 1, nombre_canaux)] =
                             intensite_proie;
@@ -1311,6 +1385,10 @@ impl Monde {
                         if vie_interieure_actif && intensite_danger > creature.peur {
                             creature.peur = intensite_danger;
                         }
+                    }
+                    if lire_allie {
+                        creature.entrees[numero_entree(numero_oeil, 3, nombre_canaux)] =
+                            intensite_allie;
                     }
                 }
             }
@@ -1323,10 +1401,13 @@ impl Monde {
             }
         }
         self.tampon_apercus = apercus;
+        self.tampon_crieurs = crieurs;
     }
 
-    /// 3. Évaluation des cerveaux : commandes des déplaceurs, dans `[0, 1]`.
+    /// 3. Évaluation des cerveaux : commandes des déplaceurs (et cri si
+    ///    `[social]` est actif), dans `[0, 1]`.
     fn decider(&mut self) {
+        let social_actif = self.config.social.actif;
         for creature in &mut self.creatures {
             match &creature.pilote {
                 Pilote::Cerveau(cerveau) => {
@@ -1351,6 +1432,9 @@ impl Monde {
                         *commande = creature.generateur.random::<f32>();
                     }
                 }
+            }
+            if social_actif {
+                creature.cri = creature.commandes.get(2).copied().unwrap_or(0.0);
             }
         }
     }
@@ -1381,8 +1465,11 @@ impl Monde {
                 force_effective *= self.config.vie_interieure.facteur_force(creature.fatigue);
             }
             if let Some(terrain) = &self.terrain {
-                force_effective *=
-                    terrain.facteur_pente(creature.corps.position, creature.corps.orientation);
+                force_effective *= terrain.facteur_propulsion(
+                    creature.corps.position,
+                    creature.corps.orientation,
+                    creature.genome.aquatique,
+                );
             }
             let orientation = creature.corps.orientation;
             let mut force = Vec2::ZERO;
@@ -1410,19 +1497,30 @@ impl Monde {
     /// 5. Intégration des corps et 6. collisions avec les murs.
     fn integrer_et_contraindre(&mut self, dt: f32) {
         let c = &self.config;
-        let corps = self
-            .creatures
-            .iter_mut()
-            .map(|cr| &mut cr.corps)
-            .chain(self.billes.iter_mut().map(|b| &mut b.corps));
         let terrain = self.terrain.as_ref();
-        for corps in corps {
-            let pos_avant = corps.position;
-            corps.integrer(dt, c.frottement, c.frottement_angulaire);
-            corps.contraindre_aux_murs(c.largeur, c.hauteur, c.restitution_murs);
-            repousser_des_obstacles(corps, &self.obstacles, c.restitution_murs);
+        for cr in &mut self.creatures {
+            let pos_avant = cr.corps.position;
+            cr.corps.integrer(dt, c.frottement, c.frottement_angulaire);
+            cr.corps
+                .contraindre_aux_murs(c.largeur, c.hauteur, c.restitution_murs);
+            repousser_des_obstacles(&mut cr.corps, &self.obstacles, c.restitution_murs);
             if let Some(t) = terrain {
-                t.contraindre_corps(corps, pos_avant, c.restitution_murs);
+                t.contraindre_corps_pour(
+                    &mut cr.corps,
+                    pos_avant,
+                    c.restitution_murs,
+                    cr.genome.aquatique,
+                );
+            }
+        }
+        for b in &mut self.billes {
+            let pos_avant = b.corps.position;
+            b.corps.integrer(dt, c.frottement, c.frottement_angulaire);
+            b.corps
+                .contraindre_aux_murs(c.largeur, c.hauteur, c.restitution_murs);
+            repousser_des_obstacles(&mut b.corps, &self.obstacles, c.restitution_murs);
+            if let Some(t) = terrain {
+                t.contraindre_corps(&mut b.corps, pos_avant, c.restitution_murs);
             }
         }
         self.grille_corps_a_jour = false;
@@ -1732,8 +1830,46 @@ impl Monde {
                 {
                     continue;
                 }
-                // La morsure.
-                let preleve = prise.min(self.creatures[j].energie);
+                // La morsure (réduite par la carapace, percée en meute, étape 8b.3b).
+                let prise_effective = if self.config.social.actif && victime.genome.carapace > 0.0 {
+                    let mut allies_meute = 0u32;
+                    let r_meute = self.config.social.rayon_meute;
+                    if r_meute > 0.0 && self.config.social.bonus_meute > 0.0 {
+                        let pos_v = victime.corps.position;
+                        let r_carre = r_meute * r_meute;
+                        let min_b = Vec2::new(pos_v.x - r_meute, pos_v.y - r_meute);
+                        let max_b = Vec2::new(pos_v.x + r_meute, pos_v.y + r_meute);
+                        self.grille_corps.parcourir_boite(min_b, max_b, |entree| {
+                            let r_idx = entree.rang;
+                            if r_idx == u32::MAX {
+                                return;
+                            }
+                            let k = r_idx as usize;
+                            if k == i || k == j {
+                                return;
+                            }
+                            let autre = &self.creatures[k];
+                            if autre.morte
+                                || autre.genome.machoire.is_none()
+                                || autre.genome.classe() != classe_mordeur
+                            {
+                                return;
+                            }
+                            let d = autre.corps.position - pos_v;
+                            if d.x * d.x + d.y * d.y <= r_carre {
+                                allies_meute += 1;
+                            }
+                        });
+                    }
+                    let facteur = self
+                        .config
+                        .social
+                        .facteur_degats(victime.genome.carapace, allies_meute);
+                    Energie::depuis_unites(force * machoire.taille * dt * facteur)
+                } else {
+                    prise
+                };
+                let preleve = prise_effective.min(self.creatures[j].energie);
                 self.creatures[j].energie -= preleve;
                 self.creatures[j].bilan.perdu_morsures += preleve;
                 if self.config.vie_interieure.actif {
@@ -1853,11 +1989,22 @@ impl Monde {
             } else {
                 0.0
             };
+            let (cout_carapace, cout_cri) = if self.config.social.actif {
+                let rapport = creature.genome.rayon / self.config.creatures.rayon;
+                (
+                    self.config.social.cout_carapace * creature.genome.carapace * rapport * rapport,
+                    self.config.social.cout_cri * creature.cri,
+                )
+            } else {
+                (0.0, 0.0)
+            };
             let cout_total_par_s = cout_corps
+                + cout_carapace
                 + cout_deplaceur * poussee
                 + cout_yeux
                 + creature.cout_cerveau
                 + cout_delta
+                + cout_cri
                 // 0 sans prédation : `x + 0` vaut exactement `x`.
                 + creature.cout_machoire;
             let cout = Energie::depuis_unites(if facteur_modifie {
@@ -1879,9 +2026,9 @@ impl Monde {
                 |valeur: f32| f64::from(valeur) * f64::from(facteur_depense) * f64::from(dt) * part;
             let b = &mut creature.bilan;
             b.depense_totale += preleve;
-            b.depense_corps += poste(cout_corps);
+            b.depense_corps += poste(cout_corps + cout_carapace);
             b.depense_yeux += poste(cout_yeux);
-            b.depense_cerveau += poste(creature.cout_cerveau);
+            b.depense_cerveau += poste(creature.cout_cerveau + cout_cri);
             b.depense_machoire += poste(creature.cout_machoire);
             b.depense_deplaceurs += poste(cout_deplaceur * poussee);
             creature.age += 1;
@@ -1890,10 +2037,11 @@ impl Monde {
             }
             if self.config.vie_interieure.actif {
                 let v = &self.config.vie_interieure;
-                let effort = if creature.commandes.is_empty() {
+                let nb_moteurs = creature.commandes.len().min(2);
+                let effort = if nb_moteurs == 0 {
                     0.0
                 } else {
-                    creature.commandes.iter().sum::<f32>() / creature.commandes.len() as f32
+                    creature.commandes[..nb_moteurs].iter().sum::<f32>() / nb_moteurs as f32
                 };
                 let s = v.seuil_effort_fatigue;
                 if effort > s {
@@ -2060,15 +2208,29 @@ impl Monde {
             // avec son propre générateur.
             let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
             let mut genome = parent.genome.clone();
-            mutation::muter_complet(
+            mutation::muter_tout(
                 &mut genome,
                 &self.config.evolution,
                 &self.config.predation,
                 &self.config.vie_interieure,
                 &self.config.climat,
+                &self.config.flore,
+                &self.config.social,
                 &mut generateur,
             );
-            mutation::muter_flore(&mut genome, &self.config.flore, &mut generateur);
+            mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
+            // Garde-fou biologique : un petit ne peut pas naître bloqué hors de
+            // son milieu (un aquatique pur naît dans l'eau, un terrestre sur terre).
+            if let Some(terrain) = &self.terrain
+                && terrain.vie_aquatique()
+                && !terrain.est_praticable_pour(parent.corps.position, genome.aquatique)
+            {
+                if terrain.est_dans_l_eau(parent.corps.position) {
+                    genome.aquatique = genome.aquatique.max(self.config.terrain.seuil_terrestre);
+                } else {
+                    genome.aquatique = genome.aquatique.min(self.config.terrain.seuil_aquatique);
+                }
+            }
             let prix =
                 energie_initiale + genome.energie_corps(&self.config.creatures) + cout_reproduction;
             if parent.energie <= prix {
@@ -2089,7 +2251,7 @@ impl Monde {
             } else {
                 genome.rayon
             };
-            let position = self.derriere(parent, rayon_naissance);
+            let position = self.derriere_pour(parent, rayon_naissance, genome.aquatique);
             let orientation = parent.corps.orientation;
             let (parent_id, generation, fondateur, ilot_origine) = (
                 parent.id,
@@ -2099,7 +2261,7 @@ impl Monde {
             );
             let cout_cerveau = self.prix_cerveau(&genome);
             let id = self.nouvel_identifiant();
-            let mut petit = Creature::depuis_genome_avec_internes(
+            let mut petit = Creature::depuis_genome_complet(
                 id,
                 position,
                 orientation,
@@ -2108,6 +2270,7 @@ impl Monde {
                 &self.config.creatures,
                 &self.config.predation,
                 &self.config.vie_interieure,
+                &self.config.social,
                 generateur,
             )
             .expect("une mutation garde le génome valide");
@@ -2285,9 +2448,9 @@ impl Monde {
         }
     }
 
-    /// Place d'un petit de rayon `rayon` : juste derrière son parent (corps
-    /// contre corps), ramenée dans le monde et hors zone impraticable du terrain.
-    fn derriere(&self, parent: &Creature, rayon: f32) -> Vec2 {
+    /// Place d'un petit de rayon `rayon` et de gène `aquatique` : juste derrière
+    /// son parent, ramenée dans le monde et dans son milieu praticable.
+    fn derriere_pour(&self, parent: &Creature, rayon: f32, aquatique: f32) -> Vec2 {
         let recul = Vec2::depuis_angle(parent.corps.orientation) * (parent.corps.rayon + rayon);
         let p = parent.corps.position - recul;
         let candidat = Vec2::new(
@@ -2295,7 +2458,7 @@ impl Monde {
             p.y.clamp(rayon, self.config.hauteur - rayon),
         );
         if let Some(terrain) = &self.terrain
-            && !terrain.est_praticable(candidat)
+            && !terrain.est_praticable_pour(candidat, aquatique)
         {
             return parent.corps.position;
         }
@@ -2347,9 +2510,15 @@ impl Monde {
     /// `TIRAGES_MAX_CORPS` fois ; la dernière position est alors gardée et
     /// la collision avec l'obstacle repousse le corps au pas suivant.
     fn position_de_corps_au_hasard(&mut self, rayon: f32) -> Vec2 {
+        self.position_de_corps_au_hasard_pour(rayon, 0.0)
+    }
+
+    /// Comme [`Self::position_de_corps_au_hasard`], en respectant le milieu
+    /// praticable du gène `aquatique` (étape 8b.3c).
+    fn position_de_corps_au_hasard_pour(&mut self, rayon: f32, aquatique: f32) -> Vec2 {
         let mut position = self.position_au_hasard(rayon);
         for _ in 1..TIRAGES_MAX_CORPS {
-            if !self.touche_un_obstacle(position, rayon) {
+            if !self.touche_un_obstacle_pour(position, rayon, aquatique) {
                 break;
             }
             position = self.position_au_hasard(rayon);
@@ -2359,9 +2528,9 @@ impl Monde {
 
     /// Un disque de centre `position` et de rayon `rayon` touche-t-il un
     /// obstacle (mur de fourré ou zone impraticable du terrain 3D) ?
-    fn touche_un_obstacle(&self, position: Vec2, rayon: f32) -> bool {
+    fn touche_un_obstacle_pour(&self, position: Vec2, rayon: f32, aquatique: f32) -> bool {
         if let Some(terrain) = &self.terrain
-            && !terrain.est_praticable(position)
+            && !terrain.est_praticable_pour(position, aquatique)
         {
             return true;
         }
@@ -2423,7 +2592,8 @@ impl Monde {
         for (rang, (genome, nombre)) in population.iter().enumerate() {
             let mut fondateur_groupe: Option<Identifiant> = None;
             for _ in 0..*nombre {
-                let position = self.position_de_corps_au_hasard(genome.rayon);
+                let position =
+                    self.position_de_corps_au_hasard_pour(genome.rayon, genome.aquatique);
                 let orientation = self.generateur.random::<f32>() * TAU;
                 let Some(id) = self.ajouter_creature_avec_fondateur(
                     position,
@@ -2473,7 +2643,7 @@ impl Monde {
         }
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&genome);
-        let mut creature = Creature::depuis_genome_avec_internes(
+        let mut creature = Creature::depuis_genome_complet(
             id,
             position,
             orientation,
@@ -2482,6 +2652,7 @@ impl Monde {
             &self.config.creatures,
             &self.config.predation,
             &self.config.vie_interieure,
+            &self.config.social,
             rng::deriver(self.config.graine, id),
         )
         .expect("génome validé avant la création de la créature");
@@ -2635,7 +2806,7 @@ impl Monde {
     /// Aucune granule présente ne chevauche une granule placée en
     /// `position`, et celle-ci ne touche aucun obstacle.
     fn position_libre_pour_granule(&mut self, position: Vec2) -> bool {
-        if self.touche_un_obstacle(position, self.config.rayon_granule) {
+        if self.touche_un_obstacle_pour(position, self.config.rayon_granule, 0.5) {
             return false;
         }
         self.grille_granules.voisins_dans(
@@ -2793,10 +2964,11 @@ impl Monde {
                 cout.en_unites()
             ));
         }
-        let position = self.position_de_corps_au_hasard(export.genome.rayon);
+        let position =
+            self.position_de_corps_au_hasard_pour(export.genome.rayon, export.genome.aquatique);
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&export.genome);
-        let mut creature = Creature::depuis_genome_avec_internes(
+        let mut creature = Creature::depuis_genome_complet(
             id,
             position,
             export.orientation,
@@ -2805,6 +2977,7 @@ impl Monde {
             &self.config.creatures,
             &self.config.predation,
             &self.config.vie_interieure,
+            &self.config.social,
             rng::deriver(self.config.graine, id),
         )
         .map_err(|e| format!("génome invalide : {e}"))?;
@@ -2941,14 +3114,18 @@ impl Monde {
         {
             return Err(Box::new(migrant));
         }
-        let pos_effective = if self.touche_un_obstacle(position, migrant.genome.rayon) {
-            self.position_de_corps_au_hasard(migrant.genome.rayon)
+        let pos_effective = if self.touche_un_obstacle_pour(
+            position,
+            migrant.genome.rayon,
+            migrant.genome.aquatique,
+        ) {
+            self.position_de_corps_au_hasard_pour(migrant.genome.rayon, migrant.genome.aquatique)
         } else {
             position
         };
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&migrant.genome);
-        let Ok(mut creature) = Creature::depuis_genome_avec_internes(
+        let Ok(mut creature) = Creature::depuis_genome_complet(
             id,
             pos_effective,
             orientation,
@@ -2957,6 +3134,7 @@ impl Monde {
             &self.config.creatures,
             &self.config.predation,
             &self.config.vie_interieure,
+            &self.config.social,
             rng::deriver(self.config.graine, id),
         ) else {
             return Err(Box::new(migrant));
@@ -3055,6 +3233,17 @@ struct Apercu {
     lignee: Identifiant,
     /// Classe du génome (herbivore, omnivore, carnivore).
     classe: Classe,
+    /// Intensité du cri courant (`[0 ; 1]`, étape 8b.3b).
+    cri: f32,
+}
+
+/// Créature émettant un cri acoustique audible à distance (étape 8b.3b).
+#[derive(Debug, Clone, Copy)]
+struct Crieur {
+    id: Identifiant,
+    position: Vec2,
+    cri: f32,
+    classe: Classe,
 }
 
 /// Ajoute à l'empreinte tous les gènes d'un génome.
@@ -3111,6 +3300,9 @@ fn ecrire_ref_neurone(e: &mut Empreinte, r: RefNeurone) {
         RefNeurone::Interne { etat } => {
             e.ecrire_u64(3);
             e.ecrire_u64(etat.rang() as u64);
+        }
+        RefNeurone::Cri => {
+            e.ecrire_u64(4);
         }
     }
 }
@@ -6119,5 +6311,263 @@ mod tests {
         let imp = accueil.creatures().iter().find(|c| c.id == id_imp).unwrap();
         assert_eq!(imp.memoire_delta, cr.memoire_delta);
         assert_eq!(accueil.energie_totale_exacte(), budget);
+    }
+
+    #[test]
+    fn carapace_reduit_degats_morsure_et_meute_la_perce_en_conservant_energie() {
+        let make_monde = |carapace: f32, nb_predateurs: u32| {
+            let mut c = ConfigMonde {
+                graine: 8310,
+                largeur: 60.0,
+                hauteur: 60.0,
+                energie_totale_max: 20_000.0,
+                granules_initiales: 0,
+                debit_nourriture: 0.0,
+                ..ConfigMonde::default()
+            };
+            c.predation.actif = true;
+            c.predation.force_morsure = 60.0;
+            c.predation.portee_machoire = 2.0;
+            c.social.actif = true;
+            c.social.reduction_degats_carapace = 0.75;
+            c.social.surcout_masse_carapace = 1.0;
+            c.social.rayon_meute = 14.0;
+            c.social.bonus_meute = 0.75;
+
+            let mut g_proie = Genome::immobile(&c.creatures);
+            g_proie.rayon = 1.0;
+            g_proie.carapace = carapace;
+            let mut g_pred = Genome::immobile(&c.creatures);
+            g_pred.rayon = 1.5;
+            g_pred.machoire = Some(crate::genome::Machoire { taille: 1.0 });
+            g_pred.regime = 1.0;
+
+            let (mut monde, _) =
+                Monde::nouveau_avec_population(c, vec![(g_proie, 1), (g_pred, nb_predateurs)])
+                    .unwrap();
+            // Placer la proie au centre et les prédateurs juste à portée de mâchoire.
+            monde.creatures[0].corps.position = Vec2::new(30.0, 30.0);
+            monde.creatures[0].corps.orientation = 0.0;
+            // Prédateur 1 juste à gauche face à la proie.
+            monde.creatures[1].corps.position = Vec2::new(27.3, 30.0);
+            monde.creatures[1].corps.orientation = 0.0;
+            if nb_predateurs >= 2 {
+                // Prédateur 2 présent en soutien dans `rayon_meute`, mais hors portée de morsure directe
+                // pour isoler strictement l'effet tenaille sur les dégâts du prédateur 1.
+                monde.creatures[2].corps.position = Vec2::new(36.0, 30.0);
+                monde.creatures[2].corps.orientation = std::f32::consts::PI;
+            }
+            monde.grille_corps_a_jour = false;
+            monde
+        };
+
+        let mut m_nu = make_monde(0.0, 1);
+        let mut m_blinde_solo = make_monde(1.0, 1);
+        let mut m_blinde_meute = make_monde(1.0, 2);
+        let budget = Energie::depuis_unites(20_000.0);
+
+        // Masse doublée à carapace = 1.0.
+        assert!(
+            (m_blinde_solo.creatures[0].corps.masse - 2.0 * m_nu.creatures[0].corps.masse).abs()
+                < 1e-4
+        );
+
+        m_nu.pas();
+        m_blinde_solo.pas();
+        m_blinde_meute.pas();
+
+        assert_eq!(m_nu.energie_totale_exacte(), budget);
+        assert_eq!(m_blinde_solo.energie_totale_exacte(), budget);
+        assert_eq!(m_blinde_meute.energie_totale_exacte(), budget);
+
+        let degats_nu = m_nu.creatures[0].bilan.perdu_morsures.milliemes();
+        let degats_solo = m_blinde_solo.creatures[0].bilan.perdu_morsures.milliemes();
+        let degats_meute = m_blinde_meute.creatures[0].bilan.perdu_morsures.milliemes();
+        assert!(degats_nu > 0, "la morsure doit infliger des dégâts");
+        assert!(
+            degats_solo * 3 < degats_nu,
+            "la carapace 1.0 doit réduire les dégâts d'environ 75 % (nu={degats_nu}, solo={degats_solo})"
+        );
+        assert!(
+            degats_meute > degats_solo * 2,
+            "un allié de meute proche doit réduire l'efficacité de la carapace (solo={degats_solo}, meute={degats_meute})"
+        );
+    }
+
+    #[test]
+    fn canal_allie_cri_acoustique_conservation_energie_et_determinisme() {
+        let make = || {
+            let mut c = ConfigMonde {
+                graine: 8311,
+                largeur: 120.0,
+                hauteur: 120.0,
+                energie_totale_max: 25_000.0,
+                granules_initiales: 40,
+                debit_nourriture: 4.0,
+                ..ConfigMonde::default()
+            };
+            c.predation.actif = true;
+            c.vie_interieure.actif = true;
+            c.social.actif = true;
+            c.social.portee_cri = 45.0;
+            c.social.poids_presence_allie = 0.35;
+            c.social.cout_cri = 0.20;
+
+            let mut g_ecoute = Genome::immobile(&c.creatures);
+            // Câbler le canal Allie (3) des deux yeux vers les déplaceurs pour qu'il soit lu.
+            g_ecoute.cables.push(crate::genome::CableGene {
+                source: RefNeurone::Entree {
+                    paire: 1,
+                    cote: Cote::Gauche,
+                    canal: 3,
+                },
+                cible: RefNeurone::Sortie { cote: Cote::Droite },
+                poids: 1.0,
+                actif: true,
+            });
+            g_ecoute.cables.push(crate::genome::CableGene {
+                source: RefNeurone::Entree {
+                    paire: 1,
+                    cote: Cote::Droite,
+                    canal: 3,
+                },
+                cible: RefNeurone::Sortie { cote: Cote::Gauche },
+                poids: 1.0,
+                actif: true,
+            });
+
+            let mut g_crieur = Genome::immobile(&c.creatures);
+            g_crieur.biais_cri = 1.0; // crie à plein volume (1.0)
+
+            let (mut monde, _) =
+                Monde::nouveau_avec_population(c, vec![(g_ecoute, 1), (g_crieur, 1)]).unwrap();
+            // Placer le crieur à 30 u devant l'écouteur : au-delà de la vue directe (15 u),
+            // mais dans `portee_cri` (45 u) !
+            monde.creatures[0].corps.position = Vec2::new(20.0, 60.0);
+            monde.creatures[0].corps.orientation = 0.0;
+            monde.creatures[1].corps.position = Vec2::new(50.0, 60.0);
+            monde.creatures[1].corps.orientation = 0.0;
+            monde.grille_corps_a_jour = false;
+            monde
+        };
+
+        let mut a = make();
+        let mut b = make();
+        let budget = Energie::depuis_unites(25_000.0);
+
+        // Pas 1 : le crieur active son cri = 1.0. Pas 2 : l'écouteur entend le cri à 30 u !
+        a.pas();
+        b.pas();
+        assert!((a.creatures[1].cri - 1.0).abs() < 1e-6);
+        assert_eq!(a.creatures[0].cri, 0.0);
+        a.pas();
+        b.pas();
+
+        let nombre_canaux = a.config().nombre_canaux();
+        assert_eq!(nombre_canaux, 4);
+        let allie_g = a.creatures[0].entrees[crate::perception::numero_entree(0, 3, nombre_canaux)];
+        let allie_d = a.creatures[0].entrees[crate::perception::numero_entree(1, 3, nombre_canaux)];
+        assert!(
+            allie_g > 0.1 && allie_d > 0.1,
+            "le cri à 30 u doit être perçu sur le canal Allie au-delà de la vue directe (g={allie_g}, d={allie_d})"
+        );
+
+        for _ in 0..120 {
+            a.pas();
+            b.pas();
+            assert_eq!(a.energie_totale_exacte(), budget);
+        }
+        assert_eq!(
+            a.empreinte(),
+            b.empreinte(),
+            "le mode social (carapace + canal allié + cri) doit être 100 % déterministe"
+        );
+    }
+
+    #[test]
+    fn vie_aquatique_terrestre_amphibie_aquatique_algues_et_determinisme() {
+        let make = || {
+            let mut c = ConfigMonde {
+                graine: 8320,
+                largeur: 200.0,
+                hauteur: 200.0,
+                energie_totale_max: 40_000.0,
+                granules_initiales: 200,
+                debit_nourriture: 12.0,
+                ..ConfigMonde::default()
+            };
+            c.terrain.actif = true;
+            c.terrain.profil = crate::terrain::ProfilTerrain::SavaneLac;
+            c.terrain.resolution = 32;
+            c.terrain.vie_aquatique = true;
+            c.terrain.fertilite_aquatique = 0.90;
+
+            let mut g_ter = Genome::braitenberg(&c.creatures);
+            g_ter.aquatique = 0.0;
+            let mut g_amp = Genome::braitenberg(&c.creatures);
+            g_amp.aquatique = 0.5;
+            let mut g_aqu = Genome::braitenberg(&c.creatures);
+            g_aqu.aquatique = 1.0;
+
+            Monde::nouveau_avec_population(c, vec![(g_ter, 4), (g_amp, 4), (g_aqu, 4)])
+                .unwrap()
+                .0
+        };
+
+        let mut a = make();
+        let mut b = make();
+        let budget = Energie::depuis_unites(40_000.0);
+
+        // Des algues (granules sous le niveau de l'eau) doivent apparaître dans le lac.
+        let terrain = a.terrain().unwrap().clone();
+        assert!(
+            a.granules()
+                .iter()
+                .any(|g| terrain.est_dans_l_eau(g.position)),
+            "la vie aquatique doit faire pousser des algues dans le lac"
+        );
+        // Vérifier le compromis de propulsion terre vs eau.
+        let pos_eau = a
+            .creatures()
+            .iter()
+            .find(|cr| cr.genome.aquatique > 0.8)
+            .unwrap()
+            .corps
+            .position;
+        assert!(
+            terrain.est_dans_l_eau(pos_eau),
+            "une créature aquatique pure doit naître dans l'eau"
+        );
+        assert!(
+            terrain.facteur_propulsion(pos_eau, 0.0, 1.0)
+                > terrain.facteur_propulsion(pos_eau, 0.0, 0.5),
+            "un aquatique pur nage plus vite qu'un amphibie dans l'eau"
+        );
+
+        for _ in 0..180 {
+            a.pas();
+            b.pas();
+            assert_eq!(a.energie_totale_exacte(), budget);
+        }
+
+        // Chaque créature reste dans son milieu autorisé.
+        for cr in a.creatures() {
+            if cr.genome.aquatique < 0.25 {
+                assert!(
+                    !terrain.est_dans_l_eau(cr.corps.position),
+                    "un terrestre pur ne doit jamais finir dans l'eau"
+                );
+            } else if cr.genome.aquatique > 0.75 {
+                assert!(
+                    terrain.est_dans_l_eau(cr.corps.position),
+                    "un aquatique pur doit rester dans l'eau"
+                );
+            }
+        }
+        assert_eq!(
+            a.empreinte(),
+            b.empreinte(),
+            "la vie aquatique doit être 100 % déterministe"
+        );
     }
 }

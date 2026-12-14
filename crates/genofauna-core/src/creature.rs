@@ -14,6 +14,7 @@ use crate::organes::{PlanCorps, TypeOrgane};
 use crate::perception::OeilPrecalcule;
 use crate::physique::CorpsPhysique;
 use crate::rng::Generateur;
+use crate::social::ConfigSocial;
 
 /// Ce qui décide des commandes des déplaceurs.
 #[derive(Debug, Clone, PartialEq)]
@@ -120,6 +121,9 @@ pub struct Creature {
     /// Micro-matrice associative DeltaNet `4 × 4` (étape 8b.3a : apprentissage
     /// *one-shot* des fruits riches et baies toxiques ; nulle hors `[flore]`).
     pub memoire_delta: MemoireDelta,
+    /// Intensité du cri / signal bioluminescent émis au pas courant dans `[0 ; 1]`
+    /// (étape 8b.3b ; toujours `0.0` tant que `[social]` est inactif).
+    pub cri: f32,
 }
 
 impl Creature {
@@ -170,14 +174,46 @@ impl Creature {
         vie_interieure: &ConfigVieInterieure,
         generateur: Generateur,
     ) -> Result<Self, ErreurGenome> {
-        let phenotype = genome.phenotype_avec_internes(config, predation, vie_interieure)?;
+        Self::depuis_genome_complet(
+            id,
+            position,
+            orientation,
+            genome,
+            hasard,
+            config,
+            predation,
+            vie_interieure,
+            &ConfigSocial::default(),
+            generateur,
+        )
+    }
+
+    /// Construction complète d'une créature, incluant `[social]` (étape 8b.3b :
+    /// masse de carapace, 4e canal `Allie` et 3e sortie `Cri`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn depuis_genome_complet(
+        id: Identifiant,
+        position: Vec2,
+        orientation: f32,
+        genome: Genome,
+        hasard: bool,
+        config: &ConfigCreatures,
+        predation: &ConfigPredation,
+        vie_interieure: &ConfigVieInterieure,
+        social: &ConfigSocial,
+        generateur: Generateur,
+    ) -> Result<Self, ErreurGenome> {
+        let phenotype = genome.phenotype_complet(config, predation, vie_interieure, social)?;
         let plan = phenotype.plan;
         let mut corps = CorpsPhysique::new(position, phenotype.masse, phenotype.rayon);
         corps.orientation = orientation;
-        let nb_entrees = plan.nombre(TypeOrgane::Oeil) * predation.nombre_canaux()
-            + vie_interieure.nombre_entrees();
+        let nombre_canaux =
+            predation.nombre_canaux() + usize::from(social.actif && predation.actif);
+        let nb_entrees =
+            plan.nombre(TypeOrgane::Oeil) * nombre_canaux + vie_interieure.nombre_entrees();
         let entrees = vec![0.0; nb_entrees];
-        let commandes = vec![0.0; plan.nombre(TypeOrgane::Deplaceur)];
+        let commandes =
+            vec![0.0; plan.nombre(TypeOrgane::Deplaceur) + social.sorties_supplementaires()];
         let yeux_precalcules = plan
             .organes_de_type(TypeOrgane::Oeil)
             .map(|o| OeilPrecalcule::nouveau(o.position, o.orientation, o.portee, o.demi_angle))
@@ -240,6 +276,7 @@ impl Creature {
             alphas_caches,
             yeux_precalcules,
             memoire_delta: MemoireDelta::nouvelle(),
+            cri: 0.0,
         })
     }
 

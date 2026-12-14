@@ -35,6 +35,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rand::RngExt;
 
 use crate::config::{ConfigClimat, ConfigEvolution, ConfigPredation, ConfigVieInterieure};
+use crate::flore::ConfigFlore;
 use crate::genome::{
     ANGLE_OEIL_MAX, ANGLE_OEIL_MIN, CableGene, DEMI_ANGLE_MAX, DEMI_ANGLE_MIN, FORCE_MAX,
     FORCE_MIN, Genome, Machoire, NeuroneCache, PAIRES_YEUX_MAX, PORTEE_MAX, PORTEE_MIN, PaireYeux,
@@ -42,6 +43,7 @@ use crate::genome::{
     TAILLE_MACHOIRE_MIN,
 };
 use crate::rng::{Generateur, gaussienne, tirer, uniforme};
+use crate::social::ConfigSocial;
 
 /// Nombre d'essais pour trouver deux neurones à relier (mutation « ajouter
 /// un câble ») : au-delà, la mutation est abandonnée.
@@ -62,9 +64,23 @@ pub fn muter_avec_internes(
     v: &ConfigVieInterieure,
     g: &mut Generateur,
 ) {
+    muter_noyau(genome, e, p, v, &ConfigSocial::default(), g);
+}
+
+fn muter_noyau(
+    genome: &mut Genome,
+    e: &ConfigEvolution,
+    p: &ConfigPredation,
+    v: &ConfigVieInterieure,
+    social: &ConfigSocial,
+    g: &mut Generateur,
+) {
     perturber_corps(genome, e, g);
     perturber_poids(genome, e, g);
     perturber_biais(genome, e, g);
+    if social.actif && tirer(g, e.proba_perturber_biais) {
+        genome.biais_cri += gaussienne(g, e.ecart_type_biais);
+    }
     if v.memoire_recurrente {
         perturber_taus(genome, v, g);
     }
@@ -76,23 +92,26 @@ pub fn muter_avec_internes(
         let id = genome.paires_yeux[rang].id;
         retirer_paire_yeux(genome, id);
     }
+    let nombre_canaux = p.nombre_canaux() + usize::from(social.actif && p.actif);
     if tirer(g, e.proba_ajouter_cable) {
         if v.memoire_recurrente {
-            ajouter_cable_ctrnn(
+            ajouter_cable_ctrnn_social(
                 genome,
                 e.poids_nouveau_cable_max,
                 v.poids_initial_recurrent_max,
                 v.proba_cable_recurrent,
-                p.nombre_canaux(),
+                nombre_canaux,
                 v.nombre_entrees(),
+                social.actif,
                 g,
             );
         } else {
-            ajouter_cable_complet(
+            ajouter_cable_complet_social(
                 genome,
                 e.poids_nouveau_cable_max,
-                p.nombre_canaux(),
+                nombre_canaux,
                 v.nombre_entrees(),
+                social.actif,
                 false,
                 g,
             );
@@ -115,6 +134,10 @@ pub fn muter_avec_internes(
     if p.actif {
         muter_predation(genome, p, g);
     }
+    if social.actif && tirer(g, social.proba_perturber_carapace) {
+        let bruit = gaussienne(g, social.ecart_type_carapace);
+        genome.carapace = (genome.carapace + bruit).clamp(0.0, 1.0);
+    }
 }
 
 /// Comme [`muter_avec_internes`], en mutant aussi le gène `vision_nocturne`
@@ -135,12 +158,48 @@ pub fn muter_complet(
     }
 }
 
+/// Mutation complète incluant `[climat]`, `[flore]` (8b.3a) et `[social]`
+/// (8b.3b : carapace, biais de cri, câbles sur canal `Allie` et sortie `Cri`).
+/// Lorsque `social.actif` est faux, le flux aléatoire est strictement identique
+/// à `muter_complet` + `muter_flore`.
+#[allow(clippy::too_many_arguments)]
+pub fn muter_tout(
+    genome: &mut Genome,
+    e: &ConfigEvolution,
+    p: &ConfigPredation,
+    v: &ConfigVieInterieure,
+    climat: &ConfigClimat,
+    flore: &ConfigFlore,
+    social: &ConfigSocial,
+    g: &mut Generateur,
+) {
+    muter_noyau(genome, e, p, v, social, g);
+    if climat.duree_jour > 0.0 && tirer(g, climat.proba_perturber_vision_nocturne) {
+        let bruit = gaussienne(g, climat.ecart_type_vision_nocturne);
+        genome.vision_nocturne = (genome.vision_nocturne + bruit).clamp(0.0, 1.0);
+    }
+    muter_flore(genome, flore, g);
+}
+
 /// Mute le gène de plasticité associative DeltaNet lorsque `[flore]` est actif
 /// (étape 8b.3a). Sans flore diversifiée, aucun tirage aléatoire n'est consommé.
 pub fn muter_flore(genome: &mut Genome, flore: &crate::flore::ConfigFlore, g: &mut Generateur) {
     if flore.actif && tirer(g, flore.proba_perturber_delta) {
         let bruit = gaussienne(g, flore.ecart_type_delta);
         genome.plasticite_delta = (genome.plasticite_delta + bruit).clamp(0.0, 1.0);
+    }
+}
+
+/// Mute le gène `aquatique` lorsque `terrain.actif && terrain.vie_aquatique`
+/// (étape 8b.3c). Inactif par défaut : aucun tirage consommé sinon.
+pub fn muter_aquatique(
+    genome: &mut Genome,
+    terrain: &crate::terrain::ConfigTerrain,
+    g: &mut Generateur,
+) {
+    if terrain.actif && terrain.vie_aquatique && tirer(g, terrain.proba_perturber_aquatique) {
+        let bruit = gaussienne(g, terrain.ecart_type_aquatique);
+        genome.aquatique = (genome.aquatique + bruit).clamp(0.0, 1.0);
     }
 }
 
@@ -303,6 +362,29 @@ pub fn ajouter_cable_ctrnn(
     nb_internes: usize,
     g: &mut Generateur,
 ) -> bool {
+    ajouter_cable_ctrnn_social(
+        genome,
+        poids_max,
+        poids_recurrent_max,
+        proba_cable_recurrent,
+        nombre_canaux,
+        nb_internes,
+        false,
+        g,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ajouter_cable_ctrnn_social(
+    genome: &mut Genome,
+    poids_max: f32,
+    poids_recurrent_max: f32,
+    proba_cable_recurrent: f32,
+    nombre_canaux: usize,
+    nb_internes: usize,
+    avec_cri: bool,
+    g: &mut Generateur,
+) -> bool {
     let caches = genome.caches();
     let relies: BTreeSet<(RefNeurone, RefNeurone)> =
         genome.cables.iter().map(|c| (c.source, c.cible)).collect();
@@ -329,6 +411,9 @@ pub fn ajouter_cable_ctrnn(
     sources.extend(&caches);
     let mut cibles = caches;
     cibles.extend(Genome::sorties());
+    if avec_cri {
+        cibles.push(RefNeurone::Cri);
+    }
     for _ in 0..ESSAIS_AJOUT_CABLE {
         let source = sources[choisir(g, sources.len())];
         let cible = cibles[choisir(g, cibles.len())];
@@ -360,11 +445,34 @@ pub fn ajouter_cable_complet(
     recurrent: bool,
     g: &mut Generateur,
 ) -> bool {
+    ajouter_cable_complet_social(
+        genome,
+        poids_max,
+        nombre_canaux,
+        nb_internes,
+        false,
+        recurrent,
+        g,
+    )
+}
+
+fn ajouter_cable_complet_social(
+    genome: &mut Genome,
+    poids_max: f32,
+    nombre_canaux: usize,
+    nb_internes: usize,
+    avec_cri: bool,
+    recurrent: bool,
+    g: &mut Generateur,
+) -> bool {
     let caches = genome.caches();
     let mut sources = genome.entrees_avec_internes(nombre_canaux, nb_internes);
     sources.extend(&caches);
     let mut cibles = caches;
     cibles.extend(Genome::sorties());
+    if avec_cri {
+        cibles.push(RefNeurone::Cri);
+    }
     // Cibles de chaque neurone (tous câbles), pour la recherche de cycle hors CTRNN.
     let mut suivants: BTreeMap<RefNeurone, Vec<RefNeurone>> = BTreeMap::new();
     let mut relies: BTreeSet<(RefNeurone, RefNeurone)> = BTreeSet::new();

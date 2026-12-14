@@ -24,8 +24,9 @@ use crate::config::{ConfigCreatures, ConfigPredation, ConfigVieInterieure, TypeC
 use crate::energie::Energie;
 use crate::geometrie::Vec2;
 use crate::organes::{Organe, PlanCorps};
-use crate::perception::{CANAUX, numero_entree};
+use crate::perception::{CANAUX_SOCIAUX, numero_entree};
 use crate::rng::Generateur;
+use crate::social::ConfigSocial;
 
 use rand::RngExt;
 
@@ -190,6 +191,8 @@ pub enum RefNeurone {
     Interne { etat: EtatInterne },
     /// Sortie : la commande du déplaceur `cote`.
     Sortie { cote: Cote },
+    /// Sortie : intensité du cri / signal bioluminescent (étape 8b.3b).
+    Cri,
     /// Neurone caché d'identifiant `id`.
     Cache { id: u32 },
 }
@@ -236,6 +239,18 @@ pub struct Genome {
     /// des fruits riches et baies toxiques (coût métabolique continu).
     #[serde(default)]
     pub plasticite_delta: f32,
+    /// Carapace défensive (étape 8b.3b) dans `[0 ; 1]` : 0 = agile et léger,
+    /// 1 = fortement blindé contre les morsures mais plus lourd et coûteux.
+    #[serde(default)]
+    pub carapace: f32,
+    /// Biais de la sortie `Cri` (étape 8b.3b ; `0.0` par défaut = silencieux).
+    #[serde(default)]
+    pub biais_cri: f32,
+    /// Spécialisation aquatique (étape 8b.3c) dans `[0 ; 1]` : `0` = terrestre
+    /// pur (bloqué par l'eau), `0,5` = amphibie (terre et eau), `1` = aquatique
+    /// pur (nage rapide, bloqué sur terre). `0.0` par défaut.
+    #[serde(default)]
+    pub aquatique: f32,
 }
 
 /// Ce que donne un génome : le corps, le cerveau, et les grandeurs qui en
@@ -294,6 +309,9 @@ impl Genome {
             regime: 0.0,
             vision_nocturne: 0.0,
             plasticite_delta: 0.0,
+            carapace: 0.0,
+            biais_cri: 0.0,
+            aquatique: 0.0,
         }
     }
 
@@ -376,18 +394,20 @@ impl Genome {
     /// canaux, sans entrées internes), du neurone référencé (`None` s'il
     /// n'existe pas).
     pub fn numero(&self, r: RefNeurone, nombre_canaux: usize) -> Option<usize> {
-        self.numero_avec(r, nombre_canaux, 0, |id| {
+        self.numero_avec(r, nombre_canaux, 0, 2, |id| {
             self.neurones_caches.iter().position(|n| n.id == id)
         })
     }
 
-    /// Comme [`Genome::numero`], avec `nb_internes` entrées internes et le
+    /// Comme [`Genome::numero`], avec `nb_internes` entrées internes,
+    /// `nb_sorties` sorties (`2` par défaut, `3` avec `[social]`) et le
     /// rang d'un neurone caché donné par `rang_cache`.
     fn numero_avec(
         &self,
         r: RefNeurone,
         nombre_canaux: usize,
         nb_internes: usize,
+        nb_sorties: usize,
         rang_cache: impl Fn(u32) -> Option<usize>,
     ) -> Option<usize> {
         let entrees_yeux = self.nombre_entrees(nombre_canaux);
@@ -403,7 +423,8 @@ impl Genome {
                 (idx < nb_internes).then_some(entrees_yeux + idx)
             }
             RefNeurone::Sortie { cote } => Some(entrees + cote.rang()),
-            RefNeurone::Cache { id } => Some(entrees + 2 + rang_cache(id)?),
+            RefNeurone::Cri => (nb_sorties >= 3).then_some(entrees + 2),
+            RefNeurone::Cache { id } => Some(entrees + nb_sorties + rang_cache(id)?),
         }
     }
 
@@ -483,14 +504,30 @@ impl Genome {
         nb_internes: usize,
         recurrent: bool,
     ) -> Result<Cerveau, ErreurGenome> {
+        self.cerveau_complet_social(nombre_canaux, nb_internes, false, recurrent)
+    }
+
+    /// Le cerveau complet décrit par le génome, incluant éventuellement la 3e
+    /// sortie `Cri` lorsque `avec_cri` est vrai (étape 8b.3b).
+    pub fn cerveau_complet_social(
+        &self,
+        nombre_canaux: usize,
+        nb_internes: usize,
+        avec_cri: bool,
+        recurrent: bool,
+    ) -> Result<Cerveau, ErreurGenome> {
+        let nb_sorties = 2 + usize::from(avec_cri);
         let rangs: BTreeMap<u32, usize> = self
             .neurones_caches
             .iter()
             .enumerate()
             .map(|(rang, n)| (n.id, rang))
             .collect();
-        let numero =
-            |r| self.numero_avec(r, nombre_canaux, nb_internes, |id| rangs.get(&id).copied());
+        let numero = |r| {
+            self.numero_avec(r, nombre_canaux, nb_internes, nb_sorties, |id| {
+                rangs.get(&id).copied()
+            })
+        };
         let mut cables = Vec::with_capacity(self.cables.len());
         for c in &self.cables {
             let (Some(source), Some(cible)) = (numero(c.source), numero(c.cible)) else {
@@ -506,13 +543,29 @@ impl Genome {
                 actif: c.actif,
             });
         }
-        let mut biais = self.biais_sorties.to_vec();
+        let mut biais = Vec::with_capacity(nb_sorties + self.neurones_caches.len());
+        biais.extend_from_slice(&self.biais_sorties);
+        if avec_cri {
+            biais.push(self.biais_cri);
+        }
         biais.extend(self.neurones_caches.iter().map(|n| n.biais));
         let nb_entrees = self.nombre_entrees_avec_internes(nombre_canaux, nb_internes);
         let resultat = if recurrent {
-            Cerveau::nouveau_ctrnn(nb_entrees, 2, self.neurones_caches.len(), cables, biais)
+            Cerveau::nouveau_ctrnn(
+                nb_entrees,
+                nb_sorties,
+                self.neurones_caches.len(),
+                cables,
+                biais,
+            )
         } else {
-            Cerveau::nouveau(nb_entrees, 2, self.neurones_caches.len(), cables, biais)
+            Cerveau::nouveau(
+                nb_entrees,
+                nb_sorties,
+                self.neurones_caches.len(),
+                cables,
+                biais,
+            )
         };
         resultat.map_err(|e| ErreurGenome(e.0))
     }
@@ -582,10 +635,24 @@ impl Genome {
         predation: &ConfigPredation,
         vie_interieure: &ConfigVieInterieure,
     ) -> Result<Phenotype, ErreurGenome> {
-        let nombre_canaux = predation.nombre_canaux();
-        let cerveau = self.cerveau_complet(
+        self.phenotype_complet(c, predation, vie_interieure, &ConfigSocial::default())
+    }
+
+    /// Phénotype complet incluant la carapace, le canal `Allie` et la sortie
+    /// `Cri` lorsque `social.actif` est vrai (étape 8b.3b).
+    pub fn phenotype_complet(
+        &self,
+        c: &ConfigCreatures,
+        predation: &ConfigPredation,
+        vie_interieure: &ConfigVieInterieure,
+        social: &ConfigSocial,
+    ) -> Result<Phenotype, ErreurGenome> {
+        let nombre_canaux =
+            predation.nombre_canaux() + usize::from(social.actif && predation.actif);
+        let cerveau = self.cerveau_complet_social(
             nombre_canaux,
             vie_interieure.nombre_entrees(),
+            social.actif,
             vie_interieure.memoire_recurrente,
         )?;
         let facteur = self.facteur_taille(c);
@@ -611,11 +678,16 @@ impl Genome {
             Some(m) if predation.actif => predation.cout_machoire * m.taille,
             _ => 0.0,
         };
+        let masse = if social.actif {
+            c.masse * facteur * social.facteur_masse(self.carapace)
+        } else {
+            c.masse * facteur
+        };
         Ok(Phenotype {
             plan: self.plan(),
             cerveau,
             rayon: self.rayon,
-            masse: c.masse * facteur,
+            masse,
             energie_corps: self.energie_corps(c),
             cout_corps: c.cout_base * facteur,
             cout_yeux,
@@ -684,6 +756,8 @@ impl Genome {
         dans("regime", self.regime, REGIME_MIN, REGIME_MAX);
         dans("vision_nocturne", self.vision_nocturne, 0.0, 1.0);
         dans("plasticite_delta", self.plasticite_delta, 0.0, 1.0);
+        dans("carapace", self.carapace, 0.0, 1.0);
+        dans("aquatique", self.aquatique, 0.0, 1.0);
         if self.paires_yeux.is_empty() || self.paires_yeux.len() > PAIRES_YEUX_MAX {
             problemes.push(format!(
                 "{} paires d'yeux (de 1 à {PAIRES_YEUX_MAX})",
@@ -693,6 +767,7 @@ impl Genome {
         let biais = self
             .biais_sorties
             .iter()
+            .chain(std::iter::once(&self.biais_cri))
             .chain(self.neurones_caches.iter().map(|n| &n.biais));
         if biais
             .chain(self.cables.iter().map(|c| &c.poids))
@@ -727,11 +802,13 @@ impl Genome {
         if paires.windows(2).any(|w| w[0] == w[1]) {
             problemes.push("deux câbles relient les mêmes neurones".to_string());
         }
-        // Le cerveau doit être valide dans le monde le plus riche (3 canaux
-        // de perception + 3 états internes + récurrence CTRNN) ; un monde qui
-        // n'active pas ces options refusera un câble correspondant à la
-        // construction.
-        if let Err(e) = self.cerveau_complet(CANAUX.len(), EtatInterne::TOUS.len(), true) {
+        // Le cerveau doit être valide dans le monde le plus riche (4 canaux
+        // de perception + 3 états internes + 3 sorties + récurrence CTRNN) ;
+        // un monde qui n'active pas ces options refusera un câble correspondant
+        // à la construction.
+        if let Err(e) =
+            self.cerveau_complet_social(CANAUX_SOCIAUX.len(), EtatInterne::TOUS.len(), true, true)
+        {
             problemes.push(e.0);
         }
         if problemes.is_empty() {

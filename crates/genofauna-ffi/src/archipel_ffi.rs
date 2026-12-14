@@ -29,7 +29,9 @@ use genofauna_core::export::CreatureExportee;
 use genofauna_core::genome::{Classe, Genome, RefNeurone};
 use genofauna_core::obstacles::{Fourre, obstacles_des_fourres};
 use genofauna_core::organes::TypeOrgane;
-use genofauna_core::{ConfigClimat, ConfigFlore, ConfigMonde, ConfigTerrain, ConfigVieInterieure};
+use genofauna_core::{
+    ConfigClimat, ConfigFlore, ConfigMonde, ConfigSocial, ConfigTerrain, ConfigVieInterieure,
+};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -93,6 +95,12 @@ pub struct GfStatIlot {
     pub vision_nocturne_moy: f32,
     /// Moyenne du gène `plasticite_delta` dans la population vivante (`[0 ; 1]`).
     pub plasticite_delta_moy: f32,
+    /// Moyenne du gène `carapace` dans la population vivante (`[0 ; 1]`, étape 8b.3b).
+    pub carapace_moy: f32,
+    /// Moyenne du signal `cri` dans la population vivante (`[0 ; 1]`, étape 8b.3b).
+    pub cri_moy: f32,
+    /// Moyenne du gène `aquatique` dans la population vivante (`[0 ; 1]`, étape 8b.3c).
+    pub aquatique_moy: f32,
 }
 
 /// État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -154,6 +162,12 @@ pub struct GfCreature {
     pub portee_oeil: f32,
     /// Plasticité associative DeltaNet (`[0 ; 1]`, étape 8b.3a).
     pub plasticite_delta: f32,
+    /// Carapace défensive (`[0 ; 1]`, étape 8b.3b).
+    pub carapace: f32,
+    /// Intensité du cri / signal bioluminescent courant (`[0 ; 1]`, étape 8b.3b).
+    pub cri: f32,
+    /// Spécialisation aquatique (`[0 ; 1]`, étape 8b.3c : `0` terrestre, `0,5` amphibie, `1` aquatique).
+    pub aquatique: f32,
 }
 
 /// Instantané plat d'une granule (plante ou carcasse).
@@ -188,6 +202,8 @@ struct ConfigArchipelToml {
     climat: Option<ConfigClimat>,
     #[serde(default)]
     flore: Option<ConfigFlore>,
+    #[serde(default)]
+    social: Option<ConfigSocial>,
     #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
@@ -246,6 +262,8 @@ struct ConfigIlotToml {
     terrain: Option<ConfigTerrain>,
     #[serde(default)]
     flore: Option<ConfigFlore>,
+    #[serde(default)]
+    social: Option<ConfigSocial>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -358,6 +376,12 @@ fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, String> {
         }
         if let Some(fl) = item.flore {
             cfg.flore = fl;
+        }
+        if let Some(ref sc) = brut.social {
+            cfg.social = sc.clone();
+        }
+        if let Some(sc) = item.social {
+            cfg.social = sc;
         }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;
@@ -514,6 +538,12 @@ struct DetailCreatureJson {
     flore_actif: bool,
     flore_fruit: u8,
     flore_toxique: u8,
+    social_actif: bool,
+    carapace: f32,
+    cri: f32,
+    biais_cri: f32,
+    vie_aquatique: bool,
+    aquatique: f32,
     est_recurrent: bool,
     nb_yeux: usize,
     nb_canaux: usize,
@@ -540,7 +570,7 @@ fn construire_detail_creature(
         .iter()
         .find(|c| c.id == id && !c.morte)?;
     let cfg = ilot.monde.config();
-    let nb_canaux = cfg.predation.nombre_canaux();
+    let nb_canaux = cfg.nombre_canaux();
     let nb_internes = cfg.vie_interieure.nombre_entrees();
     let nb_yeux = creature.plan.nombre(TypeOrgane::Oeil);
     let nb_entrees_yeux = nb_yeux * nb_canaux;
@@ -548,10 +578,11 @@ fn construire_detail_creature(
     let nb_sorties = creature.commandes.len();
     let premier_cache = nb_entrees + nb_sorties;
 
-    let effort = if creature.commandes.is_empty() {
+    let nb_moteurs = creature.commandes.len().min(2);
+    let effort = if nb_moteurs == 0 {
         0.0
     } else {
-        creature.commandes.iter().sum::<f32>() / creature.commandes.len() as f32
+        creature.commandes[..nb_moteurs].iter().sum::<f32>() / nb_moteurs as f32
     };
 
     let organes = creature
@@ -640,6 +671,12 @@ fn construire_detail_creature(
         flore_actif: cfg.flore.actif,
         flore_fruit: cfg.flore.espece_fruit,
         flore_toxique: cfg.flore.espece_toxique,
+        social_actif: cfg.social.actif,
+        carapace: creature.genome.carapace,
+        cri: creature.cri,
+        biais_cri: creature.genome.biais_cri,
+        vie_aquatique: cfg.terrain.actif && cfg.terrain.vie_aquatique,
+        aquatique: creature.genome.aquatique,
         est_recurrent,
         nb_yeux,
         nb_canaux,
@@ -955,6 +992,9 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
         let mut sum_fat = 0.0f32;
         let mut sum_noct = 0.0f32;
         let mut sum_delta = 0.0f32;
+        let mut sum_carapace = 0.0f32;
+        let mut sum_cri = 0.0f32;
+        let mut sum_aquatique = 0.0f32;
         for cr in creatures {
             match cr.genome.classe() {
                 Classe::Herbivore => h += 1,
@@ -976,6 +1016,9 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             sum_fat += cr.fatigue;
             sum_noct += cr.genome.vision_nocturne;
             sum_delta += cr.genome.plasticite_delta;
+            sum_carapace += cr.genome.carapace;
+            sum_cri += cr.cri;
+            sum_aquatique += cr.genome.aquatique;
         }
         let n = creatures.len() as f32;
         let stats = GfStatIlot {
@@ -1018,6 +1061,9 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             saison_facteur: ilot.monde.facteur_saison_debit(),
             vision_nocturne_moy: if n > 0.0 { sum_noct / n } else { 0.0 },
             plasticite_delta_moy: if n > 0.0 { sum_delta / n } else { 0.0 },
+            carapace_moy: if n > 0.0 { sum_carapace / n } else { 0.0 },
+            cri_moy: if n > 0.0 { sum_cri / n } else { 0.0 },
+            aquatique_moy: if n > 0.0 { sum_aquatique / n } else { 0.0 },
         };
         // SAFETY : sortie est non nul et valide (contrat).
         unsafe { *sortie = stats };
@@ -1262,10 +1308,11 @@ pub unsafe extern "C" fn gf_archipel_creatures_ilot(
         }
         let energie_max = ilot.monde.config().creatures.energie_max;
         for (i, c) in creatures.iter().enumerate() {
-            let effort = if c.commandes.is_empty() {
+            let nb_moteurs = c.commandes.len().min(2);
+            let effort = if nb_moteurs == 0 {
                 0.0
             } else {
-                c.commandes.iter().sum::<f32>() / c.commandes.len() as f32
+                c.commandes[..nb_moteurs].iter().sum::<f32>() / nb_moteurs as f32
             };
             let mut nb_actifs = 0u16;
             let mut est_rec = 0u8;
@@ -1317,6 +1364,9 @@ pub unsafe extern "C" fn gf_archipel_creatures_ilot(
                 force_moteur: c.genome.paire_deplaceurs.force,
                 portee_oeil,
                 plasticite_delta: c.genome.plasticite_delta,
+                carapace: c.genome.carapace,
+                cri: c.cri,
+                aquatique: c.genome.aquatique,
             };
             unsafe { *sortie.add(i) = item };
         }

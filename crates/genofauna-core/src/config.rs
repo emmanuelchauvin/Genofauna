@@ -91,6 +91,9 @@ pub struct ConfigMonde {
     /// Flore diversifiée et micro-mémoire associative DeltaNet (section `[flore]`,
     /// étape 8b.3a). Inactif par défaut (`actif = false`).
     pub flore: crate::flore::ConfigFlore,
+    /// Carapace défensive, canal allié, cri et chasse en meute (section `[social]`,
+    /// étape 8b.3b). Inactif par défaut (`actif = false`).
+    pub social: crate::social::ConfigSocial,
 }
 
 /// Cerveau des créatures créées au démarrage.
@@ -864,6 +867,7 @@ impl Default for ConfigMonde {
             terrain: crate::terrain::ConfigTerrain::default(),
             climat: ConfigClimat::default(),
             flore: crate::flore::ConfigFlore::default(),
+            social: crate::social::ConfigSocial::default(),
         }
     }
 }
@@ -889,6 +893,19 @@ impl fmt::Display for ErreurConfig {
 impl std::error::Error for ErreurConfig {}
 
 impl ConfigMonde {
+    /// Nombre total de canaux par œil dans ce monde : `1` sans prédation,
+    /// `3` avec prédation seule, `4` avec prédation + `[social]` (ajout du
+    /// canal `Allie`).
+    pub fn nombre_canaux(&self) -> usize {
+        self.predation.nombre_canaux() + usize::from(self.social.actif && self.predation.actif)
+    }
+
+    /// Nombre de sorties du cerveau dans ce monde : `2` (déplaceurs gauche et
+    /// droit) par défaut, `3` avec `[social]` (ajout de la sortie `Cri`).
+    pub fn nombre_sorties(&self) -> usize {
+        2 + self.social.sorties_supplementaires()
+    }
+
     /// Vérifie que la configuration est utilisable. Renvoie tous les
     /// problèmes d'un coup, avec des messages en français.
     pub fn valider(&self) -> Result<(), ErreurConfig> {
@@ -1017,6 +1034,12 @@ impl ConfigMonde {
         if let Err(msg) = self.flore.valider() {
             problemes.push(msg);
         }
+        if let Err(msg) = self.social.valider() {
+            problemes.push(msg);
+        }
+        if self.social.actif && !self.predation.actif {
+            problemes.push("social.actif nécessite predation.actif = true".to_string());
+        }
 
         // Fourrés : chacun dans le monde et bien formé, aucun chevauchement.
         for (rang, fourre) in self.fourres.iter().enumerate() {
@@ -1136,6 +1159,28 @@ fn valider_terrain(problemes: &mut Vec<String>, t: &crate::terrain::ConfigTerrai
             "terrain.patchs_nourriture doit être dans [0 ; 1] (valeur actuelle : {})",
             t.patchs_nourriture
         ));
+    }
+    if !t.fertilite_aquatique.is_finite() || !(0.0..=1.0).contains(&t.fertilite_aquatique) {
+        problemes.push("terrain.fertilite_aquatique doit être dans [0 ; 1]".to_string());
+    }
+    if !t.seuil_terrestre.is_finite()
+        || !t.seuil_aquatique.is_finite()
+        || t.seuil_terrestre < 0.0
+        || t.seuil_aquatique > 1.0
+        || t.seuil_terrestre >= t.seuil_aquatique
+    {
+        problemes.push(
+            "terrain.seuil_terrestre et seuil_aquatique doivent vérifier 0 <= seuil_terrestre < seuil_aquatique <= 1"
+                .to_string(),
+        );
+    }
+    if !t.proba_perturber_aquatique.is_finite()
+        || !(0.0..=1.0).contains(&t.proba_perturber_aquatique)
+    {
+        problemes.push("terrain.proba_perturber_aquatique doit être dans [0 ; 1]".to_string());
+    }
+    if !t.ecart_type_aquatique.is_finite() || t.ecart_type_aquatique < 0.0 {
+        problemes.push("terrain.ecart_type_aquatique doit être ≥ 0".to_string());
     }
 }
 

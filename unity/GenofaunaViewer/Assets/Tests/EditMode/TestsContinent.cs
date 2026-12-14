@@ -179,5 +179,84 @@ namespace Genofauna.Tests
             Assert.IsNotNull(detail.memoire_delta);
             Assert.AreEqual(4, detail.memoire_delta.Length);
         }
+
+        [Test]
+        public void ArchipelNatif8b3bCarapaceEtCanalAllieCri()
+        {
+            string config = Path.Combine(RacineDepot(), "config", "archipel-2x2-8b3b-social.toml");
+            Assert.IsTrue(File.Exists(config), $"Config absente : {config}");
+
+            using var archipel = ArchipelNatif.Creer(
+                config,
+                null,
+                "genomes/proies-5a.json:12;genomes/predateur-grands-espaces.json:3",
+                out string erreur);
+            Assert.IsNotNull(archipel, $"Création archipel 8b.3b échouée : {erreur}");
+            Assert.AreEqual(4, archipel.NombreIlots);
+
+            double budget = archipel.BudgetGlobal();
+            Assert.AreEqual(1_080_000.0, budget, 1e-2);
+            archipel.Avancer(180);
+            Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
+
+            GfCreature[] cr = null;
+            int nbCr = archipel.LireCreatures(0, ref cr);
+            Assert.Greater(nbCr, 0);
+            for (int i = 0; i < nbCr; i++)
+            {
+                Assert.GreaterOrEqual(cr[i].Carapace, 0f);
+                Assert.LessOrEqual(cr[i].Carapace, 1f);
+                Assert.GreaterOrEqual(cr[i].Cri, 0f);
+                Assert.LessOrEqual(cr[i].Cri, 1f);
+            }
+
+            DetailCreature detail = archipel.DetailCreature(0, cr[0].Id);
+            Assert.IsNotNull(detail);
+            Assert.IsTrue(detail.social_actif);
+            Assert.AreEqual(4, detail.nb_canaux);
+            Assert.AreEqual(3, detail.nb_sorties);
+        }
+
+        [Test]
+        public void ArchipelNatif8b3cVieAquatiqueEtAmphibie()
+        {
+            string config = Path.Combine(RacineDepot(), "config", "archipel-2x2-8b3c-aquatique.toml");
+            Assert.IsTrue(File.Exists(config), $"Config absente : {config}");
+
+            using var archipel = ArchipelNatif.Creer(
+                config,
+                null,
+                "genomes/proies-5a.json:12;genomes/predateur-grands-espaces.json:3",
+                out string erreur);
+            Assert.IsNotNull(archipel, $"Création archipel 8b.3c échouée : {erreur}");
+            Assert.AreEqual(4, archipel.NombreIlots);
+
+            double budget = archipel.BudgetGlobal();
+            Assert.AreEqual(1_080_000.0, budget, 1e-2);
+
+            // Des algues (granules sous le niveau de l'eau) doivent exister dans le lac de savane.
+            GfGranule[] granSav = null;
+            int nbSav = archipel.LireGranules(0, ref granSav);
+            Assert.Greater(nbSav, 100);
+            float eauSav = archipel.TerrainsParIlot[0].NiveauEau;
+            bool aAlgue = false;
+            for (int i = 0; i < nbSav; i++)
+            {
+                if (granSav[i].Altitude < eauSav) { aAlgue = true; break; }
+            }
+            Assert.IsTrue(aAlgue, "Savane doit contenir des algues dans le lac");
+
+            archipel.Avancer(180);
+            Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
+
+            GfCreature[] cr = null;
+            int nbCr = archipel.LireCreatures(0, ref cr);
+            Assert.Greater(nbCr, 0);
+            DetailCreature detail = archipel.DetailCreature(0, cr[0].Id);
+            Assert.IsNotNull(detail);
+            Assert.IsTrue(detail.vie_aquatique);
+            Assert.GreaterOrEqual(detail.aquatique, 0f);
+            Assert.LessOrEqual(detail.aquatique, 1f);
+        }
     }
 }

@@ -156,7 +156,8 @@ namespace Genofauna.Planete3D
                 {
                     GfGranule g = ilot.Granules[k];
                     float wx = orig.x + g.X;
-                    float wy = g.Altitude;
+                    bool estAlgue = ilot.Terrain != null && ilot.Terrain.Actif && g.Altitude < ilot.Terrain.NiveauEau;
+                    float wy = estAlgue ? (ilot.Terrain.NiveauEau - 0.04f) : g.Altitude;
                     float wz = orig.z + g.Y;
                     float dx = wx - posCamera.x;
                     float dy = wy - posCamera.y;
@@ -181,6 +182,8 @@ namespace Genofauna.Planete3D
                     else
                     {
                         Color cPlante = CouleurEspecePlante(g.Espece);
+                        if (estAlgue)
+                            cPlante = Color.Lerp(cPlante, new Color(0.14f, 0.78f, 0.66f), 0.48f);
                         if (proche)
                         {
                             if (g.Espece == 0)
@@ -211,7 +214,7 @@ namespace Genofauna.Planete3D
                     if (detaille)
                         DessinerCreatureArticulee3D(orig, ilot, r, in c, lumiere, dt, tempsHorloge, selectionnee);
                     else
-                        DessinerCreatureLointaine3D(orig, in c, lumiere);
+                        DessinerCreatureLointaine3D(orig, ilot, in c, lumiere);
                 }
 
                 // 4. Cônes de vision & trace 3D de la créature sélectionnée.
@@ -296,14 +299,16 @@ namespace Genofauna.Planete3D
             anims[cle] = anim;
 
             float cx = orig.x + c.X;
-            float cy = c.Altitude;
+            bool dansEau = ilot.Terrain != null && ilot.Terrain.Actif && c.Altitude < ilot.Terrain.NiveauEau;
+            float cy = dansEau ? (ilot.Terrain.NiveauEau - 0.12f) : c.Altitude;
             float cz = orig.z + c.Y;
             float r = Mathf.Max(0.45f, c.Rayon);
             float force = c.ForceMoteur > 0.1f ? c.ForceMoteur : 1f;
             float portee = c.PorteeOeil > 1f ? c.PorteeOeil : 15f;
+            float aq = Mathf.Clamp01(c.Aquatique);
 
-            // Normale locale du terrain pour que la créature épouse les pentes.
-            Vector3 upSol = NormaleTerrain(ilot, c.X, c.Y);
+            // Normale locale du terrain (verticale en nage dans l'eau).
+            Vector3 upSol = dansEau ? Vector3.up : NormaleTerrain(ilot, c.X, c.Y);
             Vector3 dirHoriz = new Vector3(Mathf.Cos(c.Orientation), 0f, Mathf.Sin(c.Orientation));
             Vector3 fwd = Vector3.ProjectOnPlane(dirHoriz, upSol);
             if (fwd.sqrMagnitude < 1e-4f) fwd = dirHoriz;
@@ -326,17 +331,42 @@ namespace Genofauna.Planete3D
             Vector3 centre = new Vector3(cx, cy, cz) + upSol * Mathf.Max(r * 0.22f, gardeAuSol);
 
             Color coul = CouleurCreature(in c);
+            if (aq > 0.30f)
+                coul = Color.Lerp(coul, new Color(0.18f, 0.72f, 0.96f), (aq - 0.30f) * 0.45f);
             Color coulVentre = coul * 0.68f;
             Color coulDos = Color.Lerp(coul, Color.white, 0.18f);
             Color coulMembre = Color.Lerp(coul * 0.58f, new Color(0.16f, 0.15f, 0.14f), 0.35f);
             float emissifCorps = selectionnee ? 0.25f : 0f;
 
-            // 1. Torse sculpté (ellipsoïde 3D fuselé selon régime et force motrice).
+            // 1. Torse sculpté (ellipsoïde 3D fuselé selon régime, force et aquatique).
             bool estCarn = c.Classe == 2;
-            float longCorps = r * (estCarn ? 1.16f : 1.02f);
-            float largCorps = r * (0.76f + 0.10f * Mathf.Clamp01(force - 0.5f));
+            float longCorps = r * (estCarn ? 1.16f : 1.02f) * (1f + 0.20f * aq);
+            float largCorps = r * (0.76f + 0.10f * Mathf.Clamp01(force - 0.5f)) * (1f - 0.16f * aq);
             float hautCorps = r * (estCarn ? 0.54f : 0.62f);
             AjouterEllipsoide3D(centre, fwd, up, right, longCorps, hautCorps, largCorps, coulDos, coul, coulVentre, emissifCorps);
+
+            // 1b. Carapace dorsale 3D (étape 8b.3b : bouclier chitineux proportionnel au gène `carapace`).
+            float carapace = Mathf.Clamp01(c.Carapace);
+            if (carapace > 0.12f)
+            {
+                Color cCarBase = Color.Lerp(new Color(0.46f, 0.42f, 0.34f), coul * 0.72f, 0.35f);
+                Color cCarHaut = Color.Lerp(cCarBase, new Color(0.76f, 0.72f, 0.62f), 0.30f);
+                Color cCarBas = cCarBase * 0.62f;
+                Vector3 pCar = centre + up * (hautCorps * (0.34f + 0.18f * carapace)) - fwd * (longCorps * 0.06f);
+                float longCar = longCorps * (0.86f + 0.22f * carapace);
+                float hautCar = hautCorps * (0.48f + 0.42f * carapace);
+                float largCar = largCorps * (0.94f + 0.26f * carapace);
+                AjouterEllipsoide3D(pCar, fwd, up, right, longCar, hautCar, largCar, cCarHaut, cCarBase, cCarBas, emissifCorps);
+                if (carapace > 0.45f)
+                {
+                    // Plaques / épines dorsales renforçant la silhouette blindée.
+                    Color cPlaque = Color.Lerp(cCarHaut, new Color(0.88f, 0.84f, 0.72f), 0.35f);
+                    Vector3 pP1 = pCar + up * (hautCar * 0.78f) + fwd * (longCar * 0.24f);
+                    Vector3 pP2 = pCar + up * (hautCar * 0.74f) - fwd * (longCar * 0.24f);
+                    AjouterAileron(pP1, fwd, up, right, r * (0.16f + 0.14f * carapace), r * (0.18f + 0.20f * carapace), cPlaque, 0.05f);
+                    AjouterAileron(pP2, fwd, up, right, r * (0.14f + 0.12f * carapace), r * (0.15f + 0.18f * carapace), cPlaque * 0.92f, 0.05f);
+                }
+            }
 
             // 2. Crête dorsale CTRNN (petits cristaux dorés sur l'échine si récurrent).
             if (c.EstRecurrent != 0)
@@ -359,8 +389,12 @@ namespace Genofauna.Planete3D
             float baisseTete = Mathf.Clamp01(c.Fatigue) * 0.20f * r;
             Vector3 centreTete = centre + fwd * (longCorps * 0.96f) + up * (hautCorps * 0.22f - baisseTete);
             float rTete = r * (estCarn ? 0.50f : 0.46f);
+            float emissifTete = Mathf.Max(emissifCorps, Mathf.Clamp01(c.Cri) * 0.55f);
+            Color cTete = c.Cri > 0.15f
+                ? Color.Lerp(coul, estCarn ? new Color(1f, 0.48f, 0.18f) : new Color(0.28f, 0.92f, 0.98f), Mathf.Clamp01(c.Cri) * 0.45f)
+                : coul;
             AjouterEllipsoide3D(centreTete, fwdTete, up, rightTete, rTete * 1.08f, rTete * 0.86f, rTete * 0.92f,
-                Color.Lerp(coulDos, Color.white, 0.10f), coul, coulVentre, emissifCorps);
+                Color.Lerp(coulDos, Color.white, 0.10f), cTete, coulVentre, emissifTete);
 
             // 4. Yeux 3D dérivés du génome (`nb_yeux` : 1 à 3 paires, taille selon `portee_oeil`).
             int nbPaires = Mathf.Clamp((c.NbYeux + 1) / 2, 1, 3);
@@ -419,8 +453,28 @@ namespace Genofauna.Planete3D
             Vector3 q2 = q1 + dirQ2 * (longQ * 0.50f);
             AjouterSegment3D(q0, q1, r * (estCarn ? 0.22f : 0.26f), coul, emissifCorps);
             AjouterSegment3D(q1, q2, r * (estCarn ? 0.12f : 0.14f), coulVentre, emissifCorps);
+            if (aq > 0.30f)
+            {
+                // Nageoire caudale verticale (étape 8b.3c : amphibiens et poissons).
+                Color cNag = Color.Lerp(coul, new Color(0.55f, 0.90f, 1.0f), 0.45f);
+                AjouterAileron(q2, dirQ2, up, right, r * (0.28f + 0.22f * aq), r * (0.34f + 0.30f * aq), cNag, 0.10f);
+            }
 
-            // 7. Pattes articulées à 2 segments (IK procédurale calée sur la vitesse réelle).
+            // 7. Nageoires pectorales (aquatiques purs) ou pattes articulées IK (terrestres & amphibiens).
+            if (aq > 0.68f)
+            {
+                Color cNag = Color.Lerp(coul, new Color(0.55f, 0.90f, 1.0f), 0.45f);
+                float battement = Mathf.Sin(anim.PhaseMarche * 1.3f) * 0.32f;
+                for (int sIdx = 0; sIdx < 2; sIdx++)
+                {
+                    float cote = sIdx == 0 ? -1f : 1f;
+                    Vector3 baseNag = centre + fwd * (longCorps * 0.18f) + right * (cote * largCorps * 0.85f) - up * (hautCorps * 0.10f);
+                    Vector3 dirNag = (right * cote - fwd * (0.35f + battement * cote)).normalized;
+                    AjouterAileron(baseNag, dirNag, up, fwd * cote, r * 0.36f, r * 0.16f, cNag, 0.08f);
+                }
+            }
+            else
+            {
             int nbPairesPattes = (r >= 1.38f || force >= 1.22f) ? 4 : (r >= 1.08f ? 3 : 2);
             float epPatte = r * (0.10f + 0.04f * Mathf.Clamp01(force - 0.5f));
             float ampFoule = r * (0.42f * vitFact);
@@ -441,7 +495,7 @@ namespace Genofauna.Planete3D
                     Vector3 piedBase = new Vector3(cx, cy, cz)
                         + fwd * (longCorps * tLong + swing)
                         + rightBase * (cote * ecartPied);
-                    float altPied = AltitudeSure(ilot, piedBase.x - orig.x, piedBase.z - orig.z);
+                    float altPied = dansEau ? cy : AltitudeSure(ilot, piedBase.x - orig.x, piedBase.z - orig.z);
                     Vector3 pied = new Vector3(piedBase.x, altPied + 0.04f + lift, piedBase.z);
 
                     // Genou analytique (IK simple 2 segments : poussé vers l'extérieur et le haut).
@@ -450,6 +504,21 @@ namespace Genofauna.Planete3D
                     AjouterSegment3D(hanche, genou, epPatte * 1.15f, coulMembre, emissifCorps);
                     AjouterSegment3D(genou, pied, epPatte * 0.82f, coulMembre * 0.85f, emissifCorps);
                 }
+            }
+            }
+
+            // Onde / halo de cri bioluminescent (étape 8b.3b).
+            if (c.Cri > 0.10f)
+            {
+                float intensiteCri = Mathf.Clamp01(c.Cri);
+                float phaseOnde = Mathf.Repeat(tempsHorloge * 2.1f + (c.Id % 17) * 0.13f, 1f);
+                float rOnde = r * (1.25f + phaseOnde * (2.2f + 2.6f * intensiteCri));
+                float epOnde = r * (0.16f + 0.14f * (1f - phaseOnde));
+                float alpha = (1f - phaseOnde) * (0.28f + 0.55f * intensiteCri);
+                Color colCri = estCarn
+                    ? new Color(1.0f, 0.45f, 0.18f, alpha)
+                    : new Color(0.28f, 0.92f, 0.98f, alpha);
+                AjouterAnneauSurcouche(cx, cy + 0.28f, cz, rOnde, rOnde + epOnde, colCri);
             }
 
             // Anneau fin de sélection au sol.
@@ -463,10 +532,11 @@ namespace Genofauna.Planete3D
         // Créature 3D légère (LOD satellite — 200+ FPS en vue planète)
         // -------------------------------------------------------------------
 
-        private void DessinerCreatureLointaine3D(Vector3 orig, in GfCreature c, float lumiere)
+        private void DessinerCreatureLointaine3D(Vector3 orig, EtatIlot3D ilot, in GfCreature c, float lumiere)
         {
             float cx = orig.x + c.X;
-            float cy = c.Altitude;
+            bool dansEau = ilot.Terrain != null && ilot.Terrain.Actif && c.Altitude < ilot.Terrain.NiveauEau;
+            float cy = dansEau ? (ilot.Terrain.NiveauEau - 0.08f) : c.Altitude;
             float cz = orig.z + c.Y;
             float r = Mathf.Max(0.45f, c.Rayon);
             float cos = Mathf.Cos(c.Orientation);

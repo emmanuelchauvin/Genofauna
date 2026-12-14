@@ -25,11 +25,22 @@ pub enum Canal {
     /// Les créatures munies d'une mâchoire qui pourraient me mordre :
     /// `mon rayon ≤ leur rayon × rapport_taille_max`.
     Danger,
+    /// Les congénères de même classe écologique et leur signal/cri (étape 8b.3b).
+    Allie,
 }
 
-/// Tous les canaux de perception, dans l'ordre des entrées du cerveau. Un
-/// monde sans prédation n'utilise que le premier.
+/// Canaux de perception historiques (étape 5b) : nourriture, petite créature,
+/// danger. Un monde sans prédation n'utilise que le premier ; avec `[social]`
+/// (étape 8b.3b), le 4e canal (`Allie`, indice 3) s'ajoute.
 pub const CANAUX: [Canal; 3] = [Canal::Nourriture, Canal::PetiteCreature, Canal::Danger];
+
+/// Tous les canaux de perception incluant le canal allié / signal (étape 8b.3b).
+pub const CANAUX_SOCIAUX: [Canal; 4] = [
+    Canal::Nourriture,
+    Canal::PetiteCreature,
+    Canal::Danger,
+    Canal::Allie,
+];
 
 /// Numéro de l'entrée du cerveau pour l'œil `oeil` et le canal `canal`,
 /// dans un monde à `nombre_canaux` canaux.

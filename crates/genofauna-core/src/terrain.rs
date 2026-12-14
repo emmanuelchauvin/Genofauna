@@ -56,6 +56,20 @@ pub struct ConfigTerrain {
     /// clairières) dans `[0 ; 1]` : `0` = uniforme selon l'altitude, `0,8` = patchs
     /// nets séparés par de grandes plaines clairsemées (défaut : 0,0).
     pub patchs_nourriture: f32,
+    /// Active la vie aquatique & amphibie (étape 8b.3c : gène `aquatique ∈ [0 ; 1]`,
+    /// algues dans les lacs/rivières/oasis, nageoires et compromis terre/eau).
+    /// Faux par défaut → empreintes 1–8b.3b strictement inchangées.
+    pub vie_aquatique: bool,
+    /// Fertilité des algues / phytoplancton dans l'eau (`[0 ; 1]`, défaut : `0,85`).
+    pub fertilite_aquatique: f32,
+    /// Seuil en-dessous duquel une créature est purement terrestre (bloquée par l'eau).
+    pub seuil_terrestre: f32,
+    /// Seuil au-dessus duquel une créature est purement aquatique (bloquée sur terre).
+    pub seuil_aquatique: f32,
+    /// Probabilité de muter le gène `aquatique` à la reproduction.
+    pub proba_perturber_aquatique: f32,
+    /// Écart-type gaussien de la mutation du gène `aquatique`.
+    pub ecart_type_aquatique: f32,
 }
 
 impl Default for ConfigTerrain {
@@ -69,6 +83,12 @@ impl Default for ConfigTerrain {
             seuil_pente_bloquant: 0.55,
             cout_pente: 1.2,
             patchs_nourriture: 0.0,
+            vie_aquatique: false,
+            fertilite_aquatique: 0.85,
+            seuil_terrestre: 0.25,
+            seuil_aquatique: 0.75,
+            proba_perturber_aquatique: 0.12,
+            ecart_type_aquatique: 0.12,
         }
     }
 }
@@ -85,6 +105,10 @@ pub struct Terrain {
     hauteur_max: f32,
     seuil_pente_bloquant: f32,
     cout_pente: f32,
+    vie_aquatique: bool,
+    fertilite_aquatique: f32,
+    seuil_terrestre: f32,
+    seuil_aquatique: f32,
     /// Grille `(resolution + 1) × (resolution + 1)` rangée par ligne `iy * (res + 1) + ix`.
     hauteurs: Vec<f32>,
     /// Carte de fertilité végétale précalculée dans `[0 ; 1]` sur la même grille.
@@ -139,9 +163,17 @@ impl Terrain {
             hauteur_max: hmax,
             seuil_pente_bloquant: config.seuil_pente_bloquant,
             cout_pente: config.cout_pente,
+            vie_aquatique: config.vie_aquatique,
+            fertilite_aquatique: config.fertilite_aquatique.clamp(0.0, 1.0),
+            seuil_terrestre: config.seuil_terrestre.clamp(0.0, 0.5),
+            seuil_aquatique: config.seuil_aquatique.clamp(0.5, 1.0),
             hauteurs,
             fertilites,
         }
+    }
+
+    pub fn vie_aquatique(&self) -> bool {
+        self.vie_aquatique
     }
 
     pub fn resolution(&self) -> u32 {
@@ -218,12 +250,39 @@ impl Terrain {
         g.x * g.x + g.y * g.y <= self.seuil_pente_bloquant * self.seuil_pente_bloquant
     }
 
-    /// Une granule végétale peut-elle pousser ici ? (Jamais dans l'eau ni sur
-    /// les falaises/sommets rocheux.)
+    /// La position est-elle praticable par une créature dotée du gène
+    /// `aquatique ∈ [0 ; 1]` (étape 8b.3c) ?
+    /// - `< seuil_terrestre` (`0,25`) : terrestre pur (bloqué par l'eau + falaises).
+    /// - `[seuil_terrestre ; seuil_aquatique]` : amphibie (libre terre & eau, bloqué uniquement par falaises).
+    /// - `> seuil_aquatique` (`0,75`) : aquatique pur (uniquement dans l'eau).
+    #[inline]
+    pub fn est_praticable_pour(&self, pos: Vec2, aquatique: f32) -> bool {
+        if !self.vie_aquatique || aquatique < self.seuil_terrestre {
+            return self.est_praticable(pos);
+        }
+        let h = self.hauteur(pos);
+        if aquatique > self.seuil_aquatique {
+            return h < self.niveau_eau;
+        }
+        // Amphibie : libre dans l'eau et sur les berges, bloqué par les falaises.
+        if h < self.niveau_eau + 2.5 {
+            return true;
+        }
+        let g = self.pente(pos);
+        g.x * g.x + g.y * g.y <= self.seuil_pente_bloquant * self.seuil_pente_bloquant
+    }
+
+    /// Une granule végétale peut-elle pousser ici ? (Jamais sur les falaises/sommets
+    /// rocheux ; dans l'eau uniquement lorsque `vie_aquatique` est actif → algues.)
     #[inline]
     pub fn granule_autorisee(&self, pos: Vec2) -> bool {
         let h = self.hauteur(pos);
-        if h < self.niveau_eau + 0.15 || h > self.hauteur_max * 0.72 {
+        if h < self.niveau_eau + 0.15 {
+            return self.vie_aquatique
+                && self.fertilite_aquatique > 0.0
+                && h < self.niveau_eau - 0.10;
+        }
+        if h > self.hauteur_max * 0.72 {
             return false;
         }
         let g = self.pente(pos);
@@ -231,11 +290,18 @@ impl Terrain {
     }
 
     /// Facteur de fertilité locale dans `[0,0 ; 1,0]` (interpolé depuis la
-    /// carte de fertilité précalculée : berges, enclaves, oasis et bosquets).
+    /// carte de fertilité précalculée : berges, enclaves, oasis, bosquets, et
+    /// algues dans l'eau si `vie_aquatique` est actif).
     #[inline]
     pub fn fertilite(&self, pos: Vec2) -> f32 {
         let h = self.hauteur(pos);
-        if h < self.niveau_eau + 0.15 || h > self.hauteur_max * 0.72 {
+        if h < self.niveau_eau + 0.15 {
+            if self.vie_aquatique && h < self.niveau_eau - 0.10 {
+                return self.fertilite_aquatique;
+            }
+            return 0.0;
+        }
+        if h > self.hauteur_max * 0.72 {
             return 0.0;
         }
         let fx = (pos.x / self.pas_x).clamp(0.0, self.resolution as f32);
@@ -268,6 +334,99 @@ impl Terrain {
             1.0 / (1.0 + self.cout_pente * pente_avant)
         } else {
             1.0
+        }
+    }
+
+    /// Multiplicateur de poussée selon le milieu (terre vs eau), la pente et
+    /// le gène `aquatique ∈ [0 ; 1]` (étape 8b.3c).
+    /// - Terrestre (`0`) : `1,00` sur terre (avec pente), interdit en eau.
+    /// - Amphibie (`0,5`) : `~0,72` sur terre, `~0,78` dans l'eau (sans pente).
+    /// - Aquatique (`1,0`) : `1,20` dans l'eau (hydrodynamique, sans pente), interdit sur terre.
+    #[inline]
+    pub fn facteur_propulsion(&self, pos: Vec2, orientation: f32, aquatique: f32) -> f32 {
+        if !self.vie_aquatique {
+            return self.facteur_pente(pos, orientation);
+        }
+        let aq = aquatique.clamp(0.0, 1.0);
+        if self.hauteur(pos) < self.niveau_eau {
+            // Dans l'eau : zéro pente, poussée croissante avec `aquatique` (`0,35` → `1,20`).
+            (0.35 + 0.85 * aq).clamp(0.25, 1.25)
+        } else {
+            // Sur terre : poussée décroissante avec `aquatique` (`1,00` → `0,45`) × pente.
+            let mult_terre = (1.0 - 0.55 * aq).max(0.35);
+            mult_terre * self.facteur_pente(pos, orientation)
+        }
+    }
+
+    /// Empêche un corps de sortir de son milieu praticable (terrestre, amphibie
+    /// ou aquatique pur) : glissement tangentiel doux le long de la rive ou de
+    /// la falaise, sans rebond tressautant.
+    pub fn contraindre_corps_pour(
+        &self,
+        corps: &mut CorpsPhysique,
+        position_precedente: Vec2,
+        restitution: f32,
+        aquatique: f32,
+    ) {
+        if !self.vie_aquatique || aquatique < self.seuil_terrestre {
+            self.contraindre_corps(corps, position_precedente, restitution);
+            return;
+        }
+        if self.est_praticable_pour(corps.position, aquatique) {
+            return;
+        }
+        let g = self.pente(corps.position);
+        // Pour un aquatique pur sorti de l'eau (`h >= niveau_eau`) ou un amphibie
+        // sur une falaise, la normale vers la zone praticable pointe vers la descente (`-g`).
+        let mut normale = -g;
+        let len = normale.norme();
+        if len > 1e-4 {
+            normale = normale * (1.0 / len);
+        } else {
+            let retour = position_precedente - corps.position;
+            let rlen = retour.norme();
+            normale = if rlen > 1e-4 {
+                retour * (1.0 / rlen)
+            } else {
+                Vec2::new(1.0, 0.0)
+            };
+        }
+        let deplacement = corps.position - position_precedente;
+        let dn = deplacement.x * normale.x + deplacement.y * normale.y;
+        let glisse = if dn < 0.0 {
+            Vec2::new(
+                (position_precedente.x + deplacement.x - dn * normale.x)
+                    .clamp(corps.rayon, self.largeur - corps.rayon),
+                (position_precedente.y + deplacement.y - dn * normale.y)
+                    .clamp(corps.rayon, self.hauteur - corps.rayon),
+            )
+        } else {
+            position_precedente
+        };
+        if self.est_praticable_pour(glisse, aquatique) {
+            corps.position = glisse;
+        } else if self.est_praticable_pour(position_precedente, aquatique) {
+            corps.position = position_precedente;
+        } else {
+            corps.position = Vec2::new(
+                (corps.position.x + normale.x * 0.25)
+                    .clamp(corps.rayon, self.largeur - corps.rayon),
+                (corps.position.y + normale.y * 0.25)
+                    .clamp(corps.rayon, self.hauteur - corps.rayon),
+            );
+        }
+        let vn = corps.vitesse.x * normale.x + corps.vitesse.y * normale.y;
+        if vn < 0.0 {
+            corps.vitesse.x -= vn * normale.x;
+            corps.vitesse.y -= vn * normale.y;
+        }
+        let (sin_o, cos_o) = corps.orientation.sin_cos();
+        let face = cos_o * normale.x + sin_o * normale.y;
+        if face < 0.15 {
+            let croix = cos_o * normale.y - sin_o * normale.x;
+            let signe = if croix >= 0.0 { 1.0 } else { -1.0 };
+            corps.orientation =
+                (corps.orientation + signe * 0.15).rem_euclid(std::f32::consts::TAU);
         }
     }
 
