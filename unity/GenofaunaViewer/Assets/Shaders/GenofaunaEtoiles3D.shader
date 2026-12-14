@@ -34,6 +34,10 @@ Shader "Genofauna/Etoiles3D"
             CBUFFER_END
 
             float4 _GfSoleilDir;
+            float4 _GfCielJourCouleur;
+            float4 _GfHorizonJourCouleur;
+            float _GfLumiereJour;
+            float _GfRayonSphere;
 
             struct Attributes
             {
@@ -71,7 +75,6 @@ Shader "Genofauna/Etoiles3D"
                 float pic = smoothstep(rayon, 0.0, dist);
                 float scintil = 0.78 + 0.22 * sin(_Time.y * (1.8 + frac(h * 37.0) * 3.5) + h * 60.0);
 
-                // Teinte stellaire réaliste (bleu-blanc, blanc pur, doré chaud).
                 float tCol = frac(h * 53.1);
                 float3 teinte = tCol < 0.35
                     ? float3(0.72, 0.84, 1.0)
@@ -92,21 +95,28 @@ Shader "Genofauna/Etoiles3D"
             {
                 float3 d = normalize(input.dir);
 
-                // Fond spatial profond + bande lactée diagonale subtile.
+                // Fond spatial profond + bande lactée diagonale + étoiles + disque solaire.
                 float bande = exp(-pow((d.y * 0.78 + d.x * 0.42 - d.z * 0.46) * 3.4, 2.0));
-                float3 fond = float3(0.012, 0.018, 0.042) + float3(0.025, 0.036, 0.072) * bande;
-
-                // Deux couches d'étoiles nettes (grandes brillantes + poussière d'étoiles).
+                float3 fondEspace = float3(0.012, 0.018, 0.042) + float3(0.025, 0.036, 0.072) * bande;
                 float3 etoiles = CoucheEtoiles(d, _Densite * 0.62, 0.972, 1.85);
                 etoiles += CoucheEtoiles(d + float3(1.7, 2.3, 0.9), _Densite * 1.28, 0.962, 0.85);
 
-                // Disque solaire lumineux + couronne douce dans la direction de _GfSoleilDir.
                 float3 l = normalize(_GfSoleilDir.xyz + float3(0.0, 0.0001, 0.0));
                 float ndl = saturate(dot(d, l));
                 float haloSoleil = pow(ndl, 36.0) * 0.45 + pow(ndl, 650.0) * 2.8;
                 float3 soleil = float3(1.0, 0.93, 0.76) * haloSoleil;
+                float3 espace = fondEspace + etoiles + soleil;
 
-                return half4(fond + etoiles + soleil, 1.0);
+                // Transition douce ciel atmosphérique bleu/crépuscule (près du sol) ↔ espace étoilé (en orbite) !
+                float altCam = length(_WorldSpaceCameraPos.xyz) - max(_GfRayonSphere, 1.0);
+                float partAtmo = (1.0 - smoothstep(85.0, 320.0, altCam)) * saturate(_GfLumiereJour);
+
+                float3 upCam = normalize(_WorldSpaceCameraPos.xyz + float3(0.0, 0.0001, 0.0));
+                float elev = saturate(dot(d, upCam) * 0.75 + 0.25);
+                float3 cielAtmo = lerp(_GfHorizonJourCouleur.rgb, _GfCielJourCouleur.rgb, pow(elev, 0.65)) + soleil * 0.55;
+
+                float3 col = lerp(espace, cielAtmo, partAtmo);
+                return half4(col, 1.0);
             }
             ENDHLSL
         }

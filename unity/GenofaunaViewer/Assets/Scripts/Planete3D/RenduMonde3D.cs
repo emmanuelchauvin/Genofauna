@@ -210,16 +210,22 @@ namespace Genofauna.Planete3D
                     if (g.EstCarcasse != 0)
                     {
                         float f = Mathf.Clamp01(g.Fraicheur);
-                        Color cCarc = Color.Lerp(new Color(0.42f, 0.30f, 0.24f), new Color(0.84f, 0.22f, 0.20f), f);
-                        float ech = 0.72f + 0.48f * f;
-                        AjouterPyramideGranule(gx, gy, gz, rGran * 1.35f * ech, rGran * 0.85f * ech, cCarc, 0f);
-                        if (proche && f > 0.25f)
+                        if (proche)
                         {
-                            // Petit os ivoire posé sur la carcasse fraîche.
-                            AjouterSegment3D(
-                                new Vector3(gx - rGran * 0.6f, gy + rGran * 0.45f * ech, gz - rGran * 0.25f),
-                                new Vector3(gx + rGran * 0.6f, gy + rGran * 0.55f * ech, gz + rGran * 0.25f),
-                                rGran * 0.18f, new Color(0.94f, 0.90f, 0.80f), 0f);
+                            float hDet = Mathf.Abs(Mathf.Sin(g.X * 19.31f + g.Y * 47.17f) * 43758.5453f);
+                            float rotC = (hDet - Mathf.Floor(hDet)) * (Mathf.PI * 2f);
+                            AjouterCarcasseRealiste3D(new Vector3(gx, gy, gz), rGran, f, rotC);
+                            if (f > 0.20f)
+                            {
+                                AjouterAnneauSurcouche(posG + hautG * 0.05f, estG, nordG, 0.01f, rGran * (1.35f + 0.55f * f),
+                                    new Color(0.32f, 0.04f, 0.04f, 0.32f * f));
+                            }
+                        }
+                        else
+                        {
+                            Color cCarc = Color.Lerp(new Color(0.74f, 0.68f, 0.58f), new Color(0.68f, 0.14f, 0.14f), f);
+                            float ech = 0.72f + 0.48f * f;
+                            AjouterPyramideGranule(gx, gy, gz, rGran * 1.35f * ech, rGran * 0.85f * ech, cCarc, 0f);
                         }
                     }
                     else
@@ -917,6 +923,56 @@ namespace Genofauna.Planete3D
                 case 3: return new Color(0.16f, 0.88f, 0.92f); // Cyan-Turquoise
                 default: return new Color(0.24f, 0.82f, 0.34f); // Herbe verte
             }
+        }
+
+        private void AjouterCarcasseRealiste3D(Vector3 p, float r, float fraicheur, float rot)
+        {
+            // Décomposition réaliste pilotée par `fraicheur` (1.0 = proie fraîche -> 0.0 = squelette blanchi).
+            Vector3 fwd = new Vector3(Mathf.Cos(rot), 0f, Mathf.Sin(rot));
+            Vector3 right = new Vector3(-fwd.z, 0f, fwd.x);
+            Color cOs = Color.Lerp(new Color(0.84f, 0.80f, 0.72f), new Color(0.95f, 0.91f, 0.82f), 1f - fraicheur);
+            Color cChair = Color.Lerp(new Color(0.36f, 0.16f, 0.14f), new Color(0.68f, 0.12f, 0.12f), fraicheur);
+            Color cChairSombre = cChair * 0.62f;
+
+            // 1. Masse de chair qui diminue et s'assombrit au fil de la consommation / décomposition.
+            if (fraicheur > 0.18f)
+            {
+                float echChair = Mathf.Lerp(0.42f, 1.08f, fraicheur);
+                Vector3 centreChair = p + Vector3.up * (r * 0.34f * echChair) - fwd * (r * 0.10f);
+                AjouterEllipsoide3D(centreChair, fwd, Vector3.up, right,
+                    r * 1.45f * echChair, r * 0.48f * echChair, r * 0.88f * echChair,
+                    cChair * 1.15f, cChair, cChairSombre, 0f, 0.75f);
+            }
+
+            // 2. Colonne vertébrale courbée + 3 paires de côtes arquées en ivoire.
+            Vector3 pQueue = p - fwd * (r * 1.45f) + right * (r * 0.35f) + Vector3.up * (r * 0.12f);
+            Vector3 pMil = p + Vector3.up * (r * 0.24f);
+            Vector3 pCou = p + fwd * (r * 1.20f) - right * (r * 0.22f) + Vector3.up * (r * 0.20f);
+            AjouterSegment3D(pQueue, pMil, r * 0.13f, cOs, 0f);
+            AjouterSegment3D(pMil, pCou, r * 0.14f, cOs, 0f);
+
+            for (int i = -1; i <= 1; i++)
+            {
+                float t = i * 0.42f;
+                Vector3 baseCote = pMil + fwd * (r * t);
+                float hautCote = r * (0.76f - 0.12f * Mathf.Abs(i));
+                float largCote = r * (0.72f - 0.10f * Mathf.Abs(i));
+                // Côtes gauches & droites courbées vers le haut puis refermées en cage thoracique.
+                Vector3 midG = baseCote - right * largCote + Vector3.up * (hautCote * 0.62f);
+                Vector3 topG = baseCote - right * (largCote * 0.32f) + Vector3.up * hautCote;
+                Vector3 midD = baseCote + right * largCote + Vector3.up * (hautCote * 0.56f);
+                Vector3 topD = baseCote + right * (largCote * 0.28f) + Vector3.up * (hautCote * 0.92f);
+                AjouterSegment3D(baseCote, midG, r * 0.08f, cOs, 0f);
+                AjouterSegment3D(midG, topG, r * 0.065f, cOs * 0.96f, 0f);
+                AjouterSegment3D(baseCote, midD, r * 0.08f, cOs, 0f);
+                AjouterSegment3D(midD, topD, r * 0.065f, cOs * 0.96f, 0f);
+            }
+
+            // 3. Crâne / mâchoire blanchi posé sur le côté à l'avant.
+            Vector3 pCrane = pCou + fwd * (r * 0.42f) + Vector3.up * (r * 0.08f);
+            AjouterEllipsoide3D(pCrane, fwd, Vector3.up, right, r * 0.42f, r * 0.30f, r * 0.34f,
+                Color.Lerp(cOs, Color.white, 0.2f), cOs, cOs * 0.72f, 0f, 0.75f);
+            AjouterSegment3D(pCrane + fwd * (r * 0.20f), pCrane + fwd * (r * 0.62f) - Vector3.up * (r * 0.08f), r * 0.12f, cOs * 0.92f, 0f);
         }
 
         private static int ClasserBiomePlante(string nomIlot)

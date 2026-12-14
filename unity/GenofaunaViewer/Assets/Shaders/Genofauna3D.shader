@@ -44,6 +44,17 @@ Shader "Genofauna/Monde3D"
             float _GfBrouillardDensite;
             float _GfModeSphere;
             float _GfRayonSphere;
+            float _GfTexturesActives;
+
+            // Textures PBR 512×512 sans couture (herbe, sable, roche fracturée, neige) + normal maps.
+            TEXTURE2D(_TexHerbe);  SAMPLER(sampler_TexHerbe);
+            TEXTURE2D(_NormHerbe); SAMPLER(sampler_NormHerbe);
+            TEXTURE2D(_TexSable);  SAMPLER(sampler_TexSable);
+            TEXTURE2D(_NormSable); SAMPLER(sampler_NormSable);
+            TEXTURE2D(_TexRoche);  SAMPLER(sampler_TexRoche);
+            TEXTURE2D(_NormRoche); SAMPLER(sampler_NormRoche);
+            TEXTURE2D(_TexNeige);  SAMPLER(sampler_TexNeige);
+            TEXTURE2D(_NormNeige); SAMPLER(sampler_NormNeige);
 
             struct Attributes
             {
@@ -64,7 +75,6 @@ Shader "Genofauna/Monde3D"
                 float2 matParams : TEXCOORD2;
             };
 
-            // Bruit procédural 3D rapide sans couture (parfait sur sphère et relief plat).
             float Hash31(float3 p)
             {
                 p = frac(p * float3(0.1031, 0.1030, 0.0973));
@@ -98,10 +108,37 @@ Shader "Genofauna/Monde3D"
 
             float Fbm3(float3 p)
             {
-                float v = 0.0;
-                v += 0.62 * Noise3(p);
-                v += 0.38 * Noise3(p * 2.13 + float3(13.7, 7.1, 19.3));
-                return v;
+                return 0.62 * Noise3(p) + 0.38 * Noise3(p * 2.13 + float3(13.7, 7.1, 19.3));
+            }
+
+            // Échantillonnage triplanaire albedo + normal map en espace monde (zéro couture UV sur la sphère !).
+            void SampleTriplanar(
+                TEXTURE2D_PARAM(texAlb, smpAlb),
+                TEXTURE2D_PARAM(texNorm, smpNorm),
+                float3 posWS, float3 nWS, float3 wTri, float echelle, float forceNorm,
+                out float3 outAlb, out float3 outNormDelta)
+            {
+                float2 uvX = posWS.zy * echelle;
+                float2 uvY = posWS.xz * echelle;
+                float2 uvZ = posWS.xy * echelle;
+
+                // Double échelle rotative discrète pour casser toute répétition sur les grandes plaines.
+                float2 uvY2 = float2(uvY.x * 0.80 - uvY.y * 0.60, uvY.x * 0.60 + uvY.y * 0.80) * 0.31;
+
+                float3 aX = SAMPLE_TEXTURE2D(texAlb, smpAlb, uvX).rgb;
+                float3 aY = lerp(SAMPLE_TEXTURE2D(texAlb, smpAlb, uvY).rgb, SAMPLE_TEXTURE2D(texAlb, smpAlb, uvY2).rgb, 0.30);
+                float3 aZ = SAMPLE_TEXTURE2D(texAlb, smpAlb, uvZ).rgb;
+                outAlb = aX * wTri.x + aY * wTri.y + aZ * wTri.z;
+
+                float2 nX = (SAMPLE_TEXTURE2D(texNorm, smpNorm, uvX).rg * 2.0 - 1.0) * forceNorm;
+                float2 nY = (SAMPLE_TEXTURE2D(texNorm, smpNorm, uvY).rg * 2.0 - 1.0) * forceNorm;
+                float2 nZ = (SAMPLE_TEXTURE2D(texNorm, smpNorm, uvZ).rg * 2.0 - 1.0) * forceNorm;
+
+                // Projection des perturbations tangentes dans l'espace monde.
+                float3 dX = float3(0.0, nX.y, nX.x);
+                float3 dY = float3(nY.x, 0.0, nY.y);
+                float3 dZ = float3(nZ.x, nZ.y, 0.0);
+                outNormDelta = dX * wTri.x + dY * wTri.y + dZ * wTri.z;
             }
 
             Varyings Vert(Attributes input)
@@ -131,9 +168,8 @@ Shader "Genofauna/Monde3D"
                 float matId = input.matParams.y;
                 float3 albedo = input.color.rgb;
 
-                // Atténuation douce des micro-textures à grande distance (zéro moiré orbital).
-                float detailProche = 1.0 / (1.0 + dist * 0.0095);
-                float detailMoyen = 1.0 / (1.0 + dist * 0.0018);
+                float detailProche = 1.0 / (1.0 + dist * 0.0075);
+                float detailMoyen = 1.0 / (1.0 + dist * 0.0014);
 
                 float specMult = _Brillance;
                 float specExp = _Rugosite;
@@ -143,50 +179,70 @@ Shader "Genofauna/Monde3D"
 
                 if (matId < 0.15)
                 {
-                    // --- TERRAIN ACTIF : textures 3D triplanaires sans couture ---
+                    // --- TERRAIN ACTIF : VRAIES TEXTURES PBR 512×512 TRIPLANAIRES + NORMAL MAPS ---
                     float pente = saturate(1.0 - dot(n, upPlanete));
-                    float macro = Fbm3(input.positionWS * 0.045);
-                    float grain = Noise3(input.positionWS * 0.58);
-                    float micro = Noise3(input.positionWS * 2.10);
+                    float macro = Fbm3(input.positionWS * 0.040);
 
-                    // Variation naturelle de prairie / sable / terre.
-                    float varSol = (macro - 0.5) * 0.16 * detailMoyen + (grain - 0.5) * 0.13 * detailProche + (micro - 0.5) * 0.07 * detailProche;
-                    albedo *= (1.0 + varSol);
-
-                    // Strates géologiques sur les pentes raides et falaises.
-                    float masqueRoche = smoothstep(0.08, 0.34, pente);
-                    float strates = sin(altLoc * 2.6 + macro * 5.0) * 0.5 + 0.5;
-                    albedo = lerp(albedo, albedo * lerp(0.76, 1.14, strates), masqueRoche * 0.65 * detailMoyen);
-
-                    // Micro-relief (perturbation de normale 3D projetée dans le plan tangent).
-                    float eps = 0.42;
-                    float3 pBump = input.positionWS * (0.48 + 0.45 * masqueRoche);
-                    float b0 = Noise3(pBump);
-                    float3 grad = float3(
-                        Noise3(pBump + float3(eps, 0, 0)) - b0,
-                        Noise3(pBump + float3(0, eps, 0)) - b0,
-                        Noise3(pBump + float3(0, 0, eps)) - b0
-                    );
-                    grad -= n * dot(grad, n);
-                    float forceBump = (0.28 + 0.62 * masqueRoche) * detailProche;
-                    n = normalize(n - grad * forceBump);
-
-                    // Scintillement cristallin sur la neige / glace claire.
+                    // Déduit les poids de matière (Herbe / Sable / Roche / Neige) depuis pente & couleur biome.
                     float luma = dot(albedo, float3(0.299, 0.587, 0.114));
-                    float masqueNeige = smoothstep(0.62, 0.80, luma) * (1.0 - masqueRoche);
-                    float scintil = pow(saturate(micro), 7.0) * masqueNeige * detailProche;
-                    specMult = lerp(0.10, 0.42, masqueNeige) + scintil * 0.45;
-                    specExp = lerp(14.0, 44.0, masqueNeige);
+                    float rougeMoinsVert = albedo.r - albedo.g;
+                    float bleuPlus = albedo.b - 0.5 * (albedo.r + albedo.g);
 
-                    // Occlusion douce dans les pentes et creux rocheux.
-                    ao = lerp(1.0, 0.80, masqueRoche) * lerp(0.92, 1.04, macro);
+                    float pRoche = smoothstep(0.09, 0.30, pente);
+                    float pNeige = smoothstep(0.56, 0.74, luma) * smoothstep(-0.04, 0.06, bleuPlus + 0.04) * (1.0 - pRoche * 0.85);
+                    float pSable = smoothstep(0.02, 0.16, rougeMoinsVert) * (1.0 - pRoche) * (1.0 - pNeige);
+                    float pHerbe = saturate(1.0 - pRoche - pNeige - pSable);
+                    float somP = max(pRoche + pNeige + pSable + pHerbe, 0.0001);
+                    pRoche /= somP; pNeige /= somP; pSable /= somP; pHerbe /= somP;
+
+                    if (_GfTexturesActives > 0.5)
+                    {
+                        float3 wTri = pow(abs(n), 4.0);
+                        wTri /= max(wTri.x + wTri.y + wTri.z, 0.0001);
+
+                        float3 albH, nH, albS, nS, albR, nR, albN, nN;
+                        SampleTriplanar(TEXTURE2D_ARGS(_TexHerbe, sampler_TexHerbe), TEXTURE2D_ARGS(_NormHerbe, sampler_NormHerbe),
+                            input.positionWS, n, wTri, 0.095, 0.62 * detailProche + 0.14, albH, nH);
+                        SampleTriplanar(TEXTURE2D_ARGS(_TexSable, sampler_TexSable), TEXTURE2D_ARGS(_NormSable, sampler_NormSable),
+                            input.positionWS, n, wTri, 0.075, 0.58 * detailProche + 0.14, albS, nS);
+                        SampleTriplanar(TEXTURE2D_ARGS(_TexRoche, sampler_TexRoche), TEXTURE2D_ARGS(_NormRoche, sampler_NormRoche),
+                            input.positionWS, n, wTri, 0.055, 0.88 * detailProche + 0.28, albR, nR);
+                        SampleTriplanar(TEXTURE2D_ARGS(_TexNeige, sampler_TexNeige), TEXTURE2D_ARGS(_NormNeige, sampler_NormNeige),
+                            input.positionWS, n, wTri, 0.065, 0.44 * detailProche + 0.12, albN, nN);
+
+                        float3 texAlb = albH * pHerbe + albS * pSable + albR * pRoche + albN * pNeige;
+                        float3 deltaN = nH * pHerbe + nS * pSable + nR * pRoche + nN * pNeige;
+
+                        // Contraste réaliste : préserve la teinte du biome tout en imprimant le micro-relief PBR.
+                        float3 detailAlb = lerp(float3(1.0, 1.0, 1.0), texAlb * 1.06, 0.78 * detailMoyen + 0.18);
+                        albedo *= detailAlb * lerp(0.91, 1.09, macro);
+
+                        // Perturbation de normale monde (projetée orthogonale à n pour stabilité totale sur sphère).
+                        deltaN -= n * dot(deltaN, n);
+                        n = normalize(n + deltaN);
+
+                        // Micro-occlusion dans les fissures rocheuses et bases d'herbe.
+                        float texLum = dot(texAlb, float3(0.3, 0.6, 0.1));
+                        ao = lerp(0.76, 1.06, saturate(texLum)) * lerp(1.0, 0.82, pRoche);
+                    }
+                    else
+                    {
+                        float grain = Noise3(input.positionWS * 0.75);
+                        albedo *= (0.92 + 0.16 * grain * detailProche);
+                        ao = lerp(1.0, 0.82, pRoche);
+                    }
+
+                    // Scintillement cristallin réaliste sur la neige au soleil.
+                    float microSpark = Hash31(floor(input.positionWS * 5.0));
+                    float eclatNeige = pow(saturate(microSpark), 10.0) * pNeige * detailProche;
+                    specMult = pHerbe * 0.09 + pSable * 0.16 + pRoche * 0.22 + pNeige * 0.42 + eclatNeige * 0.65;
+                    specExp = pHerbe * 14.0 + pSable * 22.0 + pRoche * 26.0 + pNeige * 48.0;
                 }
                 else if (matId < 0.38)
                 {
                     // --- PARCELLES VERROUILLÉES (Planète 96) : relief cartographique soigné ---
                     float macro = Fbm3(input.positionWS * 0.022);
                     albedo *= (0.92 + 0.16 * macro);
-                    // Courbes de niveau topographiques discrètes sur les continents verrouillés.
                     if (altLoc > 0.4)
                     {
                         float ligne = 1.0 - smoothstep(0.0, 0.075, abs(frac(altLoc * 0.28) - 0.5));
@@ -223,38 +279,32 @@ Shader "Genofauna/Monde3D"
                     rimForce = 0.42;
                 }
 
-                // Éclairage directionnel solaire (Lambert adouci sur le vivant, net sur le relief).
+                // Éclairage directionnel solaire.
                 float ndlBrut = dot(n, l);
                 float ndl = matId > 0.60
                     ? saturate(ndlBrut * 0.72 + 0.28)
-                    : saturate(ndlBrut * 0.88 + 0.12);
-                // En mode sphère, atténuation douce côté nuit (terminateur planétaire naturel).
+                    : saturate(ndlBrut * 0.90 + 0.10);
                 float jourHemisphere = estSphere ? smoothstep(-0.28, 0.22, dot(upPlanete, l)) : 1.0;
-                float3 direct = _GfSoleilCouleur.rgb * (ndl * lerp(0.18, 1.12, jourHemisphere));
+                float3 direct = _GfSoleilCouleur.rgb * (ndl * lerp(0.18, 1.15, jourHemisphere));
 
-                // Ambiante hémisphérique alignée sur la verticale locale de la planète !
+                // Ambiante hémisphérique alignée sur la verticale locale de la planète.
                 float hemi = saturate(dot(n, upPlanete) * 0.5 + 0.5);
                 float3 ambiant = lerp(_GfSolCouleur.rgb, _GfCielCouleur.rgb, hemi) * ao;
 
-                // Reflet spéculaire Blinn-Phong.
                 float3 h = normalize(l + v);
                 float spec = pow(saturate(dot(n, h)), specExp) * specMult * saturate(ndlBrut) * jourHemisphere;
 
-                // Rim-light (détoure élégamment les silhouettes des créatures et arbres).
                 float fresnel = pow(1.0 - saturate(dot(n, v)), 3.0);
                 float3 rim = lerp(_GfCielCouleur.rgb, _GfSoleilCouleur.rgb, 0.45) * (fresnel * rimForce * (0.35 + 0.65 * jourHemisphere));
 
-                // Subsurface scattering (ailes, nageoires et feuillages rétro-éclairés par le soleil).
                 float backLight = pow(saturate(dot(-v, l)), 2.6) * sssForce * jourHemisphere;
                 float3 sss = albedo * _GfSoleilCouleur.rgb * backLight;
 
                 float3 eclaire = albedo * (ambiant + direct) + _GfSoleilCouleur.rgb * spec + rim + sss;
 
-                // Émissif HDR (déclenche un léger Bloom URP sur yeux nocturnes, cris, bordures actives).
                 float3 couleurEmissive = albedo * (1.25 + 0.95 * emissif);
                 float3 couleur = lerp(eclaire, couleurEmissive, emissif);
 
-                // Brouillard atmosphérique léger pour la profondeur.
                 float fog = 1.0 - exp(-dist * _GfBrouillardDensite);
                 couleur = lerp(couleur, _GfBrouillardCouleur.rgb, saturate(fog * 0.82));
 

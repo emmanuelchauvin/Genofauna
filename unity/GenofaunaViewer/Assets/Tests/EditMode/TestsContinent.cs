@@ -342,5 +342,21 @@ namespace Genofauna.Tests
             Assert.Greater(nbVerrouillesTerre, 40);
             Assert.Greater(nbOceans, 20);
         }
+
+        [Test]
+        public void GenerateurTexturesTerrainProduitPackPbr512Complet()
+        {
+            using var pack = GenerateurTexturesTerrain.ConstruirePack();
+            Assert.IsNotNull(pack.HerbeAlbedo);
+            Assert.IsNotNull(pack.HerbeNormal);
+            Assert.IsNotNull(pack.SableAlbedo);
+            Assert.IsNotNull(pack.SableNormal);
+            Assert.IsNotNull(pack.RocheAlbedo);
+            Assert.IsNotNull(pack.RocheNormal);
+            Assert.IsNotNull(pack.NeigeAlbedo);
+            Assert.IsNotNull(pack.NeigeNormal);
+            Assert.AreEqual(512, pack.HerbeAlbedo.width);
+            Assert.AreEqual(512, pack.RocheNormal.height);
+        }
     }
 }

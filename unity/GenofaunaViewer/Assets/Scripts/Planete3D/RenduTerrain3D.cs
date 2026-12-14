@@ -22,6 +22,10 @@ namespace Genofauna.Planete3D
         private static readonly int IdBrouillardDensite = Shader.PropertyToID("_GfBrouillardDensite");
         private static readonly int IdModeSphere = Shader.PropertyToID("_GfModeSphere");
         private static readonly int IdRayonSphere = Shader.PropertyToID("_GfRayonSphere");
+        private static readonly int IdTexturesActives = Shader.PropertyToID("_GfTexturesActives");
+        private static readonly int IdCielJourCouleur = Shader.PropertyToID("_GfCielJourCouleur");
+        private static readonly int IdHorizonJourCouleur = Shader.PropertyToID("_GfHorizonJourCouleur");
+        private static readonly int IdLumiereJour = Shader.PropertyToID("_GfLumiereJour");
 
         public Material materiauTerrain;
         public Material materiauEau;
@@ -48,6 +52,7 @@ namespace Genofauna.Planete3D
         private GameObject objetAtmosphere;
         private GameObject objetNuages;
         private GameObject objetEtoiles;
+        private PackTexturesTerrain packTextures;
         private bool afficherDecors = true;
 
         private readonly List<Vector3> pSom = new List<Vector3>(2048);
@@ -58,6 +63,11 @@ namespace Genofauna.Planete3D
 
         private void EnsureMeshes()
         {
+            if (packTextures == null)
+            {
+                packTextures = GenerateurTexturesTerrain.ConstruirePack();
+                AppliquerTexturesGlobales(packTextures);
+            }
             if (filtreTerrain == null)
             {
                 filtreTerrain = CreerEnfantMaillage("ReliefContinent", materiauTerrain, out maillageTerrain);
@@ -66,6 +76,26 @@ namespace Genofauna.Planete3D
                 filtreDecors = CreerEnfantMaillage("DecorsContinent", materiauTerrain, out maillageDecors);
                 filtreDecors.gameObject.SetActive(afficherDecors);
             }
+        }
+
+        private static void AppliquerTexturesGlobales(PackTexturesTerrain pack)
+        {
+            if (pack == null) return;
+            Shader.SetGlobalTexture("_TexHerbe", pack.HerbeAlbedo);
+            Shader.SetGlobalTexture("_NormHerbe", pack.HerbeNormal);
+            Shader.SetGlobalTexture("_TexSable", pack.SableAlbedo);
+            Shader.SetGlobalTexture("_NormSable", pack.SableNormal);
+            Shader.SetGlobalTexture("_TexRoche", pack.RocheAlbedo);
+            Shader.SetGlobalTexture("_NormRoche", pack.RocheNormal);
+            Shader.SetGlobalTexture("_TexNeige", pack.NeigeAlbedo);
+            Shader.SetGlobalTexture("_NormNeige", pack.NeigeNormal);
+            Shader.SetGlobalFloat(IdTexturesActives, 1f);
+        }
+
+        private void OnDestroy()
+        {
+            packTextures?.Dispose();
+            packTextures = null;
         }
 
         public bool AfficherDecors
@@ -1240,6 +1270,11 @@ namespace Genofauna.Planete3D
                 colFond = new Color(0.02f, 0.04f, 0.10f);
             }
 
+            Color colCielJourAtmo = Color.Lerp(new Color(0.05f, 0.09f, 0.20f), new Color(0.22f, 0.48f, 0.82f), jour);
+            colCielJourAtmo = Color.Lerp(colCielJourAtmo, new Color(0.42f, 0.24f, 0.36f), crepuscule * 0.60f);
+            Color colHorizAtmo = Color.Lerp(new Color(0.08f, 0.12f, 0.24f), new Color(0.62f, 0.78f, 0.94f), jour);
+            colHorizAtmo = Color.Lerp(colHorizAtmo, new Color(0.96f, 0.56f, 0.32f), crepuscule * 0.72f);
+
             Shader.SetGlobalVector(IdSoleilDir, new Vector4(dir.x, dir.y, dir.z, 0f));
             Shader.SetGlobalColor(IdSoleilCouleur, colSoleil);
             Shader.SetGlobalColor(IdCielCouleur, colCiel);
@@ -1248,6 +1283,9 @@ namespace Genofauna.Planete3D
             Shader.SetGlobalFloat(IdBrouillardDensite, ModeSphere ? 0.00003f : 0.00032f);
             Shader.SetGlobalFloat(IdModeSphere, ModeSphere ? 1f : 0f);
             Shader.SetGlobalFloat(IdRayonSphere, RayonSphere);
+            Shader.SetGlobalColor(IdCielJourCouleur, colCielJourAtmo);
+            Shader.SetGlobalColor(IdHorizonJourCouleur, colHorizAtmo);
+            Shader.SetGlobalFloat(IdLumiereJour, Mathf.Clamp01(jour * 0.92f + crepuscule * 0.55f + 0.12f));
 
             if (cam != null)
             {
@@ -1476,22 +1514,68 @@ namespace Genofauna.Planete3D
             List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
             Vector3 p, float s, float rot)
         {
-            // Tronc légèrement courbé + 5 palmes rayonnantes autour de l'oasis.
-            Vector3 incline = new Vector3(Mathf.Cos(rot) * 0.9f * s, 0f, Mathf.Sin(rot) * 0.9f * s);
-            AjouterPrisme(som, nor, col, uv, idx, p, 0.34f * s, 0.25f * s, 2.8f * s, 5, rot, new Color(0.52f, 0.38f, 0.24f));
-            Vector3 mi = p + Vector3.up * (2.6f * s) + incline * 0.45f;
-            AjouterPrisme(som, nor, col, uv, idx, mi, 0.25f * s, 0.18f * s, 2.5f * s, 5, rot, new Color(0.56f, 0.42f, 0.26f));
-            Vector3 cime = mi + Vector3.up * (2.4f * s);
-            Color palme = new Color(0.22f, 0.62f, 0.26f);
-            for (int k = 0; k < 5; k++)
+            // Tronc courbé continu en 5 anneaux soudés (zéro coupure !) + noix de coco + 7 palmes arquées.
+            const int segs = 4;
+            const int cotes = 6;
+            Vector3 dirPenche = new Vector3(Mathf.Cos(rot), 0f, Mathf.Sin(rot));
+            float hautTot = 5.4f * s;
+            float fleche = 1.15f * s;
+
+            int baseIdx = som.Count;
+            Vector3 cime = p;
+            for (int ring = 0; ring <= segs; ring++)
             {
-                float a = rot + k * (Mathf.PI * 2f / 5f);
+                float t = (float)ring / segs;
+                float rAnneau = Mathf.Lerp(0.36f * s, 0.16f * s, t);
+                // Courbe quadratique douce qui s'incline élégamment vers le haut.
+                Vector3 centre = p + Vector3.up * (hautTot * t) + dirPenche * (fleche * t * t);
+                if (ring == segs) cime = centre;
+
+                // Alternance subtile de teinte d'écorce annelée de palmier.
+                Color cTronc = (ring % 2 == 0)
+                    ? new Color(0.48f, 0.34f, 0.21f)
+                    : new Color(0.58f, 0.43f, 0.27f);
+
+                for (int i = 0; i < cotes; i++)
+                {
+                    float a = rot + i * (Mathf.PI * 2f / cotes);
+                    float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+                    Vector3 rad = new Vector3(ca, 0f, sa);
+                    som.Add(centre + rad * rAnneau);
+                    nor.Add((rad + Vector3.up * 0.12f).normalized);
+                    col.Add(cTronc);
+                    uv.Add(Vector2.zero);
+                }
+            }
+            for (int ring = 0; ring < segs; ring++)
+            {
+                int r0 = baseIdx + ring * cotes;
+                int r1 = r0 + cotes;
+                for (int i = 0; i < cotes; i++)
+                {
+                    int next = (i + 1) % cotes;
+                    int b0 = r0 + i, b1 = r0 + next;
+                    int t0 = r1 + i, t1 = r1 + next;
+                    idx.Add(t0); idx.Add(t1); idx.Add(b1);
+                    idx.Add(t0); idx.Add(b1); idx.Add(b0);
+                }
+            }
+
+            // Grappe de noix de coco sous la couronne.
+            AjouterCouronne(som, nor, col, uv, idx, cime - Vector3.up * (0.18f * s), 0.34f * s, 0.32f * s, 5, rot, new Color(0.38f, 0.24f, 0.12f));
+
+            // 7 palmes arquées en 2 segments (montée puis retombée gracieuse).
+            Color palmeBase = new Color(0.18f, 0.56f, 0.22f);
+            Color palmeTip = new Color(0.32f, 0.72f, 0.28f);
+            for (int k = 0; k < 7; k++)
+            {
+                float a = rot + k * (Mathf.PI * 2f / 7f);
                 Vector3 dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                Vector3 lat = new Vector3(-dir.z, 0f, dir.x) * (0.48f * s);
-                Vector3 pMid = cime + dir * (1.5f * s) + Vector3.up * (0.45f * s);
-                Vector3 pTip = cime + dir * (3.0f * s) - Vector3.up * (0.35f * s);
-                AjouterTriangleSimple(som, nor, col, uv, idx, cime, pMid + lat, pMid - lat, palme);
-                AjouterTriangleSimple(som, nor, col, uv, idx, pMid - lat, pMid + lat, pTip, palme * 0.90f);
+                Vector3 lat = new Vector3(-dir.z, 0f, dir.x) * (0.46f * s);
+                Vector3 pMid = cime + dir * (1.55f * s) + Vector3.up * (0.52f * s);
+                Vector3 pTip = cime + dir * (3.15f * s) - Vector3.up * (0.48f * s);
+                AjouterTriangleSimple(som, nor, col, uv, idx, cime, pMid + lat, pMid - lat, palmeBase);
+                AjouterTriangleSimple(som, nor, col, uv, idx, pMid - lat, pMid + lat, pTip, palmeTip);
             }
         }
 
@@ -1500,10 +1584,14 @@ namespace Genofauna.Planete3D
             Vector3 p, float s, float rot)
         {
             Color c = new Color(0.22f, 0.50f, 0.24f);
-            AjouterPrisme(som, nor, col, uv, idx, p, 0.36f * s, 0.32f * s, 3.2f * s, 5, rot, c);
+            AjouterPrisme(som, nor, col, uv, idx, p, 0.36f * s, 0.30f * s, 3.2f * s, 5, rot, c);
+            AjouterCouronne(som, nor, col, uv, idx, p + Vector3.up * (3.2f * s), 0.30f * s, 0.30f * s, 5, rot, c * 1.06f);
             Vector3 d = new Vector3(Mathf.Cos(rot), 0f, Mathf.Sin(rot));
-            AjouterPrisme(som, nor, col, uv, idx, p + d * (0.55f * s) + Vector3.up * (1.3f * s), 0.22f * s, 0.20f * s, 1.4f * s, 5, rot, c * 0.95f);
-            AjouterPrisme(som, nor, col, uv, idx, p - d * (0.50f * s) + Vector3.up * (1.7f * s), 0.20f * s, 0.18f * s, 1.1f * s, 5, rot, c * 0.95f);
+            // Bras soudés au tronc par un coude net.
+            AjouterCouronne(som, nor, col, uv, idx, p + d * (0.34f * s) + Vector3.up * (1.35f * s), 0.24f * s, 0.24f * s, 5, rot, c * 0.94f);
+            AjouterPrisme(som, nor, col, uv, idx, p + d * (0.50f * s) + Vector3.up * (1.35f * s), 0.21f * s, 0.18f * s, 1.35f * s, 5, rot, c * 0.95f);
+            AjouterCouronne(som, nor, col, uv, idx, p - d * (0.32f * s) + Vector3.up * (1.70f * s), 0.22f * s, 0.22f * s, 5, rot, c * 0.94f);
+            AjouterPrisme(som, nor, col, uv, idx, p - d * (0.46f * s) + Vector3.up * (1.70f * s), 0.19f * s, 0.16f * s, 1.05f * s, 5, rot, c * 0.95f);
         }
 
         private static void AjouterRocher(
