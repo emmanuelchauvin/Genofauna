@@ -1,6 +1,6 @@
 # Genofauna — Feuille de route
 
-Version : 13 décembre 2026 *(refonte orientée planète 3D jouable ; ancienne version archivée dans [`docs/ROADMAP_OLD.md`](ROADMAP_OLD.md))*
+Version : 14 décembre 2026 *(refonte orientée planète 3D jouable, jeu distribuable & rencontre VR ; ancienne version archivée dans [`docs/ROADMAP_OLD.md`](ROADMAP_OLD.md))*
 Porteur : Emmanuel (idées, pilotage) — code écrit par des outils de codage IA
 
 ## 1. Rappel du projet
@@ -37,10 +37,13 @@ Architecture retenue :
 | 7. Vie intérieure & apprentissage | ✅ | **7a ✅** : faim, peur, fatigue + essoufflement (+9,2 % pop dans les 4 biomes, fuite vs immobilisation) ; **7b ✅** : mémoire récurrente multi-échelles (CTRNN, `τ_i` évolutif) validée sur 40 h + graines neuves ([`PREUVES-ETAPE-7.md`](PREUVES-ETAPE-7.md)) |
 | 8a. Temps réel interactif 2D (Unity 6.7) | ✅ | Branchement FFI temps réel dans Unity 6.7 (180–209 FPS, 4 biomes, ponts cycliques), inspecteur vie intérieure + cerveau CTRNN, Top 10 Champions, transfert direct & bestiaire JSON ([`PREUVES-ETAPE-8a.md`](PREUVES-ETAPE-8a.md)) |
 | 8b. Planète jouable en 3D (**Jalon 2**) | ✅ | Grands espaces (`400 × 400`), terrain 3D (montagnes/lacs/rivières/enclaves), cycle jour/nuit & saisons asymétriques, créatures 3D articulées (143–233 FPS), flore diverse + DeltaNet, carapace + canal allié/cri, vie aquatique & amphibie (`288/288` Rust, [`Etape-8b.md`](Etape-8b.md)) |
-| 9. Planète *Cubed Sphere* & monde central | ⏳ | **9a ✅** : Oiseaux & vol 3D (`Genome::vol`, ailes battantes 3D, ombre au sol, piqué, `291/291` Rust + `28/28` Unity) ; **9b ⏳** : planète *Cubed Sphere* 6 faces en globe 3D ; **9c ⏳** : échanges asynchrones réseau |
-| 10. L'humain, domestication & mondes virtuels | ⏳ | Avatar humain (confiance, mémoire), domestication et croisements (NEAT), runtime gratuit et packs d'espèces pour les futurs mondes virtuels |
+| 9. Planète *Cubed Sphere* & monde central | ⏳ | **9a ✅** : Oiseaux & vol 3D (`Genome::vol`, ailes battantes, piqué) ; **9b ✅** : planète *Cubed Sphere* 6 faces + Planète 96 îlots (`4 × 4 × 6`, 4 actifs + 92 verrouillés) + textures PBR 512×512, atmosphère, nuages, flore 3D par climat ; **9c ⏳** : échanges asynchrones réseau |
+| 10. Évolution profonde, complexité & intelligence | ⏳ | Reproduction sexuée & spéciation NEAT, cerveaux plus profonds + apprentissage continu, anatomies & comportements collectifs complexes (émergence d'espèces durables et intelligentes) |
+| 11. Jeu Genofauna distribuable & site Web | ⏳ | Jeu complet jouable (accueil, gestion de domaine/îlot, taxonomie/bestiaire, sauvegardes), exécutable téléchargeable/installable (Windows/Mac/Linux) et site Web vitrine + partage de génomes / planètes 96 îlots |
+| 12. Rencontre VR solo avec des champions | ⏳ | Sanctuaire 3D en Réalité Virtuelle (VR) à échelle humaine : importer quelques champions évolués et observer leurs réactions en direct face à un humain (curiosité, fuite, approche, nourrissage à la main, confiance) |
+| 13. Domestication & mondes virtuels | ⏳ | Domestication à grande échelle (lignées sauvages vs adoptées, mémoire des humains), runtime Unity gratuit et catalogue de packs d'espèces prêts à peupler les jeux vidéo et futurs mondes virtuels |
 
-## 4. Détail des prochaines étapes (6 à 10)
+## 4. Détail des prochaines étapes (6 à 13)
 
 ### Étape 6 — Continent `2 × 2` & migrations (local)
 
@@ -79,11 +82,37 @@ Découpée en **3 sous-jalons progressifs** avec démo visible à la fin de chac
 - **9b — Planète *Cubed Sphere* 6 faces & Planète communautaire 96 îlots (✅ validé) :** topologie fermée à 6 faces `400 × 400` (`Globe 6`, `config/planete-6faces-9b-sphere.toml`, nouveau biome `ocean_archipel`), caméra surface sphérique « Google Earth » sans gimbal lock aux pôles, et **Planète 96 îlots (`4 × 4 × 6`, bouton `Planète 96`)** avec `4` îlots actifs simulés localement + `92` parcelles verrouillées non simulées (`0 %` CPU) destinées aux autres joueurs (continents, océans, calottes polaires, quadrillage et fiche parcelle cliquable).
 - **9c — Échanges asynchrones en réseau (à venir) :** connexion optionnelle des files d'attente frontalières vers un monde central tournant sur le serveur Genofauna (échanges automatiques ou manuels entre propriétaires de mondes).
 
-### Étape 10 — L'humain, domestication & mondes virtuels
+### Étape 10 — Évolution profonde, complexité des organismes & intelligence croissante
 
-- **L'humain :** avatar contrôlé par le joueur (nourrir, effrayer), confiance et mémoire individuelle de chaque humain, tempérament hérité.
-- **Domestication :** sélection de lignées par l'humain, reproduction sexuée et croisement génétique à marques d'innovation (NEAT) pour faire émerger de vraies espèces reproductivement isolées, lignées sauvages vs adoptées.
-- **Diffusion :** runtime Unity gratuit et catalogue de packs d'espèces prêts à peupler les jeux vidéo et les futurs mondes virtuels.
+**Objectif :** franchir un cap qualitatif sur la richesse biologique et cognitive des créatures afin que l'évolution produise des organismes nettement plus complexes, surprenants et intelligents.
+
+- **Reproduction sexuée & spéciation (NEAT) :** croisement génétique à marques d'innovation, compatibilité reproductive et émergence de vraies espèces reproductivement isolées entre biomes et continents.
+- **Intelligence & apprentissage au cours de la vie :** cerveaux CTRNN + DeltaNet plus expressifs (mémoire de travail, modulation de gain par les émotions, apprentissage social / imitation, planification courte sur ressources saisonnières).
+- **Complexité anatomique & niches émergentes :** organes sensoriels et moteurs plus riches (audition/olfaction, venin, camouflage, micro-faune / insectes, symbioses, construction simple ou territorialité marquée) et chaînes trophiques à plusieurs niveaux (charognards, rapaces, super-prédateurs marins).
+- **Démo :** des runs longs montrent une hausse mesurable de la complexité cérébrale, de la diversité morphologique et de vrais comportements intelligents émergents (embuscades, migrations saisonnières coordonnées, adaptation rapide à un nouveau biome).
+
+### Étape 11 — Jeu Genofauna fonctionnel, exécutable distribuable & site Web
+
+**Objectif :** transformer le laboratoire 3D en un **vrai jeu autonome** agréable à prendre en main par n'importe quel joueur, téléchargeable et accompagné de sa présence Web.
+
+- **Expérience de jeu complète :** écran d'accueil, tutoriel doux, gestion de son domaine (1 à 4 îlots sur une Planète 96 îlots), sauvegarde/chargement de parties, carnet de découverte / taxonomie des espèces (arbres généalogiques, noms d'espèces, fiches champions) et interface UI soignée (migration hors IMGUI debug).
+- **Exécutable téléchargeable & distribuable :** packaging autonome (build Unity release + `genofauna_ffi` embarqué, installateur / archive propre Windows, puis macOS/Linux), réglages graphiques/qualité et suivi de performances.
+- **Site Web Genofauna :** page de présentation du projet, galerie vidéo/captures, téléchargement de l'exécutable, **bestiaire communautaire en ligne** (partage/téléchargement de champions `.json`) et portail d'attribution des parcelles sur les planètes partagées à 96 îlots.
+- **Démo :** un joueur externe télécharge Genofauna depuis le site Web, lance le jeu sur son PC, fait évoluer son domaine et partage ses espèces sur le site.
+
+### Étape 12 — Rencontre en Réalité Virtuelle (VR) avec des champions en solo
+
+**Objectif :** passer « de l'autre côté de l'écran » en entrant physiquement en **VR à échelle humaine** au milieu de quelques champions évolués pour observer leur comportement face à une présence humaine.
+
+- **Sanctuaire VR solo :** scène 3D dédiée (clairière / îlot intime à échelle réelle, OpenXR Unity) dans laquelle on importe un petit groupe de champions (ex. 5 à 15 créatures issues des meilleurs runs : herbivores, oiseaux, meute de prédateurs).
+- **L'humain perçu par les créatures :** le joueur VR (tête + mains suivies) est injecté comme entité sensorielle dans le cœur Rust (silhouette, mouvements brusques vs lents, nourriture tenue en main).
+- **Comportements & relation individuelle :** émergence de la curiosité, de la distance de fuite, de l'observation prudente, du nourrissage à la main, de la confiance ou de la méfiance mémorisées individuellement par chaque champion.
+- **Démo :** casque VR sur la tête, on se tient face à ses champions à taille réelle, on tend de la nourriture, on observe qui fuit, qui approche, qui prévient le groupe et qui finit par faire confiance.
+
+### Étape 13 — Domestication à grande échelle & mondes virtuels
+
+- **Domestication :** sélection de lignées par l'humain, tempérament hérité, lignées sauvages vs adoptées et cohabitation durable entre humains et faune évolutive.
+- **Diffusion :** runtime Unity gratuit (`genofauna-core` + kit d'intégration) et catalogue de packs d'espèces prêts à peupler les jeux vidéo et les futurs mondes virtuels.
 
 ## 5. Pistes d'améliorations en réserve (actées le 13 décembre 2026)
 
