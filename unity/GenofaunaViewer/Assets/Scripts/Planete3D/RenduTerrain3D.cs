@@ -28,7 +28,10 @@ namespace Genofauna.Planete3D
         public float HauteurIlot { get; private set; } = 400f;
         public float EcartIlots { get; private set; } = 32f;
         public bool ModeSphere { get; private set; }
+        public bool ModePlanete96 { get; private set; }
         public float RayonSphere { get; private set; } = 255f;
+        public InfoParcelle96[] Parcelles96 { get; private set; }
+        public int ParcelleSelectionnee96 { get; private set; } = -1;
         private float[] largeursIlots = System.Array.Empty<float>();
         private float[] hauteursIlots = System.Array.Empty<float>();
 
@@ -135,10 +138,24 @@ namespace Genofauna.Planete3D
             }
         }
 
+        private void ConvertirCubeVersMonde3D(
+            int face, float u, float v, float altitude,
+            out Vector3 pos, out Vector3 est, out Vector3 nord, out Vector3 haut)
+        {
+            Vector3 p = PointCube(face, u, v);
+            haut = p.normalized;
+            pos = haut * (RayonSphere + altitude);
+
+            Vector3 du = DeriveeCubeU(face);
+            Vector3 dv = DeriveeCubeV(face);
+            est = (du - haut * Vector3.Dot(du, haut)).normalized;
+            nord = (dv - haut * Vector3.Dot(dv, haut)).normalized;
+        }
+
         /// <summary>
         /// Convertit une position locale `(x, y, altitude)` sur l'îlot `rangIlot` en
-        /// coordonnées 3D monde et repère local `(est, nord, haut)` — plat 2×2 ou
-        /// sphère *Cubed Sphere* 6 faces (étape 9b).
+        /// coordonnées 3D monde et repère local `(est, nord, haut)` — plat 2×2,
+        /// sphère *Cubed Sphere* 6 faces (9b) ou planète 96 îlots (`4 × 4 × 6`).
         /// </summary>
         public void ConvertirVersMonde3D(
             int rangIlot, float x, float y, float altitude,
@@ -156,17 +173,85 @@ namespace Genofauna.Planete3D
 
             float l = (rangIlot >= 0 && rangIlot < largeursIlots.Length) ? largeursIlots[rangIlot] : LargeurIlot;
             float h = (rangIlot >= 0 && rangIlot < hauteursIlots.Length) ? hauteursIlots[rangIlot] : HauteurIlot;
-            float u = (x / Mathf.Max(1f, l)) * 2f - 1f;
-            float v = (y / Mathf.Max(1f, h)) * 2f - 1f;
+            float u01 = x / Mathf.Max(1f, l);
+            float v01 = y / Mathf.Max(1f, h);
 
-            Vector3 p = PointCube(rangIlot, u, v);
-            haut = p.normalized;
-            pos = haut * (RayonSphere + altitude);
+            if (ModePlanete96)
+            {
+                CartePlanete96.CoordonneesIlotActif(rangIlot, out int face, out int gx, out int gy);
+                float pas = 2f / CartePlanete96.GrilleParFace;
+                float u = -1f + (gx + u01) * pas;
+                float v = -1f + (gy + v01) * pas;
+                ConvertirCubeVersMonde3D(face, u, v, altitude, out pos, out est, out nord, out haut);
+                return;
+            }
 
-            Vector3 du = DeriveeCubeU(rangIlot);
-            Vector3 dv = DeriveeCubeV(rangIlot);
-            est = (du - haut * Vector3.Dot(du, haut)).normalized;
-            nord = (dv - haut * Vector3.Dot(dv, haut)).normalized;
+            ConvertirCubeVersMonde3D(rangIlot, u01 * 2f - 1f, v01 * 2f - 1f, altitude, out pos, out est, out nord, out haut);
+        }
+
+        public void ConvertirParcelle96VersMonde3D(
+            int idParcelle, float u01, float v01, float altitude,
+            out Vector3 pos, out Vector3 est, out Vector3 nord, out Vector3 haut)
+        {
+            int face = idParcelle / CartePlanete96.ParcellesParFace;
+            int local = idParcelle % CartePlanete96.ParcellesParFace;
+            int gy = local / CartePlanete96.GrilleParFace;
+            int gx = local % CartePlanete96.GrilleParFace;
+            float pas = 2f / CartePlanete96.GrilleParFace;
+            float u = -1f + (gx + u01) * pas;
+            float v = -1f + (gy + v01) * pas;
+            ConvertirCubeVersMonde3D(face, u, v, altitude, out pos, out est, out nord, out haut);
+        }
+
+        public Vector3 PositionCentreParcelle96(int idParcelle, float altitude = 6f)
+        {
+            ConvertirParcelle96VersMonde3D(idParcelle, 0.5f, 0.5f, altitude, out Vector3 pos, out _, out _, out _);
+            return pos;
+        }
+
+        /// <summary>Intersection rayon-sphère analytique → identifiant de parcelle 0..95.</summary>
+        public bool TrouverParcelle96SousRayon(Ray rayon, out int idParcelle)
+        {
+            idParcelle = -1;
+            if (!ModePlanete96 || Parcelles96 == null) return false;
+            float r = RayonSphere + 2f;
+            float b = Vector3.Dot(rayon.origin, rayon.direction);
+            float c = Vector3.Dot(rayon.origin, rayon.origin) - r * r;
+            float disc = b * b - c;
+            if (disc < 0f) return false;
+            float t = -b - Mathf.Sqrt(disc);
+            if (t <= 0f) return false;
+
+            Vector3 p = (rayon.origin + rayon.direction * t).normalized;
+            float ax = Mathf.Abs(p.x), ay = Mathf.Abs(p.y), az = Mathf.Abs(p.z);
+            int face;
+            float u, v;
+            if (az >= ax && az >= ay)
+            {
+                if (p.z >= 0f) { face = 0; u = -p.x / az; v = p.y / az; }
+                else { face = 2; u = p.x / az; v = p.y / az; }
+            }
+            else if (ax >= ay)
+            {
+                if (p.x < 0f) { face = 1; u = -p.z / ax; v = p.y / ax; }
+                else { face = 3; u = p.z / ax; v = p.y / ax; }
+            }
+            else
+            {
+                if (p.y >= 0f) { face = 4; u = -p.x / ay; v = -p.z / ay; }
+                else { face = 5; u = -p.x / ay; v = p.z / ay; }
+            }
+            int gx = Mathf.Clamp(Mathf.FloorToInt((u + 1f) * 0.5f * CartePlanete96.GrilleParFace), 0, CartePlanete96.GrilleParFace - 1);
+            int gy = Mathf.Clamp(Mathf.FloorToInt((v + 1f) * 0.5f * CartePlanete96.GrilleParFace), 0, CartePlanete96.GrilleParFace - 1);
+            idParcelle = face * CartePlanete96.ParcellesParFace + gy * CartePlanete96.GrilleParFace + gx;
+            return idParcelle >= 0 && idParcelle < Parcelles96.Length;
+        }
+
+        public void SelectionnerParcelle96(int idParcelle)
+        {
+            if (ParcelleSelectionnee96 == idParcelle) return;
+            ParcelleSelectionnee96 = idParcelle;
+            if (ModePlanete96) ConstruireQuadrillagePlanete96();
         }
 
         public Vector3 PositionCentreIlot3D(int rangIlot, float altitude = 4f)
@@ -197,8 +282,8 @@ namespace Genofauna.Planete3D
             if (maillageDecors != null) maillageDecors.Clear();
         }
 
-        /// <summary>Construit une seule fois les 4 terrains 3D, les plans d'eau et les fourrés.</summary>
-        public void ConstruireContinent(ArchipelNatif archipel, GfStatIlot[] stats)
+        /// <summary>Construit une seule fois les terrains 3D, les plans d'eau et les décors.</summary>
+        public void ConstruireContinent(ArchipelNatif archipel, GfStatIlot[] stats, bool forcerPlanete96 = false)
         {
             EnsureMeshes();
             if (archipel == null || stats == null || stats.Length == 0)
@@ -210,8 +295,13 @@ namespace Genofauna.Planete3D
             LargeurIlot = Mathf.Max(50f, stats[0].Largeur);
             HauteurIlot = Mathf.Max(50f, stats[0].Hauteur);
             EcartIlots = Mathf.Max(16f, LargeurIlot * 0.075f);
-            ModeSphere = archipel.NombreIlots == 6;
-            RayonSphere = LargeurIlot * 2f / Mathf.PI;
+            ModePlanete96 = forcerPlanete96;
+            ModeSphere = forcerPlanete96 || archipel.NombreIlots == 6;
+            RayonSphere = ModePlanete96
+                ? (LargeurIlot * CartePlanete96.GrilleParFace * 2f / Mathf.PI)
+                : (LargeurIlot * 2f / Mathf.PI);
+            Parcelles96 = ModePlanete96 ? CartePlanete96.ConstruireCarte() : null;
+            ParcelleSelectionnee96 = -1;
             largeursIlots = new float[stats.Length];
             hauteursIlots = new float[stats.Length];
             for (int i = 0; i < stats.Length; i++)
@@ -247,7 +337,41 @@ namespace Genofauna.Planete3D
                     new Color(0.75f, 0.85f, 0.96f, 0.94f));
             }
 
-            for (int r = 0; r < archipel.NombreIlots && r < stats.Length; r++)
+            if (ModePlanete96)
+            {
+                // 1. Océan sphérique global sur les 6 faces.
+                for (int f = 0; f < 6; f++)
+                {
+                    Color cEau = (f == 4 || f == 5)
+                        ? new Color(0.32f, 0.56f, 0.78f, 0.90f)
+                        : new Color(0.10f, 0.36f, 0.66f, 0.90f);
+                    AjouterEauFaceSphere(eauSom, eauCol, eauIdx, f, 0.0f, cEau, 24);
+                }
+
+                // 2. Les 4 îlots actifs (simulés localement en haute résolution 64×64 + décors 3D).
+                for (int r = 0; r < archipel.NombreIlots && r < stats.Length; r++)
+                {
+                    TerrainIlot t = archipel.TerrainsParIlot[r];
+                    float l = stats[r].Largeur;
+                    float h = stats[r].Hauteur;
+                    string nom = archipel.NomsIlots[r].ToLowerInvariant();
+                    ConstruireFaceSphere(som, nor, col, uv, idx, r, l, h, t, nom, stats[r].CoutFroidNord);
+                    if (t != null && t.Actif)
+                    {
+                        ConstruireDecorsIlot(decSom, decNor, decCol, decUv, decIdx, Vector3.zero, l, h, t, nom, (uint)(r + 1), r);
+                    }
+                }
+
+                // 3. Les 92 parcelles verrouillées (basse résolution 8×8, 0 % CPU simulation).
+                for (int id = 0; id < Parcelles96.Length; id++)
+                {
+                    if (Parcelles96[id].RangIlotActif >= 0) continue;
+                    ConstruireParcelleVerrouillee96(som, nor, col, uv, idx, in Parcelles96[id]);
+                }
+
+                ConstruireQuadrillagePlanete96();
+            }
+            else for (int r = 0; r < archipel.NombreIlots && r < stats.Length; r++)
             {
                 Vector3 orig = OrigineIlot(r);
                 TerrainIlot t = archipel.TerrainsParIlot[r];
@@ -550,6 +674,178 @@ namespace Genofauna.Planete3D
             }
         }
 
+        private void ConstruireParcelleVerrouillee96(
+            List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
+            in InfoParcelle96 p)
+        {
+            const int res = 8;
+            const int cote = res + 1;
+            var grilleH = new float[cote * cote];
+            for (int iz = 0; iz < cote; iz++)
+            {
+                float v01 = (float)iz / res;
+                for (int ix = 0; ix < cote; ix++)
+                {
+                    float u01 = (float)ix / res;
+                    grilleH[iz * cote + ix] = CartePlanete96.AltitudeParcelleVerrouillee(in p, u01, v01);
+                }
+            }
+
+            float pasMonde = LargeurIlot / res;
+            Color teinteVoile = p.AdjacenteActif
+                ? new Color(0.24f, 0.36f, 0.44f)
+                : new Color(0.22f, 0.27f, 0.34f);
+
+            int baseIdx = som.Count;
+            for (int iz = 0; iz < cote; iz++)
+            {
+                float v01 = (float)iz / res;
+                for (int ix = 0; ix < cote; ix++)
+                {
+                    float u01 = (float)ix / res;
+                    float alt = grilleH[iz * cote + ix];
+                    ConvertirParcelle96VersMonde3D(p.Id, u01, v01, alt, out Vector3 pos, out Vector3 est, out Vector3 nord, out Vector3 haut);
+
+                    int xm = Mathf.Max(0, ix - 1), xp = Mathf.Min(res, ix + 1);
+                    int zm = Mathf.Max(0, iz - 1), zp = Mathf.Min(res, iz + 1);
+                    float dhdx = (grilleH[iz * cote + xp] - grilleH[iz * cote + xm]) / ((xp - xm) * pasMonde);
+                    float dhdz = (grilleH[zp * cote + ix] - grilleH[zm * cote + ix]) / ((zp - zm) * pasMonde);
+                    Vector3 n = (haut - est * dhdx - nord * dhdz).normalized;
+
+                    Color baseCol = CouleurParcelleVerrouillee(p.Biome, alt);
+                    // Voile doux « territoire verrouillé / non simulé » pour faire ressortir le domaine actif.
+                    Color c = p.EstOcean ? baseCol : Color.Lerp(baseCol, teinteVoile, p.AdjacenteActif ? 0.34f : 0.48f);
+
+                    som.Add(pos);
+                    nor.Add(n);
+                    col.Add(c);
+                    uv.Add(Vector2.zero);
+                }
+            }
+
+            for (int iz = 0; iz < res; iz++)
+            {
+                for (int ix = 0; ix < res; ix++)
+                {
+                    int i00 = baseIdx + iz * cote + ix;
+                    int i10 = i00 + 1;
+                    int i01 = i00 + cote;
+                    int i11 = i01 + 1;
+                    idx.Add(i00); idx.Add(i01); idx.Add(i11);
+                    idx.Add(i00); idx.Add(i11); idx.Add(i10);
+                }
+            }
+        }
+
+        private static Color CouleurParcelleVerrouillee(BiomeParcelle biome, float alt)
+        {
+            if (alt < 0f)
+                return Color.Lerp(new Color(0.14f, 0.30f, 0.44f), new Color(0.05f, 0.12f, 0.24f), Mathf.Clamp01(-alt / 5.5f));
+            float tAlt = Mathf.Clamp01(alt / 18f);
+            switch (biome)
+            {
+                case BiomeParcelle.Savane:
+                    return Color.Lerp(new Color(0.56f, 0.50f, 0.28f), new Color(0.46f, 0.38f, 0.24f), tAlt);
+                case BiomeParcelle.Foret:
+                    return Color.Lerp(new Color(0.20f, 0.44f, 0.22f), new Color(0.26f, 0.34f, 0.25f), tAlt);
+                case BiomeParcelle.Aride:
+                    return Color.Lerp(new Color(0.68f, 0.44f, 0.24f), new Color(0.48f, 0.26f, 0.16f), tAlt);
+                case BiomeParcelle.Polaire:
+                    return Color.Lerp(new Color(0.58f, 0.68f, 0.78f), new Color(0.90f, 0.94f, 0.98f), tAlt);
+                case BiomeParcelle.Archipel:
+                    return alt < 2.2f
+                        ? new Color(0.76f, 0.68f, 0.46f)
+                        : Color.Lerp(new Color(0.20f, 0.52f, 0.26f), new Color(0.30f, 0.28f, 0.30f), tAlt);
+                default:
+                    return new Color(0.10f, 0.24f, 0.42f);
+            }
+        }
+
+        private void ConstruireQuadrillagePlanete96()
+        {
+            EnsureMeshes();
+            pSom.Clear(); pNor.Clear(); pCol.Clear(); pUv.Clear(); pIdx.Clear();
+            if (!ModePlanete96 || Parcelles96 == null)
+            {
+                maillagePonts.Clear();
+                return;
+            }
+
+            // 1. Quadrillage subtil de toutes les 96 parcelles sur les 6 faces.
+            Color cGrille = new Color(0.48f, 0.60f, 0.72f);
+            float pas = 2f / CartePlanete96.GrilleParFace;
+            for (int face = 0; face < 6; face++)
+            {
+                for (int g = 0; g <= CartePlanete96.GrilleParFace; g++)
+                {
+                    float coord = -1f + g * pas;
+                    AjouterRubanCube(face, coord, -1f, coord, 1f, 3.0f, 1.8f, cGrille, 0.15f, 20);
+                    AjouterRubanCube(face, -1f, coord, 1f, coord, 3.0f, 1.8f, cGrille, 0.15f, 20);
+                }
+            }
+
+            // 2. Cadre lumineux émeraude autour du domaine actif 2×2 (Face 0, u ∈ [-0.5, 0.5], v ∈ [-0.5, 0.5]).
+            Color cActif = new Color(0.20f, 0.96f, 0.78f);
+            AjouterRubanCube(0, -0.5f, -0.5f, 0.5f, -0.5f, 3.6f, 3.8f, cActif, 0.85f, 16);
+            AjouterRubanCube(0, -0.5f, 0.5f, 0.5f, 0.5f, 3.6f, 3.8f, cActif, 0.85f, 16);
+            AjouterRubanCube(0, -0.5f, -0.5f, -0.5f, 0.5f, 3.6f, 3.8f, cActif, 0.85f, 16);
+            AjouterRubanCube(0, 0.5f, -0.5f, 0.5f, 0.5f, 3.6f, 3.8f, cActif, 0.85f, 16);
+
+            // 3. Cadre doré si une parcelle verrouillée est sélectionnée.
+            if (ParcelleSelectionnee96 >= 0 && ParcelleSelectionnee96 < Parcelles96.Length)
+            {
+                InfoParcelle96 ps = Parcelles96[ParcelleSelectionnee96];
+                float u0 = -1f + ps.Gx * pas;
+                float u1 = u0 + pas;
+                float v0 = -1f + ps.Gy * pas;
+                float v1 = v0 + pas;
+                Color cSel = new Color(1.0f, 0.86f, 0.24f);
+                AjouterRubanCube(ps.Face, u0, v0, u1, v0, 4.4f, 4.2f, cSel, 0.95f, 10);
+                AjouterRubanCube(ps.Face, u0, v1, u1, v1, 4.4f, 4.2f, cSel, 0.95f, 10);
+                AjouterRubanCube(ps.Face, u0, v0, u0, v1, 4.4f, 4.2f, cSel, 0.95f, 10);
+                AjouterRubanCube(ps.Face, u1, v0, u1, v1, 4.4f, 4.2f, cSel, 0.95f, 10);
+            }
+
+            maillagePonts.Clear();
+            maillagePonts.SetVertices(pSom);
+            maillagePonts.SetNormals(pNor);
+            maillagePonts.SetColors(pCol);
+            maillagePonts.SetUVs(0, pUv);
+            maillagePonts.SetTriangles(pIdx, 0, true);
+            maillagePonts.RecalculateBounds();
+        }
+
+        private void AjouterRubanCube(
+            int face, float u0, float v0, float u1, float v1,
+            float altitude, float demiLargeur, Color c, float emissif, int segs)
+        {
+            Vector2 uvE = new Vector2(emissif, 0f);
+            int baseIdx = pSom.Count;
+            for (int i = 0; i <= segs; i++)
+            {
+                float t = (float)i / segs;
+                float u = Mathf.Lerp(u0, u1, t);
+                float v = Mathf.Lerp(v0, v1, t);
+                ConvertirCubeVersMonde3D(face, u, v, altitude, out Vector3 pos, out Vector3 est, out Vector3 nord, out Vector3 haut);
+                Vector3 tang = (est * (u1 - u0) + nord * (v1 - v0));
+                if (tang.sqrMagnitude < 1e-6f) tang = est;
+                tang.Normalize();
+                Vector3 perp = Vector3.Cross(haut, tang).normalized * demiLargeur;
+
+                pSom.Add(pos - perp); pNor.Add(haut); pCol.Add(c); pUv.Add(uvE);
+                pSom.Add(pos + perp); pNor.Add(haut); pCol.Add(c); pUv.Add(uvE);
+            }
+            for (int i = 0; i < segs; i++)
+            {
+                int k = baseIdx + i * 2;
+                pIdx.Add(k); pIdx.Add(k + 1); pIdx.Add(k + 3);
+                pIdx.Add(k); pIdx.Add(k + 3); pIdx.Add(k + 2);
+                // Double face pour garantir la visibilité quel que soit le sens du ruban.
+                pIdx.Add(k); pIdx.Add(k + 3); pIdx.Add(k + 1);
+                pIdx.Add(k); pIdx.Add(k + 2); pIdx.Add(k + 3);
+            }
+        }
+
         private static Color CouleurTerrain(
             string nom, float u, float v, float alt, float eau, float hmax, float ny, float froidNord, float fertilite)
         {
@@ -648,6 +944,7 @@ namespace Genofauna.Planete3D
         public void MettreAJourPonts(GfLienFrontiere[][] liensParIlot, int[] nbLiensParIlot)
         {
             EnsureMeshes();
+            if (ModePlanete96) return;
             pSom.Clear(); pNor.Clear(); pCol.Clear(); pUv.Clear(); pIdx.Clear();
 
             if (ModeSphere || liensParIlot == null || nbLiensParIlot == null)

@@ -51,8 +51,8 @@ namespace Genofauna.Planete3D
             CameraUnity = GetComponent<Camera>();
             CameraUnity.orthographic = false;
             CameraUnity.fieldOfView = 45f;
-            CameraUnity.nearClipPlane = 0.6f;
-            CameraUnity.farClipPlane = 3500f;
+            CameraUnity.nearClipPlane = 0.8f;
+            CameraUnity.farClipPlane = 9500f;
             cibleVisee = Cible;
             distanceVisee = Distance;
             lacetVise = LacetDeg;
@@ -68,7 +68,7 @@ namespace Genofauna.Planete3D
             if (ModeSphere)
             {
                 tailleMinZoom = 10f;
-                tailleMaxZoom = RayonSphere * 2.85f;
+                tailleMaxZoom = RayonSphere * 2.55f;
             }
             else
             {

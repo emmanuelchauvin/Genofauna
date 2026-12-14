@@ -4,6 +4,7 @@
 
 using System.IO;
 using Genofauna.Continent;
+using Genofauna.Planete3D;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -313,6 +314,33 @@ namespace Genofauna.Tests
                 Assert.IsNotNull(archipel.TerrainsParIlot[r]);
                 Assert.IsTrue(archipel.TerrainsParIlot[r].Actif);
             }
+        }
+
+        [Test]
+        public void CartePlanete96TopologieEtParcellesVerrouillees()
+        {
+            InfoParcelle96[] carte = CartePlanete96.ConstruireCarte();
+            Assert.AreEqual(96, carte.Length);
+
+            int nbActifs = 0;
+            int nbVerrouillesTerre = 0;
+            int nbOceans = 0;
+            int nbAdjacentes = 0;
+            for (int i = 0; i < carte.Length; i++)
+            {
+                Assert.AreEqual(i, carte[i].Id);
+                if (carte[i].RangIlotActif >= 0) nbActifs++;
+                else if (carte[i].EstOcean) nbOceans++;
+                else nbVerrouillesTerre++;
+                if (carte[i].AdjacenteActif) nbAdjacentes++;
+
+                float alt = CartePlanete96.AltitudeParcelleVerrouillee(in carte[i], 0.5f, 0.5f);
+                Assert.IsFalse(float.IsNaN(alt));
+            }
+            Assert.AreEqual(4, nbActifs);
+            Assert.AreEqual(8, nbAdjacentes);
+            Assert.Greater(nbVerrouillesTerre, 40);
+            Assert.Greater(nbOceans, 20);
         }
     }
 }
