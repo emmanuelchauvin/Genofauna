@@ -1149,4 +1149,111 @@ mod tests {
         assert!(a.transferer_creature(0, id, 2).is_err());
         assert!(a.transferer_creature(2, nouvel_id, 2).is_err());
     }
+
+    /// Topologie fermée *Cubed Sphere* à 6 faces (étape 9b) :
+    /// 4 faces équatoriales (savane, foret, ocean, aride) + 2 pôles (arctique, antarctique),
+    /// 24 liens dirigés (12 arêtes du cube) incluant rotations 90° et inversions aux pôles.
+    fn planete_6faces_test() -> Archipel {
+        let lien = |bord_depart, vers: &str, bord_arrivee, inverser| ConfigLienFrontiere {
+            bord_depart,
+            vers: vers.to_string(),
+            bord_arrivee: Some(bord_arrivee),
+            inverser,
+            mode: ModeFrontiere::Ouverte {
+                debit_max: 0,
+                periode_debit: 0.0,
+            },
+        };
+        let cfg_face = |graine| config_ilot_test(graine);
+        let config = ConfigArchipel {
+            pas_synchronisation: 10,
+            cooldown_migration: 1.0,
+            taux_reequilibrage_reservoir: 0.02,
+            ilots: vec![
+                ConfigIlot {
+                    nom: "savane".to_string(),
+                    config: cfg_face(101),
+                    liens: vec![
+                        lien(Bord::Est, "foret", Bord::Ouest, false),
+                        lien(Bord::Ouest, "aride", Bord::Est, false),
+                        lien(Bord::Nord, "arctique", Bord::Sud, false),
+                        lien(Bord::Sud, "antarctique", Bord::Nord, false),
+                    ],
+                },
+                ConfigIlot {
+                    nom: "foret".to_string(),
+                    config: cfg_face(102),
+                    liens: vec![
+                        lien(Bord::Ouest, "savane", Bord::Est, false),
+                        lien(Bord::Est, "ocean", Bord::Ouest, false),
+                        lien(Bord::Nord, "arctique", Bord::Est, false),
+                        lien(Bord::Sud, "antarctique", Bord::Est, true),
+                    ],
+                },
+                ConfigIlot {
+                    nom: "ocean".to_string(),
+                    config: cfg_face(103),
+                    liens: vec![
+                        lien(Bord::Ouest, "foret", Bord::Est, false),
+                        lien(Bord::Est, "aride", Bord::Ouest, false),
+                        lien(Bord::Nord, "arctique", Bord::Nord, true),
+                        lien(Bord::Sud, "antarctique", Bord::Sud, true),
+                    ],
+                },
+                ConfigIlot {
+                    nom: "aride".to_string(),
+                    config: cfg_face(104),
+                    liens: vec![
+                        lien(Bord::Ouest, "ocean", Bord::Est, false),
+                        lien(Bord::Est, "savane", Bord::Ouest, false),
+                        lien(Bord::Nord, "arctique", Bord::Ouest, true),
+                        lien(Bord::Sud, "antarctique", Bord::Ouest, false),
+                    ],
+                },
+                ConfigIlot {
+                    nom: "arctique".to_string(),
+                    config: cfg_face(105),
+                    liens: vec![
+                        lien(Bord::Sud, "savane", Bord::Nord, false),
+                        lien(Bord::Est, "foret", Bord::Nord, false),
+                        lien(Bord::Nord, "ocean", Bord::Nord, true),
+                        lien(Bord::Ouest, "aride", Bord::Nord, true),
+                    ],
+                },
+                ConfigIlot {
+                    nom: "antarctique".to_string(),
+                    config: cfg_face(106),
+                    liens: vec![
+                        lien(Bord::Nord, "savane", Bord::Sud, false),
+                        lien(Bord::Est, "foret", Bord::Sud, true),
+                        lien(Bord::Sud, "ocean", Bord::Sud, true),
+                        lien(Bord::Ouest, "aride", Bord::Sud, false),
+                    ],
+                },
+            ],
+        };
+        Archipel::nouveau(config, None).unwrap()
+    }
+
+    #[test]
+    fn planete_cubed_sphere_6_faces_conserve_energie_et_est_deterministe() {
+        let mut p1 = planete_6faces_test();
+        let mut p2 = planete_6faces_test();
+        assert_eq!(p1.ilots.len(), 6);
+        let nb_liens: usize = p1.ilots.iter().map(|i| i.liens.len()).sum();
+        assert_eq!(nb_liens, 24);
+        let budget = p1.budget_energie_exact();
+
+        let mut total_migs = 0usize;
+        for _ in 0..30 {
+            total_migs += p1.avancer_tranche().len();
+            p2.avancer_tranche();
+            assert_eq!(p1.energie_totale_exacte(), budget);
+        }
+        assert_eq!(p1.empreinte(), p2.empreinte());
+        assert!(
+            total_migs > 0,
+            "des migrations doivent franchir les 12 arêtes de la planète 6 faces"
+        );
+    }
 }

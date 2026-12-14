@@ -24,6 +24,7 @@ namespace Genofauna.Planete3D
         public float LacetDeg { get; private set; } = 0f;
         public float TangageDeg { get; private set; } = 48f;
         public bool Suivre { get; set; }
+        public bool ModeSphere { get; set; }
 
         private Vector3 cibleVisee;
         private float distanceVisee;
@@ -52,8 +53,9 @@ namespace Genofauna.Planete3D
             AppliquerTransform(true);
         }
 
-        public void ConfigurerLimites(Bounds limites)
+        public void ConfigurerLimites(Bounds limites, bool modeSphere = false)
         {
+            ModeSphere = modeSphere;
             limitesMonde = limites;
             float diag = Mathf.Max(limites.size.x, limites.size.z);
             tailleMaxZoom = Mathf.Max(450f, diag * 1.45f);
@@ -65,7 +67,28 @@ namespace Genofauna.Planete3D
             Suivre = false;
             cibleVisee = centre;
             distanceVisee = Mathf.Clamp(distance, tailleMinZoom, tailleMaxZoom);
-            tangageVise = Mathf.Clamp(tangage, 16f, 86f);
+            tangageVise = Mathf.Clamp(tangage, ModeSphere ? -85f : 16f, 86f);
+            lacetVise = lacet;
+            if (instantane)
+            {
+                Cible = cibleVisee;
+                Distance = distanceVisee;
+                TangageDeg = tangageVise;
+                LacetDeg = lacetVise;
+                AppliquerTransform(true);
+            }
+        }
+
+        /// <summary>Positionne la caméra à l'extérieur de la sphère face à `pointSurface`.</summary>
+        public void CadrerPointSphere(Vector3 pointSurface, float distance, bool instantane = false)
+        {
+            Suivre = false;
+            cibleVisee = pointSurface;
+            distanceVisee = Mathf.Clamp(distance, tailleMinZoom, tailleMaxZoom);
+            Vector3 dir = pointSurface.sqrMagnitude > 1e-4f ? pointSurface.normalized : Vector3.forward;
+            float tang = Mathf.Asin(Mathf.Clamp(dir.y, -0.996f, 0.996f)) * Mathf.Rad2Deg;
+            float lacet = Mathf.Atan2(-dir.x, -dir.z) * Mathf.Rad2Deg;
+            tangageVise = Mathf.Clamp(tang, -85f, 85f);
             lacetVise = lacet;
             if (instantane)
             {
@@ -81,7 +104,16 @@ namespace Genofauna.Planete3D
         {
             cibleVisee = position;
             distanceVisee = Mathf.Clamp(Mathf.Min(distanceVisee, distanceSouhaitee), tailleMinZoom, tailleMaxZoom);
-            if (tangageVise > 62f) tangageVise = 38f;
+            if (ModeSphere && position.sqrMagnitude > 1e-4f)
+            {
+                Vector3 dir = position.normalized;
+                tangageVise = Mathf.Clamp(Mathf.Asin(Mathf.Clamp(dir.y, -0.996f, 0.996f)) * Mathf.Rad2Deg, -85f, 85f);
+                lacetVise = Mathf.Atan2(-dir.x, -dir.z) * Mathf.Rad2Deg;
+            }
+            else if (tangageVise > 62f)
+            {
+                tangageVise = 38f;
+            }
         }
 
         public void MettreAJourSuivi(Vector3 positionCreature)
@@ -122,7 +154,7 @@ namespace Genofauna.Planete3D
                 if (enOrbite && delta.sqrMagnitude > 0f)
                 {
                     lacetVise += delta.x * 0.28f;
-                    tangageVise = Mathf.Clamp(tangageVise - delta.y * 0.24f, 16f, 86f);
+                    tangageVise = Mathf.Clamp(tangageVise - delta.y * 0.24f, ModeSphere ? -85f : 16f, 86f);
                 }
                 else if (enDeplacement && delta.sqrMagnitude > 0f)
                 {
@@ -157,18 +189,27 @@ namespace Genofauna.Planete3D
                 if (clavier.eKey.isPressed) lacetVise += 65f * Time.unscaledDeltaTime;
             }
 
-            // Borne la cible au voisinage du continent.
+            // Borne la cible au voisinage du continent ou de la sphère.
             Vector3 mn = limitesMonde.min;
             Vector3 mx = limitesMonde.max;
             cibleVisee.x = Mathf.Clamp(cibleVisee.x, mn.x - 40f, mx.x + 40f);
             cibleVisee.z = Mathf.Clamp(cibleVisee.z, mn.z - 40f, mx.z + 40f);
-            cibleVisee.y = Mathf.Clamp(cibleVisee.y, -4f, 45f);
+            cibleVisee.y = ModeSphere
+                ? Mathf.Clamp(cibleVisee.y, mn.y - 40f, mx.y + 40f)
+                : Mathf.Clamp(cibleVisee.y, -4f, 45f);
 
             AppliquerTransform(false);
         }
 
         private void DeplacerPlan(float droite, float avant, float echelle)
         {
+            if (ModeSphere)
+            {
+                Vector3 rightCam = transform.right;
+                Vector3 upCam = transform.up;
+                cibleVisee += (rightCam * droite + upCam * avant) * echelle;
+                return;
+            }
             float rad = lacetVise * Mathf.Deg2Rad;
             Vector3 fwd = new Vector3(Mathf.Sin(rad), 0f, Mathf.Cos(rad));
             Vector3 right = new Vector3(Mathf.Cos(rad), 0f, -Mathf.Sin(rad));

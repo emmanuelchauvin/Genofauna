@@ -27,6 +27,10 @@ namespace Genofauna.Planete3D
         public float LargeurIlot { get; private set; } = 400f;
         public float HauteurIlot { get; private set; } = 400f;
         public float EcartIlots { get; private set; } = 32f;
+        public bool ModeSphere { get; private set; }
+        public float RayonSphere { get; private set; } = 255f;
+        private float[] largeursIlots = System.Array.Empty<float>();
+        private float[] hauteursIlots = System.Array.Empty<float>();
 
         private MeshFilter filtreTerrain;
         private MeshFilter filtreEau;
@@ -92,8 +96,94 @@ namespace Genofauna.Planete3D
                 lig * (HauteurIlot + EcartIlots));
         }
 
+        private static Vector3 PointCube(int face, float u, float v)
+        {
+            switch (face)
+            {
+                case 0: return new Vector3(-u, v, 1f);   // savane (+Z)
+                case 1: return new Vector3(-1f, v, -u);  // foret (-X)
+                case 2: return new Vector3(u, v, -1f);   // ocean (-Z)
+                case 3: return new Vector3(1f, v, u);    // aride (+X)
+                case 4: return new Vector3(-u, 1f, -v);  // arctique (+Y)
+                default: return new Vector3(-u, -1f, v); // antarctique (-Y)
+            }
+        }
+
+        private static Vector3 DeriveeCubeU(int face)
+        {
+            switch (face)
+            {
+                case 0: return new Vector3(-1f, 0f, 0f);
+                case 1: return new Vector3(0f, 0f, -1f);
+                case 2: return new Vector3(1f, 0f, 0f);
+                case 3: return new Vector3(0f, 0f, 1f);
+                case 4: return new Vector3(-1f, 0f, 0f);
+                default: return new Vector3(-1f, 0f, 0f);
+            }
+        }
+
+        private static Vector3 DeriveeCubeV(int face)
+        {
+            switch (face)
+            {
+                case 0: return new Vector3(0f, 1f, 0f);
+                case 1: return new Vector3(0f, 1f, 0f);
+                case 2: return new Vector3(0f, 1f, 0f);
+                case 3: return new Vector3(0f, 1f, 0f);
+                case 4: return new Vector3(0f, 0f, -1f);
+                default: return new Vector3(0f, 0f, 1f);
+            }
+        }
+
+        /// <summary>
+        /// Convertit une position locale `(x, y, altitude)` sur l'îlot `rangIlot` en
+        /// coordonnées 3D monde et repère local `(est, nord, haut)` — plat 2×2 ou
+        /// sphère *Cubed Sphere* 6 faces (étape 9b).
+        /// </summary>
+        public void ConvertirVersMonde3D(
+            int rangIlot, float x, float y, float altitude,
+            out Vector3 pos, out Vector3 est, out Vector3 nord, out Vector3 haut)
+        {
+            if (!ModeSphere)
+            {
+                Vector3 orig = OrigineIlot(rangIlot);
+                pos = new Vector3(orig.x + x, altitude, orig.z + y);
+                est = Vector3.right;
+                nord = Vector3.forward;
+                haut = Vector3.up;
+                return;
+            }
+
+            float l = (rangIlot >= 0 && rangIlot < largeursIlots.Length) ? largeursIlots[rangIlot] : LargeurIlot;
+            float h = (rangIlot >= 0 && rangIlot < hauteursIlots.Length) ? hauteursIlots[rangIlot] : HauteurIlot;
+            float u = (x / Mathf.Max(1f, l)) * 2f - 1f;
+            float v = (y / Mathf.Max(1f, h)) * 2f - 1f;
+
+            Vector3 p = PointCube(rangIlot, u, v);
+            haut = p.normalized;
+            pos = haut * (RayonSphere + altitude);
+
+            Vector3 du = DeriveeCubeU(rangIlot);
+            Vector3 dv = DeriveeCubeV(rangIlot);
+            est = (du - haut * Vector3.Dot(du, haut)).normalized;
+            nord = (dv - haut * Vector3.Dot(dv, haut)).normalized;
+        }
+
+        public Vector3 PositionCentreIlot3D(int rangIlot, float altitude = 4f)
+        {
+            float l = (rangIlot >= 0 && rangIlot < largeursIlots.Length) ? largeursIlots[rangIlot] : LargeurIlot;
+            float h = (rangIlot >= 0 && rangIlot < hauteursIlots.Length) ? hauteursIlots[rangIlot] : HauteurIlot;
+            ConvertirVersMonde3D(rangIlot, l * 0.5f, h * 0.5f, altitude, out Vector3 pos, out _, out _, out _);
+            return pos;
+        }
+
         public Bounds LimitesContinent()
         {
+            if (ModeSphere)
+            {
+                float d = (RayonSphere + 40f) * 2.2f;
+                return new Bounds(Vector3.zero, new Vector3(d, d, d));
+            }
             float totX = 2f * LargeurIlot + EcartIlots;
             float totZ = 2f * HauteurIlot + EcartIlots;
             return new Bounds(new Vector3(totX * 0.5f, 4f, totZ * 0.5f), new Vector3(totX, 40f, totZ));
@@ -120,30 +210,42 @@ namespace Genofauna.Planete3D
             LargeurIlot = Mathf.Max(50f, stats[0].Largeur);
             HauteurIlot = Mathf.Max(50f, stats[0].Hauteur);
             EcartIlots = Mathf.Max(16f, LargeurIlot * 0.075f);
+            ModeSphere = archipel.NombreIlots == 6;
+            RayonSphere = LargeurIlot * 2f / Mathf.PI;
+            largeursIlots = new float[stats.Length];
+            hauteursIlots = new float[stats.Length];
+            for (int i = 0; i < stats.Length; i++)
+            {
+                largeursIlots[i] = Mathf.Max(50f, stats[i].Largeur);
+                hauteursIlots[i] = Mathf.Max(50f, stats[i].Hauteur);
+            }
 
-            var som = new List<Vector3>(32768);
-            var nor = new List<Vector3>(32768);
-            var col = new List<Color>(32768);
-            var uv = new List<Vector2>(32768);
-            var idx = new List<int>(131072);
+            var som = new List<Vector3>(ModeSphere ? 65536 : 32768);
+            var nor = new List<Vector3>(ModeSphere ? 65536 : 32768);
+            var col = new List<Color>(ModeSphere ? 65536 : 32768);
+            var uv = new List<Vector2>(ModeSphere ? 65536 : 32768);
+            var idx = new List<int>(ModeSphere ? 262144 : 131072);
 
-            var eauSom = new List<Vector3>(1024);
-            var eauCol = new List<Color>(1024);
-            var eauIdx = new List<int>(2048);
+            var eauSom = new List<Vector3>(ModeSphere ? 8192 : 1024);
+            var eauCol = new List<Color>(ModeSphere ? 8192 : 1024);
+            var eauIdx = new List<int>(ModeSphere ? 32768 : 2048);
 
-            var decSom = new List<Vector3>(32768);
-            var decNor = new List<Vector3>(32768);
-            var decCol = new List<Color>(32768);
-            var decUv = new List<Vector2>(32768);
-            var decIdx = new List<int>(65536);
+            var decSom = new List<Vector3>(ModeSphere ? 49152 : 32768);
+            var decNor = new List<Vector3>(ModeSphere ? 49152 : 32768);
+            var decCol = new List<Color>(ModeSphere ? 49152 : 32768);
+            var decUv = new List<Vector2>(ModeSphere ? 49152 : 32768);
+            var decIdx = new List<int>(ModeSphere ? 98304 : 65536);
 
-            // Grand océan calme autour et sous les 4 îlots (diorama insulaire).
-            float totX = 2f * LargeurIlot + EcartIlots;
-            float totZ = 2f * HauteurIlot + EcartIlots;
-            float marge = Mathf.Max(360f, totX * 0.65f);
-            AjouterPlanEau(eauSom, eauCol, eauIdx,
-                -marge, -marge, totX + marge, totZ + marge, -0.35f,
-                new Color(0.75f, 0.85f, 0.96f, 0.94f));
+            if (!ModeSphere)
+            {
+                // Grand océan calme autour et sous les 4 îlots (diorama insulaire).
+                float totX = 2f * LargeurIlot + EcartIlots;
+                float totZ = 2f * HauteurIlot + EcartIlots;
+                float marge = Mathf.Max(360f, totX * 0.65f);
+                AjouterPlanEau(eauSom, eauCol, eauIdx,
+                    -marge, -marge, totX + marge, totZ + marge, -0.35f,
+                    new Color(0.75f, 0.85f, 0.96f, 0.94f));
+            }
 
             for (int r = 0; r < archipel.NombreIlots && r < stats.Length; r++)
             {
@@ -153,45 +255,67 @@ namespace Genofauna.Planete3D
                 float h = stats[r].Hauteur;
                 string nom = archipel.NomsIlots[r].ToLowerInvariant();
 
-                ConstruireIlot(som, nor, col, uv, idx, orig, l, h, t, nom, stats[r].CoutFroidNord);
-
-                // Plan d'eau interne de l'îlot (lac, rivière, oasis) si le terrain a de l'eau.
-                if (t != null && t.Actif)
+                if (ModeSphere)
                 {
-                    Color teinteEau = nom.Contains("polaire")
-                        ? new Color(0.82f, 0.92f, 1.0f, 0.88f)
-                        : nom.Contains("aride")
-                            ? new Color(0.65f, 0.98f, 0.92f, 0.86f)
-                            : new Color(0.88f, 0.98f, 1.0f, 0.86f);
-                    AjouterPlanEau(eauSom, eauCol, eauIdx,
-                        orig.x + 1f, orig.z + 1f, orig.x + l - 1f, orig.z + h - 1f,
-                        t.NiveauEau, teinteEau);
-                }
-
-                // Murs 3D des fourrés (forêt).
-                float[] obs = archipel.ObstaclesParIlot[r];
-                if (obs != null && obs.Length >= 4)
-                {
-                    Color cMur = new Color(0.32f, 0.44f, 0.22f);
-                    for (int k = 0; k + 3 < obs.Length; k += 4)
+                    ConstruireFaceSphere(som, nor, col, uv, idx, r, l, h, t, nom, stats[r].CoutFroidNord);
+                    if (t != null && t.Actif)
                     {
-                        float x0 = obs[k];
-                        float y0 = obs[k + 1];
-                        float x1 = obs[k + 2];
-                        float y1 = obs[k + 3];
-                        float baseY = t != null && t.Actif
-                            ? t.Hauteur(0.5f * (x0 + x1), 0.5f * (y0 + y1), l, h) - 0.8f
-                            : 0f;
-                        AjouterBoite(som, nor, col, uv, idx,
-                            new Vector3(orig.x + x0, baseY, orig.z + y0),
-                            new Vector3(orig.x + x1, baseY + 5.2f, orig.z + y1),
-                            cMur, 0f);
+                        Color teinteEau = (nom.Contains("polaire") || nom.Contains("arctique") || nom.Contains("antarctique"))
+                            ? new Color(0.82f, 0.92f, 1.0f, 0.88f)
+                            : nom.Contains("aride")
+                                ? new Color(0.65f, 0.98f, 0.92f, 0.86f)
+                                : nom.Contains("ocean")
+                                    ? new Color(0.14f, 0.46f, 0.78f, 0.88f)
+                                    : new Color(0.24f, 0.56f, 0.82f, 0.86f);
+                        AjouterEauFaceSphere(eauSom, eauCol, eauIdx, r, t.NiveauEau, teinteEau, 20);
+                    }
+                    if (t != null && t.Actif)
+                    {
+                        ConstruireDecorsIlot(decSom, decNor, decCol, decUv, decIdx, orig, l, h, t, nom, (uint)(r + 1), r);
                     }
                 }
-                // Décors 3D procéduraux par biome (arbres, acacias, sapins, palmiers, cactus et rochers).
-                if (t != null && t.Actif)
+                else
                 {
-                    ConstruireDecorsIlot(decSom, decNor, decCol, decUv, decIdx, orig, l, h, t, nom, (uint)(r + 1));
+                    ConstruireIlot(som, nor, col, uv, idx, orig, l, h, t, nom, stats[r].CoutFroidNord);
+
+                    // Plan d'eau interne de l'îlot (lac, rivière, oasis) si le terrain a de l'eau.
+                    if (t != null && t.Actif)
+                    {
+                        Color teinteEau = nom.Contains("polaire")
+                            ? new Color(0.82f, 0.92f, 1.0f, 0.88f)
+                            : nom.Contains("aride")
+                                ? new Color(0.65f, 0.98f, 0.92f, 0.86f)
+                                : new Color(0.88f, 0.98f, 1.0f, 0.86f);
+                        AjouterPlanEau(eauSom, eauCol, eauIdx,
+                            orig.x + 1f, orig.z + 1f, orig.x + l - 1f, orig.z + h - 1f,
+                            t.NiveauEau, teinteEau);
+                    }
+
+                    // Murs 3D des fourrés (forêt).
+                    float[] obs = archipel.ObstaclesParIlot[r];
+                    if (obs != null && obs.Length >= 4)
+                    {
+                        Color cMur = new Color(0.32f, 0.44f, 0.22f);
+                        for (int k = 0; k + 3 < obs.Length; k += 4)
+                        {
+                            float x0 = obs[k];
+                            float y0 = obs[k + 1];
+                            float x1 = obs[k + 2];
+                            float y1 = obs[k + 3];
+                            float baseY = t != null && t.Actif
+                                ? t.Hauteur(0.5f * (x0 + x1), 0.5f * (y0 + y1), l, h) - 0.8f
+                                : 0f;
+                            AjouterBoite(som, nor, col, uv, idx,
+                                new Vector3(orig.x + x0, baseY, orig.z + y0),
+                                new Vector3(orig.x + x1, baseY + 5.2f, orig.z + y1),
+                                cMur, 0f);
+                        }
+                    }
+                    // Décors 3D procéduraux par biome (arbres, acacias, sapins, palmiers, cactus et rochers).
+                    if (t != null && t.Actif)
+                    {
+                        ConstruireDecorsIlot(decSom, decNor, decCol, decUv, decIdx, orig, l, h, t, nom, (uint)(r + 1), -1);
+                    }
                 }
             }
 
@@ -323,6 +447,109 @@ namespace Genofauna.Planete3D
             }
         }
 
+        private void ConstruireFaceSphere(
+            List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
+            int face, float l, float h, TerrainIlot terrain, string nom, float froidNord)
+        {
+            bool actif = terrain != null && terrain.Actif;
+            int res = actif ? terrain.Resolution : 24;
+            int cote = res + 1;
+            float dx = l / res;
+            float dz = h / res;
+            float eau = actif ? terrain.NiveauEau : -5f;
+            float hmax = actif ? Mathf.Max(1f, terrain.HauteurMax) : 10f;
+
+            var grilleH = new float[cote * cote];
+            for (int iz = 0; iz < cote; iz++)
+            {
+                for (int ix = 0; ix < cote; ix++)
+                {
+                    grilleH[iz * cote + ix] = actif ? terrain.Hauteurs[iz * cote + ix] : 0.6f;
+                }
+            }
+
+            int baseIdx = som.Count;
+            for (int iz = 0; iz < cote; iz++)
+            {
+                float v01 = (float)iz / res;
+                float ly = iz * dz;
+                for (int ix = 0; ix < cote; ix++)
+                {
+                    float u01 = (float)ix / res;
+                    float lx = ix * dx;
+                    float alt = grilleH[iz * cote + ix];
+
+                    ConvertirVersMonde3D(face, lx, ly, alt, out Vector3 pos, out Vector3 est, out Vector3 nord, out Vector3 haut);
+
+                    int xm = Mathf.Max(0, ix - 1);
+                    int xp = Mathf.Min(res, ix + 1);
+                    int zm = Mathf.Max(0, iz - 1);
+                    int zp = Mathf.Min(res, iz + 1);
+                    float dhdx = (grilleH[iz * cote + xp] - grilleH[iz * cote + xm]) / ((xp - xm) * dx);
+                    float dhdz = (grilleH[zp * cote + ix] - grilleH[zm * cote + ix]) / ((zp - zm) * dz);
+                    // Normale locale dans le repère tangent (est, nord, haut).
+                    Vector3 n = (haut - est * dhdx - nord * dhdz).normalized;
+                    float penteNorm = Mathf.Clamp01(Vector3.Dot(n, haut));
+
+                    float fert = (actif && terrain.Fertilites != null && terrain.Fertilites.Length == cote * cote)
+                        ? terrain.Fertilites[iz * cote + ix]
+                        : 0.5f;
+                    Color c = CouleurTerrain(nom, u01, v01, alt, eau, hmax, penteNorm, froidNord, fert);
+
+                    som.Add(pos);
+                    nor.Add(n);
+                    col.Add(c);
+                    uv.Add(Vector2.zero);
+                }
+            }
+
+            // Même ordre de triangles que ConstruireIlot : Cross(nord, est) = +haut (normal sortante !).
+            for (int iz = 0; iz < res; iz++)
+            {
+                for (int ix = 0; ix < res; ix++)
+                {
+                    int i00 = baseIdx + iz * cote + ix;
+                    int i10 = i00 + 1;
+                    int i01 = i00 + cote;
+                    int i11 = i01 + 1;
+                    idx.Add(i00); idx.Add(i01); idx.Add(i11);
+                    idx.Add(i00); idx.Add(i11); idx.Add(i10);
+                }
+            }
+        }
+
+        private void AjouterEauFaceSphere(
+            List<Vector3> som, List<Color> col, List<int> idx,
+            int face, float niveauEau, Color c, int res)
+        {
+            int cote = res + 1;
+            int baseIdx = som.Count;
+            float rEau = RayonSphere + niveauEau;
+            for (int iz = 0; iz < cote; iz++)
+            {
+                float v = (float)iz / res * 2f - 1f;
+                for (int ix = 0; ix < cote; ix++)
+                {
+                    float u = (float)ix / res * 2f - 1f;
+                    Vector3 dir = PointCube(face, u, v).normalized;
+                    som.Add(dir * rEau);
+                    col.Add(c);
+                }
+            }
+            for (int iz = 0; iz < res; iz++)
+            {
+                for (int ix = 0; ix < res; ix++)
+                {
+                    int i00 = baseIdx + iz * cote + ix;
+                    int i10 = i00 + 1;
+                    int i01 = i00 + cote;
+                    int i11 = i01 + 1;
+                    idx.Add(i00); idx.Add(i01); idx.Add(i11);
+                    idx.Add(i00); idx.Add(i11); idx.Add(i10);
+                }
+            }
+        }
+
         private static Color CouleurTerrain(
             string nom, float u, float v, float alt, float eau, float hmax, float ny, float froidNord, float fertilite)
         {
@@ -354,13 +581,21 @@ namespace Genofauna.Planete3D
                 roche = new Color(0.30f, 0.32f, 0.30f);
                 sommet = new Color(0.46f, 0.48f, 0.45f);
             }
-            else if (nom.Contains("polaire"))
+            else if (nom.Contains("polaire") || nom.Contains("arctique") || nom.Contains("antarctique"))
             {
-                plaineSeche = new Color(0.36f, 0.43f, 0.50f);
-                prairieFertile = new Color(0.24f, 0.46f, 0.36f);
-                colline = new Color(0.44f, 0.52f, 0.61f);
-                roche = new Color(0.26f, 0.31f, 0.38f);
-                sommet = new Color(0.84f, 0.90f, 0.96f);
+                plaineSeche = new Color(0.56f, 0.65f, 0.74f);
+                prairieFertile = new Color(0.28f, 0.50f, 0.42f);
+                colline = new Color(0.64f, 0.72f, 0.80f);
+                roche = new Color(0.30f, 0.36f, 0.44f);
+                sommet = new Color(0.88f, 0.93f, 0.98f);
+            }
+            else if (nom.Contains("ocean"))
+            {
+                plaineSeche = new Color(0.76f, 0.68f, 0.46f);   // sable doré corallien
+                prairieFertile = new Color(0.18f, 0.58f, 0.28f); // jungle insulaire
+                colline = new Color(0.36f, 0.44f, 0.26f);
+                roche = new Color(0.26f, 0.25f, 0.27f);          // basalte volcanique
+                sommet = new Color(0.42f, 0.38f, 0.36f);
             }
             else // aride
             {
@@ -380,7 +615,7 @@ namespace Genofauna.Planete3D
             c = Color.Lerp(c, roche, Mathf.SmoothStep(0.15f, 0.72f, pente));
 
             // Neige / crêtes en haute altitude.
-            float seuilSommet = nom.Contains("polaire") ? 0.36f : 0.62f;
+            float seuilSommet = (nom.Contains("polaire") || nom.Contains("arctique") || nom.Contains("antarctique")) ? 0.34f : 0.62f;
             if (ratioAlt > seuilSommet)
             {
                 float tSom = Mathf.Clamp01((ratioAlt - seuilSommet) / (1f - seuilSommet));
@@ -409,7 +644,7 @@ namespace Genofauna.Planete3D
             EnsureMeshes();
             pSom.Clear(); pNor.Clear(); pCol.Clear(); pUv.Clear(); pIdx.Clear();
 
-            if (liensParIlot == null || nbLiensParIlot == null)
+            if (ModeSphere || liensParIlot == null || nbLiensParIlot == null)
             {
                 maillagePonts.Clear();
                 return;
@@ -473,9 +708,14 @@ namespace Genofauna.Planete3D
             float sinA = Mathf.Sin(angle); // +1 à midi, -1 à minuit
             float cosA = Mathf.Cos(angle);
 
-            // Direction de la source principale : soleil le jour, lune haute la nuit.
+            // Direction de la source principale : soleil orbital en mode sphère,
+            // soleil/lune zénithal en diorama plat.
             Vector3 dir;
-            if (sinA >= -0.05f)
+            if (ModeSphere)
+            {
+                dir = new Vector3(cosA, 0.26f, sinA).normalized;
+            }
+            else if (sinA >= -0.05f)
             {
                 dir = new Vector3(cosA * 0.85f, Mathf.Max(0.18f, sinA), 0.35f).normalized;
             }
@@ -510,12 +750,21 @@ namespace Genofauna.Planete3D
             Color colFond = Color.Lerp(fondNuit, fondJour, jour);
             colFond = Color.Lerp(colFond, fondCrep, crepuscule * 0.65f);
 
+            if (ModeSphere)
+            {
+                // En vue globe, un éclairage spatial doux laisse voir l'hémisphère nuit sans le noyer.
+                colSoleil = new Color(0.95f, 0.92f, 0.84f);
+                colCiel = new Color(0.36f, 0.44f, 0.56f);
+                colSol = new Color(0.20f, 0.24f, 0.32f);
+                colFond = new Color(0.02f, 0.04f, 0.10f);
+            }
+
             Shader.SetGlobalVector(IdSoleilDir, new Vector4(dir.x, dir.y, dir.z, 0f));
             Shader.SetGlobalColor(IdSoleilCouleur, colSoleil);
             Shader.SetGlobalColor(IdCielCouleur, colCiel);
             Shader.SetGlobalColor(IdSolCouleur, colSol);
             Shader.SetGlobalColor(IdBrouillardCouleur, colFond);
-            Shader.SetGlobalFloat(IdBrouillardDensite, 0.00032f);
+            Shader.SetGlobalFloat(IdBrouillardDensite, ModeSphere ? 0.00004f : 0.00032f);
 
             if (cam != null)
             {
@@ -595,9 +844,9 @@ namespace Genofauna.Planete3D
             return ((etat >> 8) & 0xFFFFFFu) / 16777216f;
         }
 
-        private static void ConstruireDecorsIlot(
+        private void ConstruireDecorsIlot(
             List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
-            Vector3 orig, float l, float h, TerrainIlot terrain, string nom, uint graine)
+            Vector3 orig, float l, float h, TerrainIlot terrain, string nom, uint graine, int faceSphere)
         {
             uint rng = 0x8B20_1000u ^ (graine * 7919u);
             int grille = l >= 300f ? 22 : 11;
@@ -632,7 +881,8 @@ namespace Genofauna.Planete3D
                         fert = terrain.Fertilites[gz * cote + gx];
                     }
 
-                    Vector3 pos = new Vector3(orig.x + lx, alt - 0.18f, orig.z + lz);
+                    int debutSom = som.Count;
+                    Vector3 pos = faceSphere >= 0 ? Vector3.zero : new Vector3(orig.x + lx, alt - 0.18f, orig.z + lz);
 
                     // Rochers sur les crêtes, pentes raides et bordures d'enclaves.
                     if (pente > 0.24f || alt > terrain.HauteurMax * 0.52f)
@@ -641,18 +891,17 @@ namespace Genofauna.Planete3D
                         {
                             Color cRoc = nom.Contains("aride")
                                 ? new Color(0.56f, 0.29f, 0.19f)
-                                : nom.Contains("polaire")
-                                    ? new Color(0.50f, 0.56f, 0.64f)
-                                    : nom.Contains("savane")
-                                        ? new Color(0.46f, 0.41f, 0.34f)
-                                        : new Color(0.36f, 0.39f, 0.35f);
+                                : (nom.Contains("polaire") || nom.Contains("arctique") || nom.Contains("antarctique"))
+                                    ? new Color(0.54f, 0.62f, 0.70f)
+                                    : nom.Contains("ocean")
+                                        ? new Color(0.30f, 0.29f, 0.32f)
+                                        : nom.Contains("savane")
+                                            ? new Color(0.46f, 0.41f, 0.34f)
+                                            : new Color(0.36f, 0.39f, 0.35f);
                             AjouterRocher(som, nor, col, uv, idx, pos, (1.4f + 1.5f * echelle), (1.1f + 1.4f * echelle), rot, cRoc);
                         }
-                        continue;
                     }
-
-                    // Végétation 3D spécifique au biome (dégagée en bas pour laisser voir les créatures !).
-                    if (nom.Contains("savane"))
+                    else if (nom.Contains("savane"))
                     {
                         if (fert > 0.32f && tirage < 0.42f)
                             AjouterAcacia(som, nor, col, uv, idx, pos, echelle, rot);
@@ -669,12 +918,19 @@ namespace Genofauna.Planete3D
                                 AjouterFeuillu(som, nor, col, uv, idx, pos, echelle, rot);
                         }
                     }
-                    else if (nom.Contains("polaire"))
+                    else if (nom.Contains("polaire") || nom.Contains("arctique") || nom.Contains("antarctique"))
                     {
                         if (fert > 0.22f && alt < terrain.HauteurMax * 0.42f && tirage < 0.50f)
                             AjouterSapin(som, nor, col, uv, idx, pos, echelle * 0.95f, rot, true);
                         else if (tirage < 0.16f)
                             AjouterRocher(som, nor, col, uv, idx, pos, 1.5f * echelle, 1.2f * echelle, rot, new Color(0.62f, 0.70f, 0.78f));
+                    }
+                    else if (nom.Contains("ocean"))
+                    {
+                        if (fert > 0.30f && tirage < 0.62f)
+                            AjouterPalmier(som, nor, col, uv, idx, pos, echelle * 1.05f, rot);
+                        else if (tirage < 0.15f)
+                            AjouterRocher(som, nor, col, uv, idx, pos, 1.4f * echelle, 1.0f * echelle, rot, new Color(0.32f, 0.30f, 0.34f));
                     }
                     else // aride
                     {
@@ -682,6 +938,18 @@ namespace Genofauna.Planete3D
                             AjouterPalmier(som, nor, col, uv, idx, pos, echelle, rot);
                         else if (fert <= 0.32f && tirage < 0.18f)
                             AjouterCactus(som, nor, col, uv, idx, pos, echelle, rot);
+                    }
+
+                    // En mode sphère, oriente le décor radialement le long de la normale planétaire.
+                    if (faceSphere >= 0 && som.Count > debutSom)
+                    {
+                        ConvertirVersMonde3D(faceSphere, lx, lz, alt - 0.18f, out Vector3 posSph, out _, out Vector3 nordSph, out Vector3 hautSph);
+                        Quaternion q = Quaternion.LookRotation(nordSph, hautSph);
+                        for (int k = debutSom; k < som.Count; k++)
+                        {
+                            som[k] = posSph + q * som[k];
+                            nor[k] = (q * nor[k]).normalized;
+                        }
                     }
                 }
             }

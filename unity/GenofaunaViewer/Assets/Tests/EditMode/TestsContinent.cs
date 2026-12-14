@@ -288,5 +288,31 @@ namespace Genofauna.Tests
             Assert.LessOrEqual(detail.vol, 1f);
             Assert.GreaterOrEqual(detail.hauteur_vol, 0f);
         }
+
+        [Test]
+        public void ArchipelNatif9bPlanete6FacesSphere()
+        {
+            string config = Path.Combine(RacineDepot(), "config", "planete-6faces-9b-sphere.toml");
+            Assert.IsTrue(File.Exists(config), $"Config absente : {config}");
+
+            using var archipel = ArchipelNatif.Creer(
+                config,
+                null,
+                "genomes/proies-5a.json:10;genomes/predateur-champion-8b1.json:2",
+                out string erreur);
+            Assert.IsNotNull(archipel, $"Création planète 9b échouée : {erreur}");
+            Assert.AreEqual(6, archipel.NombreIlots);
+
+            double budget = archipel.BudgetGlobal();
+            Assert.AreEqual(1_620_000.0, budget, 1e-2);
+            archipel.Avancer(180);
+            Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
+
+            for (int r = 0; r < 6; r++)
+            {
+                Assert.IsNotNull(archipel.TerrainsParIlot[r]);
+                Assert.IsTrue(archipel.TerrainsParIlot[r].Actif);
+            }
+        }
     }
 }

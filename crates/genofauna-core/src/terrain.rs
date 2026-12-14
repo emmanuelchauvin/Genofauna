@@ -33,6 +33,8 @@ pub enum ProfilTerrain {
     PolaireMontagnes,
     /// Canyon aride avec mesas rocheuses autour d'une oasis centrale.
     ArideOasis,
+    /// Océan équatorial parsemé d'îles volcaniques et d'un atoll corallien (étape 9b).
+    OceanArchipel,
 }
 
 /// Configuration du terrain d'un îlot (section `[terrain]` dans `ConfigMonde`).
@@ -674,6 +676,25 @@ fn eval_profil(profil: ProfilTerrain, graine: u64, u: f32, v: f32, hmax: f32) ->
                 anneau_enclave(u, v, (0.78, 0.74), 0.115, 0.028, (-2.35, -2.35)) * (hmax * 0.56);
             base + mesas + c1 + c2 - bassin
         }
+        ProfilTerrain::OceanArchipel => {
+            // Vaste océan profond parsemé d'une île volcanique centrale à caldeira,
+            // deux îles tropicales et un atoll corallien (étape 9b).
+            let fond_marin = -hmax * 0.24 + (n * 0.65 + n_fin * 0.35) * (hmax * 0.12);
+            // Île volcanique centrale (u=0,50, v=0,50) avec cratère fertile.
+            let d_volc = ((u - 0.50).powi(2) + (v - 0.50).powi(2)).sqrt();
+            let ile_centrale = (1.0 - smoothstep(0.08, 0.19, d_volc)) * (hmax * 0.66);
+            let caldeira = (1.0 - smoothstep(0.02, 0.06, d_volc)) * (hmax * 0.36);
+            // Île tropicale sud-ouest (u=0,25, v=0,30).
+            let d_so = ((u - 0.25).powi(2) + (v - 0.30).powi(2)).sqrt();
+            let ile_so = (1.0 - smoothstep(0.05, 0.14, d_so)) * (hmax * 0.44);
+            // Île tropicale nord-est (u=0,75, v=0,70).
+            let d_ne = ((u - 0.75).powi(2) + (v - 0.70).powi(2)).sqrt();
+            let ile_ne = (1.0 - smoothstep(0.05, 0.14, d_ne)) * (hmax * 0.44);
+            // Atoll corallien annulaire au sud-est (u=0,74, v=0,27).
+            let atoll =
+                anneau_enclave(u, v, (0.74, 0.27), 0.095, 0.026, (2.4, -0.7)) * (hmax * 0.38);
+            fond_marin + ile_centrale - caldeira + ile_so + ile_ne + atoll
+        }
     }
 }
 
@@ -741,6 +762,14 @@ fn eval_fertilite(
             let canyons =
                 (1.0 - smoothstep(0.05, 0.10, d_c1)).max(1.0 - smoothstep(0.05, 0.10, d_c2)) * 0.85;
             oasis.max(canyons)
+        }
+        ProfilTerrain::OceanArchipel => {
+            let d_volc = ((u - 0.50).powi(2) + (v - 0.50).powi(2)).sqrt();
+            let d_so = ((u - 0.25).powi(2) + (v - 0.30).powi(2)).sqrt();
+            let d_ne = ((u - 0.75).powi(2) + (v - 0.70).powi(2)).sqrt();
+            (1.0 - smoothstep(0.06, 0.15, d_volc))
+                .max(1.0 - smoothstep(0.04, 0.12, d_so))
+                .max(1.0 - smoothstep(0.04, 0.12, d_ne))
         }
     };
 
