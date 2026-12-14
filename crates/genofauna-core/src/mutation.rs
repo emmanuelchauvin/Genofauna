@@ -135,6 +135,15 @@ pub fn muter_complet(
     }
 }
 
+/// Mute le gène de plasticité associative DeltaNet lorsque `[flore]` est actif
+/// (étape 8b.3a). Sans flore diversifiée, aucun tirage aléatoire n'est consommé.
+pub fn muter_flore(genome: &mut Genome, flore: &crate::flore::ConfigFlore, g: &mut Generateur) {
+    if flore.actif && tirer(g, flore.proba_perturber_delta) {
+        let bruit = gaussienne(g, flore.ecart_type_delta);
+        genome.plasticite_delta = (genome.plasticite_delta + bruit).clamp(0.0, 1.0);
+    }
+}
+
 /// Mute la constante de temps `τ` de chaque neurone caché (étape 7b, CTRNN) :
 /// bruit multiplicatif log-normal `tau *= exp(N(0, ecart_type_log_tau))`,
 /// borné à `[tau_min ; tau_max]`. Un neurone hérité sans `τ` (`<= 0`) repart

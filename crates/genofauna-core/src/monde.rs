@@ -239,6 +239,13 @@ pub struct StatistiquesPredation {
     pub energie_predation: f64,
 }
 
+/// Entrée compacte (12 octets) dans `grille_granules_vue` pour la perception.
+#[derive(Debug, Clone, Copy)]
+struct EntreeGranule {
+    position: Vec2,
+    espece: u8,
+}
+
 /// L'espace 2D simulé, fermé par des murs.
 #[derive(Debug, Clone)]
 pub struct Monde {
@@ -274,10 +281,10 @@ pub struct Monde {
     billes: Vec<BilleEssai>,
     cumuls: Cumuls,
     grille_granules: GrilleSpatiale,
-    /// Vue plate (CSR de positions `Vec2`, 8 octets/granule) des granules pour
+    /// Vue plate (CSR d'entrées compactes `EntreeGranule`) des granules pour
     /// la perception, reconstruite paresseusement dès qu'une granule apparaît
     /// ou disparaît.
-    grille_granules_vue: GrillePlate<Vec2>,
+    grille_granules_vue: GrillePlate<EntreeGranule>,
     granules_vue_sale: bool,
     /// Créatures et billes en grille plate CSR (mémoire contiguë L1).
     grille_corps: GrillePlate<EntreeCorps>,
@@ -1039,6 +1046,18 @@ impl Monde {
                 }
             }
         }
+        // Flore diversifiée & DeltaNet : seulement si actif (étape 8b.3a).
+        if self.config.flore.actif {
+            for granule in &self.granules {
+                e.ecrire_u64(u64::from(granule.espece));
+            }
+            for creature in &self.creatures {
+                e.ecrire_f32(creature.genome.plasticite_delta);
+                for v in creature.memoire_delta.valences() {
+                    e.ecrire_f32(v);
+                }
+            }
+        }
         e.valeur()
     }
 
@@ -1085,10 +1104,15 @@ impl Monde {
             let rayon_g = self.config.rayon_granule;
             self.grille_granules_vue.reconstruire(
                 rayon_g,
-                self.granules
-                    .iter()
-                    .filter(|g| !g.retiree)
-                    .map(|g| (g.position, g.position)),
+                self.granules.iter().filter(|g| !g.retiree).map(|g| {
+                    (
+                        g.position,
+                        EntreeGranule {
+                            position: g.position,
+                            espece: g.espece,
+                        },
+                    )
+                }),
             );
             self.granules_vue_sale = false;
         }
@@ -1121,6 +1145,7 @@ impl Monde {
             1.0
         };
         let climat = &self.config.climat;
+        let flore_actif = self.config.flore.actif;
         let grille_granules = &self.grille_granules_vue;
         let grille_corps = &self.grille_corps;
         for creature in &mut self.creatures {
@@ -1161,6 +1186,12 @@ impl Monde {
             } else {
                 1.0
             };
+            let valences = if flore_actif {
+                creature.memoire_delta.valences()
+            } else {
+                [0.0; 4]
+            };
+            let a_aversion = flore_actif && valences.iter().any(|&v| v < -0.05);
             let est_lu = |idx: usize| idx >= 64 || (masque & (1u64 << idx)) != 0;
 
             for (numero_oeil, pre) in creature.yeux_precalcules.iter().enumerate() {
@@ -1187,13 +1218,51 @@ impl Monde {
                     facteur_portee,
                 );
 
-                if lire_nour {
+                let mut intensite_toxine = 0.0f32;
+                if !flore_actif {
+                    if lire_nour {
+                        let mut intensite_nourriture = 0.0f32;
+                        grille_granules.parcourir_boite(oeil_rapide.min, oeil_rapide.max, |g| {
+                            intensite_nourriture =
+                                oeil_rapide.visibilite_si_mieux(g.position, intensite_nourriture);
+                        });
+                        creature.entrees[idx_nour] = intensite_nourriture;
+                    }
+                } else if lire_nour || (lire_danger && a_aversion) {
                     let mut intensite_nourriture = 0.0f32;
-                    grille_granules.parcourir_boite(oeil_rapide.min, oeil_rapide.max, |&pos| {
-                        intensite_nourriture =
-                            oeil_rapide.visibilite_si_mieux(pos, intensite_nourriture);
+                    grille_granules.parcourir_boite(oeil_rapide.min, oeil_rapide.max, |g| {
+                        let v = valences[g.espece as usize];
+                        if v >= 0.0 {
+                            if lire_nour {
+                                let bonus = 1.0 + 0.5 * v;
+                                let vis = oeil_rapide
+                                    .visibilite_si_mieux(g.position, intensite_nourriture / bonus);
+                                let eff = (vis * bonus).min(1.0);
+                                if eff > intensite_nourriture {
+                                    intensite_nourriture = eff;
+                                }
+                            }
+                        } else {
+                            let vis = oeil_rapide.oeil.visibilite(g.position);
+                            if vis > 0.0 {
+                                if lire_nour {
+                                    let eff_n = vis * (1.0 + v).max(0.0);
+                                    if eff_n > intensite_nourriture {
+                                        intensite_nourriture = eff_n;
+                                    }
+                                }
+                                if lire_danger {
+                                    let eff_d = vis * (-v);
+                                    if eff_d > intensite_toxine {
+                                        intensite_toxine = eff_d;
+                                    }
+                                }
+                            }
+                        }
                     });
-                    creature.entrees[idx_nour] = intensite_nourriture;
+                    if lire_nour {
+                        creature.entrees[idx_nour] = intensite_nourriture;
+                    }
                 }
 
                 if lire_proie || lire_danger {
@@ -1238,7 +1307,7 @@ impl Monde {
                     }
                     if lire_danger {
                         creature.entrees[numero_entree(numero_oeil, 2, nombre_canaux)] =
-                            intensite_danger;
+                            intensite_danger.max(intensite_toxine);
                         if vie_interieure_actif && intensite_danger > creature.peur {
                             creature.peur = intensite_danger;
                         }
@@ -1514,8 +1583,40 @@ impl Monde {
                         energie: energie_granule,
                     });
                     let carcasse = self.granules[rang].origine == OrigineGranule::Carcasse;
+                    let espece_granule = self.granules[rang].espece;
                     let age_granule = self.granules[rang].age;
                     let mut energie = self.marquer_granule_retiree(rang);
+                    let toxique = !carcasse && self.config.flore.est_toxique(espece_granule);
+                    if toxique {
+                        // Baie toxique (étape 8b.3a) : l'énergie de la baie
+                        // retourne au réservoir, et la toxine retire de
+                        // l'énergie à la créature au prorata de sa part
+                        // herbivore `(1 - regime)`, renvoyée aussi au réservoir
+                        // (conservation exacte de l'énergie).
+                        self.reservoir += energie;
+                        let regime = self.creatures[i].genome.regime;
+                        let degats = self.config.flore.cout_toxine * (1.0 - regime).clamp(0.0, 1.0);
+                        let perte = self.creatures[i]
+                            .energie
+                            .min(Energie::depuis_unites(degats));
+                        self.creatures[i].energie -= perte;
+                        self.reservoir += perte;
+                        let declin = self.config.flore.declin_memoire;
+                        let vie_active = self.config.vie_interieure.actif;
+                        let creature = &mut self.creatures[i];
+                        if vie_active && degats > 0.0 {
+                            creature.peur = 1.0;
+                        }
+                        creature.memoire_delta.apprendre_repas(
+                            espece_granule,
+                            -1.0,
+                            creature.genome.plasticite_delta,
+                            declin,
+                        );
+                        creature.granules_mangees += 1;
+                        self.cumuls.granules_mangees += 1;
+                        continue;
+                    }
                     if self.config.predation.actif {
                         // Digestion (étape 5b) : `energie × (1 − regime)` est
                         // assimilée, le reste va au réservoir. Une carcasse,
@@ -1533,6 +1634,9 @@ impl Monde {
                         self.reservoir += energie - assimilee;
                         energie = assimilee;
                     }
+                    let flore_actif = self.config.flore.actif;
+                    let est_fruit = self.config.flore.est_fruit(espece_granule);
+                    let declin = self.config.flore.declin_memoire;
                     let creature = &mut self.creatures[i];
                     creature.energie += energie;
                     creature.granules_mangees += 1;
@@ -1541,6 +1645,15 @@ impl Monde {
                         creature.bilan.gagne_carcasses += energie;
                     } else {
                         creature.bilan.gagne_plantes += energie;
+                        if flore_actif {
+                            let valence = if est_fruit { 1.0 } else { 0.35 };
+                            creature.memoire_delta.apprendre_repas(
+                                espece_granule,
+                                valence,
+                                creature.genome.plasticite_delta,
+                                declin,
+                            );
+                        }
                     }
                     self.cumuls.granules_mangees += 1;
                 }
@@ -1735,10 +1848,16 @@ impl Monde {
             } else {
                 creature.cout_yeux
             };
+            let cout_delta = if self.config.flore.actif {
+                self.config.flore.cout_plasticite_delta * creature.genome.plasticite_delta
+            } else {
+                0.0
+            };
             let cout_total_par_s = cout_corps
                 + cout_deplaceur * poussee
                 + cout_yeux
                 + creature.cout_cerveau
+                + cout_delta
                 // 0 sans prédation : `x + 0` vaut exactement `x`.
                 + creature.cout_machoire;
             let cout = Energie::depuis_unites(if facteur_modifie {
@@ -1949,6 +2068,7 @@ impl Monde {
                 &self.config.climat,
                 &mut generateur,
             );
+            mutation::muter_flore(&mut genome, &self.config.flore, &mut generateur);
             let prix =
                 energie_initiale + genome.energie_corps(&self.config.creatures) + cout_reproduction;
             if parent.energie <= prix {
@@ -2461,8 +2581,29 @@ impl Monde {
                 }
             }
             if self.position_libre_pour_granule(position) {
-                self.reservoir -= self.energie_par_granule;
-                self.creer_granule(position, origine);
+                if self.config.flore.actif {
+                    let u: f32 = self.generateur.random();
+                    let flore = &self.config.flore;
+                    let (espece, energie) = if u < flore.part_fruits {
+                        let e_fruit = Energie::depuis_unites(
+                            self.config.energie_par_granule * flore.facteur_energie_fruit,
+                        );
+                        if self.reservoir >= e_fruit {
+                            (flore.espece_fruit, e_fruit)
+                        } else {
+                            (0, self.energie_par_granule)
+                        }
+                    } else if u < flore.part_fruits + flore.part_toxiques {
+                        (flore.espece_toxique, self.energie_par_granule)
+                    } else {
+                        (0, self.energie_par_granule)
+                    };
+                    self.reservoir -= energie;
+                    self.creer_granule_complete(position, origine, espece, energie);
+                } else {
+                    self.reservoir -= self.energie_par_granule;
+                    self.creer_granule(position, origine);
+                }
                 return true;
             }
         }
@@ -2508,13 +2649,23 @@ impl Monde {
     /// Crée une granule d'`energie_par_granule` en `position`. L'énergie doit
     /// déjà avoir été retirée de son compartiment d'origine par l'appelant.
     fn creer_granule(&mut self, position: Vec2, origine: OrigineGranule) {
+        self.creer_granule_complete(position, origine, 0, self.energie_par_granule);
+    }
+
+    fn creer_granule_complete(
+        &mut self,
+        position: Vec2,
+        origine: OrigineGranule,
+        espece: u8,
+        energie: Energie,
+    ) {
         let id = self.nouvel_identifiant();
-        let energie = self.energie_par_granule;
         self.granules.push(Granule {
             id,
             position,
             energie,
             origine,
+            espece,
             age: 0,
             retiree: false,
         });
@@ -2673,6 +2824,11 @@ impl Monde {
                 *dst = src.clamp(-1.0, 1.0);
             }
         }
+        if let Some(delta) = &export.memoire_delta
+            && let Some(mem) = crate::flore::MemoireDelta::depuis_tranche(delta)
+        {
+            creature.memoire_delta = mem;
+        }
         creature.origine = OrigineCreature::Depart;
         creature.generation = export.generation;
         if export.fondateur != 0 {
@@ -2820,6 +2976,11 @@ impl Monde {
             for (dst, &src) in creature.etats_caches.iter_mut().zip(caches) {
                 *dst = src.clamp(-1.0, 1.0);
             }
+        }
+        if let Some(delta) = &migrant.memoire_delta
+            && let Some(mem) = crate::flore::MemoireDelta::depuis_tranche(delta)
+        {
+            creature.memoire_delta = mem;
         }
         creature.origine = OrigineCreature::Depart;
         creature.generation = migrant.generation;
@@ -5885,5 +6046,78 @@ mod tests {
                 .all(|cr| !terrain.est_dans_l_eau(cr.corps.position)),
             "aucune créature terrestre ne doit finir dans l'eau"
         );
+    }
+
+    #[test]
+    fn flore_conservation_energie_et_apprentissage_deltanet() {
+        let make = || {
+            let mut c = ConfigMonde {
+                graine: 8301,
+                largeur: 80.0,
+                hauteur: 80.0,
+                energie_totale_max: 30_000.0,
+                granules_initiales: 160,
+                debit_nourriture: 10.0,
+                ..ConfigMonde::default()
+            };
+            c.creatures.nombre = 16;
+            c.predation.actif = true;
+            c.vie_interieure.actif = true;
+            c.flore.actif = true;
+            c.flore.part_fruits = 0.25;
+            c.flore.part_toxiques = 0.25;
+            c.flore.espece_fruit = 1;
+            c.flore.espece_toxique = 2;
+            c.flore.cout_toxine = 18.0;
+            c
+        };
+        let mut a = Monde::nouveau(make()).unwrap();
+        let mut b = Monde::nouveau(make()).unwrap();
+        let budget = Energie::depuis_unites(30_000.0);
+
+        // Les 3 variétés attendues (0 herbe, 1 fruit or, 2 baie pourpre toxique) sont présentes.
+        assert!(a.granules().iter().any(|g| g.espece == 0));
+        assert!(a.granules().iter().any(|g| g.espece == 1));
+        assert!(a.granules().iter().any(|g| g.espece == 2));
+
+        // Donner de la plasticité DeltaNet à la moitié des créatures.
+        for (i, cr) in a.creatures.iter_mut().enumerate() {
+            if i % 2 == 0 {
+                cr.genome.plasticite_delta = 0.85;
+            }
+        }
+        for (i, cr) in b.creatures.iter_mut().enumerate() {
+            if i % 2 == 0 {
+                cr.genome.plasticite_delta = 0.85;
+            }
+        }
+
+        for _ in 0..300 {
+            a.pas();
+            b.pas();
+            assert_eq!(a.energie_totale_exacte(), budget);
+        }
+        assert_eq!(
+            a.empreinte(),
+            b.empreinte(),
+            "flore + DeltaNet doit être 100 % déterministe"
+        );
+
+        // Vérifier l'apprentissage en un coup et la sérialisation d'une mémoire non vide.
+        let cr = &mut a.creatures[0];
+        cr.genome.plasticite_delta = 0.90;
+        cr.memoire_delta.apprendre_repas(2, -1.0, 0.90, 0.995);
+        assert!(cr.memoire_delta.predire_valence(2) <= -0.85);
+        let exp = crate::export::CreatureExportee::depuis_creature(cr, "savane".into());
+        assert!(exp.memoire_delta.is_some());
+        assert!(exp.valider().is_ok());
+
+        let mut accueil = Monde::nouveau(make()).unwrap();
+        let id_imp = accueil
+            .importer_creature_manuelle(&exp)
+            .expect("import avec mémoire DeltaNet");
+        let imp = accueil.creatures().iter().find(|c| c.id == id_imp).unwrap();
+        assert_eq!(imp.memoire_delta, cr.memoire_delta);
+        assert_eq!(accueil.energie_totale_exacte(), budget);
     }
 }

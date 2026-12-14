@@ -1,0 +1,245 @@
+# Continent 2 × 2 — Étape 8b.3a : Flore diversifiée (herbe, fruits riches,
+# baies toxiques propres à chaque biome) + micro-mémoire associative DeltaNet.
+#
+# Chaque biome associe une couleur différente aux fruits riches (2× énergie)
+# et aux baies toxiques (−20 énergie + pic de peur) :
+# - savane  : Or (1) = fruit riche,     Pourpre (2) = baie toxique
+# - foret   : Pourpre (2) = fruit riche, Cyan (3)   = baie toxique
+# - polaire : Cyan (3) = fruit riche,    Or (1)     = baie toxique
+# - aride   : Or (1) = fruit riche,      Cyan (3)   = baie toxique
+#
+# Un migrant qui change de biome subit un vrai choc cognitif et doit
+# réapprendre instantanément via sa micro-matrice DeltaNet.
+# Flux ouverts réglés à 2/min (leçon du run 250 h : préserve la divergence).
+
+pas_synchronisation = 30
+cooldown_migration = 45.0
+taux_reequilibrage_reservoir = 0.005
+energie_max_creature = 240.0
+duree_carcasse = 150.0
+config_base = "config/climat-grand-equilibre.toml"
+
+[vie_interieure]
+actif = true
+duree_peur = 6.0
+seuil_effort_fatigue = 0.5
+duree_sprint = 12.0
+duree_repos = 8.0
+penalite_fatigue = 0.30
+memoire_recurrente = true
+tau_min = 0.05
+tau_max = 120.0
+proba_perturber_tau = 0.10
+ecart_type_log_tau = 0.50
+proba_cable_recurrent = 0.20
+poids_initial_recurrent_max = 0.25
+
+[climat]
+duree_jour = 180.0
+lumiere_nuit_min = 0.35
+eblouissement_jour = 0.60
+froid_nuit = 0.15
+cout_vision_nocturne = 0.35
+proba_perturber_vision_nocturne = 0.12
+ecart_type_vision_nocturne = 0.08
+amplitude_saison_debit = 0.35
+
+[[ilots]]
+nom = "savane"
+graine = 101
+largeur = 400.0
+hauteur = 400.0
+taille_cellule_grille = 8.0
+energie_totale_max = 270000.0
+debit_nourriture = 92.0
+granules_initiales = 1250
+gradient_nord_sud = 0.8
+periode_saison_nourriture = 360.0
+cout_froid_nord = 0.0
+population_initiale = 225
+population_min = 45
+population_max = 2250
+carnivores_min = 12
+
+[ilots.terrain]
+actif = true
+profil = "savane_lac"
+resolution = 64
+hauteur_max = 24.0
+niveau_eau = 0.0
+seuil_pente_bloquant = 0.50
+cout_pente = 1.25
+patchs_nourriture = 0.90
+
+[ilots.flore]
+actif = true
+part_fruits = 0.22
+part_toxiques = 0.18
+facteur_energie_fruit = 2.0
+cout_toxine = 20.0
+espece_fruit = 1
+espece_toxique = 2
+cout_plasticite_delta = 0.25
+proba_perturber_delta = 0.12
+ecart_type_delta = 0.10
+declin_memoire = 0.995
+
+[[ilots.liens]]
+bord_depart = "est"
+vers = "foret"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots.liens]]
+bord_depart = "nord"
+vers = "polaire"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.18, periode = 600.0, duree_ouverture = 200.0, phase = 0.0, debit_max = 8 }
+
+[[ilots]]
+nom = "foret"
+graine = 102
+largeur = 400.0
+hauteur = 400.0
+taille_cellule_grille = 8.0
+energie_totale_max = 270000.0
+debit_nourriture = 92.0
+granules_initiales = 1250
+gradient_nord_sud = 0.8
+periode_saison_nourriture = 360.0
+cout_froid_nord = 0.0
+population_initiale = 225
+population_min = 45
+population_max = 2250
+carnivores_min = 12
+
+[ilots.terrain]
+actif = true
+profil = "foret_riviere"
+resolution = 64
+hauteur_max = 24.0
+niveau_eau = 0.0
+seuil_pente_bloquant = 0.50
+cout_pente = 1.25
+patchs_nourriture = 0.90
+
+[ilots.flore]
+actif = true
+part_fruits = 0.22
+part_toxiques = 0.18
+facteur_energie_fruit = 2.0
+cout_toxine = 20.0
+espece_fruit = 2
+espece_toxique = 3
+cout_plasticite_delta = 0.25
+proba_perturber_delta = 0.12
+ecart_type_delta = 0.10
+declin_memoire = 0.995
+
+[[ilots.liens]]
+bord_depart = "ouest"
+vers = "savane"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots.liens]]
+bord_depart = "nord"
+vers = "aride"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots]]
+nom = "polaire"
+graine = 103
+largeur = 400.0
+hauteur = 400.0
+taille_cellule_grille = 8.0
+energie_totale_max = 270000.0
+debit_nourriture = 92.0
+granules_initiales = 1250
+gradient_nord_sud = 0.8
+periode_saison_nourriture = 360.0
+cout_froid_nord = 0.9
+population_initiale = 225
+population_min = 45
+population_max = 2250
+carnivores_min = 12
+
+[ilots.terrain]
+actif = true
+profil = "polaire_montagnes"
+resolution = 64
+hauteur_max = 30.0
+niveau_eau = 0.0
+seuil_pente_bloquant = 0.48
+cout_pente = 1.25
+patchs_nourriture = 0.90
+
+[ilots.flore]
+actif = true
+part_fruits = 0.22
+part_toxiques = 0.18
+facteur_energie_fruit = 2.0
+cout_toxine = 20.0
+espece_fruit = 3
+espece_toxique = 1
+cout_plasticite_delta = 0.25
+proba_perturber_delta = 0.12
+ecart_type_delta = 0.10
+declin_memoire = 0.995
+
+[[ilots.liens]]
+bord_depart = "sud"
+vers = "savane"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.18, periode = 600.0, duree_ouverture = 200.0, phase = 0.0, debit_max = 8 }
+
+[[ilots.liens]]
+bord_depart = "est"
+vers = "aride"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.18, periode = 600.0, duree_ouverture = 200.0, phase = 300.0, debit_max = 8 }
+
+[[ilots]]
+nom = "aride"
+graine = 104
+largeur = 400.0
+hauteur = 400.0
+taille_cellule_grille = 8.0
+energie_totale_max = 270000.0
+debit_nourriture = 64.0
+granules_initiales = 880
+gradient_nord_sud = 0.8
+periode_saison_nourriture = 360.0
+cout_froid_nord = 0.0
+population_initiale = 225
+population_min = 45
+population_max = 2250
+carnivores_min = 12
+
+[ilots.terrain]
+actif = true
+profil = "aride_oasis"
+resolution = 64
+hauteur_max = 28.0
+niveau_eau = 0.0
+seuil_pente_bloquant = 0.50
+cout_pente = 1.25
+patchs_nourriture = 0.90
+
+[ilots.flore]
+actif = true
+part_fruits = 0.22
+part_toxiques = 0.18
+facteur_energie_fruit = 2.0
+cout_toxine = 20.0
+espece_fruit = 1
+espece_toxique = 3
+cout_plasticite_delta = 0.25
+proba_perturber_delta = 0.12
+ecart_type_delta = 0.10
+declin_memoire = 0.995
+
+[[ilots.liens]]
+bord_depart = "sud"
+vers = "foret"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots.liens]]
+bord_depart = "ouest"
+vers = "polaire"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.18, periode = 600.0, duree_ouverture = 200.0, phase = 300.0, debit_max = 8 }

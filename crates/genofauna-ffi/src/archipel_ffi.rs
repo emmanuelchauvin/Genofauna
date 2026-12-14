@@ -29,7 +29,7 @@ use genofauna_core::export::CreatureExportee;
 use genofauna_core::genome::{Classe, Genome, RefNeurone};
 use genofauna_core::obstacles::{Fourre, obstacles_des_fourres};
 use genofauna_core::organes::TypeOrgane;
-use genofauna_core::{ConfigClimat, ConfigMonde, ConfigTerrain, ConfigVieInterieure};
+use genofauna_core::{ConfigClimat, ConfigFlore, ConfigMonde, ConfigTerrain, ConfigVieInterieure};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -91,7 +91,8 @@ pub struct GfStatIlot {
     pub saison_facteur: f32,
     /// Moyenne du gène `vision_nocturne` dans la population vivante (`[0 ; 1]`).
     pub vision_nocturne_moy: f32,
-    pub _pad_fin: u32,
+    /// Moyenne du gène `plasticite_delta` dans la population vivante (`[0 ; 1]`).
+    pub plasticite_delta_moy: f32,
 }
 
 /// État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -151,7 +152,8 @@ pub struct GfCreature {
     pub force_moteur: f32,
     /// Portée visuelle maximale des yeux (`[5 ; 25]`), pilote la taille des yeux 3D.
     pub portee_oeil: f32,
-    pub _pad_fin: u32,
+    /// Plasticité associative DeltaNet (`[0 ; 1]`, étape 8b.3a).
+    pub plasticite_delta: f32,
 }
 
 /// Instantané plat d'une granule (plante ou carcasse).
@@ -163,7 +165,9 @@ pub struct GfGranule {
     pub altitude: f32,
     pub fraicheur: f32,
     pub est_carcasse: u8,
-    pub _pad: [u8; 3],
+    /// Espèce de plante (`0` herbe, `1` or, `2` pourpre, `3` cyan ; `0` pour carcasse).
+    pub espece: u8,
+    pub _pad: [u8; 2],
 }
 
 // ---------------------------------------------------------------------------
@@ -182,6 +186,8 @@ struct ConfigArchipelToml {
     vie_interieure: Option<ConfigVieInterieure>,
     #[serde(default)]
     climat: Option<ConfigClimat>,
+    #[serde(default)]
+    flore: Option<ConfigFlore>,
     #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
@@ -238,6 +244,8 @@ struct ConfigIlotToml {
     fourres: Option<Vec<Fourre>>,
     #[serde(default)]
     terrain: Option<ConfigTerrain>,
+    #[serde(default)]
+    flore: Option<ConfigFlore>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -344,6 +352,12 @@ fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, String> {
         }
         if let Some(ref cl) = brut.climat {
             cfg.climat = cl.clone();
+        }
+        if let Some(ref fl) = brut.flore {
+            cfg.flore = fl.clone();
+        }
+        if let Some(fl) = item.flore {
+            cfg.flore = fl;
         }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;
@@ -495,6 +509,11 @@ struct DetailCreatureJson {
     effort: f32,
     altitude: f32,
     vision_nocturne: f32,
+    plasticite_delta: f32,
+    memoire_delta: [f32; 4],
+    flore_actif: bool,
+    flore_fruit: u8,
+    flore_toxique: u8,
     est_recurrent: bool,
     nb_yeux: usize,
     nb_canaux: usize,
@@ -616,6 +635,11 @@ fn construire_detail_creature(
         effort,
         altitude: ilot.monde.altitude(creature.corps.position),
         vision_nocturne: creature.genome.vision_nocturne,
+        plasticite_delta: creature.genome.plasticite_delta,
+        memoire_delta: creature.memoire_delta.valences(),
+        flore_actif: cfg.flore.actif,
+        flore_fruit: cfg.flore.espece_fruit,
+        flore_toxique: cfg.flore.espece_toxique,
         est_recurrent,
         nb_yeux,
         nb_canaux,
@@ -930,6 +954,7 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
         let mut sum_peur = 0.0f32;
         let mut sum_fat = 0.0f32;
         let mut sum_noct = 0.0f32;
+        let mut sum_delta = 0.0f32;
         for cr in creatures {
             match cr.genome.classe() {
                 Classe::Herbivore => h += 1,
@@ -950,6 +975,7 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             sum_peur += cr.peur;
             sum_fat += cr.fatigue;
             sum_noct += cr.genome.vision_nocturne;
+            sum_delta += cr.genome.plasticite_delta;
         }
         let n = creatures.len() as f32;
         let stats = GfStatIlot {
@@ -991,7 +1017,7 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             phase_jour: ilot.monde.phase_jour(),
             saison_facteur: ilot.monde.facteur_saison_debit(),
             vision_nocturne_moy: if n > 0.0 { sum_noct / n } else { 0.0 },
-            _pad_fin: 0,
+            plasticite_delta_moy: if n > 0.0 { sum_delta / n } else { 0.0 },
         };
         // SAFETY : sortie est non nul et valide (contrat).
         unsafe { *sortie = stats };
@@ -1290,7 +1316,7 @@ pub unsafe extern "C" fn gf_archipel_creatures_ilot(
                 vitesse_angulaire: c.corps.vitesse_angulaire,
                 force_moteur: c.genome.paire_deplaceurs.force,
                 portee_oeil,
-                _pad_fin: 0,
+                plasticite_delta: c.genome.plasticite_delta,
             };
             unsafe { *sortie.add(i) = item };
         }
@@ -1342,7 +1368,8 @@ pub unsafe extern "C" fn gf_archipel_granules_ilot(
                 altitude: ilot.monde.altitude(g.position),
                 fraicheur,
                 est_carcasse: u8::from(est_carcasse),
-                _pad: [0; 3],
+                espece: g.espece,
+                _pad: [0; 2],
             };
             unsafe { *sortie.add(i) = item };
         }

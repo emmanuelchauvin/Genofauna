@@ -133,5 +133,51 @@ namespace Genofauna.Tests
                 Assert.Greater(creatures[i].PorteeOeil, 4f);
             }
         }
+
+        [Test]
+        public void ArchipelNatif8b3aFloreEtDeltaNet()
+        {
+            string config = Path.Combine(RacineDepot(), "config", "archipel-2x2-8b3a-flore.toml");
+            Assert.IsTrue(File.Exists(config), $"Config absente : {config}");
+
+            using var archipel = ArchipelNatif.Creer(
+                config,
+                null,
+                "genomes/proies-5a.json:12;genomes/predateur-grands-espaces.json:3",
+                out string erreur);
+            Assert.IsNotNull(archipel, $"Création archipel 8b.3a échouée : {erreur}");
+            Assert.AreEqual(4, archipel.NombreIlots);
+
+            double budget = archipel.BudgetGlobal();
+            Assert.AreEqual(1_080_000.0, budget, 1e-2);
+            Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
+
+            // Vérifier la présence des variétés végétales propres à savane (0, 1, 2) et forêt (0, 2, 3).
+            GfGranule[] granSav = null;
+            int nbSav = archipel.LireGranules(0, ref granSav);
+            Assert.Greater(nbSav, 100);
+            bool savA0 = false, savA1 = false, savA2 = false;
+            for (int i = 0; i < nbSav; i++)
+            {
+                if (granSav[i].Espece == 0) savA0 = true;
+                else if (granSav[i].Espece == 1) savA1 = true;
+                else if (granSav[i].Espece == 2) savA2 = true;
+            }
+            Assert.IsTrue(savA0 && savA1 && savA2, "Savane doit contenir herbe (0), fruits or (1) et baies pourpre (2)");
+
+            archipel.Avancer(300);
+            Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
+
+            GfCreature[] cr = null;
+            int nbCr = archipel.LireCreatures(0, ref cr);
+            Assert.Greater(nbCr, 0);
+            DetailCreature detail = archipel.DetailCreature(0, cr[0].Id);
+            Assert.IsNotNull(detail);
+            Assert.IsTrue(detail.flore_actif);
+            Assert.AreEqual(1, detail.flore_fruit);
+            Assert.AreEqual(2, detail.flore_toxique);
+            Assert.IsNotNull(detail.memoire_delta);
+            Assert.AreEqual(4, detail.memoire_delta.Length);
+        }
     }
 }

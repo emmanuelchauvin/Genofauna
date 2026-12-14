@@ -16,6 +16,7 @@ pub mod energie;
 pub mod entites;
 pub mod evenements;
 pub mod export;
+pub mod flore;
 pub mod genome;
 pub mod geometrie;
 pub mod grille;
@@ -37,6 +38,7 @@ pub use config::{
 pub use creature::Creature;
 pub use energie::Energie;
 pub use entites::Identifiant;
+pub use flore::{ConfigFlore, MemoireDelta};
 pub use genome::{EtatInterne, Genome};
 pub use geometrie::Vec2;
 pub use monde::{

@@ -23,6 +23,9 @@ pub struct Granule {
     /// D'où vient la granule (départ, repousse ou carcasse) : la
     /// visionneuse colore les carcasses autrement.
     pub origine: OrigineGranule,
+    /// Espèce de plante (étape 8b.3a : `0` = herbe, `1` = or, `2` = pourpre,
+    /// `3` = cyan). Toujours `0` quand `[flore]` est inactif ou pour une carcasse.
+    pub espece: u8,
     /// Âge de la granule, en pas (utilisé pour le pourrissement des carcasses).
     pub age: u32,
     /// Marquée pour retrait (mangée pendant le pas) : déjà sortie de la

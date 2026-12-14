@@ -46,7 +46,7 @@ namespace Genofauna.Continent
         public float PhaseJour;
         public float SaisonFacteur;
         public float VisionNocturneMoy;
-        public uint _padFin;
+        public float PlasticiteDeltaMoy;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -98,7 +98,7 @@ namespace Genofauna.Continent
         public float VitesseAngulaire;
         public float ForceMoteur;
         public float PorteeOeil;
-        public uint _padFin;
+        public float PlasticiteDelta;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -109,9 +109,9 @@ namespace Genofauna.Continent
         public float Altitude;
         public float Fraicheur;
         public byte EstCarcasse;
+        public byte Espece;
         public byte _pad0;
         public byte _pad1;
-        public byte _pad2;
     }
 
     /// <summary>Carte d'altitude 3D et de fertilité d'un îlot, lue une fois depuis le cœur Rust.</summary>
@@ -202,6 +202,11 @@ namespace Genofauna.Continent
         public float effort;
         public float altitude;
         public float vision_nocturne;
+        public float plasticite_delta;
+        public float[] memoire_delta;
+        public bool flore_actif;
+        public int flore_fruit;
+        public int flore_toxique;
         public bool est_recurrent;
         public int nb_yeux;
         public int nb_canaux;

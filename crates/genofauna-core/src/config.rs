@@ -88,6 +88,9 @@ pub struct ConfigMonde {
     /// Cycle jour/nuit et saisons asymétriques (section `[climat]`, étape 8b.1).
     /// Inactif par défaut (`duree_jour = 0`, `amplitude_saison_debit = 0`).
     pub climat: ConfigClimat,
+    /// Flore diversifiée et micro-mémoire associative DeltaNet (section `[flore]`,
+    /// étape 8b.3a). Inactif par défaut (`actif = false`).
+    pub flore: crate::flore::ConfigFlore,
 }
 
 /// Cerveau des créatures créées au démarrage.
@@ -860,6 +863,7 @@ impl Default for ConfigMonde {
             fourres: Vec::new(),
             terrain: crate::terrain::ConfigTerrain::default(),
             climat: ConfigClimat::default(),
+            flore: crate::flore::ConfigFlore::default(),
         }
     }
 }
@@ -1010,6 +1014,9 @@ impl ConfigMonde {
         valider_vie_interieure(&mut problemes, &self.vie_interieure);
         valider_terrain(&mut problemes, &self.terrain);
         valider_climat(&mut problemes, &self.climat);
+        if let Err(msg) = self.flore.valider() {
+            problemes.push(msg);
+        }
 
         // Fourrés : chacun dans le monde et bien formé, aucun chevauchement.
         for (rang, fourre) in self.fourres.iter().enumerate() {

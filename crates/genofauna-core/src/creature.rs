@@ -7,6 +7,7 @@ use crate::cerveau::Cerveau;
 use crate::config::{ConfigCreatures, ConfigPredation, ConfigVieInterieure, TypeCerveau};
 use crate::energie::Energie;
 use crate::entites::Identifiant;
+use crate::flore::MemoireDelta;
 use crate::genome::{ErreurGenome, Genome};
 use crate::geometrie::Vec2;
 use crate::organes::{PlanCorps, TypeOrgane};
@@ -116,6 +117,9 @@ pub struct Creature {
     /// Paramètres trigonométriques précalculés des yeux (hors empreinte,
     /// dérivés du plan du corps à la naissance).
     pub(crate) yeux_precalcules: Vec<OeilPrecalcule>,
+    /// Micro-matrice associative DeltaNet `4 × 4` (étape 8b.3a : apprentissage
+    /// *one-shot* des fruits riches et baies toxiques ; nulle hors `[flore]`).
+    pub memoire_delta: MemoireDelta,
 }
 
 impl Creature {
@@ -235,6 +239,7 @@ impl Creature {
             etats_caches,
             alphas_caches,
             yeux_precalcules,
+            memoire_delta: MemoireDelta::nouvelle(),
         })
     }
 

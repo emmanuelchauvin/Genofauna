@@ -231,6 +231,11 @@ pub struct Genome {
     /// coûteux). 0 par défaut (rétrocompatible).
     #[serde(default)]
     pub vision_nocturne: f32,
+    /// Plasticité associative DeltaNet (étape 8b.3a) dans `[0 ; 1]` : 0 = pas
+    /// d'apprentissage gustatif (gratuit), 1 = apprentissage *one-shot* rapide
+    /// des fruits riches et baies toxiques (coût métabolique continu).
+    #[serde(default)]
+    pub plasticite_delta: f32,
 }
 
 /// Ce que donne un génome : le corps, le cerveau, et les grandeurs qui en
@@ -288,6 +293,7 @@ impl Genome {
             machoire: None,
             regime: 0.0,
             vision_nocturne: 0.0,
+            plasticite_delta: 0.0,
         }
     }
 
@@ -677,6 +683,7 @@ impl Genome {
         }
         dans("regime", self.regime, REGIME_MIN, REGIME_MAX);
         dans("vision_nocturne", self.vision_nocturne, 0.0, 1.0);
+        dans("plasticite_delta", self.plasticite_delta, 0.0, 1.0);
         if self.paires_yeux.is_empty() || self.paires_yeux.len() > PAIRES_YEUX_MAX {
             problemes.push(format!(
                 "{} paires d'yeux (de 1 à {PAIRES_YEUX_MAX})",

@@ -18,7 +18,7 @@ use genofauna_core::export::{CreatureExportee, VERSION_EXPORT};
 use genofauna_core::genome::{Classe, EtatInterne, RefNeurone};
 use genofauna_core::obstacles::Fourre;
 use genofauna_core::{
-    ConfigClimat, ConfigMonde, ConfigTerrain, ConfigVieInterieure, Genome, Monde,
+    ConfigClimat, ConfigFlore, ConfigMonde, ConfigTerrain, ConfigVieInterieure, Genome, Monde,
 };
 use rayon::prelude::*;
 use serde::Deserialize;
@@ -50,6 +50,8 @@ struct ConfigArchipelToml {
     vie_interieure: Option<ConfigVieInterieure>,
     #[serde(default)]
     climat: Option<ConfigClimat>,
+    #[serde(default)]
+    flore: Option<ConfigFlore>,
     #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
@@ -108,6 +110,8 @@ struct ConfigIlotToml {
     fourres: Option<Vec<Fourre>>,
     #[serde(default)]
     terrain: Option<ConfigTerrain>,
+    #[serde(default)]
+    flore: Option<ConfigFlore>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -210,6 +214,12 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
         }
         if let Some(ref cl) = brut.climat {
             cfg.climat = cl.clone();
+        }
+        if let Some(ref fl) = brut.flore {
+            cfg.flore = fl.clone();
+        }
+        if let Some(fl) = entree.flore {
+            cfg.flore = fl;
         }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;
@@ -613,6 +623,7 @@ pub(crate) fn commande_exporter_creature(
         cooldown_migration: 0,
         etats_internes: None,
         etats_caches: None,
+        memoire_delta: None,
     };
     export.valider()?;
     ecrire_json(sortie, &export)?;

@@ -180,11 +180,19 @@ namespace Genofauna.Planete3D
                     }
                     else
                     {
-                        Color cPlante = new Color(0.24f, 0.82f, 0.34f);
+                        Color cPlante = CouleurEspecePlante(g.Espece);
                         if (proche)
-                            AjouterTouffePlante3D(wx, wy, wz, rGran, cPlante);
+                        {
+                            if (g.Espece == 0)
+                                AjouterTouffePlante3D(wx, wy, wz, rGran, cPlante);
+                            else
+                                AjouterBuissonBaies3D(wx, wy, wz, rGran, cPlante);
+                        }
                         else
-                            AjouterPyramideGranule(wx, wy, wz, rGran, rGran * 1.45f, cPlante, 0.08f);
+                        {
+                            float hautLoin = g.Espece == 0 ? rGran * 1.45f : rGran * 1.95f;
+                            AjouterPyramideGranule(wx, wy, wz, rGran * (g.Espece == 0 ? 1f : 1.18f), hautLoin, cPlante, g.Espece == 0 ? 0.08f : 0.25f);
+                        }
                     }
                 }
 
@@ -592,6 +600,28 @@ namespace Genofauna.Planete3D
             AjouterTrianglePlat(top, d, ar, c * 0.9f, emissif);
             AjouterTrianglePlat(top, ar, l, c * 0.9f, emissif);
             AjouterTrianglePlat(top, l, av, c, emissif);
+        }
+
+        private static Color CouleurEspecePlante(byte espece)
+        {
+            switch (espece)
+            {
+                case 1: return new Color(0.98f, 0.72f, 0.14f); // Or-Ambre
+                case 2: return new Color(0.76f, 0.24f, 0.86f); // Pourpre-Violet
+                case 3: return new Color(0.16f, 0.88f, 0.92f); // Cyan-Turquoise
+                default: return new Color(0.24f, 0.82f, 0.34f); // Herbe verte
+            }
+        }
+
+        private void AjouterBuissonBaies3D(float x, float y, float z, float r, Color couleurBaie)
+        {
+            Color feuillage = new Color(0.16f, 0.44f, 0.22f);
+            AjouterTouffePlante3D(x, y, z, r * 0.95f, feuillage);
+            float rb = r * 0.44f;
+            float hb = r * 1.05f;
+            AjouterPyramideGranule(x, y + hb, z, rb, rb * 1.4f, couleurBaie, 0.32f);
+            AjouterPyramideGranule(x + r * 0.42f, y + hb * 0.72f, z + r * 0.25f, rb * 0.82f, rb * 1.1f, couleurBaie * 0.94f, 0.28f);
+            AjouterPyramideGranule(x - r * 0.38f, y + hb * 0.76f, z - r * 0.28f, rb * 0.82f, rb * 1.1f, couleurBaie * 0.94f, 0.28f);
         }
 
         private void AjouterTouffePlante3D(float x, float y, float z, float r, Color c)

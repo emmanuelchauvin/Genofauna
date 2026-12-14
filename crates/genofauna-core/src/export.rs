@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::creature::Creature;
 use crate::energie::Energie;
 use crate::entites::Identifiant;
+use crate::flore::MemoireDelta;
 use crate::genome::Genome;
 use crate::geometrie::Vec2;
 
@@ -60,6 +61,10 @@ pub struct CreatureExportee {
     /// États cachés persistants `h_i(t)` du CTRNN (étape 7b, dans `[−1 ; 1]`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub etats_caches: Option<Vec<f32>>,
+    /// Micro-matrice associative DeltaNet `4 × 4` aplatie (16 flottants dans
+    /// `[−1 ; 1]`, étape 8b.3a). Absente tant qu'elle est vide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memoire_delta: Option<Vec<f32>>,
 }
 
 fn version_defaut() -> u32 {
@@ -80,6 +85,11 @@ impl CreatureExportee {
         } else {
             None
         };
+        let memoire_delta = if !creature.memoire_delta.est_vide() {
+            Some(creature.memoire_delta.en_vec())
+        } else {
+            None
+        };
         Self {
             version: VERSION_EXPORT,
             genome: creature.genome.clone(),
@@ -95,6 +105,7 @@ impl CreatureExportee {
             cooldown_migration: creature.cooldown_migration,
             etats_internes,
             etats_caches,
+            memoire_delta,
         }
     }
 
@@ -137,6 +148,13 @@ impl CreatureExportee {
         {
             return Err("états cachés CTRNN invalides (attendu dans [-1, 1])".to_string());
         }
+        if let Some(delta) = &self.memoire_delta
+            && MemoireDelta::depuis_tranche(delta).is_none()
+        {
+            return Err(
+                "mémoire DeltaNet invalide (attendu : 16 flottants finis dans [-1, 1])".to_string(),
+            );
+        }
         Ok(())
     }
 }
@@ -165,6 +183,7 @@ mod tests {
             cooldown_migration: 900,
             etats_internes: None,
             etats_caches: None,
+            memoire_delta: None,
         };
         export.valider().unwrap();
         assert_eq!(export.energie_totale(), Energie(85_000));

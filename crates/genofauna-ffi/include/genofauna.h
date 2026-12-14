@@ -50,7 +50,8 @@ typedef struct GfStatIlot {
   float saison_facteur;
   // Moyenne du gène `vision_nocturne` dans la population vivante (`[0 ; 1]`).
   float vision_nocturne_moy;
-  uint32_t _pad_fin;
+  // Moyenne du gène `plasticite_delta` dans la population vivante (`[0 ; 1]`).
+  float plasticite_delta_moy;
 } GfStatIlot;
 
 // État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -106,7 +107,8 @@ typedef struct GfCreature {
   float force_moteur;
   // Portée visuelle maximale des yeux (`[5 ; 25]`), pilote la taille des yeux 3D.
   float portee_oeil;
-  uint32_t _pad_fin;
+  // Plasticité associative DeltaNet (`[0 ; 1]`, étape 8b.3a).
+  float plasticite_delta;
 } GfCreature;
 
 // Instantané plat d'une granule (plante ou carcasse).
@@ -116,7 +118,9 @@ typedef struct GfGranule {
   float altitude;
   float fraicheur;
   uint8_t est_carcasse;
-  uint8_t _pad[3];
+  // Espèce de plante (`0` herbe, `1` or, `2` pourpre, `3` cyan ; `0` pour carcasse).
+  uint8_t espece;
+  uint8_t _pad[2];
 } GfGranule;
 
 // Renvoie la version du cœur.
