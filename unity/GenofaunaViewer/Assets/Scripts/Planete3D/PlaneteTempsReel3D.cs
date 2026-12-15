@@ -357,6 +357,8 @@ namespace Genofauna.Planete3D
 
             GererRaccourcis();
             GererClicSelection();
+            if (terrain3D != null)
+                terrain3D.MettreAJourVisibiliteQuadrillage(camera3D != null ? camera3D.CameraUnity : Camera.main);
 
             if (archipel == null || ilots == null) return;
 

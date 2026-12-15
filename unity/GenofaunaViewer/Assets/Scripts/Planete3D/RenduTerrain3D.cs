@@ -1216,8 +1216,25 @@ namespace Genofauna.Planete3D
         }
 
         /// <summary>Met à jour le soleil/lune, le ciel et le brouillard selon le cycle jour/nuit Rust.</summary>
+        /// <summary>
+        /// Planète 96 : le quadrillage des parcelles et le cadre de sélection sont des
+        /// repères de vue orbitale. Près du sol, ils formeraient de larges « routes »
+        /// flottantes qui coupent le relief : on les masque sous ~90 u d'altitude.
+        /// À appeler à chaque image (fonctionne aussi en pause).
+        /// </summary>
+        public void MettreAJourVisibiliteQuadrillage(Camera cam)
+        {
+            if (filtrePonts == null) return;
+            bool visible = true;
+            if (ModePlanete96 && cam != null)
+                visible = cam.transform.position.magnitude - RayonSphere > 90f;
+            if (filtrePonts.gameObject.activeSelf != visible)
+                filtrePonts.gameObject.SetActive(visible);
+        }
+
         public void MettreAJourAtmosphere(Camera cam, float phaseJour, float lumiere)
         {
+
             float angle = phaseJour * Mathf.PI * 2f;
             float sinA = Mathf.Sin(angle); // +1 à midi, -1 à minuit
             float cosA = Mathf.Cos(angle);
