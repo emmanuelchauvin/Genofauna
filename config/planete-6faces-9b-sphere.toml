@@ -58,10 +58,10 @@ bonus_meute = 0.75
 actif = true
 seuil_vol = 0.30
 altitude_croisiere_max = 16.0
-bonus_portee_vue = 0.55
-bonus_vitesse_vol = 0.35
-cout_vol = 0.95
-cout_ailes_sol = 0.18
+bonus_portee_vue = 0.45
+bonus_vitesse_vol = 0.25
+cout_vol = 1.65
+cout_ailes_sol = 0.28
 surcout_carapace_vol = 2.0
 proba_perturber_vol = 0.12
 ecart_type_vol = 0.12
@@ -75,9 +75,9 @@ graine = 101
 largeur = 400.0
 hauteur = 400.0
 taille_cellule_grille = 8.0
-energie_totale_max = 180000.0
-debit_nourriture = 92.0
-granules_initiales = 1000
+energie_totale_max = 220000.0
+debit_nourriture = 112.0
+granules_initiales = 1200
 gradient_nord_sud = 0.8
 periode_saison_nourriture = 360.0
 cout_froid_nord = 0.0
@@ -120,28 +120,28 @@ bord_depart = "est"
 vers = "foret"
 bord_arrivee = "ouest"
 inverser = false
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "ouest"
 vers = "aride"
 bord_arrivee = "est"
 inverser = false
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "nord"
 vers = "arctique"
 bord_arrivee = "sud"
 inverser = false
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "sud"
 vers = "antarctique"
 bord_arrivee = "nord"
 inverser = false
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 # ---------------------------------------------------------------------------
 # Face 1 : FORET (-X, équateur)
@@ -152,9 +152,9 @@ graine = 102
 largeur = 400.0
 hauteur = 400.0
 taille_cellule_grille = 8.0
-energie_totale_max = 180000.0
-debit_nourriture = 92.0
-granules_initiales = 1000
+energie_totale_max = 220000.0
+debit_nourriture = 112.0
+granules_initiales = 1200
 gradient_nord_sud = 0.8
 periode_saison_nourriture = 360.0
 cout_froid_nord = 0.0
@@ -197,28 +197,28 @@ bord_depart = "ouest"
 vers = "savane"
 bord_arrivee = "est"
 inverser = false
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "est"
 vers = "ocean"
 bord_arrivee = "ouest"
 inverser = false
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "nord"
 vers = "arctique"
 bord_arrivee = "est"
 inverser = false
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "sud"
 vers = "antarctique"
 bord_arrivee = "est"
 inverser = true
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 # ---------------------------------------------------------------------------
 # Face 2 : OCEAN (-Z, équateur — archipel volcanique & corallien)
@@ -229,9 +229,9 @@ graine = 103
 largeur = 400.0
 hauteur = 400.0
 taille_cellule_grille = 8.0
-energie_totale_max = 180000.0
-debit_nourriture = 96.0
-granules_initiales = 1000
+energie_totale_max = 220000.0
+debit_nourriture = 114.0
+granules_initiales = 1200
 gradient_nord_sud = 0.6
 periode_saison_nourriture = 360.0
 cout_froid_nord = 0.0
@@ -274,28 +274,28 @@ bord_depart = "ouest"
 vers = "foret"
 bord_arrivee = "est"
 inverser = false
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "est"
 vers = "aride"
 bord_arrivee = "ouest"
 inverser = false
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "nord"
 vers = "arctique"
 bord_arrivee = "nord"
 inverser = true
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "sud"
 vers = "antarctique"
 bord_arrivee = "sud"
 inverser = true
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 # ---------------------------------------------------------------------------
 # Face 3 : ARIDE (+X, équateur)
@@ -306,9 +306,9 @@ graine = 104
 largeur = 400.0
 hauteur = 400.0
 taille_cellule_grille = 8.0
-energie_totale_max = 180000.0
-debit_nourriture = 84.0
-granules_initiales = 950
+energie_totale_max = 220000.0
+debit_nourriture = 102.0
+granules_initiales = 1100
 gradient_nord_sud = 0.9
 periode_saison_nourriture = 360.0
 cout_froid_nord = 0.0
@@ -351,28 +351,28 @@ bord_depart = "ouest"
 vers = "ocean"
 bord_arrivee = "est"
 inverser = false
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "est"
 vers = "savane"
 bord_arrivee = "ouest"
 inverser = false
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "nord"
 vers = "arctique"
 bord_arrivee = "ouest"
 inverser = true
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "sud"
 vers = "antarctique"
 bord_arrivee = "ouest"
 inverser = false
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 # ---------------------------------------------------------------------------
 # Face 4 : ARCTIQUE (+Y, pôle Nord)
@@ -383,9 +383,9 @@ graine = 105
 largeur = 400.0
 hauteur = 400.0
 taille_cellule_grille = 8.0
-energie_totale_max = 180000.0
-debit_nourriture = 88.0
-granules_initiales = 950
+energie_totale_max = 220000.0
+debit_nourriture = 106.0
+granules_initiales = 1100
 gradient_nord_sud = 0.9
 periode_saison_nourriture = 360.0
 cout_froid_nord = 0.85
@@ -428,28 +428,28 @@ bord_depart = "sud"
 vers = "savane"
 bord_arrivee = "nord"
 inverser = false
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "est"
 vers = "foret"
 bord_arrivee = "nord"
 inverser = false
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "nord"
 vers = "ocean"
 bord_arrivee = "nord"
 inverser = true
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "ouest"
 vers = "aride"
 bord_arrivee = "nord"
 inverser = true
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 # ---------------------------------------------------------------------------
 # Face 5 : ANTARCTIQUE (-Y, pôle Sud)
@@ -460,9 +460,9 @@ graine = 106
 largeur = 400.0
 hauteur = 400.0
 taille_cellule_grille = 8.0
-energie_totale_max = 180000.0
-debit_nourriture = 88.0
-granules_initiales = 950
+energie_totale_max = 220000.0
+debit_nourriture = 106.0
+granules_initiales = 1100
 gradient_nord_sud = 0.9
 periode_saison_nourriture = 360.0
 cout_froid_nord = 0.85
@@ -505,25 +505,25 @@ bord_depart = "nord"
 vers = "savane"
 bord_arrivee = "sud"
 inverser = false
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "est"
 vers = "foret"
 bord_arrivee = "sud"
 inverser = true
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "sud"
 vers = "ocean"
 bord_arrivee = "sud"
 inverser = true
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }
 
 [[ilots.liens]]
 bord_depart = "ouest"
 vers = "aride"
 bord_arrivee = "sud"
 inverser = false
-mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+mode = { type = "ouverte", debit_max = 1, periode_debit = 300.0 }

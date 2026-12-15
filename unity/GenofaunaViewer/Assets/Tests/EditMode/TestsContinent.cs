@@ -305,7 +305,7 @@ namespace Genofauna.Tests
             Assert.AreEqual(6, archipel.NombreIlots);
 
             double budget = archipel.BudgetGlobal();
-            Assert.AreEqual(1_080_000.0, budget, 1e-2);
+            Assert.AreEqual(1_320_000.0, budget, 1e-2);
             archipel.Avancer(180);
             Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
 
