@@ -77,6 +77,7 @@ namespace Genofauna.Planete3D
         private Vector2 scrollBestiaire;
         private GUIStyle styleTitre;
         private GUIStyle stylePetit;
+        private GUIStyle styleInfosDroite;
         private GUIStyle styleEtiquetteBiome;
 
         // Onglet gauche & Top 10 Champions.
@@ -110,8 +111,8 @@ namespace Genofauna.Planete3D
             Directory.CreateDirectory(dossierBestiaire);
             RafraichirBestiaire();
 
-            string dossierChampions = TrouverDossierChampions(true);
-            ChargerMonde(true, dossierChampions != null);
+            // Ouvre directement sur la Planète 96 îlots (écosystème complet Terre + Eau + Air).
+            ChargerMonde(true, true, true, true, true, true, false, true);
         }
 
         private void OnDestroy()
@@ -247,7 +248,7 @@ namespace Genofauna.Planete3D
                 : null;
             string specDepart = dossierPop != null
                 ? null
-                : ((modeGlobe || modePlanete96)
+                : ((chargerChampions && (modeGlobe || modePlanete96))
                     ? "genomes/herbivore-champion-8b3c.json:68;genomes/oiseau-champion-9a.json:36;genomes/poisson-champion-8b3c.json:36;genomes/meute-carnivore-8b3c.json:10;genomes/requin-champion-9a.json:6"
                     : (grandsEspaces3D
                         ? "genomes/proies-5a.json:210;genomes/predateur-grands-espaces.json:18"
@@ -649,6 +650,11 @@ namespace Genofauna.Planete3D
             if (styleTitre != null) return;
             styleTitre = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, fontSize = 13 };
             stylePetit = new GUIStyle(GUI.skin.label) { fontSize = 11 };
+            styleInfosDroite = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                alignment = TextAnchor.MiddleRight
+            };
             styleEtiquetteBiome = new GUIStyle(GUI.skin.label)
             {
                 fontStyle = FontStyle.Bold,
@@ -732,33 +738,19 @@ namespace Genofauna.Planete3D
             if (GUI.Button(new Rect(x, y, 22f, 24f), "+")) indiceVitesse = Mathf.Min(Vitesses.Length - 1, indiceVitesse + 1);
             x += 28f;
 
-            if (GUI.Button(new Rect(x, y, 70f, 24f), (modeGrandsEspaces && !modeFloreDelta && !modeSocialMeutes && !modeAquatique && !modeOiseaux && !modeGlobe && !modePlanete96) ? "▶ 3D 400" : "3D 400"))
-                ChargerMonde(true, TrouverDossierChampions(true) != null, false, false, false, false, false, false);
-            x += 73f;
-            if (GUI.Button(new Rect(x, y, 70f, 24f), (modeFloreDelta && !modeSocialMeutes && !modeAquatique && !modeOiseaux && !modeGlobe && !modePlanete96) ? "▶ Flore+" : "Flore+"))
-                ChargerMonde(true, TrouverDossierChampions(true, true, false, false, false, false) != null, true, false, false, false, false, false);
-            x += 73f;
-            if (GUI.Button(new Rect(x, y, 72f, 24f), (modeSocialMeutes && !modeAquatique && !modeOiseaux && !modeGlobe && !modePlanete96) ? "▶ Meutes" : "Meutes"))
-                ChargerMonde(true, TrouverDossierChampions(true, true, true, false, false, false) != null, true, true, false, false, false, false);
-            x += 75f;
-            if (GUI.Button(new Rect(x, y, 72f, 24f), (modeAquatique && !modeOiseaux && !modeGlobe && !modePlanete96) ? "▶ Aquat." : "Aquat."))
-                ChargerMonde(true, TrouverDossierChampions(true, true, true, true, false, false) != null, true, true, true, false, false, false);
-            x += 75f;
-            if (GUI.Button(new Rect(x, y, 82f, 24f), (modeOiseaux && !modeGlobe && !modePlanete96) ? "▶ Oiseaux" : "Oiseaux"))
+            bool estContinent2x2 = modeGrandsEspaces && !modeGlobe && !modePlanete96;
+            if (GUI.Button(new Rect(x, y, 108f, 24f), estContinent2x2 ? "▶ Continent 2×2" : "Continent 2×2"))
                 ChargerMonde(true, TrouverDossierChampions(true, true, true, true, true, false) != null, true, true, true, true, false, false);
-            x += 85f;
-            if (GUI.Button(new Rect(x, y, 78f, 24f), modeGlobe ? "▶ Globe 6" : "Globe 6"))
-                ChargerMonde(true, TrouverDossierChampions(true, true, true, true, true, true) != null, true, true, true, true, true, false);
-            x += 81f;
-            if (GUI.Button(new Rect(x, y, 88f, 24f), modePlanete96 ? "▶ Planète 96" : "Planète 96"))
-                ChargerMonde(true, false, true, true, true, true, false, true);
-            x += 91f;
-            if (GUI.Button(new Rect(x, y, 74f, 24f), "Départ 0"))
+            x += 112f;
+            if (GUI.Button(new Rect(x, y, 82f, 24f), modeGlobe ? "▶ Globe 6" : "Globe 6"))
+                ChargerMonde(true, true, true, true, true, true, true, false);
+            x += 86f;
+            if (GUI.Button(new Rect(x, y, 92f, 24f), modePlanete96 ? "▶ Planète 96" : "Planète 96"))
+                ChargerMonde(true, true, true, true, true, true, false, true);
+            x += 96f;
+            if (GUI.Button(new Rect(x, y, 76f, 24f), "Départ 0"))
                 ChargerMonde(modeGrandsEspaces, false, modeFloreDelta, modeSocialMeutes, modeAquatique, modeOiseaux, modeGlobe, modePlanete96);
-            x += 77f;
-            if (GUI.Button(new Rect(x, y, 52f, 24f), !modeGrandsEspaces ? "▶ 150" : "150"))
-                ChargerMonde(false, TrouverDossierChampions(false) != null, false, false, false, false, false, false);
-            x += 55f;
+            x += 82f;
 
             if (monde3D != null)
             {
@@ -793,8 +785,8 @@ namespace Genofauna.Planete3D
                 string momentJour = LibelleMomentJour(st0.PhaseJour, st0.Lumiere);
                 string saison = st0.SaisonFacteur > 1.05f ? $"Été {st0.SaisonFacteur * 100f:0}%"
                     : (st0.SaisonFacteur < 0.95f ? $"Hiver {st0.SaisonFacteur * 100f:0}%" : "Équinoxe");
-                string info = $"{momentJour} · {saison} | {FormaterTemps(st0.TempsS)} | Pop {popTot} | E {eTot / 1000.0:0}k | {fps:0} FPS";
-                GUI.Label(new Rect(x, y + 3f, Mathf.Max(120f, barre.xMax - x - 8f), 20f), info, stylePetit);
+                string info = $"{momentJour} · {saison}  |  {FormaterTemps(st0.TempsS)}  |  Pop {popTot}  |  E {eTot / 1000.0:0}k  |  {fps:0} FPS";
+                GUI.Label(new Rect(x, y + 2f, Mathf.Max(140f, barre.xMax - x - 10f), 20f), info, styleInfosDroite);
             }
         }
 
