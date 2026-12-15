@@ -1522,10 +1522,11 @@ namespace Genofauna.Planete3D
 
         public bool TrouverCreatureSousRayon(
             RenduTerrain3D terrain3D, EtatIlot3D[] ilots, Ray rayon, float distanceCam,
-            out int rangIlot, out ulong id)
+            out int rangIlot, out ulong id, out float distanceRayon)
         {
             rangIlot = -1;
             id = 0;
+            distanceRayon = float.MaxValue;
             if (terrain3D == null || ilots == null) return false;
 
             float meilleurDistRayon = float.MaxValue;
@@ -1551,7 +1552,7 @@ namespace Genofauna.Planete3D
                     Vector3 plusProche = rayon.origin + rayon.direction * proj;
                     float dRay = Vector3.Distance(centre, plusProche);
                     float seuil = Mathf.Max(c.Rayon * 1.65f, margeZoom);
-                    if (dRay <= seuil && (dRay < meilleurDistRayon || (Mathf.Abs(dRay - meilleurDistRayon) < 0.25f && proj < meilleurDistCam)))
+                    if (dRay <= seuil && (proj < meilleurDistCam || (Mathf.Abs(proj - meilleurDistCam) < 0.01f && dRay < meilleurDistRayon)))
                     {
                         meilleurDistRayon = dRay;
                         meilleurDistCam = proj;
@@ -1560,7 +1561,66 @@ namespace Genofauna.Planete3D
                     }
                 }
             }
+            distanceRayon = meilleurDistCam;
             return id != 0;
+        }
+
+        public bool TrouverGranuleSousRayon(
+            RenduTerrain3D terrain3D, EtatIlot3D[] ilots, Ray rayon, float distanceCam,
+            out int rangIlot, out int indexGranule, out GfGranule granule, out float distanceRayon)
+        {
+            rangIlot = -1;
+            indexGranule = -1;
+            granule = default;
+            distanceRayon = float.MaxValue;
+            if (terrain3D == null || ilots == null) return false;
+
+            float meilleurDistRayon = float.MaxValue;
+            float meilleurDistCam = float.MaxValue;
+            float margeZoom = Mathf.Clamp(distanceCam * 0.014f, 0.5f, 6f);
+            bool modeSphere = terrain3D.ModeSphere;
+
+            for (int r = 0; r < ilots.Length; r++)
+            {
+                EtatIlot3D ilot = ilots[r];
+                float rGran = Mathf.Max(0.45f, ilot.Stats.RayonGranule * 1.15f);
+                float seuil = Mathf.Max(rGran * 2.2f, margeZoom);
+                Vector3 orig = terrain3D.OrigineIlot(r);
+
+                for (int k = 0; k < ilot.NbGranules; k++)
+                {
+                    GfGranule g = ilot.Granules[k];
+                    bool estAlgue = ilot.Terrain != null && ilot.Terrain.Actif && g.Altitude < ilot.Terrain.NiveauEau;
+                    float wy = estAlgue ? (ilot.Terrain.NiveauEau - 0.04f) : g.Altitude;
+                    Vector3 posG;
+                    if (modeSphere)
+                    {
+                        terrain3D.ConvertirVersMonde3D(r, g.X, g.Y, wy, out posG, out _, out _, out Vector3 hautG);
+                        if (Vector3.Dot(hautG, rayon.direction) > 0.12f) continue;
+                    }
+                    else
+                    {
+                        posG = new Vector3(orig.x + g.X, wy, orig.z + g.Y);
+                    }
+
+                    Vector3 centre = posG + (modeSphere ? posG.normalized : Vector3.up) * (rGran * 0.6f);
+                    Vector3 vers = centre - rayon.origin;
+                    float proj = Vector3.Dot(vers, rayon.direction);
+                    if (proj <= 0f) continue;
+                    Vector3 plusProche = rayon.origin + rayon.direction * proj;
+                    float dRay = Vector3.Distance(centre, plusProche);
+                    if (dRay <= seuil && (proj < meilleurDistCam || (Mathf.Abs(proj - meilleurDistCam) < 0.01f && dRay < meilleurDistRayon)))
+                    {
+                        meilleurDistRayon = dRay;
+                        meilleurDistCam = proj;
+                        rangIlot = r;
+                        indexGranule = k;
+                        granule = g;
+                    }
+                }
+            }
+            distanceRayon = meilleurDistCam;
+            return rangIlot >= 0;
         }
     }
 }

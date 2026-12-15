@@ -60,6 +60,15 @@ namespace Genofauna.Planete3D
         private int ilotSelection = -1;
         private ulong idSelection;
         private DetailCreature detailSelection;
+        private bool granuleSelectionActive;
+        private int ilotGranuleSelection = -1;
+        private GfGranule granuleSelection;
+        private bool floreSelectionConnue;
+        private bool floreSelectionActive;
+        private int especeFruitSelection = -1;
+        private int especeToxiqueSelection = -1;
+        private bool decorSelectionActive;
+        private InfoVegetation3D decorSelection;
         private readonly List<Vector3> traceSelection = new List<Vector3>(MaxPointsTrace);
         private float tempsDernierDetail;
 
@@ -424,11 +433,59 @@ namespace Genofauna.Planete3D
             if (archipel == null || ilots == null || monde3D == null || camera3D == null) return;
 
             Ray rayon = camera3D.CameraUnity.ScreenPointToRay(posEcran);
-            if (monde3D.TrouverCreatureSousRayon(terrain3D, ilots, rayon, camera3D.Distance, out int rang, out ulong id))
+            bool aCreature = monde3D.TrouverCreatureSousRayon(
+                terrain3D, ilots, rayon, camera3D.Distance, out int rangCreature, out ulong idCreature, out float distanceCreature);
+            bool aGranule = monde3D.TrouverGranuleSousRayon(
+                terrain3D, ilots, rayon, camera3D.Distance,
+                out int rangGranule, out _, out GfGranule granule, out float distanceGranule);
+            InfoVegetation3D decor = default;
+            float distanceDecor = float.MaxValue;
+            bool aDecor = terrain3D != null && terrain3D.TrouverVegetationSousRayon(
+                rayon, camera3D.Distance, out decor, out distanceDecor);
+
+            int typeSelection = 0;
+            float distanceSelection = float.MaxValue;
+            if (aCreature)
+            {
+                typeSelection = 1;
+                distanceSelection = distanceCreature;
+            }
+            if (aGranule && distanceGranule < distanceSelection)
+            {
+                typeSelection = 2;
+                distanceSelection = distanceGranule;
+            }
+            if (aDecor && distanceDecor < distanceSelection)
+            {
+                typeSelection = 3;
+                distanceSelection = distanceDecor;
+            }
+
+            if (typeSelection == 1)
             {
                 parcelleSelectionnee96 = -1;
                 if (terrain3D != null && terrain3D.ModePlanete96) terrain3D.SelectionnerParcelle96(-1);
-                Selectionner(rang, id, false);
+                Selectionner(rangCreature, idCreature, false);
+            }
+            else if (typeSelection == 2)
+            {
+                Deselectionner();
+                parcelleSelectionnee96 = -1;
+                if (terrain3D != null && terrain3D.ModePlanete96) terrain3D.SelectionnerParcelle96(-1);
+                ilotGranuleSelection = rangGranule;
+                granuleSelection = granule;
+                granuleSelectionActive = true;
+                LireRoleFlore(rangGranule);
+                AfficherMessage($"Plante {NomEspeceFlore(granule.Espece)} sélectionnée dans {ilots[rangGranule].Nom}.", false);
+            }
+            else if (typeSelection == 3)
+            {
+                Deselectionner();
+                parcelleSelectionnee96 = -1;
+                if (terrain3D != null && terrain3D.ModePlanete96) terrain3D.SelectionnerParcelle96(-1);
+                decorSelection = decor;
+                decorSelectionActive = true;
+                AfficherMessage($"{decor.Nom} sélectionné dans {ilots[decor.RangIlot].Nom}.", false);
             }
             else if (terrain3D != null && terrain3D.ModePlanete96 && terrain3D.TrouverParcelle96SousRayon(rayon, out int idParc))
             {
@@ -449,6 +506,7 @@ namespace Genofauna.Planete3D
         private void Selectionner(int rang, ulong id, bool cadrerCamera)
         {
             if (archipel == null || ilots == null || rang < 0 || rang >= ilots.Length) return;
+            EffacerSelectionVegetation();
             ilotSelection = rang;
             idSelection = id;
             traceSelection.Clear();
@@ -476,12 +534,82 @@ namespace Genofauna.Planete3D
             ilotSelection = -1;
             idSelection = 0;
             detailSelection = null;
+            EffacerSelectionVegetation();
             traceSelection.Clear();
             if (camera3D != null) camera3D.Suivre = false;
         }
 
+        private void EffacerSelectionVegetation()
+        {
+            granuleSelectionActive = false;
+            ilotGranuleSelection = -1;
+            granuleSelection = default;
+            floreSelectionConnue = false;
+            floreSelectionActive = false;
+            especeFruitSelection = -1;
+            especeToxiqueSelection = -1;
+            decorSelectionActive = false;
+            decorSelection = default;
+        }
+
+        private void LireRoleFlore(int rangIlot)
+        {
+            floreSelectionConnue = false;
+            floreSelectionActive = false;
+            especeFruitSelection = -1;
+            especeToxiqueSelection = -1;
+            if (archipel == null || ilots == null || rangIlot < 0 || rangIlot >= ilots.Length) return;
+
+            EtatIlot3D ilot = ilots[rangIlot];
+            if (ilot.NbCreatures == 0 || ilot.Creatures == null) return;
+            DetailCreature detail = archipel.DetailCreature(rangIlot, ilot.Creatures[0].Id);
+            if (detail == null) return;
+
+            floreSelectionConnue = true;
+            floreSelectionActive = detail.flore_actif;
+            especeFruitSelection = detail.flore_fruit;
+            especeToxiqueSelection = detail.flore_toxique;
+        }
+
+        private static string NomEspeceFlore(byte espece)
+        {
+            switch (espece)
+            {
+                case 0: return "Herbe";
+                case 1: return "Or";
+                case 2: return "Pourpre";
+                case 3: return "Cyan";
+                default: return $"Espèce {espece}";
+            }
+        }
+
         private void MettreAJourSelectionApresPas()
         {
+            if (granuleSelectionActive && ilots != null
+                && ilotGranuleSelection >= 0 && ilotGranuleSelection < ilots.Length)
+            {
+                EtatIlot3D ilot = ilots[ilotGranuleSelection];
+                bool presente = false;
+                for (int i = 0; i < ilot.NbGranules; i++)
+                {
+                    GfGranule candidate = ilot.Granules[i];
+                    if (candidate.X == granuleSelection.X
+                        && candidate.Y == granuleSelection.Y
+                        && candidate.Espece == granuleSelection.Espece
+                        && candidate.EstCarcasse == granuleSelection.EstCarcasse)
+                    {
+                        granuleSelection = candidate;
+                        presente = true;
+                        break;
+                    }
+                }
+                if (!presente)
+                {
+                    EffacerSelectionVegetation();
+                    AfficherMessage("La plante sélectionnée a disparu.", false);
+                }
+            }
+
             if (idSelection == 0 || ilotSelection < 0 || ilots == null) return;
             if (!TrouverPositionCreature(ilotSelection, idSelection, out Vector3 pos))
             {
@@ -680,6 +808,7 @@ namespace Genofauna.Planete3D
             DessinerBarreHaut(W);
             DessinerPanneauGauche(H);
             if (detailSelection != null) DessinerInspecteurDroit(W, H);
+            else if (granuleSelectionActive || decorSelectionActive) DessinerInspecteurVegetation(W, H);
             else if (modePlanete96 && parcelleSelectionnee96 >= 0) DessinerInspecteurParcelle96(W, H);
             DessinerBarreBas(W, H);
 
@@ -1417,6 +1546,70 @@ namespace Genofauna.Planete3D
         {
             int tot = (int)s;
             return $"{tot / 3600:00}:{(tot % 3600) / 60:00}:{tot % 60:00}";
+        }
+
+        private void DessinerInspecteurVegetation(float W, float H)
+        {
+            float w = 310f;
+            float h = granuleSelectionActive ? 178f : 158f;
+            Rect zone = new Rect(W - w - 8f, 52f, w, h);
+            zonesInterface.Add(zone);
+            GUI.Box(zone, GUIContent.none);
+
+            float x = zone.x + 10f;
+            float y = zone.y + 8f;
+            float iw = w - 20f;
+            if (granuleSelectionActive && ilotGranuleSelection >= 0 && ilotGranuleSelection < ilots.Length)
+            {
+                GfGranule g = granuleSelection;
+                EtatIlot3D ilot = ilots[ilotGranuleSelection];
+                bool estAlgue = ilot.Terrain != null && ilot.Terrain.Actif && g.Altitude < ilot.Terrain.NiveauEau;
+                string titre = g.EstCarcasse != 0
+                    ? $"Carcasse · {NomEspeceFlore(g.Espece)}"
+                    : (estAlgue ? $"Algue · {NomEspeceFlore(g.Espece)}" : NomEspeceFlore(g.Espece));
+                GUI.Label(new Rect(x, y, iw - 28f, 22f), titre, styleTitre);
+                if (GUI.Button(new Rect(x + iw - 24f, y - 2f, 24f, 22f), "×")) Deselectionner();
+                y += 25f;
+
+                string role;
+                if (g.EstCarcasse != 0)
+                    role = "Restes d'une créature";
+                else if (estAlgue)
+                    role = "Nourriture aquatique";
+                else if (!floreSelectionConnue)
+                    role = "Rôle alimentaire indisponible";
+                else if (!floreSelectionActive)
+                    role = "Nourriture végétale";
+                else if (g.Espece == especeFruitSelection)
+                    role = "Fruit riche";
+                else if (g.Espece == especeToxiqueSelection)
+                    role = "Baie toxique";
+                else
+                    role = "Plante neutre";
+
+                GUI.Label(new Rect(x, y, iw, 18f), $"Îlot / biome : {ilot.Nom}", stylePetit);
+                y += 19f;
+                GUI.Label(new Rect(x, y, iw, 18f), $"Rôle : {role}", stylePetit);
+                y += 19f;
+                GUI.Label(new Rect(x, y, iw, 18f), $"Position : {g.X:0.0}, {g.Y:0.0}  ·  Altitude : {g.Altitude:0.0} m", stylePetit);
+                y += 19f;
+                if (g.EstCarcasse != 0)
+                    GUI.Label(new Rect(x, y, iw, 18f), $"Fraîcheur : {g.Fraicheur * 100f:0} %", stylePetit);
+            }
+            else if (decorSelectionActive && decorSelection.RangIlot >= 0 && decorSelection.RangIlot < ilots.Length)
+            {
+                InfoVegetation3D v = decorSelection;
+                GUI.Label(new Rect(x, y, iw - 28f, 22f), v.Nom, styleTitre);
+                if (GUI.Button(new Rect(x + iw - 24f, y - 2f, 24f, 22f), "×")) Deselectionner();
+                y += 25f;
+                GUI.Label(new Rect(x, y, iw, 18f), $"Îlot : {ilots[v.RangIlot].Nom}  ·  Biome : {v.Biome}", stylePetit);
+                y += 19f;
+                GUI.Label(new Rect(x, y, iw, 18f), $"Position : {v.X:0.0}, {v.Y:0.0}  ·  Altitude : {v.Altitude:0.0} m", stylePetit);
+                y += 19f;
+                GUI.Label(new Rect(x, y, iw, 18f), $"Fertilité locale : {v.Fertilite * 100f:0} %", stylePetit);
+                y += 19f;
+                GUI.Label(new Rect(x, y, iw, 18f), "Végétation décorative du biome", stylePetit);
+            }
         }
 
         private void DessinerInspecteurParcelle96(float W, float H)

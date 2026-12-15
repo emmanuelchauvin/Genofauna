@@ -12,6 +12,20 @@ using UnityEngine.Rendering;
 
 namespace Genofauna.Planete3D
 {
+    public struct InfoVegetation3D
+    {
+        public int RangIlot;
+        public string Nom;
+        public string Biome;
+        public float X;
+        public float Y;
+        public float Altitude;
+        public float Fertilite;
+        public Vector3 PositionMonde;
+        public Vector3 CentreSelection;
+        public float RayonSelection;
+    }
+
     public class RenduTerrain3D : MonoBehaviour
     {
         private static readonly int IdSoleilDir = Shader.PropertyToID("_GfSoleilDir");
@@ -54,6 +68,7 @@ namespace Genofauna.Planete3D
         private GameObject objetEtoiles;
         private PackTexturesTerrain packTextures;
         private bool afficherDecors = true;
+        private readonly List<InfoVegetation3D> vegetations = new List<InfoVegetation3D>(256);
 
         private readonly List<Vector3> pSom = new List<Vector3>(2048);
         private readonly List<Vector3> pNor = new List<Vector3>(2048);
@@ -244,6 +259,53 @@ namespace Genofauna.Planete3D
             return pos;
         }
 
+        public bool TrouverVegetationSousRayon(
+            Ray rayon, float distanceCam, out InfoVegetation3D vegetation, out float distanceRayon)
+        {
+            vegetation = default;
+            distanceRayon = float.MaxValue;
+            if (!afficherDecors) return false;
+
+            float marge = Mathf.Clamp(distanceCam * 0.006f, 0.35f, 3.5f);
+            float meilleureDistance = float.MaxValue;
+            float meilleureProximite = float.MaxValue;
+            bool trouvee = false;
+            for (int i = 0; i < vegetations.Count; i++)
+            {
+                InfoVegetation3D candidate = vegetations[i];
+                if (ModeSphere && Vector3.Dot(candidate.PositionMonde.normalized, rayon.direction) > 0.12f)
+                    continue;
+                if (!RayonIntersecteSphereSelection(
+                    rayon, candidate.CentreSelection, candidate.RayonSelection, marge, out float projection, out float proximite))
+                    continue;
+                if (projection < meilleureDistance || (Mathf.Abs(projection - meilleureDistance) < 0.01f && proximite < meilleureProximite))
+                {
+                    vegetation = candidate;
+                    distanceRayon = projection;
+                    meilleureDistance = projection;
+                    meilleureProximite = proximite;
+                    trouvee = true;
+                }
+            }
+            return trouvee;
+        }
+
+        public static bool RayonIntersecteSphereSelection(
+            Ray rayon, Vector3 centre, float rayonObjet, float marge, out float distanceRayon, out float proximite)
+        {
+            distanceRayon = float.MaxValue;
+            proximite = float.MaxValue;
+            Vector3 vers = centre - rayon.origin;
+            float projection = Vector3.Dot(vers, rayon.direction);
+            if (projection <= 0f) return false;
+
+            float ecart = Vector3.Distance(centre, rayon.origin + rayon.direction * projection);
+            if (ecart > rayonObjet + marge) return false;
+            distanceRayon = projection;
+            proximite = ecart;
+            return true;
+        }
+
         /// <summary>Intersection rayon-sphère analytique → identifiant de parcelle 0..95.</summary>
         public bool TrouverParcelle96SousRayon(Ray rayon, out int idParcelle)
         {
@@ -379,6 +441,7 @@ namespace Genofauna.Planete3D
 
         public void Effacer()
         {
+            vegetations.Clear();
             if (maillageTerrain != null) maillageTerrain.Clear();
             if (maillageEau != null) maillageEau.Clear();
             if (maillagePonts != null) maillagePonts.Clear();
@@ -491,6 +554,7 @@ namespace Genofauna.Planete3D
         public void ConstruireContinent(ArchipelNatif archipel, GfStatIlot[] stats, bool forcerPlanete96 = false)
         {
             EnsureMeshes();
+            vegetations.Clear();
             if (archipel == null || stats == null || stats.Length == 0)
             {
                 Effacer();
@@ -1426,6 +1490,9 @@ namespace Genofauna.Planete3D
                     Vector3 pos = faceSphere >= 0 ? Vector3.zero : new Vector3(orig.x + lx, alt - 0.18f, orig.z + lz);
                     float echArbre = echelle * 1.42f;
                     bool estRocher = false;
+                    string nomVegetation = null;
+                    float hauteurVegetation = 0f;
+                    float rayonVegetation = 0f;
 
                     // Affleurements rocheux réalistes UNIQUEMENT sur les vraies pentes raides et crêtes (plus de cailloux épars en plaine).
                     if (pente > 0.28f || alt > terrain.HauteurMax * 0.56f)
@@ -1448,34 +1515,97 @@ namespace Genofauna.Planete3D
                     else if (nom.Contains("savane"))
                     {
                         if (fert > 0.30f && tirage < 0.44f)
+                        {
                             AjouterAcacia(som, nor, col, uv, idx, pos, echArbre, rot);
+                            nomVegetation = "Acacia";
+                            hauteurVegetation = 6.5f * echArbre;
+                            rayonVegetation = 4.0f * echArbre;
+                        }
                     }
                     else if (nom.Contains("foret"))
                     {
                         if (fert > 0.26f && tirage < 0.68f)
                         {
                             if (tirage < 0.36f)
+                            {
                                 AjouterSapin(som, nor, col, uv, idx, pos, echArbre * 1.05f, rot, false);
+                                nomVegetation = "Sapin";
+                                hauteurVegetation = 7.1f * echArbre * 1.05f;
+                                rayonVegetation = 3.8f * echArbre * 1.05f;
+                            }
                             else
+                            {
                                 AjouterFeuillu(som, nor, col, uv, idx, pos, echArbre, rot);
+                                nomVegetation = "Feuillu";
+                                hauteurVegetation = 6.8f * echArbre;
+                                rayonVegetation = 4.0f * echArbre;
+                            }
                         }
                     }
                     else if (nom.Contains("polaire") || nom.Contains("arctique") || nom.Contains("antarctique"))
                     {
                         if (fert > 0.20f && alt < terrain.HauteurMax * 0.44f && tirage < 0.50f)
+                        {
                             AjouterSapin(som, nor, col, uv, idx, pos, echArbre * 0.96f, rot, true);
+                            nomVegetation = "Sapin enneigé";
+                            hauteurVegetation = 7.1f * echArbre * 0.96f;
+                            rayonVegetation = 3.8f * echArbre * 0.96f;
+                        }
                     }
                     else if (nom.Contains("ocean"))
                     {
                         if (fert > 0.28f && tirage < 0.62f)
+                        {
                             AjouterPalmier(som, nor, col, uv, idx, pos, echArbre * 0.92f, rot);
+                            nomVegetation = "Palmier";
+                            hauteurVegetation = 5.4f * echArbre * 0.92f;
+                            rayonVegetation = 4.2f * echArbre * 0.92f;
+                        }
                     }
                     else // aride
                     {
                         if (fert > 0.44f && tirage < 0.66f)
+                        {
                             AjouterPalmier(som, nor, col, uv, idx, pos, echArbre * 0.90f, rot);
+                            nomVegetation = "Palmier";
+                            hauteurVegetation = 5.4f * echArbre * 0.90f;
+                            rayonVegetation = 4.2f * echArbre * 0.90f;
+                        }
                         else if (fert <= 0.32f && tirage < 0.22f)
+                        {
                             AjouterCactus(som, nor, col, uv, idx, pos, echArbre * 0.95f, rot);
+                            nomVegetation = "Cactus";
+                            hauteurVegetation = 4.6f * echArbre * 0.95f;
+                            rayonVegetation = 1.5f * echArbre * 0.95f;
+                        }
+                    }
+
+                    if (nomVegetation != null && som.Count > debutSom)
+                    {
+                        Vector3 ancre;
+                        Vector3 haut;
+                        if (faceSphere >= 0)
+                        {
+                            ConvertirVersMonde3D(faceSphere, lx, lz, alt - 0.18f, out ancre, out _, out _, out haut);
+                        }
+                        else
+                        {
+                            ancre = pos;
+                            haut = Vector3.up;
+                        }
+                        vegetations.Add(new InfoVegetation3D
+                        {
+                            RangIlot = (int)graine - 1,
+                            Nom = nomVegetation,
+                            Biome = nom,
+                            X = lx,
+                            Y = lz,
+                            Altitude = alt,
+                            Fertilite = fert,
+                            PositionMonde = ancre,
+                            CentreSelection = ancre + haut * (hauteurVegetation * 0.5f),
+                            RayonSelection = rayonVegetation,
+                        });
                     }
 
                     // Tag matière : 0.0f (roche PBR 512×512) pour rochers, 0.50f (feuillage subsurface) pour arbres.

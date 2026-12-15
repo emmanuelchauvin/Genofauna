@@ -392,5 +392,20 @@ namespace Genofauna.Tests
             Assert.IsTrue(detail.reproduction_sexuee);
             Assert.AreEqual(cr[0].EspeceId, detail.espece_id);
         }
+
+        [Test]
+        public void SelectionVegetationAccepteLeRayonEtIgnoreLesFauxImpacts()
+        {
+            var rayon = new Ray(Vector3.zero, Vector3.forward);
+
+            Assert.IsTrue(RenduTerrain3D.RayonIntersecteSphereSelection(
+                rayon, new Vector3(0.5f, 0f, 10f), 1f, 0f, out float distance, out _));
+            Assert.AreEqual(10f, distance, 1e-4f);
+
+            Assert.IsFalse(RenduTerrain3D.RayonIntersecteSphereSelection(
+                rayon, new Vector3(1.1f, 0f, 10f), 1f, 0f, out _, out _));
+            Assert.IsFalse(RenduTerrain3D.RayonIntersecteSphereSelection(
+                rayon, new Vector3(0f, 0f, -10f), 1f, 0f, out _, out _));
+        }
     }
 }

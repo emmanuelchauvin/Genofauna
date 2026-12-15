@@ -25,6 +25,7 @@ Passer du continent plat `2 × 2` (Étape 8b) à une **véritable planète sphé
 - **Caméra & rendu 3D PBR :**
   - Caméra surface sphérique « Google Earth » ([`Camera3D.cs`](../unity/GenofaunaViewer/Assets/Scripts/Planete3D/Camera3D.cs)) sans gimbal lock aux pôles + collision réelle avec le relief et les montagnes (`HauteurSolSousPoint3D`).
   - Textures PBR `512 × 512` sans couture + normal maps Sobel (`GenerateurTexturesTerrain.cs`, triplanaire double échelle dans `Genofauna3D.shader`), océan sphérique à vagues 3D & caustiques (`GenofaunaEau3D.shader`), atmosphère Rayleigh (`GenofaunaAtmosphere3D.shader`), nuages 3D animés (`GenofaunaNuages3D.shader`), ciel dynamique jour/nuit/espace (`GenofaunaEtoiles3D.shader`), flore 3D variée par climat, carcasses squelettiques progressives et post-traitement URP (SMAA High, HDR, ACES, Bloom doux).
+  - Inspection au clic des plantes nourricières, algues et décors végétaux : espèce ou type, rôle alimentaire quand il est disponible, biome, altitude, position locale et fraîcheur des carcasses.
 
 ### 9c — Échanges asynchrones en réseau *(reporté à l'Étape 11)*
 - Reporté à l'[**Étape 11** (`docs/ROADMAP.md`)](ROADMAP.md) avec le jeu distribuable et le site Web communautaire : connexion optionnelle des files d'attente frontalières (`FilePassage` + `ExportCreature` JSON) vers un serveur central Genofauna lorsque d'autres joueurs rejoindront les planètes 96 îlots.
