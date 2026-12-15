@@ -237,7 +237,7 @@ namespace Genofauna.Planete3D
                         {
                             float hDet = Mathf.Abs(Mathf.Sin(g.X * 12.9898f + g.Y * 78.233f) * 43758.5453f);
                             float rotPl = (hDet - Mathf.Floor(hDet)) * (Mathf.PI * 2f);
-                            float echPl = 0.84f + 0.36f * Mathf.Repeat(hDet * 3.17f, 1f);
+                            float echPl = (0.84f + 0.36f * Mathf.Repeat(hDet * 3.17f, 1f)) * 1.35f;
                             AjouterPlanteClimat3D(gx, gy, gz, rGran * echPl, g.Espece, cPlante, biomePlante, estAlgue, rotPl, tempsHorloge);
                         }
                         else

@@ -390,11 +390,22 @@ namespace Genofauna.Planete3D
 
         private void MettreAJourCouchesPlaneteSphere()
         {
+            if (objetEtoiles == null)
+            {
+                Mesh sphCiel = ConstruireSphereUv(32, 20);
+                sphCiel.bounds = new Bounds(Vector3.zero, Vector3.one * 25000f);
+                objetEtoiles = CreerCoucheSphere("CielEtoile", sphCiel, "Genofauna/Etoiles3D");
+            }
+            if (objetEtoiles != null)
+            {
+                objetEtoiles.SetActive(true);
+                objetEtoiles.transform.localScale = Vector3.one;
+            }
+
             if (!ModeSphere)
             {
                 if (objetAtmosphere != null) objetAtmosphere.SetActive(false);
                 if (objetNuages != null) objetNuages.SetActive(false);
-                if (objetEtoiles != null) objetEtoiles.SetActive(false);
                 return;
             }
 
@@ -403,7 +414,6 @@ namespace Genofauna.Planete3D
                 Mesh sph = ConstruireSphereUv(44, 28);
                 objetAtmosphere = CreerCoucheSphere("AtmospherePlanete", sph, "Genofauna/Atmosphere3D");
                 objetNuages = CreerCoucheSphere("NuagesPlanete", sph, "Genofauna/Nuages3D");
-                objetEtoiles = CreerCoucheSphere("CielEtoile", ConstruireSphereUv(32, 20), "Genofauna/Etoiles3D");
             }
 
             if (objetAtmosphere != null)
@@ -417,11 +427,6 @@ namespace Genofauna.Planete3D
                 objetNuages.SetActive(true);
                 float rNuages = RayonSphere + (ModePlanete96 ? 34f : 22f);
                 objetNuages.transform.localScale = Vector3.one * rNuages;
-            }
-            if (objetEtoiles != null)
-            {
-                objetEtoiles.SetActive(true);
-                objetEtoiles.transform.localScale = Vector3.one * 7400f;
             }
         }
 
@@ -657,10 +662,8 @@ namespace Genofauna.Planete3D
             maillageEau.SetTriangles(eauIdx, 0, true);
             maillageEau.RecalculateBounds();
 
-            for (int i = 0; i < decUv.Count; i++)
-            {
-                decUv[i] = new Vector2(decUv[i].x, 0.50f);
-            }
+            // Conserve uv.y = 0.0f (roche PBR 512×512) sur les affleurements rocheux et
+            // 0.50f (feuillage subsurface) sur les arbres.
             maillageDecors.Clear();
             maillageDecors.SetVertices(decSom);
             maillageDecors.SetNormals(decNor);
@@ -1285,7 +1288,7 @@ namespace Genofauna.Planete3D
             Shader.SetGlobalFloat(IdRayonSphere, RayonSphere);
             Shader.SetGlobalColor(IdCielJourCouleur, colCielJourAtmo);
             Shader.SetGlobalColor(IdHorizonJourCouleur, colHorizAtmo);
-            Shader.SetGlobalFloat(IdLumiereJour, Mathf.Clamp01(jour * 0.92f + crepuscule * 0.55f + 0.12f));
+            Shader.SetGlobalFloat(IdLumiereJour, Mathf.Clamp01(jour));
 
             if (cam != null)
             {
@@ -1404,61 +1407,65 @@ namespace Genofauna.Planete3D
 
                     int debutSom = som.Count;
                     Vector3 pos = faceSphere >= 0 ? Vector3.zero : new Vector3(orig.x + lx, alt - 0.18f, orig.z + lz);
+                    float echArbre = echelle * 1.42f;
+                    bool estRocher = false;
 
-                    // Rochers sur les crêtes, pentes raides et bordures d'enclaves.
-                    if (pente > 0.24f || alt > terrain.HauteurMax * 0.52f)
+                    // Affleurements rocheux réalistes UNIQUEMENT sur les vraies pentes raides et crêtes (plus de cailloux épars en plaine).
+                    if (pente > 0.28f || alt > terrain.HauteurMax * 0.56f)
                     {
-                        if (tirage < 0.58f)
+                        if (tirage < 0.36f)
                         {
+                            estRocher = true;
                             Color cRoc = nom.Contains("aride")
-                                ? new Color(0.56f, 0.29f, 0.19f)
+                                ? new Color(0.56f, 0.30f, 0.20f)
                                 : (nom.Contains("polaire") || nom.Contains("arctique") || nom.Contains("antarctique"))
-                                    ? new Color(0.54f, 0.62f, 0.70f)
+                                    ? new Color(0.46f, 0.52f, 0.60f)
                                     : nom.Contains("ocean")
-                                        ? new Color(0.30f, 0.29f, 0.32f)
+                                        ? new Color(0.28f, 0.28f, 0.31f)
                                         : nom.Contains("savane")
                                             ? new Color(0.46f, 0.41f, 0.34f)
-                                            : new Color(0.36f, 0.39f, 0.35f);
-                            AjouterRocher(som, nor, col, uv, idx, pos, (1.4f + 1.5f * echelle), (1.1f + 1.4f * echelle), rot, cRoc);
+                                            : new Color(0.36f, 0.38f, 0.35f);
+                            AjouterAffleurementRocheux(som, nor, col, uv, idx, pos, (1.8f + 1.8f * echelle), (1.3f + 1.4f * echelle), rot, cRoc);
                         }
                     }
                     else if (nom.Contains("savane"))
                     {
-                        if (fert > 0.32f && tirage < 0.42f)
-                            AjouterAcacia(som, nor, col, uv, idx, pos, echelle, rot);
-                        else if (tirage < 0.10f)
-                            AjouterRocher(som, nor, col, uv, idx, pos, 1.3f * echelle, 0.9f * echelle, rot, new Color(0.48f, 0.42f, 0.34f));
+                        if (fert > 0.30f && tirage < 0.44f)
+                            AjouterAcacia(som, nor, col, uv, idx, pos, echArbre, rot);
                     }
                     else if (nom.Contains("foret"))
                     {
-                        if (fert > 0.28f && tirage < 0.68f)
+                        if (fert > 0.26f && tirage < 0.68f)
                         {
-                            if (tirage < 0.38f)
-                                AjouterSapin(som, nor, col, uv, idx, pos, echelle * 1.05f, rot, false);
+                            if (tirage < 0.36f)
+                                AjouterSapin(som, nor, col, uv, idx, pos, echArbre * 1.05f, rot, false);
                             else
-                                AjouterFeuillu(som, nor, col, uv, idx, pos, echelle, rot);
+                                AjouterFeuillu(som, nor, col, uv, idx, pos, echArbre, rot);
                         }
                     }
                     else if (nom.Contains("polaire") || nom.Contains("arctique") || nom.Contains("antarctique"))
                     {
-                        if (fert > 0.22f && alt < terrain.HauteurMax * 0.42f && tirage < 0.50f)
-                            AjouterSapin(som, nor, col, uv, idx, pos, echelle * 0.95f, rot, true);
-                        else if (tirage < 0.16f)
-                            AjouterRocher(som, nor, col, uv, idx, pos, 1.5f * echelle, 1.2f * echelle, rot, new Color(0.62f, 0.70f, 0.78f));
+                        if (fert > 0.20f && alt < terrain.HauteurMax * 0.44f && tirage < 0.50f)
+                            AjouterSapin(som, nor, col, uv, idx, pos, echArbre * 0.96f, rot, true);
                     }
                     else if (nom.Contains("ocean"))
                     {
-                        if (fert > 0.30f && tirage < 0.62f)
-                            AjouterPalmier(som, nor, col, uv, idx, pos, echelle * 1.05f, rot);
-                        else if (tirage < 0.15f)
-                            AjouterRocher(som, nor, col, uv, idx, pos, 1.4f * echelle, 1.0f * echelle, rot, new Color(0.32f, 0.30f, 0.34f));
+                        if (fert > 0.28f && tirage < 0.62f)
+                            AjouterPalmier(som, nor, col, uv, idx, pos, echArbre * 0.92f, rot);
                     }
                     else // aride
                     {
-                        if (fert > 0.46f && tirage < 0.64f)
-                            AjouterPalmier(som, nor, col, uv, idx, pos, echelle, rot);
-                        else if (fert <= 0.32f && tirage < 0.18f)
-                            AjouterCactus(som, nor, col, uv, idx, pos, echelle, rot);
+                        if (fert > 0.44f && tirage < 0.66f)
+                            AjouterPalmier(som, nor, col, uv, idx, pos, echArbre * 0.90f, rot);
+                        else if (fert <= 0.32f && tirage < 0.22f)
+                            AjouterCactus(som, nor, col, uv, idx, pos, echArbre * 0.95f, rot);
+                    }
+
+                    // Tag matière : 0.0f (roche PBR 512×512) pour rochers, 0.50f (feuillage subsurface) pour arbres.
+                    float matTag = estRocher ? 0.0f : 0.50f;
+                    for (int k = debutSom; k < uv.Count; k++)
+                    {
+                        uv[k] = new Vector2(uv[k].x, matTag);
                     }
 
                     // En mode sphère, oriente le décor radialement le long de la normale planétaire.
@@ -1480,34 +1487,52 @@ namespace Genofauna.Planete3D
             List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
             Vector3 p, float s, float rot, bool enneige)
         {
-            Color tronc = new Color(0.36f, 0.24f, 0.16f);
-            Color bas = enneige ? new Color(0.16f, 0.30f, 0.28f) : new Color(0.13f, 0.36f, 0.18f);
-            Color haut = enneige ? new Color(0.76f, 0.86f, 0.94f) : new Color(0.20f, 0.50f, 0.24f);
-            AjouterPrisme(som, nor, col, uv, idx, p, 0.42f * s, 0.26f * s, 2.2f * s, 5, rot, tronc);
-            AjouterCone(som, nor, col, uv, idx, p + Vector3.up * (1.8f * s), 2.1f * s, 3.0f * s, 5, rot, bas);
-            AjouterCone(som, nor, col, uv, idx, p + Vector3.up * (3.6f * s), 1.55f * s, 2.7f * s, 5, rot + 0.5f, Color.Lerp(bas, haut, 0.45f));
-            AjouterCone(som, nor, col, uv, idx, p + Vector3.up * (5.2f * s), 0.95f * s, 2.1f * s, 5, rot + 1.0f, haut);
+            // Conifère naturel à 5 étages de branches (8 côtés) + cime enneigée en polaire.
+            Color tronc = new Color(0.34f, 0.22f, 0.14f);
+            Color bas = enneige ? new Color(0.14f, 0.28f, 0.26f) : new Color(0.11f, 0.32f, 0.16f);
+            Color haut = enneige ? new Color(0.84f, 0.91f, 0.97f) : new Color(0.20f, 0.48f, 0.22f);
+            AjouterPrisme(som, nor, col, uv, idx, p, 0.40f * s, 0.16f * s, 3.0f * s, 6, rot, tronc);
+            AjouterCone(som, nor, col, uv, idx, p + Vector3.up * (1.5f * s), 2.35f * s, 2.5f * s, 8, rot, bas);
+            AjouterCone(som, nor, col, uv, idx, p + Vector3.up * (2.9f * s), 1.90f * s, 2.3f * s, 8, rot + 0.35f, Color.Lerp(bas, haut, 0.22f));
+            AjouterCone(som, nor, col, uv, idx, p + Vector3.up * (4.2f * s), 1.45f * s, 2.1f * s, 8, rot + 0.70f, Color.Lerp(bas, haut, 0.48f));
+            AjouterCone(som, nor, col, uv, idx, p + Vector3.up * (5.3f * s), 1.02f * s, 1.9f * s, 7, rot + 1.05f, Color.Lerp(bas, haut, 0.74f));
+            AjouterCone(som, nor, col, uv, idx, p + Vector3.up * (6.3f * s), 0.58f * s, 1.6f * s, 6, rot + 1.40f, haut);
         }
 
         private static void AjouterFeuillu(
             List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
             Vector3 p, float s, float rot)
         {
-            AjouterPrisme(som, nor, col, uv, idx, p, 0.45f * s, 0.28f * s, 3.2f * s, 5, rot, new Color(0.40f, 0.27f, 0.17f));
-            AjouterCouronne(som, nor, col, uv, idx, p + Vector3.up * (4.1f * s), 2.3f * s, 2.0f * s, 6, rot, new Color(0.18f, 0.48f, 0.21f));
-            AjouterCouronne(som, nor, col, uv, idx, p + new Vector3(Mathf.Cos(rot) * 1.1f * s, 3.6f * s, Mathf.Sin(rot) * 1.1f * s),
-                1.5f * s, 1.4f * s, 5, rot + 0.7f, new Color(0.24f, 0.56f, 0.25f));
+            // Grand feuillu forestier : tronc robuste + 5 houppiers asymétriques multi-tons.
+            Color tronc = new Color(0.38f, 0.25f, 0.16f);
+            AjouterPrisme(som, nor, col, uv, idx, p, 0.46f * s, 0.24f * s, 3.6f * s, 6, rot, tronc);
+            Color cSombre = new Color(0.14f, 0.40f, 0.18f);
+            Color cMil = new Color(0.20f, 0.52f, 0.22f);
+            Color cClair = new Color(0.28f, 0.62f, 0.25f);
+            AjouterCouronne(som, nor, col, uv, idx, p + Vector3.up * (4.5f * s), 2.55f * s, 2.3f * s, 8, rot, cMil);
+            for (int k = 0; k < 4; k++)
+            {
+                float a = rot + k * (Mathf.PI * 0.5f) + 0.3f;
+                float dist = (1.15f + 0.25f * (k % 2)) * s;
+                float hOff = (3.8f + 0.55f * (k % 2)) * s;
+                Color cBoule = k % 2 == 0 ? cSombre : cClair;
+                AjouterCouronne(som, nor, col, uv, idx,
+                    p + new Vector3(Mathf.Cos(a) * dist, hOff, Mathf.Sin(a) * dist),
+                    (1.55f + 0.25f * ((k + 1) % 2)) * s, 1.55f * s, 7, rot + k * 0.5f, cBoule);
+            }
         }
 
         private static void AjouterAcacia(
             List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
             Vector3 p, float s, float rot)
         {
-            // Tronc élancé + large ombrelle plate typique de la savane.
-            AjouterPrisme(som, nor, col, uv, idx, p, 0.36f * s, 0.22f * s, 4.4f * s, 5, rot, new Color(0.44f, 0.31f, 0.20f));
-            AjouterCouronne(som, nor, col, uv, idx, p + Vector3.up * (4.7f * s), 3.4f * s, 0.95f * s, 7, rot, new Color(0.32f, 0.48f, 0.20f));
-            AjouterCouronne(som, nor, col, uv, idx, p + new Vector3(Mathf.Cos(rot) * 1.2f * s, 5.15f * s, Mathf.Sin(rot) * 1.2f * s),
-                2.0f * s, 0.70f * s, 6, rot + 0.5f, new Color(0.40f, 0.56f, 0.24f));
+            // Grand acacia de savane : tronc élancé + 3 ombrelles plates étagées.
+            Color tronc = new Color(0.42f, 0.30f, 0.19f);
+            AjouterPrisme(som, nor, col, uv, idx, p, 0.36f * s, 0.20f * s, 4.8f * s, 6, rot, tronc);
+            Vector3 d = new Vector3(Mathf.Cos(rot), 0f, Mathf.Sin(rot));
+            AjouterCouronne(som, nor, col, uv, idx, p + Vector3.up * (5.1f * s), 3.7f * s, 0.90f * s, 8, rot, new Color(0.30f, 0.48f, 0.19f));
+            AjouterCouronne(som, nor, col, uv, idx, p + d * (1.45f * s) + Vector3.up * (5.55f * s), 2.35f * s, 0.72f * s, 7, rot + 0.5f, new Color(0.38f, 0.56f, 0.23f));
+            AjouterCouronne(som, nor, col, uv, idx, p - d * (1.35f * s) + Vector3.up * (4.65f * s), 2.05f * s, 0.68f * s, 7, rot + 1.1f, new Color(0.26f, 0.44f, 0.17f));
         }
 
         private static void AjouterPalmier(
@@ -1594,11 +1619,50 @@ namespace Genofauna.Planete3D
             AjouterPrisme(som, nor, col, uv, idx, p - d * (0.46f * s) + Vector3.up * (1.70f * s), 0.19f * s, 0.16f * s, 1.05f * s, 5, rot, c * 0.95f);
         }
 
-        private static void AjouterRocher(
+        private static void AjouterAffleurementRocheux(
             List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
             Vector3 p, float r, float h, float rot, Color c)
         {
-            AjouterCouronne(som, nor, col, uv, idx, p + Vector3.up * (h * 0.38f), r, h, 5, rot, c);
+            // Affleurement rocheux enfoncé dans la pente (bloc principal biseauté + 2 blocs satellites)
+            // avec uv.y = 0.0f pour recevoir la texture PBR 512×512 de roche fracturée !
+            Vector3 d1 = new Vector3(Mathf.Cos(rot), 0f, Mathf.Sin(rot));
+            Vector3 d2 = new Vector3(-d1.z, 0f, d1.x);
+            AjouterBlocRocheux(som, nor, col, uv, idx, p - Vector3.up * (h * 0.35f), r, r * 0.62f, h, 7, rot, c);
+            AjouterBlocRocheux(som, nor, col, uv, idx, p + d1 * (r * 0.72f) - Vector3.up * (h * 0.45f), r * 0.62f, r * 0.38f, h * 0.64f, 6, rot + 1.1f, c * 0.90f);
+            AjouterBlocRocheux(som, nor, col, uv, idx, p + d2 * (r * 0.65f) - Vector3.up * (h * 0.48f), r * 0.48f, r * 0.30f, h * 0.48f, 5, rot + 2.3f, c * 0.84f);
+        }
+
+        private static void AjouterBlocRocheux(
+            List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
+            Vector3 baseCentre, float rBas, float rHaut, float hauteur, int cotes, float rot, Color c)
+        {
+            int b = som.Count;
+            // Anneau inférieur ancré dans le sol + anneau supérieur asymétrique biseauté + plateau supérieur.
+            for (int i = 0; i < cotes; i++)
+            {
+                float a = rot + i * (Mathf.PI * 2f / cotes);
+                float asym = 0.78f + 0.36f * Mathf.Abs(Mathf.Sin(a * 2.3f + rot));
+                float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+                Vector3 n = new Vector3(ca, 0.35f, sa).normalized;
+                som.Add(baseCentre + new Vector3(ca * rBas * asym, 0f, sa * rBas * asym));
+                nor.Add(n); col.Add(c * 0.76f); uv.Add(Vector2.zero);
+                float hVar = hauteur * (0.85f + 0.25f * Mathf.Cos(a * 1.7f));
+                som.Add(baseCentre + new Vector3(ca * rHaut * asym, hVar, sa * rHaut * asym));
+                nor.Add(n); col.Add(c); uv.Add(Vector2.zero);
+            }
+            int iTop = som.Count;
+            som.Add(baseCentre + Vector3.up * (hauteur * 1.06f));
+            nor.Add(Vector3.up); col.Add(Color.Lerp(c, Color.white, 0.10f)); uv.Add(Vector2.zero);
+
+            for (int i = 0; i < cotes; i++)
+            {
+                int next = (i + 1) % cotes;
+                int b0 = b + i * 2, t0 = b0 + 1;
+                int b1 = b + next * 2, t1 = b1 + 1;
+                idx.Add(t0); idx.Add(t1); idx.Add(b1);
+                idx.Add(t0); idx.Add(b1); idx.Add(b0);
+                idx.Add(iTop); idx.Add(t1); idx.Add(t0);
+            }
         }
 
         private static void AjouterPrisme(
