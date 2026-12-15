@@ -1539,8 +1539,13 @@ impl Monde {
                         attrait_sol = v;
                     }
                 }
+                // Hystérésis naturelle de repos : un oiseau essoufflé (`fatigue >= 0,78`) se pose
+                // et reste au sol jusqu'à avoir repris son souffle (`fatigue <= 0,30`), sauf
+                // au-dessus d'un obstacle ou de l'eau (`sur_obstacle`).
+                let doit_se_reposer =
+                    cr.fatigue >= 0.78 || (cr.hauteur_vol <= 0.5 && cr.fatigue > 0.30);
                 let veut_piquer =
-                    !sur_obstacle && (attrait_sol > 0.35 || effort <= 0.28 || cr.fatigue >= 0.85);
+                    !sur_obstacle && (attrait_sol > 0.35 || effort <= 0.28 || doit_se_reposer);
                 let h_cible = if veut_piquer {
                     0.0
                 } else {
@@ -1728,6 +1733,17 @@ impl Monde {
                     };
                     if (self.granules[rang].position - bouche).norme_carre() > capture * capture {
                         continue; // le disque touche, mais le centre est hors de portée
+                    }
+                    // Niche aquatique protégée (étape 9b) : les oiseaux ne broutent pas les algues
+                    // immergées, réservées aux poissons et amphibiens non volants.
+                    if self.config.vol.actif
+                        && self.config.vol.peut_voler(self.creatures[i].genome.vol)
+                        && self
+                            .terrain
+                            .as_ref()
+                            .is_some_and(|t| t.est_dans_l_eau(self.granules[rang].position))
+                    {
+                        continue;
                     }
                     let (creature_id, energie_granule) =
                         (self.creatures[i].id, self.granules[rang].energie);
@@ -2116,7 +2132,16 @@ impl Monde {
                     creature.commandes[..nb_moteurs].iter().sum::<f32>() / nb_moteurs as f32
                 };
                 let s = v.seuil_effort_fatigue;
-                if effort > s {
+                let en_vol = self.config.vol.actif && creature.hauteur_vol > 0.5;
+                if en_vol {
+                    // Battre des ailes consomme de l'endurance en continu : l'oiseau doit
+                    // périodiquement se poser pour se reposer (rendant les proies volantes
+                    // accessibles au sol aux prédateurs terrestres).
+                    let effort_vol = effort.max(0.75);
+                    let taux_vol = ((effort_vol - s) / (1.0 - s)).max(0.45);
+                    creature.fatigue =
+                        (creature.fatigue + taux_vol * (dt / (v.duree_sprint * 1.35))).min(1.0);
+                } else if effort > s {
                     creature.fatigue = (creature.fatigue
                         + ((effort - s) / (1.0 - s)) * (dt / v.duree_sprint))
                         .min(1.0);
@@ -6728,6 +6753,112 @@ mod tests {
             a.empreinte(),
             b.empreinte(),
             "le vol 3D doit être 100 % déterministe"
+        );
+    }
+
+    #[test]
+    fn oiseau_se_fatigue_en_vol_et_doit_se_poser_pour_se_reposer() {
+        let mut c = ConfigMonde {
+            graine: 902,
+            largeur: 160.0,
+            hauteur: 160.0,
+            energie_totale_max: 40_000.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..ConfigMonde::default()
+        };
+        c.vie_interieure.actif = true;
+        c.vie_interieure.duree_sprint = 10.0;
+        c.vie_interieure.duree_repos = 6.0;
+        c.vol.actif = true;
+
+        let mut g_oiseau = Genome::immobile(&c.creatures);
+        g_oiseau.rayon = 1.0;
+        g_oiseau.vol = 0.90;
+        g_oiseau.biais_sorties = [0.45, 0.45]; // effort modéré (< seuil 0,5) mais en vol !
+
+        let (mut monde, _) = Monde::nouveau_avec_population(c, vec![(g_oiseau, 1)]).unwrap();
+        monde.creatures[0].corps.position = Vec2::new(80.0, 80.0);
+        monde.creatures[0].hauteur_vol = 10.0;
+        let diff = Energie::depuis_unites(200.0) - monde.creatures[0].energie;
+        monde.creatures[0].energie = Energie::depuis_unites(200.0);
+        monde.ajuster_reservoir(Energie(-diff.milliemes()));
+
+        let mut a_atterri = false;
+        for _ in 0..900 {
+            // 30 s simulées : la fatigue de vol doit forcer l'atterrissage.
+            monde.pas();
+            if monde.creatures[0].hauteur_vol <= 0.5 {
+                a_atterri = true;
+                break;
+            }
+        }
+        assert!(
+            a_atterri,
+            "un oiseau en vol continu doit accumuler de la fatigue et finir par se poser (fatigue={}, h={})",
+            monde.creatures[0].fatigue, monde.creatures[0].hauteur_vol
+        );
+    }
+
+    #[test]
+    fn oiseau_ne_peut_pas_brouter_les_algues_immergees() {
+        let mut c = ConfigMonde {
+            graine: 903,
+            largeur: 120.0,
+            hauteur: 120.0,
+            energie_totale_max: 30_000.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..ConfigMonde::default()
+        };
+        c.terrain.actif = true;
+        c.terrain.profil = crate::terrain::ProfilTerrain::SavaneLac;
+        c.terrain.resolution = 24;
+        c.terrain.vie_aquatique = true;
+        c.vol.actif = true;
+
+        let mut g_oiseau = Genome::immobile(&c.creatures);
+        g_oiseau.rayon = 1.0;
+        g_oiseau.vol = 0.85;
+        g_oiseau.aquatique = 0.50;
+
+        let (mut monde, _) = Monde::nouveau_avec_population(c, vec![(g_oiseau, 1)]).unwrap();
+        // Trouver un point immergé dans le lac de savane.
+        let terrain = monde.terrain.as_ref().unwrap();
+        let mut pos_eau = None;
+        for ix in 1..24 {
+            for iy in 1..24 {
+                let p = Vec2::new(ix as f32 * 5.0, iy as f32 * 5.0);
+                if terrain.est_dans_l_eau(p) {
+                    pos_eau = Some(p);
+                    break;
+                }
+            }
+            if pos_eau.is_some() {
+                break;
+            }
+        }
+        let pos_eau = pos_eau.expect("le lac de savane doit contenir de l'eau");
+        monde.creatures[0].corps.position = pos_eau;
+        monde.creatures[0].hauteur_vol = 0.0;
+        monde.granules.push(Granule {
+            id: 9999,
+            position: pos_eau,
+            energie: Energie::depuis_unites(10.0),
+            origine: OrigineGranule::Depart,
+            espece: 0,
+            age: 0,
+            retiree: false,
+        });
+        let r_g = monde.config.rayon_granule;
+        monde.grille_granules.inserer(9999, pos_eau, r_g);
+        monde.ajuster_reservoir(Energie::depuis_unites(-10.0));
+
+        monde.pas();
+        assert_eq!(
+            monde.granules.len(),
+            1,
+            "un oiseau ne doit pas pouvoir manger une algue immergée"
         );
     }
 }
