@@ -30,8 +30,8 @@ use genofauna_core::genome::{Classe, Genome, RefNeurone};
 use genofauna_core::obstacles::{Fourre, obstacles_des_fourres};
 use genofauna_core::organes::TypeOrgane;
 use genofauna_core::{
-    ConfigClimat, ConfigFlore, ConfigMonde, ConfigSocial, ConfigTerrain, ConfigVieInterieure,
-    ConfigVol,
+    ConfigClimat, ConfigFlore, ConfigMonde, ConfigReproduction, ConfigSocial, ConfigTerrain,
+    ConfigVieInterieure, ConfigVol,
 };
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -104,6 +104,11 @@ pub struct GfStatIlot {
     pub aquatique_moy: f32,
     /// Moyenne du gène `vol` dans la population vivante (`[0 ; 1]`, étape 9a).
     pub vol_moy: f32,
+    /// Nombre d'espèces biologiques actives sur cet îlot (étape 10a ; `0` si inactif).
+    pub nb_especes: u32,
+    /// `1` si la reproduction sexuée / spéciation est active sur cet îlot, `0` sinon.
+    pub reproduction_sexuee: u8,
+    pub _pad_repro: [u8; 3],
 }
 
 /// État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -194,6 +199,8 @@ pub struct GfCreature {
     pub vol: f32,
     /// Hauteur de vol 3D courante au-dessus du sol/eau (u, étape 9a).
     pub hauteur_vol: f32,
+    /// Identifiant d'espèce biologique émergente (étape 10a ; `0` si inactif).
+    pub espece_id: u32,
 }
 
 /// Instantané plat d'une granule (plante ou carcasse).
@@ -232,6 +239,8 @@ struct ConfigArchipelToml {
     social: Option<ConfigSocial>,
     #[serde(default)]
     vol: Option<ConfigVol>,
+    #[serde(default)]
+    reproduction: Option<ConfigReproduction>,
     #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
@@ -294,6 +303,8 @@ struct ConfigIlotToml {
     social: Option<ConfigSocial>,
     #[serde(default)]
     vol: Option<ConfigVol>,
+    #[serde(default)]
+    reproduction: Option<ConfigReproduction>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -418,6 +429,12 @@ fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, String> {
         }
         if let Some(vl) = item.vol {
             cfg.vol = vl;
+        }
+        if let Some(ref rp) = brut.reproduction {
+            cfg.reproduction = rp.clone();
+        }
+        if let Some(rp) = item.reproduction {
+            cfg.reproduction = rp;
         }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;
@@ -583,6 +600,8 @@ struct DetailCreatureJson {
     vol_actif: bool,
     vol: f32,
     hauteur_vol: f32,
+    reproduction_sexuee: bool,
+    espece_id: u32,
     morphologie_resume: String,
     est_recurrent: bool,
     nb_yeux: usize,
@@ -720,6 +739,8 @@ fn construire_detail_creature(
         vol_actif: cfg.vol.actif,
         vol: creature.genome.vol,
         hauteur_vol: creature.hauteur_vol,
+        reproduction_sexuee: cfg.reproduction.actif,
+        espece_id: creature.espece_id,
         morphologie_resume: creature
             .genome
             .morphologie
@@ -1115,6 +1136,9 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             cri_moy: if n > 0.0 { sum_cri / n } else { 0.0 },
             aquatique_moy: if n > 0.0 { sum_aquatique / n } else { 0.0 },
             vol_moy: if n > 0.0 { sum_vol / n } else { 0.0 },
+            nb_especes: ilot.monde.nombre_especes() as u32,
+            reproduction_sexuee: u8::from(ilot.monde.reproduction_sexuee_active()),
+            _pad_repro: [0; 3],
         };
         // SAFETY : sortie est non nul et valide (contrat).
         unsafe { *sortie = stats };
@@ -1434,6 +1458,7 @@ pub unsafe extern "C" fn gf_archipel_creatures_ilot(
                 teinte: morph.teinte,
                 vol: c.genome.vol,
                 hauteur_vol: c.hauteur_vol,
+                espece_id: c.espece_id,
             };
             unsafe { *sortie.add(i) = item };
         }

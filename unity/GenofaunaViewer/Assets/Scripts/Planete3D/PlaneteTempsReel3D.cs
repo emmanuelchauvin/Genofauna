@@ -233,7 +233,7 @@ namespace Genofauna.Planete3D
             string fichierCfg = modeGlobe
                 ? "planete-6faces-9b-sphere.toml"
                 : (modeOiseaux
-                    ? "archipel-2x2-9a-oiseaux.toml"
+                    ? "archipel-2x2-10a-speciation.toml"
                     : (modeAquatique
                         ? "archipel-2x2-8b3c-aquatique.toml"
                         : (modeSocialMeutes
@@ -864,7 +864,8 @@ namespace Genofauna.Planete3D
                     if (GUI.Button(new Rect(x + 4f, y + 3f, iw - 8f, 19f), entete))
                         CadrerIlot(i);
 
-                    string l1 = $"Pop {st.Population} (H:{st.Herbivores} C:{st.Carnivores})  Mig:{st.MigrantsPresents}";
+                    string tagEsp = st.ReproductionSexuee != 0 ? $"  Esp:{st.NbEspeces}" : "";
+                    string l1 = $"Pop {st.Population} (H:{st.Herbivores} C:{st.Carnivores}){tagEsp}  Mig:{st.MigrantsPresents}";
                     string l2 = $"CTRNN {st.PctRecurrent:0}%  |  Noct {st.VisionNocturneMoy * 100f:0}%  |  Rés {st.Reservoir / 1000f:0.0}k";
                     GUI.Label(new Rect(x + 6f, y + 22f, iw - 12f, 17f), l1, stylePetit);
                     GUI.Label(new Rect(x + 6f, y + 38f, iw - 12f, 17f), l2, stylePetit);
@@ -1118,7 +1119,8 @@ namespace Genofauna.Planete3D
             bool native = ilotSelection >= 0 && ilots[ilotSelection].Stats.CodeIlot == d.ilot_origine;
             string lBio = $"Gén. {d.generation} | Âge {d.age_s:0.0}s | r={d.rayon:0.00} | Alt {d.altitude:0.0}m | Desc. {d.descendants}";
             string lOrig = (native ? $"Native ({orig})" : $"Migrante de {orig}")
-                + (d.est_recurrent ? "  |  CTRNN actif" : "  |  Réactif");
+                + (d.est_recurrent ? "  |  CTRNN actif" : "  |  Réactif")
+                + (d.reproduction_sexuee ? $"  |  Espèce #{d.espece_id}" : "");
             GUI.Label(new Rect(x, y, iw, 18f), lBio, stylePetit);
             y += 18f;
             GUI.Label(new Rect(x, y, iw, 18f), lOrig, stylePetit);
@@ -1366,6 +1368,7 @@ namespace Genofauna.Planete3D
                 case ModeCouleur3D.Fatigue: return "Fatigue";
                 case ModeCouleur3D.Nocturne: return "Nocturne";
                 case ModeCouleur3D.Origine: return "Origine";
+                case ModeCouleur3D.Espece: return "Espèce";
                 default: return "Régime";
             }
         }

@@ -358,5 +358,39 @@ namespace Genofauna.Tests
             Assert.AreEqual(512, pack.HerbeAlbedo.width);
             Assert.AreEqual(512, pack.RocheNormal.height);
         }
+
+        [Test]
+        public void ArchipelNatif10aReproductionSexueeEtSpeciation()
+        {
+            string config = Path.Combine(RacineDepot(), "config", "archipel-2x2-10a-speciation.toml");
+            Assert.IsTrue(File.Exists(config), $"Config absente : {config}");
+
+            using var archipel = ArchipelNatif.Creer(
+                config,
+                null,
+                "genomes/herbivore-champion-8b3c.json:8;genomes/oiseau-champion-9a.json:4;genomes/poisson-champion-8b3c.json:4;genomes/meute-carnivore-8b3c.json:4",
+                out string erreur);
+            Assert.IsNotNull(archipel, $"Création archipel 10a échouée : {erreur}");
+            Assert.AreEqual(4, archipel.NombreIlots);
+
+            double budget = archipel.BudgetGlobal();
+            Assert.AreEqual(1_080_000.0, budget, 1e-2);
+            archipel.Avancer(180);
+            Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
+
+            Assert.IsTrue(archipel.LireStats(0, out GfStatIlot st));
+            Assert.AreEqual(1, st.ReproductionSexuee, "reproduction sexuée doit être active");
+            Assert.GreaterOrEqual(st.NbEspeces, 3u, "les champions de niches différentes doivent former au moins 3 espèces distinctes");
+
+            GfCreature[] cr = null;
+            int nbCr = archipel.LireCreatures(0, ref cr);
+            Assert.Greater(nbCr, 0);
+            Assert.Greater(cr[0].EspeceId, 0u);
+
+            DetailCreature detail = archipel.DetailCreature(0, cr[0].Id);
+            Assert.IsNotNull(detail);
+            Assert.IsTrue(detail.reproduction_sexuee);
+            Assert.AreEqual(cr[0].EspeceId, detail.espece_id);
+        }
     }
 }

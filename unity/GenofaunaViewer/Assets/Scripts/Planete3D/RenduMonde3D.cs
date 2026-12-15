@@ -20,7 +20,8 @@ namespace Genofauna.Planete3D
         Peur,
         Fatigue,
         Nocturne,
-        Origine
+        Origine,
+        Espece
     }
 
     public sealed class EtatIlot3D
@@ -1467,6 +1468,15 @@ namespace Genofauna.Planete3D
                 {
                     int idx = Mathf.Clamp(c.IlotOrigine - 1, 0, PaletteOrigine.Length - 1);
                     return PaletteOrigine[idx];
+                }
+                case ModeCouleur3D.Espece:
+                {
+                    if (c.EspeceId == 0)
+                        return new Color(0.62f, 0.66f, 0.72f);
+                    float h = Mathf.Repeat(c.EspeceId * 0.61803398875f + 0.13f, 1f);
+                    float sat = 0.72f + 0.16f * ((c.EspeceId % 3u) * 0.5f);
+                    float val = 0.88f - 0.10f * ((c.EspeceId / 3u) % 2u);
+                    return Color.HSVToRGB(h, Mathf.Clamp01(sat), val);
                 }
                 default:
                 {

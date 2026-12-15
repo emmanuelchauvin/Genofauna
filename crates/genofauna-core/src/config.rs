@@ -97,6 +97,9 @@ pub struct ConfigMonde {
     /// Faune aérienne : oiseaux, rapaces et vol 3D (section `[vol]`, étape 9a).
     /// Inactif par défaut (`actif = false`).
     pub vol: crate::vol::ConfigVol,
+    /// Reproduction sexuée, croisement NEAT et spéciation émergente (section
+    /// `[reproduction]`, étape 10a). Inactif par défaut (`actif = false`).
+    pub reproduction: crate::reproduction::ConfigReproduction,
 }
 
 /// Cerveau des créatures créées au démarrage.
@@ -872,6 +875,7 @@ impl Default for ConfigMonde {
             flore: crate::flore::ConfigFlore::default(),
             social: crate::social::ConfigSocial::default(),
             vol: crate::vol::ConfigVol::default(),
+            reproduction: crate::reproduction::ConfigReproduction::default(),
         }
     }
 }
@@ -1045,6 +1049,9 @@ impl ConfigMonde {
             problemes.push("social.actif nécessite predation.actif = true".to_string());
         }
         if let Err(msg) = self.vol.valider() {
+            problemes.push(msg);
+        }
+        if let Err(msg) = self.reproduction.valider() {
             problemes.push(msg);
         }
 

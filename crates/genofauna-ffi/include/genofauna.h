@@ -60,6 +60,11 @@ typedef struct GfStatIlot {
   float aquatique_moy;
   // Moyenne du gène `vol` dans la population vivante (`[0 ; 1]`, étape 9a).
   float vol_moy;
+  // Nombre d'espèces biologiques actives sur cet îlot (étape 10a ; `0` si inactif).
+  uint32_t nb_especes;
+  // `1` si la reproduction sexuée / spéciation est active sur cet îlot, `0` sinon.
+  uint8_t reproduction_sexuee;
+  uint8_t _pad_repro[3];
 } GfStatIlot;
 
 // État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -146,6 +151,8 @@ typedef struct GfCreature {
   float vol;
   // Hauteur de vol 3D courante au-dessus du sol/eau (u, étape 9a).
   float hauteur_vol;
+  // Identifiant d'espèce biologique émergente (étape 10a ; `0` si inactif).
+  uint32_t espece_id;
 } GfCreature;
 
 // Instantané plat d'une granule (plante ou carcasse).

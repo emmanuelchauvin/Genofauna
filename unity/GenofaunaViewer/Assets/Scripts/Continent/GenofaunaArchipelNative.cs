@@ -51,6 +51,11 @@ namespace Genofauna.Continent
         public float CriMoy;
         public float AquatiqueMoy;
         public float VolMoy;
+        public uint NbEspeces;
+        public byte ReproductionSexuee;
+        public byte _padRepro0;
+        public byte _padRepro1;
+        public byte _padRepro2;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -118,6 +123,7 @@ namespace Genofauna.Continent
         public float Teinte;
         public float Vol;
         public float HauteurVol;
+        public uint EspeceId;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -235,6 +241,8 @@ namespace Genofauna.Continent
         public bool vol_actif;
         public float vol;
         public float hauteur_vol;
+        public bool reproduction_sexuee;
+        public uint espece_id;
         public string morphologie_resume;
         public bool est_recurrent;
         public int nb_yeux;

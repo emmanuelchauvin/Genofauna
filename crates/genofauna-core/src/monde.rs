@@ -48,6 +48,7 @@ use crate::obstacles::{Rectangle, obstacles_des_fourres, repousser_des_obstacles
 use crate::organes::{TypeOrgane, produit_vectoriel};
 use crate::perception::{OeilRapide, numero_entree};
 use crate::physique::CorpsPhysique;
+use crate::reproduction::RegistreEspeces;
 use crate::rng::{self, Generateur};
 use crate::terrain::Terrain;
 
@@ -321,6 +322,9 @@ pub struct Monde {
     /// Terrain 3D et hydrologie (étape 8b.1) : `None` tant que `terrain.actif`
     /// est faux (empreintes 1–8a inchangées).
     terrain: Option<Terrain>,
+    /// Registre déterministe des espèces biologiques actives (étape 10a ; vide
+    /// tant que `reproduction.actif` est faux).
+    registre_especes: RegistreEspeces,
 }
 
 impl Monde {
@@ -504,6 +508,7 @@ impl Monde {
             } else {
                 None
             },
+            registre_especes: RegistreEspeces::default(),
             config,
         };
 
@@ -869,6 +874,17 @@ impl Monde {
         &self.archive
     }
 
+    /// Nombre d'espèces biologiques actuellement représentées dans le monde
+    /// (étape 10a ; `0` tant que `[reproduction]` est inactif).
+    pub fn nombre_especes(&self) -> usize {
+        self.registre_especes.nombre_actives()
+    }
+
+    /// Indique si la reproduction sexuée et la spéciation sont actives.
+    pub fn reproduction_sexuee_active(&self) -> bool {
+        self.config.reproduction.actif
+    }
+
     /// Statistiques de la prédation.
     pub fn statistiques_predation(&self) -> StatistiquesPredation {
         let c = &self.cumuls;
@@ -1082,6 +1098,13 @@ impl Monde {
             for creature in &self.creatures {
                 e.ecrire_f32(creature.genome.vol);
                 e.ecrire_f32(creature.hauteur_vol);
+            }
+        }
+        // Reproduction sexuée & spéciation : seulement si actif (étape 10a).
+        if self.config.reproduction.actif {
+            e.ecrire_u64(self.registre_especes.nombre_actives() as u64);
+            for creature in &self.creatures {
+                e.ecrire_u64(u64::from(creature.espece_id));
             }
         }
         e.valeur()
@@ -2263,6 +2286,9 @@ impl Monde {
             self.creatures.retain(|c| !c.morte);
             self.morts_en_attente = false;
             self.grille_corps_a_jour = false;
+            if self.config.reproduction.actif {
+                self.registre_especes.synchroniser(&self.creatures);
+            }
         }
     }
 
@@ -2284,6 +2310,10 @@ impl Monde {
     ///     croissance, il naît juvénile, à `fraction_naissance` de sa taille
     ///     adulte.
     fn reproduction(&mut self) {
+        if self.config.reproduction.actif {
+            self.reproduction_sexuee();
+            return;
+        }
         let e = &self.config.evolution;
         let seuil = Energie::depuis_unites(e.seuil_reproduction);
         let cout_reproduction = Energie::depuis_unites(e.cout_reproduction);
@@ -2407,6 +2437,290 @@ impl Monde {
             self.cumuls.naissances += 1;
             self.inscrire(petit);
         }
+    }
+
+    /// 13 bis. Reproduction sexuée sur rencontre, croisement NEAT et partage
+    ///         exact du coût énergétique entre les deux parents (étape 10a).
+    fn reproduction_sexuee(&mut self) {
+        if !self.grille_corps_a_jour {
+            self.reconstruire_grille_corps();
+        }
+        let e = &self.config.evolution;
+        let repro = self.config.reproduction.clone();
+        let seuil = Energie::depuis_unites(e.seuil_reproduction);
+        let seuil_partenaire = Energie::depuis_unites(repro.seuil_energie_partenaire);
+        let cout_reproduction = Energie::depuis_unites(e.cout_reproduction);
+        let age_min =
+            (f64::from(e.age_min_reproduction) / f64::from(self.config.pas_de_temps)).ceil() as u64;
+        let population_max = e.population_max as usize;
+        let energie_initiale = Energie::depuis_unites(self.config.creatures.energie_initiale);
+        let reserve_gardee = Energie::depuis_unites(e.reserve_apres_naissance);
+        let rayon_acc2 = repro.rayon_accouplement * repro.rayon_accouplement;
+        let nombre = self.creatures.len();
+        let mut voisins = std::mem::take(&mut self.tampon_voisins_rangs);
+        let mut utilises = vec![false; nombre];
+
+        for i in 0..nombre {
+            if self.creatures.len() >= population_max {
+                break;
+            }
+            if utilises[i] {
+                continue;
+            }
+            let (pos_a, hauteur_a, energie_a) = {
+                let p = &self.creatures[i];
+                if p.energie < seuil || p.age < age_min || p.en_croissance {
+                    continue;
+                }
+                (p.corps.position, p.hauteur_vol, p.energie)
+            };
+
+            // Recherche du partenaire adulte compatible le plus proche génétiquement
+            // (départagé par identifiant croissant pour un déterminisme strict).
+            self.grille_corps
+                .voisins_rangs_dans(pos_a, repro.rayon_accouplement, &mut voisins);
+            let mut meilleur: Option<(usize, f32, Identifiant)> = None;
+            for &(autre_id, rang_autre) in &voisins {
+                if rang_autre == u32::MAX {
+                    continue;
+                }
+                let j = rang_autre as usize;
+                if j >= nombre || j == i || utilises[j] {
+                    continue;
+                }
+                let cand = &self.creatures[j];
+                if cand.en_croissance || cand.age < age_min || cand.energie < seuil_partenaire {
+                    continue;
+                }
+                if (cand.corps.position - pos_a).norme_carre() > rayon_acc2 {
+                    continue;
+                }
+                if (cand.hauteur_vol - hauteur_a).abs() > crate::vol::HAUTEUR_CONTACT_VOL {
+                    continue;
+                }
+                let d = crate::reproduction::distance_genetique(
+                    &self.creatures[i].genome,
+                    &cand.genome,
+                    &repro,
+                );
+                if d <= repro.seuil_speciation {
+                    match meilleur {
+                        None => meilleur = Some((j, d, autre_id)),
+                        Some((_, d_best, id_best))
+                            if d < d_best || ((d - d_best).abs() < 1e-6 && autre_id < id_best) =>
+                        {
+                            meilleur = Some((j, d, autre_id));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+
+            if let Some((j, _, _)) = meilleur {
+                let a_plus_fort = energie_a >= self.creatures[j].energie;
+                let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
+                let mut genome = crate::reproduction::croiser_genomes(
+                    &self.creatures[i].genome,
+                    &self.creatures[j].genome,
+                    a_plus_fort,
+                    &mut generateur,
+                );
+                mutation::muter_tout(
+                    &mut genome,
+                    &self.config.evolution,
+                    &self.config.predation,
+                    &self.config.vie_interieure,
+                    &self.config.climat,
+                    &self.config.flore,
+                    &self.config.social,
+                    &mut generateur,
+                );
+                mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
+                mutation::muter_vol(&mut genome, &self.config.vol, &mut generateur);
+                let (fondateur_ref, ilot_ref) = if a_plus_fort {
+                    (self.creatures[i].fondateur, self.creatures[i].ilot_origine)
+                } else {
+                    (self.creatures[j].fondateur, self.creatures[j].ilot_origine)
+                };
+                if self.config.evolution.proba_perturber_corps > 0.0
+                    && (self.config.terrain.actif
+                        || self.config.flore.actif
+                        || self.config.social.actif)
+                {
+                    let mut gen_morph =
+                        rng::deriver(self.config.graine ^ 0x4D4F_5250, self.prochain_id);
+                    mutation::muter_morphologie(
+                        &mut genome,
+                        fondateur_ref,
+                        ilot_ref,
+                        &mut gen_morph,
+                    );
+                }
+                if let Some(terrain) = &self.terrain
+                    && terrain.vie_aquatique()
+                    && !terrain.est_praticable_pour(pos_a, genome.aquatique)
+                {
+                    if terrain.est_dans_l_eau(pos_a) {
+                        genome.aquatique =
+                            genome.aquatique.max(self.config.terrain.seuil_terrestre);
+                    } else {
+                        genome.aquatique =
+                            genome.aquatique.min(self.config.terrain.seuil_aquatique);
+                    }
+                }
+                let prix = energie_initiale
+                    + genome.energie_corps(&self.config.creatures)
+                    + cout_reproduction;
+                let part_b = Energie(
+                    ((prix.milliemes() as f64) * f64::from(repro.part_cout_parent_b)).round()
+                        as i64,
+                )
+                .clamp(Energie::ZERO, prix);
+                let part_a = prix - part_b;
+                if self.creatures[i].energie <= part_a
+                    || self.creatures[i].energie - part_a < reserve_gardee
+                    || self.creatures[j].energie <= part_b
+                    || self.creatures[j].energie - part_b < reserve_gardee
+                {
+                    continue;
+                }
+                let croissance = &self.config.croissance;
+                let facteur_naissance = croissance.facteur(0.0);
+                let rayon_naissance = if croissance.active() {
+                    genome.rayon * facteur_naissance
+                } else {
+                    genome.rayon
+                };
+                let position =
+                    self.derriere_pour(&self.creatures[i], rayon_naissance, genome.aquatique);
+                let orientation = self.creatures[i].corps.orientation;
+                let parent_id = self.creatures[i].id;
+                let generation = self.creatures[i]
+                    .generation
+                    .max(self.creatures[j].generation)
+                    + 1;
+                let cout_cerveau = self.prix_cerveau(&genome);
+                let id = self.nouvel_identifiant();
+                let mut petit = Creature::depuis_genome_complet(
+                    id,
+                    position,
+                    orientation,
+                    genome,
+                    false,
+                    &self.config.creatures,
+                    &self.config.predation,
+                    &self.config.vie_interieure,
+                    &self.config.social,
+                    generateur,
+                )
+                .expect("un croisement NEAT muté garde le génome valide");
+                petit.origine = OrigineCreature::Reproduction;
+                petit.parent = Some(parent_id);
+                petit.generation = generation;
+                petit.fondateur = fondateur_ref;
+                petit.ilot_origine = ilot_ref;
+                petit.cout_cerveau = cout_cerveau;
+                if self.config.croissance.active() {
+                    petit.prendre_taille(facteur_naissance);
+                    petit.en_croissance = true;
+                }
+                debug_assert_eq!(part_a + part_b, petit.energie_totale() + cout_reproduction);
+                {
+                    let pa = &mut self.creatures[i];
+                    pa.energie -= part_a;
+                    pa.bilan.donne_aux_petits += part_a;
+                    pa.descendants += 1;
+                }
+                {
+                    let pb = &mut self.creatures[j];
+                    pb.energie -= part_b;
+                    pb.bilan.donne_aux_petits += part_b;
+                    pb.descendants += 1;
+                }
+                utilises[i] = true;
+                utilises[j] = true;
+                self.reservoir += cout_reproduction;
+                self.cumuls.naissances += 1;
+                self.inscrire(petit);
+            } else if repro.repli_asexue_seuil_pop > 0
+                && self.creatures.len() <= repro.repli_asexue_seuil_pop as usize
+                && self.creatures[i].generateur.random::<f32>() < repro.proba_repli_asexue
+            {
+                // Repli asexué facultatif pour un fondateur isolé.
+                let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
+                let mut genome = self.creatures[i].genome.clone();
+                mutation::muter_tout(
+                    &mut genome,
+                    &self.config.evolution,
+                    &self.config.predation,
+                    &self.config.vie_interieure,
+                    &self.config.climat,
+                    &self.config.flore,
+                    &self.config.social,
+                    &mut generateur,
+                );
+                mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
+                mutation::muter_vol(&mut genome, &self.config.vol, &mut generateur);
+                let prix = energie_initiale
+                    + genome.energie_corps(&self.config.creatures)
+                    + cout_reproduction;
+                if self.creatures[i].energie <= prix
+                    || self.creatures[i].energie - prix < reserve_gardee
+                {
+                    continue;
+                }
+                let croissance = &self.config.croissance;
+                let facteur_naissance = croissance.facteur(0.0);
+                let rayon_naissance = if croissance.active() {
+                    genome.rayon * facteur_naissance
+                } else {
+                    genome.rayon
+                };
+                let position =
+                    self.derriere_pour(&self.creatures[i], rayon_naissance, genome.aquatique);
+                let orientation = self.creatures[i].corps.orientation;
+                let (parent_id, generation, fondateur, ilot_origine) = (
+                    self.creatures[i].id,
+                    self.creatures[i].generation + 1,
+                    self.creatures[i].fondateur,
+                    self.creatures[i].ilot_origine,
+                );
+                let cout_cerveau = self.prix_cerveau(&genome);
+                let id = self.nouvel_identifiant();
+                let mut petit = Creature::depuis_genome_complet(
+                    id,
+                    position,
+                    orientation,
+                    genome,
+                    false,
+                    &self.config.creatures,
+                    &self.config.predation,
+                    &self.config.vie_interieure,
+                    &self.config.social,
+                    generateur,
+                )
+                .expect("une mutation garde le génome valide");
+                petit.origine = OrigineCreature::Reproduction;
+                petit.parent = Some(parent_id);
+                petit.generation = generation;
+                petit.fondateur = fondateur;
+                petit.ilot_origine = ilot_origine;
+                petit.cout_cerveau = cout_cerveau;
+                if self.config.croissance.active() {
+                    petit.prendre_taille(facteur_naissance);
+                    petit.en_croissance = true;
+                }
+                let parent = &mut self.creatures[i];
+                parent.energie -= petit.energie_totale() + cout_reproduction;
+                parent.bilan.donne_aux_petits += petit.energie_totale() + cout_reproduction;
+                parent.descendants += 1;
+                utilises[i] = true;
+                self.reservoir += cout_reproduction;
+                self.cumuls.naissances += 1;
+                self.inscrire(petit);
+            }
+        }
+        self.tampon_voisins_rangs = voisins;
     }
 
     /// 14. Plancher (évolution active) : tant que la population est sous
@@ -2582,6 +2896,13 @@ impl Monde {
 
     /// Inscrit une créature qui vient de naître : journal, liste, cumuls.
     fn inscrire(&mut self, mut creature: Creature) {
+        if self.config.reproduction.actif {
+            creature.espece_id = self.registre_especes.assigner(
+                &creature.genome,
+                &self.config.reproduction,
+                self.nombre_de_pas,
+            );
+        }
         creature.initialiser_ctrnn(self.config.pas_de_temps);
         creature.bilan.pas_naissance = self.nombre_de_pas;
         creature.bilan.energie_naissance = creature.energie;
@@ -6860,5 +7181,141 @@ mod tests {
             1,
             "un oiseau ne doit pas pouvoir manger une algue immergée"
         );
+    }
+
+    #[test]
+    fn reproduction_sexuee_conserve_l_energie_et_partage_le_cout() {
+        let mut c = ConfigMonde {
+            graine: 101,
+            largeur: 80.0,
+            hauteur: 80.0,
+            energie_totale_max: 10_000.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..ConfigMonde::default()
+        };
+        c.creatures.energie_initiale = 30.0;
+        c.creatures.energie_max = 200.0;
+        c.creatures.energie_corps = 15.0;
+        c.evolution.actif = true;
+        c.evolution.seuil_reproduction = 80.0;
+        c.evolution.age_min_reproduction = 0.0;
+        c.evolution.cout_reproduction = 10.0;
+        c.evolution.population_min = 0;
+        c.evolution.population_max = 20;
+        c.reproduction.actif = true;
+        c.reproduction.rayon_accouplement = 15.0;
+        c.reproduction.seuil_energie_partenaire = 60.0;
+        c.reproduction.part_cout_parent_b = 0.5;
+        c.reproduction.repli_asexue_seuil_pop = 0;
+
+        let g = Genome::immobile(&c.creatures);
+        let (mut monde, _) = Monde::nouveau_avec_population(c, vec![(g, 2)]).unwrap();
+        let energie_totale_avant = monde.energie_totale_exacte();
+        // Place les deux adultes côte à côte avec une réserve suffisante.
+        let bonus = Energie::depuis_unites(80.0);
+        monde.creatures[0].corps.position = Vec2::new(40.0, 40.0);
+        monde.creatures[1].corps.position = Vec2::new(44.0, 40.0);
+        monde.creatures[0].energie += bonus;
+        monde.creatures[1].energie += bonus;
+        monde.ajuster_reservoir(Energie(-2 * bonus.milliemes()));
+
+        assert_eq!(monde.nombre_especes(), 1);
+        assert_eq!(monde.creatures[0].espece_id, 1);
+        assert_eq!(monde.creatures[1].espece_id, 1);
+
+        monde.pas();
+
+        assert_eq!(
+            monde.creatures.len(),
+            3,
+            "les deux partenaires compatibles doivent produire un petit"
+        );
+        assert_eq!(
+            monde.creatures[0].descendants, 1,
+            "parent A crédité d'un descendant"
+        );
+        assert_eq!(
+            monde.creatures[1].descendants, 1,
+            "parent B crédité d'un descendant"
+        );
+        assert_eq!(
+            monde.energie_totale_exacte(),
+            energie_totale_avant,
+            "la reproduction sexuée doit conserver l'énergie totale au millième près"
+        );
+    }
+
+    #[test]
+    fn deux_especes_incompatibles_ne_peuvent_pas_s_accoupler() {
+        let mut c = ConfigMonde {
+            graine: 102,
+            largeur: 80.0,
+            hauteur: 80.0,
+            energie_totale_max: 10_000.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..ConfigMonde::default()
+        };
+        c.creatures.energie_initiale = 30.0;
+        c.creatures.energie_max = 200.0;
+        c.evolution.actif = true;
+        c.evolution.seuil_reproduction = 80.0;
+        c.evolution.age_min_reproduction = 0.0;
+        c.evolution.population_min = 0;
+        c.predation.actif = true;
+        c.reproduction.actif = true;
+        c.reproduction.rayon_accouplement = 15.0;
+        c.reproduction.seuil_energie_partenaire = 60.0;
+        c.reproduction.repli_asexue_seuil_pop = 0;
+
+        let g_herb = Genome::immobile(&c.creatures);
+        let mut g_carn = g_herb.clone();
+        g_carn.regime = 1.0;
+
+        let (mut monde, _) =
+            Monde::nouveau_avec_population(c, vec![(g_herb, 1), (g_carn, 1)]).unwrap();
+        let bonus = Energie::depuis_unites(80.0);
+        monde.creatures[0].corps.position = Vec2::new(40.0, 40.0);
+        monde.creatures[1].corps.position = Vec2::new(43.0, 40.0);
+        monde.creatures[0].energie += bonus;
+        monde.creatures[1].energie += bonus;
+        monde.ajuster_reservoir(Energie(-2 * bonus.milliemes()));
+
+        assert_eq!(monde.nombre_especes(), 2);
+        assert_ne!(monde.creatures[0].espece_id, monde.creatures[1].espece_id);
+
+        monde.pas();
+
+        assert_eq!(
+            monde.creatures.len(),
+            2,
+            "un herbivore et un carnivore d'espèces différentes ne doivent pas s'accoupler"
+        );
+    }
+
+    #[test]
+    fn reproduction_sexuee_est_strictement_deterministe() {
+        let construire = || {
+            let mut c = ConfigMonde {
+                graine: 777,
+                largeur: 80.0,
+                hauteur: 80.0,
+                energie_totale_max: 12_000.0,
+                granules_initiales: 120,
+                debit_nourriture: 8.0,
+                ..ConfigMonde::default()
+            };
+            c.evolution.actif = true;
+            c.evolution.population_initiale = 24;
+            c.evolution.population_min = 6;
+            c.reproduction.actif = true;
+            let mut m = Monde::nouveau(c).unwrap();
+            for _ in 0..300 {
+                m.pas();
+            }
+            m.empreinte()
+        };
+        assert_eq!(construire(), construire());
     }
 }
