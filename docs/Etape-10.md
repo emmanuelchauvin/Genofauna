@@ -1,6 +1,6 @@
-# Étape 10 — Évolution profonde, complexité des organismes & intelligence croissante
+﻿# Étape 10 — Évolution profonde, complexité des organismes & intelligence croissante
 
-**Statut :** En cours (10a en implémentation).
+**Statut :** 10a ✅ implémenté et validé (commits `343fa57`, `2f6ad4b`) ; 10b et 10c à venir.
 
 L'étape 9 a stabilisé une planète 3D complète (terre, eau, air, 96 îlots, rendu PBR/URP). L'étape 10 concentre les efforts sur la **profondeur biologique et cognitive** dans `genofauna-core` : faire émerger de vraies espèces, des cerveaux plus complexes et des comportements intelligents sans casser les empreintes historiques des étapes 1 à 9b.
 
@@ -10,7 +10,7 @@ Toutes les nouvelles règles sont **inactives par défaut** (`actif = false` dan
 
 ## Découpage en 3 sous-étapes
 
-### 10a — Reproduction sexuée, croisement NEAT & spéciation réelle *(en cours)*
+### 10a — Reproduction sexuée, croisement NEAT & spéciation réelle *(✅ implémenté)*
 
 - **Module pur `crates/genofauna-core/src/reproduction.rs`** (`[reproduction]`, inactif par défaut).
 - **Distance génétique déterministe** `distance_genetique(a, b, cfg)` combinant :
@@ -50,3 +50,20 @@ Toutes les nouvelles règles sont **inactives par défaut** (`actif = false` dan
 1. `cargo test --workspace` vert avec tests unitaires dédiés à `reproduction.rs` (symétrie, séparation d'espèces, validité NEAT, déterminisme) et à `monde.rs` (conservation exacte de l'énergie en reproduction sexuée, incompatibilité reproductive entre espèces, émergence d'espèces distinctes).
 2. Aucune régression d'empreinte sur les étapes 1 à 9b (`[reproduction] actif = false` par défaut).
 3. Mode couleur `Coul: Espèce` et compteurs d'espèces opérationnels dans Unity 6.7, vérifiés par un test EditMode dédié.
+
+### Résultats de validation (10a)
+
+- `cargo test --workspace` : **301/301** (core 241, ffi 7, lab 53) ; `cargo clippy --workspace --all-targets -- -D warnings` vierge.
+- Unity 6.7 EditMode : **33/33** (dont `ArchipelNatif10aReproductionSexueeEtSpeciation`).
+- Observé dans Unity : `Esp:5` par îlot sur le continent `2 × 2` / Planète 96.
+
+### Périmètre d'activation et limites connues
+
+- La config `archipel-2x2-10a-speciation.toml` est celle chargée par les boutons **Continent 2×2** et **Planète 96**.
+- **Globe 6** utilise encore `planete-6faces-9b-sphere.toml` : pas de `[reproduction]`, donc `espece_id = 0` et pas de compteur d'espèces (à activer si souhaité).
+- Aucun run long (« grand run ») n'a encore mesuré la spéciation sur plusieurs heures simulées : seuls des tests courts la valident. Les seuils (`seuil_speciation = 1,2`, `rayon_accouplement = 12`) sont des valeurs de départ non calibrées.
+- Le fichier `docs/PREUVES-ETAPE-10.md` reste à produire après un run long.
+
+### Outils d'inspection (hors 10a)
+
+Les plantes, algues, carcasses et décors végétaux sont cliquables en 3D avec une fiche d'information (commit `0f5c892`, voir `Etape-9.md`).
