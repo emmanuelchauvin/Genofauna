@@ -378,7 +378,7 @@ namespace Genofauna.Tests
             archipel.Avancer(180);
             Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
 
-            Assert.IsTrue(archipel.LireStats(0, out GfStatIlot st));
+            Assert.IsTrue(archipel.StatsIlot(0, out GfStatIlot st));
             Assert.AreEqual(1, st.ReproductionSexuee, "reproduction sexuée doit être active");
             Assert.GreaterOrEqual(st.NbEspeces, 3u, "les champions de niches différentes doivent former au moins 3 espèces distinctes");
 
