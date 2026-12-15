@@ -44,4 +44,10 @@ Toutes les mesures ci-dessous proviennent directement du cœur déterministe `ge
   - `ocean` a évolué vers `aq = 0,63` (oiseaux marins) vs `arctique` `aq = 0,15`.
   - Divergence des deux pôles isolés : `antarctique` (`vol = 0,69`) vs `arctique` (`vol = 0,52`).
   - Fixation générale de la plasticité associative DeltaNet (`88–96 %`) et vision crépusculaire/nocturne (`45–59 %`).
-- **Diagnostic final & correctifs (commit `9e6c7bf`) :** les oiseaux (`99,6 %`) broutaient encore les algues immergées et ne se fatiguaient pas en vol, privant les poissons de leur niche et les carnivores terrestres de proies après `t = 8 h`. Les 2 règles biologiques naturelles (**niche aquatique protégée** + **endurance de vol avec repos au sol**) ont été codées et validées par tests unitaires (`294/294` Rust, `31/31` Unity EditMode), prêtes pour le prochain run long de confirmation.
+- **Diagnostic final & correctifs (commit `9e6c7bf`) :** les oiseaux (`99,6 %`) broutaient encore les algues immergées et ne se fatiguaient pas en vol, privant les poissons de leur niche et les carnivores terrestres de proies après `t = 8 h`. Les 2 règles biologiques naturelles (**niche aquatique protégée** + **endurance de vol avec repos au sol**) ont été codées et validées par tests unitaires (`294/294` Rust, `31/31` Unity EditMode).
+
+## 4. Clôture de l'Étape 9
+
+- **9a ✅ + 9b ✅ validées** (`294/294` tests Rust, `31/31` tests Unity 6.7 EditMode, 0 warning clippy, rendu PBR + ciel dynamique jour/nuit + Planète 96 îlots opérationnels).
+- **9c (échanges asynchrones réseau) :** reporté à l'**Étape 11** (jeu distribuable & site Web communautaire) afin d'enchaîner directement sur l'**Étape 10** (évolution profonde, complexité des organismes et intelligence croissante).
+

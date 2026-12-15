@@ -1,6 +1,6 @@
 # Étape 9 — Planète *Cubed Sphere*, faune aérienne & monde communautaire
 
-Statut : **9a ✅ validé**, **9b ✅ validé**, **9c ⏳ à venir**
+Statut : **✅ Clôturée** (**9a ✅**, **9b ✅** ; **9c réseau reporté à l'Étape 11**)
 Date : 14–15 décembre 2026
 
 ## 1. Objectif
@@ -26,8 +26,8 @@ Passer du continent plat `2 × 2` (Étape 8b) à une **véritable planète sphé
   - Caméra surface sphérique « Google Earth » ([`Camera3D.cs`](../unity/GenofaunaViewer/Assets/Scripts/Planete3D/Camera3D.cs)) sans gimbal lock aux pôles + collision réelle avec le relief et les montagnes (`HauteurSolSousPoint3D`).
   - Textures PBR `512 × 512` sans couture + normal maps Sobel (`GenerateurTexturesTerrain.cs`, triplanaire double échelle dans `Genofauna3D.shader`), océan sphérique à vagues 3D & caustiques (`GenofaunaEau3D.shader`), atmosphère Rayleigh (`GenofaunaAtmosphere3D.shader`), nuages 3D animés (`GenofaunaNuages3D.shader`), ciel dynamique jour/nuit/espace (`GenofaunaEtoiles3D.shader`), flore 3D variée par climat, carcasses squelettiques progressives et post-traitement URP (SMAA High, HDR, ACES, Bloom doux).
 
-### 9c — Échanges asynchrones en réseau (⏳ à venir)
-- Connexion optionnelle des files d'attente frontalières (`FilePassage` + `ExportCreature` JSON) vers un serveur central Genofauna pour échanger automatiquement ou manuellement des créatures entre propriétaires de parcelles sur une planète 96 îlots.
+### 9c — Échanges asynchrones en réseau *(reporté à l'Étape 11)*
+- Reporté à l'[**Étape 11** (`docs/ROADMAP.md`)](ROADMAP.md) avec le jeu distribuable et le site Web communautaire : connexion optionnelle des files d'attente frontalières (`FilePassage` + `ExportCreature` JSON) vers un serveur central Genofauna lorsque d'autres joueurs rejoindront les planètes 96 îlots.
 
 ## 3. Preuves & validations
 
