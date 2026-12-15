@@ -1,4 +1,4 @@
-﻿# Étape 10 — Évolution profonde, complexité des organismes & intelligence croissante
+# Étape 10 — Évolution profonde, complexité des organismes & intelligence croissante
 
 **Statut :** 10a ✅ implémenté et validé (commits `343fa57`, `2f6ad4b`) ; 10b et 10c à venir.
 

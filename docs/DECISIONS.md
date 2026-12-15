@@ -1,4 +1,4 @@
-﻿# Genofauna — Journal des décisions techniques
+# Genofauna — Journal des décisions techniques
 
 Une ligne datée par décision, la plus récente en bas.
 
