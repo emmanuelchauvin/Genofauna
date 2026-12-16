@@ -1,6 +1,6 @@
 # Étape 10 — Évolution profonde, complexité des organismes & intelligence croissante
 
-**Statut :** 10a et 10b ✅ implémentés et validés ; 10c à venir.
+**Statut :** 10a, 10b et 10c ✅ implémentés + télémétrie MODES passive & checkpoints périodiques (prêt pour le grand run de validation `PREUVES-ETAPE-10.md`).
 
 L'étape 9 a stabilisé une planète 3D complète (terre, eau, air, 96 îlots, rendu PBR/URP). L'étape 10 concentre les efforts sur la **profondeur biologique et cognitive** dans `genofauna-core` : faire émerger de vraies espèces, des cerveaux plus complexes et des comportements intelligents sans casser les empreintes historiques des étapes 1 à 9b.
 
@@ -39,11 +39,18 @@ Toutes les nouvelles règles sont **inactives par défaut** (`actif = false` dan
 - **Apprentissage social DeltaNet** (`Monde::propager_apprentissage_social`) : les alliés proches (`<= 16 u`, même classe) qui observent un congénère manger un fruit riche ou une baie toxique mettent à jour leur propre `MemoireDelta` à taux réduit (`40 %`).
 - Exposé en FFI (`GfCreature.camouflage`, `GfStatIlot.camouflage_moy`, `DetailCreatureJson.cognition_actif/camouflage`), Unity (`Camouflage` dans l'inspecteur) et configuration `config/archipel-2x2-10b-cognition.toml`.
 
-### 10c — Olfaction / traces odorantes, venin & micro-faune *(à venir)*
+### 10c — Olfaction / traces odorantes, venin & micro-faune *(✅ implémenté)*
 
-- **Traces olfactives** sur grille basse résolution : pistes de proies, charognes et marquage territorial détectables même derrière un obstacle ou de nuit.
-- **Venin** (`Genome::venin`) : arme alternative à la force brute pour les petits prédateurs et défense des proies.
-- **Micro-faune légère** : essaims d'insectes/plancton enrichissant la base trophique des oiseaux et poissons.
+- **Module pur `crates/genofauna-core/src/ecologie.rs`** (`[ecologie]`, inactif par défaut → empreintes `1–10b` strictement inchangées).
+- **Traces olfactives (`GrilleOdeurs` `32 × 32`)** : pistes de proies/charognes (canal `0`) et pistes de prédateurs/danger (canal `1`) avec évaporation exponentielle, détectables de nuit et derrière les obstacles.
+- **Venin (`Genome::venin ∈ [0 ; 1]`)** : arme offensive (injection d'`empoisonnement` drainant l'énergie vers le réservoir et freinant la fuite) et défense chimique des proies venimeuses (contre-coup sur le mordeur), contre un coût métabolique continu.
+- **Micro-faune légère (`Essaim`)** : essaims mobiles d'insectes et de plancton prélevant leur appoint énergétique sur le réservoir (conservation exacte au millième près).
+- Exposé en FFI (`GfCreature.venin/empoisonnement`, `GfStatIlot.venin_moy`, `DetailCreatureJson.ecologie_actif/venin/empoisonnement`), Unity (`Venin` dans l'inspecteur) et configuration `config/archipel-2x2-10c-complet.toml`.
+
+### Télémétrie MODES & checkpoints périodiques *(✅ implémenté)*
+
+- **Module pur passif `crates/genofauna-core/src/telemetrie.rs`** : calcule `nb_especes`, `entropie_especes`, `nb_niches`, `entropie_niches`, `lignees_persistantes` (`generation >= 5`), `complexite_effective` et `diversite_morphologique` en lecture seule, écrits dans chaque `stats.csv`.
+- **Checkpoints atomiques dans `genofauna-lab`** : sauvegarde automatique de `population-checkpoint.json` et `archive-checkpoint.json` toutes les `6 h` simulées (`.tmp` + renommage atomique) + `flush` régulier des CSV.
 
 ---
 

@@ -35,6 +35,7 @@ use crate::bilan::{BilanFinal, Fin, Tueur};
 use crate::collisions::resoudre_paire;
 use crate::config::{ConfigMonde, ErreurConfig, TypeCerveau};
 use crate::creature::{Creature, OrigineCreature, Pilote};
+use crate::ecologie::{Essaim, GrilleOdeurs};
 use crate::empreinte::Empreinte;
 use crate::energie::Energie;
 use crate::entites::{BilleEssai, FORCE_BILLES, Granule, Identifiant, MASSE_BILLE, RAYON_BILLE};
@@ -325,6 +326,10 @@ pub struct Monde {
     /// Registre déterministe des espèces biologiques actives (étape 10a ; vide
     /// tant que `reproduction.actif` est faux).
     registre_especes: RegistreEspeces,
+    /// Grille olfactive basse résolution (étape 10c ; `None` si inactif).
+    odeurs: Option<GrilleOdeurs>,
+    /// Essaims légers de micro-faune (insectes / plancton, étape 10c ; vide si inactif).
+    essaims: Vec<Essaim>,
 }
 
 impl Monde {
@@ -509,6 +514,22 @@ impl Monde {
                 None
             },
             registre_especes: RegistreEspeces::default(),
+            odeurs: if config.ecologie.actif && config.ecologie.olfaction_active {
+                Some(GrilleOdeurs::nouvelle(config.largeur, config.hauteur))
+            } else {
+                None
+            },
+            essaims: if config.ecologie.actif && config.ecologie.nombre_essaims > 0 {
+                let mut rng_ess = rng::deriver(config.graine ^ 0x4543_4F31, 0);
+                Essaim::creer_lot(
+                    config.ecologie.nombre_essaims,
+                    config.largeur,
+                    config.hauteur,
+                    &mut rng_ess,
+                )
+            } else {
+                Vec::new()
+            },
             config,
         };
 
@@ -604,6 +625,9 @@ impl Monde {
     pub fn pas(&mut self) {
         let dt = self.config.pas_de_temps;
         self.repousse(dt); // 1
+        if self.config.ecologie.actif {
+            self.mettre_a_jour_ecologie(dt); // 1 bis (10c : odeurs & micro-faune)
+        }
         self.percevoir_interne(self.journal.is_some()); // 2
         self.decider(); // 3
         self.appliquer_forces(); // 4
@@ -885,6 +909,16 @@ impl Monde {
         self.config.reproduction.actif
     }
 
+    /// Instantané des métriques MODES (télémétrie passive, lecture seule).
+    pub fn metriques_modes(&self) -> crate::telemetrie::MetriquesModes {
+        crate::telemetrie::calculer_modes(&self.creatures, crate::telemetrie::SEUIL_PERSISTANCE_GEN)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn creatures_mut_test(&mut self) -> &mut [Creature] {
+        &mut self.creatures
+    }
+
     /// Statistiques de la prédation.
     pub fn statistiques_predation(&self) -> StatistiquesPredation {
         let c = &self.cumuls;
@@ -1113,10 +1147,79 @@ impl Monde {
                 e.ecrire_f32(creature.genome.camouflage);
             }
         }
+        // Écologie avancée 10c : seulement si actif.
+        if self.config.ecologie.actif {
+            for creature in &self.creatures {
+                e.ecrire_f32(creature.genome.venin);
+                e.ecrire_f32(creature.empoisonnement);
+            }
+        }
         e.valeur()
     }
 
     // --- Étapes d'un pas ---------------------------------------------------
+
+    /// 1 bis. Écologie 10c : évaporation/dépôt des traces olfactives et dérive +
+    ///        micro-récolte des essaims d'insectes/plancton (conservation stricte).
+    fn mettre_a_jour_ecologie(&mut self, dt: f32) {
+        if let Some(odeurs) = &mut self.odeurs {
+            odeurs.evaporer(dt, self.config.ecologie.duree_odeur);
+            let depot = (0.35 * dt).min(0.25);
+            for c in &self.creatures {
+                if c.morte {
+                    continue;
+                }
+                match c.genome.classe() {
+                    Classe::Carnivore => odeurs.deposer_danger(c.corps.position, depot),
+                    Classe::Herbivore => {
+                        odeurs.deposer_proie(c.corps.position, depot);
+                        if c.peur > 0.5 {
+                            odeurs.deposer_danger(c.corps.position, depot * 0.5);
+                        }
+                    }
+                    Classe::Omnivore => odeurs.deposer_proie(c.corps.position, depot * 0.6),
+                }
+            }
+            for g in &self.granules {
+                if !g.retiree && g.origine == OrigineGranule::Carcasse {
+                    odeurs.deposer_proie(g.position, depot * 1.2);
+                }
+            }
+        }
+        if !self.essaims.is_empty() {
+            let l = self.config.largeur;
+            let h = self.config.hauteur;
+            let pas = self.nombre_de_pas;
+            for (rang, ess) in self.essaims.iter_mut().enumerate() {
+                ess.avancer(dt, l, h, pas, rang);
+            }
+            let r_ess = self.config.ecologie.rayon_essaim;
+            let r_ess2 = r_ess * r_ess;
+            let gain_pas = Energie::depuis_unites(self.config.ecologie.energie_essaim_par_s * dt);
+            if gain_pas > Energie::ZERO && self.reservoir > Energie::ZERO {
+                let energie_max = self.energie_max_creature;
+                for c in &mut self.creatures {
+                    if c.morte || c.energie >= energie_max || self.reservoir <= Energie::ZERO {
+                        continue;
+                    }
+                    let pos = c.corps.position;
+                    let touche = self
+                        .essaims
+                        .iter()
+                        .any(|e| (e.position - pos).norme_carre() <= r_ess2);
+                    if touche {
+                        let place = (energie_max - c.energie).max(Energie::ZERO);
+                        let pris = gain_pas.min(place).min(self.reservoir);
+                        if pris > Energie::ZERO {
+                            self.reservoir -= pris;
+                            c.energie += pris;
+                            c.energie_mangee += pris;
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     /// 1. Repousse : l'accumulateur reçoit `debit × dt` (modulé par la saison
     ///    asymétrique si configurée) ; une granule naît par unité accumulée,
@@ -1227,6 +1330,13 @@ impl Monde {
         };
         let climat = &self.config.climat;
         let flore_actif = self.config.flore.actif;
+        let poids_olfaction = if self.config.ecologie.actif && self.config.ecologie.olfaction_active
+        {
+            self.config.ecologie.poids_olfaction
+        } else {
+            0.0
+        };
+        let odeurs = self.odeurs.as_ref();
         let grille_granules = &self.grille_granules_vue;
         let grille_corps = &self.grille_corps;
         for creature in &mut self.creatures {
@@ -1433,12 +1543,32 @@ impl Monde {
                         }
                     }
                     if lire_proie {
-                        creature.entrees[numero_entree(numero_oeil, 1, nombre_canaux)] =
-                            intensite_proie;
+                        let mut val_proie = intensite_proie;
+                        if let Some(od) = odeurs
+                            && poids_olfaction > 0.0
+                            && ma_classe != Classe::Herbivore
+                        {
+                            let odeur =
+                                od.sentir_proie(oeil_rapide.oeil.position) * poids_olfaction;
+                            if odeur > val_proie {
+                                val_proie = odeur;
+                            }
+                        }
+                        creature.entrees[numero_entree(numero_oeil, 1, nombre_canaux)] = val_proie;
                     }
                     if lire_danger {
-                        creature.entrees[numero_entree(numero_oeil, 2, nombre_canaux)] =
-                            intensite_danger.max(intensite_toxine);
+                        let mut val_danger = intensite_danger.max(intensite_toxine);
+                        if let Some(od) = odeurs
+                            && poids_olfaction > 0.0
+                            && ma_classe == Classe::Herbivore
+                        {
+                            let odeur =
+                                od.sentir_danger(oeil_rapide.oeil.position) * poids_olfaction;
+                            if odeur > val_danger {
+                                val_danger = odeur;
+                            }
+                        }
+                        creature.entrees[numero_entree(numero_oeil, 2, nombre_canaux)] = val_danger;
                         if vie_interieure_actif && intensite_danger > creature.peur {
                             creature.peur = intensite_danger;
                         }
@@ -1533,6 +1663,12 @@ impl Monde {
                     .config
                     .cognition
                     .facteur_force(creature.genome.camouflage);
+            }
+            if self.config.ecologie.actif && creature.empoisonnement > 0.0 {
+                force_effective *= self
+                    .config
+                    .ecologie
+                    .facteur_force_poison(creature.empoisonnement);
             }
             if self.config.vol.actif && creature.hauteur_vol > 0.5 {
                 force_effective *= self.config.vol.facteur_poussee_vol(creature.genome.vol);
@@ -2081,6 +2217,20 @@ impl Monde {
                 if self.config.vie_interieure.actif {
                     self.creatures[j].peur = 1.0;
                 }
+                if self.config.ecologie.actif {
+                    let v_mordeur = self.creatures[i].genome.venin;
+                    let v_victime = self.creatures[j].genome.venin;
+                    let dose = self.config.ecologie.dose_venin_morsure;
+                    if v_mordeur > 0.05 && dose > 0.0 {
+                        self.creatures[j].empoisonnement =
+                            (self.creatures[j].empoisonnement + dose * v_mordeur).min(1.0);
+                    }
+                    if v_victime > 0.10 && dose > 0.0 {
+                        let contre = dose * self.config.ecologie.facteur_defense_venin * v_victime;
+                        self.creatures[i].empoisonnement =
+                            (self.creatures[i].empoisonnement + contre).min(1.0);
+                    }
+                }
                 self.noter(|| Evenement::Morsure {
                     mordeur: id_mordeur,
                     victime: id,
@@ -2220,10 +2370,25 @@ impl Monde {
             } else {
                 0.0
             };
+            let (cout_venin, degats_poison) = if self.config.ecologie.actif {
+                let cv = self.config.ecologie.cout_venin * creature.genome.venin;
+                let dp = self.config.ecologie.degats_poison_par_s * creature.empoisonnement;
+                if creature.empoisonnement > 0.0 {
+                    creature.empoisonnement *= (-dt / self.config.ecologie.duree_poison).exp();
+                    if creature.empoisonnement < 1e-4 {
+                        creature.empoisonnement = 0.0;
+                    }
+                }
+                (cv, dp)
+            } else {
+                (0.0, 0.0)
+            };
             let cout_total_par_s = cout_corps
                 + cout_carapace
                 + cout_vol
                 + cout_camouflage
+                + cout_venin
+                + degats_poison
                 + cout_deplaceur * poussee
                 + cout_yeux
                 + creature.cout_cerveau
@@ -2461,6 +2626,7 @@ impl Monde {
             mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
             mutation::muter_vol(&mut genome, &self.config.vol, &mut generateur);
             mutation::muter_cognition(&mut genome, &self.config.cognition, &mut generateur);
+            mutation::muter_ecologie(&mut genome, &self.config.ecologie, &mut generateur);
             // Mutation morphologique sur un sous-générateur dédié (active en mode
             // planète 3D / écologie 8b) : 100 % déterministe, zéro impact sur les
             // tirages physiques ni sur les empreintes historiques.
@@ -7566,6 +7732,83 @@ mod tests {
             c.flore.actif = true;
             c.reproduction.actif = true;
             c.cognition.actif = true;
+            let mut m = Monde::nouveau(c).unwrap();
+            let budget = m.energie_totale_exacte();
+            for _ in 0..300 {
+                m.pas();
+            }
+            assert_eq!(m.energie_totale_exacte(), budget);
+            m.empreinte()
+        };
+        assert_eq!(lancer(), lancer());
+    }
+
+    #[test]
+    fn venin_offensif_et_defensif_empoisonne_et_conserve_l_energie() {
+        let mut c = ConfigMonde {
+            graine: 301,
+            largeur: 80.0,
+            hauteur: 80.0,
+            energie_totale_max: 10_000.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..ConfigMonde::default()
+        };
+        c.predation.actif = true;
+        c.ecologie.actif = true;
+        c.ecologie.nombre_essaims = 0;
+
+        let mut g_carn = Genome::immobile(&c.creatures);
+        g_carn.regime = 1.0;
+        g_carn.machoire = Some(crate::genome::Machoire { taille: 1.0 });
+        g_carn.rayon = 1.8;
+        g_carn.venin = 1.0;
+
+        let mut g_proie = Genome::immobile(&c.creatures);
+        g_proie.rayon = 1.0;
+        g_proie.venin = 0.8;
+
+        let (mut m, _) =
+            Monde::nouveau_avec_population(c, vec![(g_carn, 1), (g_proie, 1)]).unwrap();
+        let budget = m.energie_totale_exacte();
+        m.creatures[0].corps.position = Vec2::new(40.0, 40.0);
+        m.creatures[0].corps.orientation = 0.0;
+        m.creatures[1].corps.position = Vec2::new(42.5, 40.0);
+
+        m.pas();
+        assert!(
+            m.creatures[1].empoisonnement > 0.3,
+            "la proie mordue doit être empoisonnée par le venin du prédateur"
+        );
+        assert!(
+            m.creatures[0].empoisonnement > 0.15,
+            "le prédateur doit subir la défense chimique d'une proie venimeuse"
+        );
+        assert_eq!(m.energie_totale_exacte(), budget);
+    }
+
+    #[test]
+    fn ecologie_10c_conserve_l_energie_et_est_deterministe() {
+        let lancer = || {
+            let mut c = ConfigMonde {
+                graine: 1099,
+                largeur: 80.0,
+                hauteur: 80.0,
+                energie_totale_max: 12_000.0,
+                granules_initiales: 120,
+                debit_nourriture: 8.0,
+                ..ConfigMonde::default()
+            };
+            c.evolution.actif = true;
+            c.evolution.population_initiale = 24;
+            c.evolution.population_min = 6;
+            c.predation.actif = true;
+            c.vie_interieure.actif = true;
+            c.vie_interieure.memoire_recurrente = true;
+            c.flore.actif = true;
+            c.reproduction.actif = true;
+            c.cognition.actif = true;
+            c.ecologie.actif = true;
             let mut m = Monde::nouveau(c).unwrap();
             let budget = m.energie_totale_exacte();
             for _ in 0..300 {

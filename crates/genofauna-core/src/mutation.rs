@@ -225,6 +225,19 @@ pub fn muter_cognition(
     }
 }
 
+/// Mute le gène `venin` lorsque `ecologie.actif` (étape 10c). Inactif par
+/// défaut : aucun tirage aléatoire consommé sinon.
+pub fn muter_ecologie(
+    genome: &mut Genome,
+    ecologie: &crate::ecologie::ConfigEcologie,
+    g: &mut Generateur,
+) {
+    if ecologie.actif && tirer(g, ecologie.proba_perturber_venin) {
+        let bruit = gaussienne(g, ecologie.ecart_type_venin);
+        genome.venin = (genome.venin + bruit).clamp(0.0, 1.0);
+    }
+}
+
 /// Mute doucement les traits morphologiques héritables (`Genome::morphologie`)
 /// avec un générateur dédié afin de ne jamais perturber le flux aléatoire
 /// physique ni les empreintes historiques.

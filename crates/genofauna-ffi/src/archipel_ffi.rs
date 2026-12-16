@@ -30,8 +30,8 @@ use genofauna_core::genome::{Classe, Genome, RefNeurone};
 use genofauna_core::obstacles::{Fourre, obstacles_des_fourres};
 use genofauna_core::organes::TypeOrgane;
 use genofauna_core::{
-    ConfigClimat, ConfigCognition, ConfigFlore, ConfigMonde, ConfigReproduction, ConfigSocial,
-    ConfigTerrain, ConfigVieInterieure, ConfigVol,
+    ConfigClimat, ConfigCognition, ConfigEcologie, ConfigFlore, ConfigMonde, ConfigReproduction,
+    ConfigSocial, ConfigTerrain, ConfigVieInterieure, ConfigVol,
 };
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -111,6 +111,8 @@ pub struct GfStatIlot {
     pub _pad_repro: [u8; 3],
     /// Moyenne du gène `camouflage` dans la population vivante (`[0 ; 1]`, étape 10b).
     pub camouflage_moy: f32,
+    /// Moyenne du gène `venin` dans la population vivante (`[0 ; 1]`, étape 10c).
+    pub venin_moy: f32,
 }
 
 /// État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -205,6 +207,10 @@ pub struct GfCreature {
     pub espece_id: u32,
     /// Gène de camouflage & embuscade (`[0 ; 1]`, étape 10b).
     pub camouflage: f32,
+    /// Gène de venin offensif/défensif (`[0 ; 1]`, étape 10c).
+    pub venin: f32,
+    /// Niveau courant d'empoisonnement (`[0 ; 1]`, étape 10c).
+    pub empoisonnement: f32,
 }
 
 /// Instantané plat d'une granule (plante ou carcasse).
@@ -247,6 +253,8 @@ struct ConfigArchipelToml {
     reproduction: Option<ConfigReproduction>,
     #[serde(default)]
     cognition: Option<ConfigCognition>,
+    #[serde(default)]
+    ecologie: Option<ConfigEcologie>,
     #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
@@ -313,6 +321,8 @@ struct ConfigIlotToml {
     reproduction: Option<ConfigReproduction>,
     #[serde(default)]
     cognition: Option<ConfigCognition>,
+    #[serde(default)]
+    ecologie: Option<ConfigEcologie>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -449,6 +459,12 @@ fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, String> {
         }
         if let Some(cg) = item.cognition {
             cfg.cognition = cg;
+        }
+        if let Some(ref ec) = brut.ecologie {
+            cfg.ecologie = ec.clone();
+        }
+        if let Some(ec) = item.ecologie {
+            cfg.ecologie = ec;
         }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;
@@ -618,6 +634,9 @@ struct DetailCreatureJson {
     espece_id: u32,
     cognition_actif: bool,
     camouflage: f32,
+    ecologie_actif: bool,
+    venin: f32,
+    empoisonnement: f32,
     morphologie_resume: String,
     est_recurrent: bool,
     nb_yeux: usize,
@@ -759,6 +778,9 @@ fn construire_detail_creature(
         espece_id: creature.espece_id,
         cognition_actif: cfg.cognition.actif,
         camouflage: creature.genome.camouflage,
+        ecologie_actif: cfg.ecologie.actif,
+        venin: creature.genome.venin,
+        empoisonnement: creature.empoisonnement,
         morphologie_resume: creature
             .genome
             .morphologie
@@ -1084,6 +1106,7 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
         let mut sum_aquatique = 0.0f32;
         let mut sum_vol = 0.0f32;
         let mut sum_camouflage = 0.0f32;
+        let mut sum_venin = 0.0f32;
         for cr in creatures {
             match cr.genome.classe() {
                 Classe::Herbivore => h += 1,
@@ -1110,6 +1133,7 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             sum_aquatique += cr.genome.aquatique;
             sum_vol += cr.genome.vol;
             sum_camouflage += cr.genome.camouflage;
+            sum_venin += cr.genome.venin;
         }
         let n = creatures.len() as f32;
         let stats = GfStatIlot {
@@ -1160,6 +1184,7 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             reproduction_sexuee: u8::from(ilot.monde.reproduction_sexuee_active()),
             _pad_repro: [0; 3],
             camouflage_moy: if n > 0.0 { sum_camouflage / n } else { 0.0 },
+            venin_moy: if n > 0.0 { sum_venin / n } else { 0.0 },
         };
         // SAFETY : sortie est non nul et valide (contrat).
         unsafe { *sortie = stats };
@@ -1481,6 +1506,8 @@ pub unsafe extern "C" fn gf_archipel_creatures_ilot(
                 hauteur_vol: c.hauteur_vol,
                 espece_id: c.espece_id,
                 camouflage: c.genome.camouflage,
+                venin: c.genome.venin,
+                empoisonnement: c.empoisonnement,
             };
             unsafe { *sortie.add(i) = item };
         }

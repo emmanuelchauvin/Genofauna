@@ -104,6 +104,9 @@ pub struct ConfigMonde {
     /// et apprentissage social DeltaNet (section `[cognition]`, étape 10b).
     /// Inactif par défaut (`actif = false`).
     pub cognition: crate::cognition::ConfigCognition,
+    /// Écologie avancée : venin, traces olfactives et micro-faune légère
+    /// (section `[ecologie]`, étape 10c). Inactif par défaut (`actif = false`).
+    pub ecologie: crate::ecologie::ConfigEcologie,
 }
 
 /// Cerveau des créatures créées au démarrage.
@@ -881,6 +884,7 @@ impl Default for ConfigMonde {
             vol: crate::vol::ConfigVol::default(),
             reproduction: crate::reproduction::ConfigReproduction::default(),
             cognition: crate::cognition::ConfigCognition::default(),
+            ecologie: crate::ecologie::ConfigEcologie::default(),
         }
     }
 }
@@ -1060,6 +1064,9 @@ impl ConfigMonde {
             problemes.push(msg);
         }
         if let Err(msg) = self.cognition.valider() {
+            problemes.push(msg);
+        }
+        if let Err(msg) = self.ecologie.valider() {
             problemes.push(msg);
         }
 

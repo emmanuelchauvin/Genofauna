@@ -440,6 +440,10 @@ pub struct Genome {
     /// économique, `1` = mimétique à l'arrêt/approche lente avec bonus d'embuscade.
     #[serde(default)]
     pub camouflage: f32,
+    /// Venin offensif et défensif (étape 10c) dans `[0 ; 1]` : `0` = non
+    /// venimeux, `1` = forte charge toxique en morsure et défense chimique.
+    #[serde(default)]
+    pub venin: f32,
     /// Traits morphologiques héritables (aspect 3D, pattes/bipédie/rampant,
     /// cou, queue, bouche, peau et motifs). Sans effet sur la physique.
     #[serde(default)]
@@ -507,6 +511,7 @@ impl Genome {
             aquatique: 0.0,
             vol: 0.0,
             camouflage: 0.0,
+            venin: 0.0,
             morphologie: Morphologie::default(),
         }
     }

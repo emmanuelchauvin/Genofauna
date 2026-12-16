@@ -67,6 +67,8 @@ typedef struct GfStatIlot {
   uint8_t _pad_repro[3];
   // Moyenne du gène `camouflage` dans la population vivante (`[0 ; 1]`, étape 10b).
   float camouflage_moy;
+  // Moyenne du gène `venin` dans la population vivante (`[0 ; 1]`, étape 10c).
+  float venin_moy;
 } GfStatIlot;
 
 // État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -157,6 +159,10 @@ typedef struct GfCreature {
   uint32_t espece_id;
   // Gène de camouflage & embuscade (`[0 ; 1]`, étape 10b).
   float camouflage;
+  // Gène de venin offensif/défensif (`[0 ; 1]`, étape 10c).
+  float venin;
+  // Niveau courant d'empoisonnement (`[0 ; 1]`, étape 10c).
+  float empoisonnement;
 } GfCreature;
 
 // Instantané plat d'une granule (plante ou carcasse).

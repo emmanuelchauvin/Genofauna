@@ -242,7 +242,7 @@ namespace Genofauna.Planete3D
             string fichierCfg = modeGlobe
                 ? "planete-6faces-9b-sphere.toml"
                 : (modeOiseaux
-                    ? "archipel-2x2-10b-cognition.toml"
+                    ? "archipel-2x2-10c-complet.toml"
                     : (modeAquatique
                         ? "archipel-2x2-8b3c-aquatique.toml"
                         : (modeSocialMeutes
@@ -1342,6 +1342,14 @@ namespace Genofauna.Planete3D
                 string tagCam = d.camouflage >= 0.55f ? "Mimétique" : (d.camouflage >= 0.20f ? "Discret" : "Visible");
                 DessinInterface.Barre(new Rect(x, y, iw, 17f), d.camouflage, new Color(0.42f, 0.58f, 0.44f),
                     $"Camouflage : {d.camouflage * 100f:0} % ({tagCam})");
+                y += 19f;
+            }
+            if (d.ecologie_actif)
+            {
+                string tagVen = d.venin >= 0.50f ? "Venimeux" : (d.venin >= 0.15f ? "Toxique" : "Inoffensif");
+                string tagPois = d.empoisonnement > 0.05f ? $" · Empois. {d.empoisonnement * 100f:0}%" : "";
+                DessinInterface.Barre(new Rect(x, y, iw, 17f), d.venin, new Color(0.56f, 0.22f, 0.72f),
+                    $"Venin : {d.venin * 100f:0} % ({tagVen}){tagPois}");
                 y += 19f;
             }
             y += 3f;

@@ -18,8 +18,8 @@ use genofauna_core::export::{CreatureExportee, VERSION_EXPORT};
 use genofauna_core::genome::{Classe, EtatInterne, RefNeurone};
 use genofauna_core::obstacles::Fourre;
 use genofauna_core::{
-    ConfigClimat, ConfigCognition, ConfigFlore, ConfigMonde, ConfigReproduction, ConfigSocial,
-    ConfigTerrain, ConfigVieInterieure, ConfigVol, Genome, Monde,
+    ConfigClimat, ConfigCognition, ConfigEcologie, ConfigFlore, ConfigMonde, ConfigReproduction,
+    ConfigSocial, ConfigTerrain, ConfigVieInterieure, ConfigVol, Genome, Monde,
 };
 use rayon::prelude::*;
 use serde::Deserialize;
@@ -29,12 +29,15 @@ use crate::evolution::{ecrire_json, entrees_de_la_population, lire_entrees, lire
 
 const SECONDES_PAR_RELEVE: f64 = 60.0;
 const SECONDES_PAR_BILAN: f64 = 3600.0;
+const SECONDES_PAR_CHECKPOINT: f64 = 21_600.0; // 6 h simulées
 
 const ENTETE_STATS_ILOT: &str = "temps_s,pas,population,herbivores,omnivores,carnivores,\
 rayon_moyen,rayon_herbivores,rayon_carnivores,cables_actifs_moyens,generation_moyenne,\
 migrations_sortantes,migrations_entrantes,natifs,migrants_presents,energie_ilot,reservoir,\
 pct_faim,pct_peur,pct_fatigue,faim_moy,peur_moy,fatigue_moy,effort_moy,\
-pct_recurrent,cables_rec_moy,tau_moy";
+pct_recurrent,cables_rec_moy,tau_moy,\
+nb_especes,entropie_especes,nb_niches,entropie_niches,lignees_persistantes,\
+complexite_effective,diversite_morphologique";
 
 const ENTETE_MIGRATIONS: &str =
     "temps_s,depuis_ilot,vers_ilot,classe,rayon,generation,code_ilot_origine";
@@ -61,6 +64,8 @@ struct ConfigArchipelToml {
     reproduction: Option<ConfigReproduction>,
     #[serde(default)]
     cognition: Option<ConfigCognition>,
+    #[serde(default)]
+    ecologie: Option<ConfigEcologie>,
     #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
@@ -129,6 +134,8 @@ struct ConfigIlotToml {
     reproduction: Option<ConfigReproduction>,
     #[serde(default)]
     cognition: Option<ConfigCognition>,
+    #[serde(default)]
+    ecologie: Option<ConfigEcologie>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -262,6 +269,12 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
         if let Some(cg) = entree.cognition {
             cfg.cognition = cg;
         }
+        if let Some(ref ec) = brut.ecologie {
+            cfg.ecologie = ec.clone();
+        }
+        if let Some(ec) = entree.ecologie {
+            cfg.ecologie = ec;
+        }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;
         }
@@ -360,8 +373,9 @@ fn ligne_stats_ilot(ilot: &Ilot) -> String {
             0.0
         }
     };
+    let modes = ilot.monde.metriques_modes();
     format!(
-        "{:.2},{},{},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{:.3},{:.3},{:.1},{:.1},{:.1},{:.3},{:.3},{:.3},{:.3},{:.1},{:.2},{:.3}",
+        "{:.2},{},{},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{:.3},{:.3},{:.1},{:.1},{:.1},{:.3},{:.3},{:.3},{:.3},{:.1},{:.2},{:.3},{},{:.3},{},{:.3},{},{:.2},{}",
         ilot.monde.temps_simule(),
         ilot.monde.nombre_de_pas(),
         n,
@@ -395,6 +409,13 @@ fn ligne_stats_ilot(ilot: &Ilot) -> String {
         pct(nb_recurrent),
         moy(sum_cables_rec, n),
         moy(sum_tau, nb_tau),
+        modes.nb_especes,
+        modes.entropie_especes,
+        modes.nb_niches,
+        modes.entropie_niches,
+        modes.lignees_persistantes,
+        modes.complexite_effective,
+        modes.diversite_morphologique,
     )
 }
 
@@ -463,6 +484,34 @@ fn afficher_resume_archipel(archipel: &Archipel, total_migrations: u64) {
             archipel.files[rang].len(),
         );
     }
+}
+
+fn ecrire_json_atomique<T: serde::Serialize + ?Sized>(
+    chemin: &Path,
+    valeur: &T,
+) -> Result<(), String> {
+    let mut tmp = chemin.as_os_str().to_os_string();
+    tmp.push(".tmp");
+    let chemin_tmp = PathBuf::from(tmp);
+    ecrire_json(&chemin_tmp, valeur)?;
+    std::fs::rename(&chemin_tmp, chemin).map_err(|e| {
+        format!(
+            "impossible de remplacer '{}' par le checkpoint : {e}",
+            chemin.display()
+        )
+    })
+}
+
+fn sauvegarder_checkpoint_archipel(archipel: &Archipel, sortie: &Path) -> Result<(), String> {
+    for ilot in &archipel.ilots {
+        let dir = sortie.join(&ilot.nom);
+        ecrire_json_atomique(
+            &dir.join("population-checkpoint.json"),
+            &entrees_de_la_population(&ilot.monde),
+        )?;
+        ecrire_json_atomique(&dir.join("archive-checkpoint.json"), ilot.monde.archive())?;
+    }
+    Ok(())
 }
 
 /// Exécute la commande `genofauna-lab archipel`.
@@ -549,6 +598,7 @@ pub(crate) fn commande_archipel(
     let chrono = Instant::now();
     let mut prochain_releve = SECONDES_PAR_RELEVE;
     let mut prochain_bilan = SECONDES_PAR_BILAN;
+    let mut prochain_checkpoint = SECONDES_PAR_CHECKPOINT;
     let mut total_migrations = 0u64;
 
     for tranche in 1..=total_tranches {
@@ -583,8 +633,22 @@ pub(crate) fn commande_archipel(
         }
         if t_s + 1e-6 >= prochain_bilan {
             afficher_resume_archipel(&archipel, total_migrations);
+            for w in &mut csv_ilots {
+                let _ = w.flush();
+            }
+            let _ = csv_mig.flush();
             while prochain_bilan <= t_s + 1e-6 {
                 prochain_bilan += SECONDES_PAR_BILAN;
+            }
+        }
+        if t_s + 1e-6 >= prochain_checkpoint && tranche < total_tranches {
+            sauvegarder_checkpoint_archipel(&archipel, sortie)?;
+            println!(
+                "  [checkpoint] population-checkpoint.json sauvegardé à t = {:.1} h simulées",
+                t_s / 3600.0
+            );
+            while prochain_checkpoint <= t_s + 1e-6 {
+                prochain_checkpoint += SECONDES_PAR_CHECKPOINT;
             }
         }
     }

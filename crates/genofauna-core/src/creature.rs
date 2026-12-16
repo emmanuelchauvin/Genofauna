@@ -130,6 +130,9 @@ pub struct Creature {
     /// Identifiant d'espèce biologique émergente (étape 10a ; `0` tant que
     /// `[reproduction]` est inactif).
     pub espece_id: u32,
+    /// Niveau courant d'empoisonnement dans `[0 ; 1]` (étape 10c ; toujours
+    /// `0.0` tant que `[ecologie]` est inactif).
+    pub empoisonnement: f32,
 }
 
 impl Creature {
@@ -285,6 +288,7 @@ impl Creature {
             cri: 0.0,
             hauteur_vol: 0.0,
             espece_id: 0,
+            empoisonnement: 0.0,
         })
     }
 

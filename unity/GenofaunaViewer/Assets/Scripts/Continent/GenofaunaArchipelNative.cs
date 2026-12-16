@@ -57,6 +57,7 @@ namespace Genofauna.Continent
         public byte _padRepro1;
         public byte _padRepro2;
         public float CamouflageMoy;
+        public float VeninMoy;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -126,6 +127,8 @@ namespace Genofauna.Continent
         public float HauteurVol;
         public uint EspeceId;
         public float Camouflage;
+        public float Venin;
+        public float Empoisonnement;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -247,6 +250,9 @@ namespace Genofauna.Continent
         public uint espece_id;
         public bool cognition_actif;
         public float camouflage;
+        public bool ecologie_actif;
+        public float venin;
+        public float empoisonnement;
         public string morphologie_resume;
         public bool est_recurrent;
         public int nb_yeux;

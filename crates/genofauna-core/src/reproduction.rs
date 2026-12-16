@@ -165,7 +165,8 @@ pub fn distance_genetique(a: &Genome, b: &Genome, cfg: &ConfigReproduction) -> f
             + 0.35 * (a.vision_nocturne - b.vision_nocturne).abs()
             + 0.35 * (a.carapace - b.carapace).abs()
             + 0.25 * (a.plasticite_delta - b.plasticite_delta).abs()
-            + 0.25 * (a.camouflage - b.camouflage).abs());
+            + 0.25 * (a.camouflage - b.camouflage).abs()
+            + 0.25 * (a.venin - b.venin).abs());
 
     // 3. Topologie & poids NEAT (câbles actifs alignés par (source, cible))
     let mut map_a: BTreeMap<CleCable, f32> = BTreeMap::new();
@@ -424,6 +425,7 @@ pub fn croiser_genomes(
         aquatique: croiser_f32(parent_a.aquatique, parent_b.aquatique, rng).clamp(0.0, 1.0),
         vol: croiser_f32(parent_a.vol, parent_b.vol, rng).clamp(0.0, 1.0),
         camouflage: croiser_f32(parent_a.camouflage, parent_b.camouflage, rng).clamp(0.0, 1.0),
+        venin: croiser_f32(parent_a.venin, parent_b.venin, rng).clamp(0.0, 1.0),
         morphologie,
     }
 }

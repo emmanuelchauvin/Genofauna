@@ -12,6 +12,7 @@ pub mod cognition;
 pub mod collisions;
 pub mod config;
 pub mod creature;
+pub mod ecologie;
 pub mod empreinte;
 pub mod energie;
 pub mod entites;
@@ -31,6 +32,7 @@ pub mod rejeu;
 pub mod reproduction;
 pub mod rng;
 pub mod social;
+pub mod telemetrie;
 pub mod terrain;
 pub mod version;
 pub mod vol;
@@ -41,6 +43,7 @@ pub use config::{
     TypeCerveau,
 };
 pub use creature::Creature;
+pub use ecologie::ConfigEcologie;
 pub use energie::Energie;
 pub use entites::Identifiant;
 pub use flore::{ConfigFlore, MemoireDelta};
@@ -51,6 +54,7 @@ pub use monde::{
 };
 pub use reproduction::ConfigReproduction;
 pub use social::ConfigSocial;
+pub use telemetrie::{MetriquesModes, SEUIL_PERSISTANCE_GEN, calculer_modes};
 pub use terrain::{ConfigTerrain, ProfilTerrain, Terrain};
 pub use version::version;
 pub use vol::ConfigVol;
