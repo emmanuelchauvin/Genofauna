@@ -65,6 +65,8 @@ typedef struct GfStatIlot {
   // `1` si la reproduction sexuée / spéciation est active sur cet îlot, `0` sinon.
   uint8_t reproduction_sexuee;
   uint8_t _pad_repro[3];
+  // Moyenne du gène `camouflage` dans la population vivante (`[0 ; 1]`, étape 10b).
+  float camouflage_moy;
 } GfStatIlot;
 
 // État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -153,6 +155,8 @@ typedef struct GfCreature {
   float hauteur_vol;
   // Identifiant d'espèce biologique émergente (étape 10a ; `0` si inactif).
   uint32_t espece_id;
+  // Gène de camouflage & embuscade (`[0 ; 1]`, étape 10b).
+  float camouflage;
 } GfCreature;
 
 // Instantané plat d'une granule (plante ou carcasse).

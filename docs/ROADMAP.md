@@ -87,7 +87,7 @@ Découpée en **3 sous-jalons progressifs** avec démo visible à la fin de chac
 **Objectif :** franchir un cap qualitatif sur la richesse biologique et cognitive des créatures afin que l'évolution produise des organismes nettement plus complexes, surprenants et intelligents ([`Etape-10.md`](Etape-10.md)).
 
 - **10a — Reproduction sexuée, croisement NEAT & spéciation réelle (✅ implémenté) :** distance génétique déterministe, croisement NEAT des câbles `(source, cible)`, accouplement physique avec partage exact `50/50` du coût énergétique, registre déterministe d'espèces émergentes (`espece_id`), rendu Unity `Coul: Espèce` et configuration `config/archipel-2x2-10a-speciation.toml`.
-- **10b — Intelligence & apprentissage au cours de la vie *(à venir)* :** neuromodulation émotionnelle des gains CTRNN (`peur`/`faim`/`fatigue`), `camouflage` & chasse à l'affût, apprentissage social DeltaNet par observation des alliés.
+- **10b — Intelligence & apprentissage au cours de la vie (✅ implémenté) :** neuromodulation émotionnelle des gains CTRNN (`peur`/`faim`/`fatigue`), `camouflage` & chasse à l'affût (`Genome::camouflage`), apprentissage social DeltaNet par observation des alliés (`config/archipel-2x2-10b-cognition.toml`).
 - **10c — Complexité anatomique & niches émergentes *(à venir)* :** traces olfactives, venin (`Genome::venin`), micro-faune légère (insectes/plancton) et chaînes trophiques à plusieurs niveaux.
 - **Démo :** des runs longs montrent une hausse mesurable de la complexité cérébrale, de la diversité morphologique et de vrais comportements intelligents émergents (embuscades, migrations saisonnières coordonnées, adaptation rapide à un nouveau biome).
 

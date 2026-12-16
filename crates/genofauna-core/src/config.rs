@@ -100,6 +100,10 @@ pub struct ConfigMonde {
     /// Reproduction sexuée, croisement NEAT et spéciation émergente (section
     /// `[reproduction]`, étape 10a). Inactif par défaut (`actif = false`).
     pub reproduction: crate::reproduction::ConfigReproduction,
+    /// Cognition avancée : neuromodulation émotionnelle, camouflage/embuscade
+    /// et apprentissage social DeltaNet (section `[cognition]`, étape 10b).
+    /// Inactif par défaut (`actif = false`).
+    pub cognition: crate::cognition::ConfigCognition,
 }
 
 /// Cerveau des créatures créées au démarrage.
@@ -876,6 +880,7 @@ impl Default for ConfigMonde {
             social: crate::social::ConfigSocial::default(),
             vol: crate::vol::ConfigVol::default(),
             reproduction: crate::reproduction::ConfigReproduction::default(),
+            cognition: crate::cognition::ConfigCognition::default(),
         }
     }
 }
@@ -1052,6 +1057,9 @@ impl ConfigMonde {
             problemes.push(msg);
         }
         if let Err(msg) = self.reproduction.valider() {
+            problemes.push(msg);
+        }
+        if let Err(msg) = self.cognition.valider() {
             problemes.push(msg);
         }
 

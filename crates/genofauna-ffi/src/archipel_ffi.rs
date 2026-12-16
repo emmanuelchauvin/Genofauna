@@ -30,8 +30,8 @@ use genofauna_core::genome::{Classe, Genome, RefNeurone};
 use genofauna_core::obstacles::{Fourre, obstacles_des_fourres};
 use genofauna_core::organes::TypeOrgane;
 use genofauna_core::{
-    ConfigClimat, ConfigFlore, ConfigMonde, ConfigReproduction, ConfigSocial, ConfigTerrain,
-    ConfigVieInterieure, ConfigVol,
+    ConfigClimat, ConfigCognition, ConfigFlore, ConfigMonde, ConfigReproduction, ConfigSocial,
+    ConfigTerrain, ConfigVieInterieure, ConfigVol,
 };
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -109,6 +109,8 @@ pub struct GfStatIlot {
     /// `1` si la reproduction sexuée / spéciation est active sur cet îlot, `0` sinon.
     pub reproduction_sexuee: u8,
     pub _pad_repro: [u8; 3],
+    /// Moyenne du gène `camouflage` dans la population vivante (`[0 ; 1]`, étape 10b).
+    pub camouflage_moy: f32,
 }
 
 /// État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -201,6 +203,8 @@ pub struct GfCreature {
     pub hauteur_vol: f32,
     /// Identifiant d'espèce biologique émergente (étape 10a ; `0` si inactif).
     pub espece_id: u32,
+    /// Gène de camouflage & embuscade (`[0 ; 1]`, étape 10b).
+    pub camouflage: f32,
 }
 
 /// Instantané plat d'une granule (plante ou carcasse).
@@ -241,6 +245,8 @@ struct ConfigArchipelToml {
     vol: Option<ConfigVol>,
     #[serde(default)]
     reproduction: Option<ConfigReproduction>,
+    #[serde(default)]
+    cognition: Option<ConfigCognition>,
     #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
@@ -305,6 +311,8 @@ struct ConfigIlotToml {
     vol: Option<ConfigVol>,
     #[serde(default)]
     reproduction: Option<ConfigReproduction>,
+    #[serde(default)]
+    cognition: Option<ConfigCognition>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -435,6 +443,12 @@ fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, String> {
         }
         if let Some(rp) = item.reproduction {
             cfg.reproduction = rp;
+        }
+        if let Some(ref cg) = brut.cognition {
+            cfg.cognition = cg.clone();
+        }
+        if let Some(cg) = item.cognition {
+            cfg.cognition = cg;
         }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;
@@ -602,6 +616,8 @@ struct DetailCreatureJson {
     hauteur_vol: f32,
     reproduction_sexuee: bool,
     espece_id: u32,
+    cognition_actif: bool,
+    camouflage: f32,
     morphologie_resume: String,
     est_recurrent: bool,
     nb_yeux: usize,
@@ -741,6 +757,8 @@ fn construire_detail_creature(
         hauteur_vol: creature.hauteur_vol,
         reproduction_sexuee: cfg.reproduction.actif,
         espece_id: creature.espece_id,
+        cognition_actif: cfg.cognition.actif,
+        camouflage: creature.genome.camouflage,
         morphologie_resume: creature
             .genome
             .morphologie
@@ -1065,6 +1083,7 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
         let mut sum_cri = 0.0f32;
         let mut sum_aquatique = 0.0f32;
         let mut sum_vol = 0.0f32;
+        let mut sum_camouflage = 0.0f32;
         for cr in creatures {
             match cr.genome.classe() {
                 Classe::Herbivore => h += 1,
@@ -1090,6 +1109,7 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             sum_cri += cr.cri;
             sum_aquatique += cr.genome.aquatique;
             sum_vol += cr.genome.vol;
+            sum_camouflage += cr.genome.camouflage;
         }
         let n = creatures.len() as f32;
         let stats = GfStatIlot {
@@ -1139,6 +1159,7 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             nb_especes: ilot.monde.nombre_especes() as u32,
             reproduction_sexuee: u8::from(ilot.monde.reproduction_sexuee_active()),
             _pad_repro: [0; 3],
+            camouflage_moy: if n > 0.0 { sum_camouflage / n } else { 0.0 },
         };
         // SAFETY : sortie est non nul et valide (contrat).
         unsafe { *sortie = stats };
@@ -1459,6 +1480,7 @@ pub unsafe extern "C" fn gf_archipel_creatures_ilot(
                 vol: c.genome.vol,
                 hauteur_vol: c.hauteur_vol,
                 espece_id: c.espece_id,
+                camouflage: c.genome.camouflage,
             };
             unsafe { *sortie.add(i) = item };
         }

@@ -1,6 +1,6 @@
 # Étape 10 — Évolution profonde, complexité des organismes & intelligence croissante
 
-**Statut :** 10a ✅ implémenté et validé (commits `343fa57`, `2f6ad4b`) ; 10b et 10c à venir.
+**Statut :** 10a et 10b ✅ implémentés et validés ; 10c à venir.
 
 L'étape 9 a stabilisé une planète 3D complète (terre, eau, air, 96 îlots, rendu PBR/URP). L'étape 10 concentre les efforts sur la **profondeur biologique et cognitive** dans `genofauna-core` : faire émerger de vraies espèces, des cerveaux plus complexes et des comportements intelligents sans casser les empreintes historiques des étapes 1 à 9b.
 
@@ -31,11 +31,13 @@ Toutes les nouvelles règles sont **inactives par défaut** (`actif = false` dan
   - les espèces éteintes sont élaguées sans jamais réutiliser leurs identifiants ;
   - exposé via FFI (`GfCreature.espece_id`, `GfStatIlot.nb_especes`) et dans Unity 6.7 (`Coul: Espèce`, compteur `Espèces : N` par biome, `Espèce #id` dans l'inspecteur).
 
-### 10b — Neuromodulation émotionnelle, camouflage/embuscade & apprentissage social *(à venir)*
+### 10b — Neuromodulation émotionnelle, camouflage/embuscade & apprentissage social *(✅ implémenté)*
 
-- **Neuromodulation CTRNN** : `peur`, `faim` et `fatigue` modulent dynamiquement le gain/réactivité des neurones cachés (adrénaline en fuite, vigilance en chasse, économie au repos).
-- **Camouflage & embuscade** : gène `camouflage ∈ [0 ; 1]` réduisant la portée de détection par les yeux adverses quand la créature reste immobile ou lente, ouvrant la voie aux prédateurs à l'affût et aux proies mimétiques.
-- **Apprentissage social DeltaNet** : observer un allié proche manger un fruit bénéfique ou toxique met à jour faiblement sa propre mémoire associative (transmission culturelle locale).
+- **Module pur `crates/genofauna-core/src/cognition.rs`** (`[cognition]`, inactif par défaut → empreintes `1–10a` strictement inchangées).
+- **Neuromodulation CTRNN** (`Cerveau::evaluer_ctrnn_module_avec`) : `peur` (`+45 %`), `faim` (`+25 %`) et `fatigue` (`−35 %`) modulent dynamiquement le gain des neurones cachés (adrénaline en fuite, vigilance en chasse, économie au repos).
+- **Camouflage & embuscade** (`Genome::camouflage ∈ [0 ; 1]`) : réduit jusqu'à `75 %` la détection visuelle lorsque la créature est immobile ou lente (`vitesse < 4 u/s`), confère jusqu'à `+60 %` de dégâts de morsure en embuscade, en échange d'un coût métabolique continu et d'une pénalité motrice (`−12 %`).
+- **Apprentissage social DeltaNet** (`Monde::propager_apprentissage_social`) : les alliés proches (`<= 16 u`, même classe) qui observent un congénère manger un fruit riche ou une baie toxique mettent à jour leur propre `MemoireDelta` à taux réduit (`40 %`).
+- Exposé en FFI (`GfCreature.camouflage`, `GfStatIlot.camouflage_moy`, `DetailCreatureJson.cognition_actif/camouflage`), Unity (`Camouflage` dans l'inspecteur) et configuration `config/archipel-2x2-10b-cognition.toml`.
 
 ### 10c — Olfaction / traces odorantes, venin & micro-faune *(à venir)*
 

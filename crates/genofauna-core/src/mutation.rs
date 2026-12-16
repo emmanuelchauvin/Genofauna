@@ -212,6 +212,19 @@ pub fn muter_vol(genome: &mut Genome, vol: &crate::vol::ConfigVol, g: &mut Gener
     }
 }
 
+/// Mute le gène `camouflage` lorsque `cognition.actif` (étape 10b). Inactif
+/// par défaut : aucun tirage aléatoire consommé sinon.
+pub fn muter_cognition(
+    genome: &mut Genome,
+    cognition: &crate::cognition::ConfigCognition,
+    g: &mut Generateur,
+) {
+    if cognition.actif && tirer(g, cognition.proba_perturber_camouflage) {
+        let bruit = gaussienne(g, cognition.ecart_type_camouflage);
+        genome.camouflage = (genome.camouflage + bruit).clamp(0.0, 1.0);
+    }
+}
+
 /// Mute doucement les traits morphologiques héritables (`Genome::morphologie`)
 /// avec un générateur dédié afin de ne jamais perturber le flux aléatoire
 /// physique ni les empreintes historiques.

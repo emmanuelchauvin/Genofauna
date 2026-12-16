@@ -1107,6 +1107,12 @@ impl Monde {
                 e.ecrire_u64(u64::from(creature.espece_id));
             }
         }
+        // Cognition avancée 10b : seulement si actif.
+        if self.config.cognition.actif {
+            for creature in &self.creatures {
+                e.ecrire_f32(creature.genome.camouflage);
+            }
+        }
         e.valeur()
     }
 
@@ -1174,6 +1180,8 @@ impl Monde {
             if !self.grille_corps_a_jour {
                 self.reconstruire_grille_corps();
             }
+            let cognition_actif = self.config.cognition.actif;
+            let cognition = &self.config.cognition;
             apercus.extend(self.creatures.iter().map(|c| Apercu {
                 id: c.id,
                 rayon: c.corps.rayon,
@@ -1181,6 +1189,11 @@ impl Monde {
                 lignee: c.fondateur,
                 classe: c.genome.classe(),
                 cri: c.cri,
+                facteur_visibilite: if cognition_actif && c.genome.camouflage > 0.0 {
+                    cognition.facteur_visibilite(c.genome.camouflage, c.corps.vitesse.norme())
+                } else {
+                    1.0
+                },
             }));
             if social_actif && self.config.social.portee_cri > 0.0 {
                 for c in &self.creatures {
@@ -1360,19 +1373,30 @@ impl Monde {
                                 a.rayon, a.lignee, a.classe, mon_rayon, ma_lignee, ma_classe,
                             );
                         let est_allie = lire_allie && a.classe == ma_classe;
-                        if est_proie && est_danger {
-                            let seuil = intensite_proie.min(intensite_danger);
-                            let vis = oeil_rapide.visibilite_si_mieux(entree.position, seuil);
-                            if vis > seuil {
-                                intensite_proie = intensite_proie.max(vis);
-                                intensite_danger = intensite_danger.max(vis);
+                        let f_vis = a.facteur_visibilite;
+                        if f_vis == 1.0 {
+                            if est_proie && est_danger {
+                                let seuil = intensite_proie.min(intensite_danger);
+                                let vis = oeil_rapide.visibilite_si_mieux(entree.position, seuil);
+                                if vis > seuil {
+                                    intensite_proie = intensite_proie.max(vis);
+                                    intensite_danger = intensite_danger.max(vis);
+                                }
+                            } else if est_proie {
+                                intensite_proie = oeil_rapide
+                                    .visibilite_si_mieux(entree.position, intensite_proie);
+                            } else if est_danger {
+                                intensite_danger = oeil_rapide
+                                    .visibilite_si_mieux(entree.position, intensite_danger);
                             }
-                        } else if est_proie {
-                            intensite_proie =
-                                oeil_rapide.visibilite_si_mieux(entree.position, intensite_proie);
-                        } else if est_danger {
-                            intensite_danger =
-                                oeil_rapide.visibilite_si_mieux(entree.position, intensite_danger);
+                        } else if est_proie || est_danger {
+                            let vis = oeil_rapide.oeil.visibilite(entree.position) * f_vis;
+                            if est_proie && vis > intensite_proie {
+                                intensite_proie = vis;
+                            }
+                            if est_danger && vis > intensite_danger {
+                                intensite_danger = vis;
+                            }
                         }
                         if est_allie {
                             let mult = social.intensite_signal_visuel(a.cri);
@@ -1441,15 +1465,22 @@ impl Monde {
     ///    `[social]` est actif), dans `[0, 1]`.
     fn decider(&mut self) {
         let social_actif = self.config.social.actif;
+        let cognition = &self.config.cognition;
         for creature in &mut self.creatures {
             match &creature.pilote {
                 Pilote::Cerveau(cerveau) => {
                     if cerveau.est_recurrent() {
-                        cerveau.evaluer_ctrnn_avec(
+                        let gain = cognition.gain_emotionnel(
+                            creature.peur,
+                            creature.faim,
+                            creature.fatigue,
+                        );
+                        cerveau.evaluer_ctrnn_module_avec(
                             &creature.entrees,
                             &mut creature.commandes,
                             &mut creature.etats_caches,
                             &creature.alphas_caches,
+                            gain,
                             &mut self.tampon_neurones,
                         );
                     } else {
@@ -1496,6 +1527,12 @@ impl Monde {
             };
             if vie_interieure_actif {
                 force_effective *= self.config.vie_interieure.facteur_force(creature.fatigue);
+            }
+            if self.config.cognition.actif && creature.genome.camouflage > 0.0 {
+                force_effective *= self
+                    .config
+                    .cognition
+                    .facteur_force(creature.genome.camouflage);
             }
             if self.config.vol.actif && creature.hauteur_vol > 0.5 {
                 force_effective *= self.config.vol.facteur_poussee_vol(creature.genome.vol);
@@ -1808,6 +1845,9 @@ impl Monde {
                         );
                         creature.granules_mangees += 1;
                         self.cumuls.granules_mangees += 1;
+                        if self.config.cognition.actif {
+                            self.propager_apprentissage_social(i, espece_granule, -1.0);
+                        }
                         continue;
                     }
                     if self.config.predation.actif {
@@ -1846,6 +1886,9 @@ impl Monde {
                                 creature.genome.plasticite_delta,
                                 declin,
                             );
+                            if est_fruit && self.config.cognition.actif {
+                                self.propager_apprentissage_social(i, espece_granule, 1.0);
+                            }
                         }
                     }
                     self.cumuls.granules_mangees += 1;
@@ -1853,6 +1896,56 @@ impl Monde {
             }
         }
         self.tampon_voisins = voisins;
+    }
+
+    /// Apprentissage social DeltaNet (étape 10b) : les alliés proches
+    /// (`rayon_apprentissage_social`, même classe) observent un congénère
+    /// manger un fruit riche ou une baie toxique et mettent à jour faiblement
+    /// leur propre `MemoireDelta`.
+    fn propager_apprentissage_social(
+        &mut self,
+        rang_mangeur: usize,
+        espece_granule: u8,
+        valence: f32,
+    ) {
+        let rayon = self.config.cognition.rayon_apprentissage_social;
+        let taux = self.config.cognition.taux_apprentissage_social;
+        if rayon <= 0.0 || taux <= 0.0 {
+            return;
+        }
+        let pos = self.creatures[rang_mangeur].corps.position;
+        let classe = self.creatures[rang_mangeur].genome.classe();
+        let declin = self.config.flore.declin_memoire;
+        let r_carre = rayon * rayon;
+        let min_b = Vec2::new(pos.x - rayon, pos.y - rayon);
+        let max_b = Vec2::new(pos.x + rayon, pos.y + rayon);
+        let creatures = &mut self.creatures;
+        self.grille_corps.parcourir_boite(min_b, max_b, |entree| {
+            let r_idx = entree.rang;
+            if r_idx == u32::MAX {
+                return;
+            }
+            let k = r_idx as usize;
+            if k == rang_mangeur || k >= creatures.len() {
+                return;
+            }
+            let autre = &mut creatures[k];
+            if autre.morte
+                || autre.genome.plasticite_delta <= 0.0
+                || autre.genome.classe() != classe
+            {
+                return;
+            }
+            let d = autre.corps.position - pos;
+            if d.x * d.x + d.y * d.y <= r_carre {
+                autre.memoire_delta.apprendre_repas(
+                    espece_granule,
+                    valence,
+                    autre.genome.plasticite_delta * taux,
+                    declin,
+                );
+            }
+        });
     }
 
     /// 9 bis. Morsures (prédation active). Les mordeurs, par identifiant
@@ -1929,7 +2022,17 @@ impl Monde {
                 {
                     continue;
                 }
-                // La morsure (réduite par la carapace, percée en meute, étape 8b.3b).
+                // La morsure (réduite par la carapace, percée en meute, étape 8b.3b ;
+                // amplifiée en embuscade si prédateur camouflé à l'affût, étape 10b).
+                let facteur_embuscade =
+                    if self.config.cognition.actif && self.creatures[i].genome.camouflage > 0.0 {
+                        self.config.cognition.facteur_embuscade(
+                            self.creatures[i].genome.camouflage,
+                            self.creatures[i].corps.vitesse.norme(),
+                        )
+                    } else {
+                        1.0
+                    };
                 let prise_effective = if self.config.social.actif && victime.genome.carapace > 0.0 {
                     let mut allies_meute = 0u32;
                     let r_meute = self.config.social.rayon_meute;
@@ -1964,7 +2067,11 @@ impl Monde {
                         .config
                         .social
                         .facteur_degats(victime.genome.carapace, allies_meute);
-                    Energie::depuis_unites(force * machoire.taille * dt * facteur)
+                    Energie::depuis_unites(
+                        force * machoire.taille * dt * facteur * facteur_embuscade,
+                    )
+                } else if facteur_embuscade > 1.0 {
+                    Energie::depuis_unites(force * machoire.taille * dt * facteur_embuscade)
                 } else {
                     prise
                 };
@@ -2108,9 +2215,15 @@ impl Monde {
             } else {
                 0.0
             };
+            let cout_camouflage = if self.config.cognition.actif {
+                self.config.cognition.cout_camouflage * creature.genome.camouflage
+            } else {
+                0.0
+            };
             let cout_total_par_s = cout_corps
                 + cout_carapace
                 + cout_vol
+                + cout_camouflage
                 + cout_deplaceur * poussee
                 + cout_yeux
                 + creature.cout_cerveau
@@ -2347,6 +2460,7 @@ impl Monde {
             );
             mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
             mutation::muter_vol(&mut genome, &self.config.vol, &mut generateur);
+            mutation::muter_cognition(&mut genome, &self.config.cognition, &mut generateur);
             // Mutation morphologique sur un sous-générateur dédié (active en mode
             // planète 3D / écologie 8b) : 100 % déterministe, zéro impact sur les
             // tirages physiques ni sur les empreintes historiques.
@@ -3671,6 +3785,8 @@ struct Apercu {
     classe: Classe,
     /// Intensité du cri courant (`[0 ; 1]`, étape 8b.3b).
     cri: f32,
+    /// Facteur de visibilité résiduelle lié au camouflage (`[0,05 ; 1]`, étape 10b).
+    facteur_visibilite: f32,
 }
 
 /// Créature émettant un cri acoustique audible à distance (étape 8b.3b).
@@ -7317,5 +7433,147 @@ mod tests {
             m.empreinte()
         };
         assert_eq!(construire(), construire());
+    }
+
+    #[test]
+    fn camouflage_reduit_la_detection_visuelle_et_amplifie_l_embuscade() {
+        let mut c = ConfigMonde {
+            graine: 201,
+            largeur: 80.0,
+            hauteur: 80.0,
+            energie_totale_max: 10_000.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..ConfigMonde::default()
+        };
+        c.predation.actif = true;
+        c.cognition.actif = true;
+
+        let mut g_obs = Genome::immobile(&c.creatures);
+        g_obs.regime = 1.0;
+        g_obs.machoire = Some(crate::genome::Machoire { taille: 1.0 });
+        g_obs.rayon = 1.8;
+        g_obs.paires_yeux[0].angle = 0.0;
+
+        let mut g_proie_vis = Genome::immobile(&c.creatures);
+        g_proie_vis.rayon = 1.0;
+        g_proie_vis.camouflage = 0.0;
+
+        let mut g_proie_cam = g_proie_vis.clone();
+        g_proie_cam.camouflage = 1.0;
+
+        let (mut m_vis, _) =
+            Monde::nouveau_avec_population(c.clone(), vec![(g_obs.clone(), 1), (g_proie_vis, 1)])
+                .unwrap();
+        let (mut m_cam, _) =
+            Monde::nouveau_avec_population(c, vec![(g_obs, 1), (g_proie_cam, 1)]).unwrap();
+
+        for m in [&mut m_vis, &mut m_cam] {
+            m.creatures[0].corps.position = Vec2::new(40.0, 40.0);
+            m.creatures[0].corps.orientation = 0.0;
+            m.creatures[1].corps.position = Vec2::new(48.0, 40.0);
+            m.reconstruire_grille_corps();
+            m.percevoir_interne(true);
+        }
+        // Canal proie = canal 1 sur les yeux gauche (idx 1) et droit (idx 4).
+        let vis_normale = m_vis.creatures[0].entrees[1].max(m_vis.creatures[0].entrees[4]);
+        let vis_camouflee = m_cam.creatures[0].entrees[1].max(m_cam.creatures[0].entrees[4]);
+        assert!(vis_normale > 0.3, "proie visible doit être détectée");
+        assert!(
+            vis_camouflee < vis_normale * 0.4,
+            "proie camouflée immobile doit être bien moins visible ({vis_camouflee} vs {vis_normale})"
+        );
+    }
+
+    #[test]
+    fn apprentissage_social_deltanet_transmet_l_aversion_aux_allies_proches() {
+        let mut c = ConfigMonde {
+            graine: 202,
+            largeur: 80.0,
+            hauteur: 80.0,
+            energie_totale_max: 10_000.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..ConfigMonde::default()
+        };
+        c.flore.actif = true;
+        c.flore.espece_toxique = 2;
+        c.cognition.actif = true;
+        c.cognition.rayon_apprentissage_social = 16.0;
+        c.cognition.taux_apprentissage_social = 0.5;
+
+        let mut g = Genome::immobile(&c.creatures);
+        g.plasticite_delta = 1.0;
+
+        let (mut monde, _) = Monde::nouveau_avec_population(c, vec![(g, 2)]).unwrap();
+        // Mangeur à (40, 40) et allié observateur à (48, 40) (distance 8 <= 16).
+        monde.creatures[0].corps.position = Vec2::new(40.0, 40.0);
+        monde.creatures[1].corps.position = Vec2::new(48.0, 40.0);
+        monde.reconstruire_grille_corps();
+
+        // Pose une baie toxique (espèce 2) sur la bouche du mangeur.
+        let bouche = monde.creatures[0].vers_monde(
+            monde.creatures[0]
+                .plan
+                .organes_de_type(TypeOrgane::Bouche)
+                .next()
+                .unwrap()
+                .position,
+        );
+        monde.granules.push(Granule {
+            id: 9999,
+            position: bouche,
+            energie: Energie::depuis_unites(10.0),
+            origine: OrigineGranule::Depart,
+            espece: 2,
+            age: 0,
+            retiree: false,
+        });
+        let r_g = monde.config.rayon_granule;
+        monde.grille_granules.inserer(9999, bouche, r_g);
+        monde.ajuster_reservoir(Energie::depuis_unites(-10.0));
+
+        assert_eq!(monde.creatures[1].memoire_delta.predire_valence(2), 0.0);
+        monde.pas();
+        assert!(
+            monde.creatures[0].memoire_delta.predire_valence(2) < -0.3,
+            "le mangeur apprend directement la toxicité"
+        );
+        assert!(
+            monde.creatures[1].memoire_delta.predire_valence(2) < -0.1,
+            "l'allié proche doit apprendre socialement la toxicité sans avoir mangé"
+        );
+    }
+
+    #[test]
+    fn cognition_10b_conserve_l_energie_et_est_strictement_deterministe() {
+        let lancer = || {
+            let mut c = ConfigMonde {
+                graine: 1088,
+                largeur: 80.0,
+                hauteur: 80.0,
+                energie_totale_max: 12_000.0,
+                granules_initiales: 120,
+                debit_nourriture: 8.0,
+                ..ConfigMonde::default()
+            };
+            c.evolution.actif = true;
+            c.evolution.population_initiale = 24;
+            c.evolution.population_min = 6;
+            c.predation.actif = true;
+            c.vie_interieure.actif = true;
+            c.vie_interieure.memoire_recurrente = true;
+            c.flore.actif = true;
+            c.reproduction.actif = true;
+            c.cognition.actif = true;
+            let mut m = Monde::nouveau(c).unwrap();
+            let budget = m.energie_totale_exacte();
+            for _ in 0..300 {
+                m.pas();
+            }
+            assert_eq!(m.energie_totale_exacte(), budget);
+            m.empreinte()
+        };
+        assert_eq!(lancer(), lancer());
     }
 }

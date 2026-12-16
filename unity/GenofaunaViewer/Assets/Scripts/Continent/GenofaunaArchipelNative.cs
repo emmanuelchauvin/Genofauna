@@ -56,6 +56,7 @@ namespace Genofauna.Continent
         public byte _padRepro0;
         public byte _padRepro1;
         public byte _padRepro2;
+        public float CamouflageMoy;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -124,6 +125,7 @@ namespace Genofauna.Continent
         public float Vol;
         public float HauteurVol;
         public uint EspeceId;
+        public float Camouflage;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -243,6 +245,8 @@ namespace Genofauna.Continent
         public float hauteur_vol;
         public bool reproduction_sexuee;
         public uint espece_id;
+        public bool cognition_actif;
+        public float camouflage;
         public string morphologie_resume;
         public bool est_recurrent;
         public int nb_yeux;

@@ -242,7 +242,7 @@ namespace Genofauna.Planete3D
             string fichierCfg = modeGlobe
                 ? "planete-6faces-9b-sphere.toml"
                 : (modeOiseaux
-                    ? "archipel-2x2-10a-speciation.toml"
+                    ? "archipel-2x2-10b-cognition.toml"
                     : (modeAquatique
                         ? "archipel-2x2-8b3c-aquatique.toml"
                         : (modeSocialMeutes
@@ -1335,6 +1335,13 @@ namespace Genofauna.Planete3D
                 string tagVol = d.hauteur_vol > 0.4f ? $"En vol +{d.hauteur_vol:0.0}m" : (d.vol >= 0.30f ? "Ailé (posé)" : "Au sol");
                 DessinInterface.Barre(new Rect(x, y, iw, 17f), d.vol, new Color(0.54f, 0.78f, 0.98f),
                     $"Vol / Ailes : {d.vol * 100f:0} % ({tagVol})");
+                y += 19f;
+            }
+            if (d.cognition_actif)
+            {
+                string tagCam = d.camouflage >= 0.55f ? "Mimétique" : (d.camouflage >= 0.20f ? "Discret" : "Visible");
+                DessinInterface.Barre(new Rect(x, y, iw, 17f), d.camouflage, new Color(0.42f, 0.58f, 0.44f),
+                    $"Camouflage : {d.camouflage * 100f:0} % ({tagCam})");
                 y += 19f;
             }
             y += 3f;

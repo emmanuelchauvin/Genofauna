@@ -18,8 +18,8 @@ use genofauna_core::export::{CreatureExportee, VERSION_EXPORT};
 use genofauna_core::genome::{Classe, EtatInterne, RefNeurone};
 use genofauna_core::obstacles::Fourre;
 use genofauna_core::{
-    ConfigClimat, ConfigFlore, ConfigMonde, ConfigReproduction, ConfigSocial, ConfigTerrain,
-    ConfigVieInterieure, ConfigVol, Genome, Monde,
+    ConfigClimat, ConfigCognition, ConfigFlore, ConfigMonde, ConfigReproduction, ConfigSocial,
+    ConfigTerrain, ConfigVieInterieure, ConfigVol, Genome, Monde,
 };
 use rayon::prelude::*;
 use serde::Deserialize;
@@ -59,6 +59,8 @@ struct ConfigArchipelToml {
     vol: Option<ConfigVol>,
     #[serde(default)]
     reproduction: Option<ConfigReproduction>,
+    #[serde(default)]
+    cognition: Option<ConfigCognition>,
     #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
@@ -125,6 +127,8 @@ struct ConfigIlotToml {
     vol: Option<ConfigVol>,
     #[serde(default)]
     reproduction: Option<ConfigReproduction>,
+    #[serde(default)]
+    cognition: Option<ConfigCognition>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -251,6 +255,12 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
         }
         if let Some(rp) = entree.reproduction {
             cfg.reproduction = rp;
+        }
+        if let Some(ref cg) = brut.cognition {
+            cfg.cognition = cg.clone();
+        }
+        if let Some(cg) = entree.cognition {
+            cfg.cognition = cg;
         }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;

@@ -436,6 +436,10 @@ pub struct Genome {
     /// `≥ seuil_vol` = oiseau/rapace capable de décoller et franchir montagnes et lacs.
     #[serde(default)]
     pub vol: f32,
+    /// Camouflage & embuscade (étape 10b) dans `[0 ; 1]` : `0` = visible et
+    /// économique, `1` = mimétique à l'arrêt/approche lente avec bonus d'embuscade.
+    #[serde(default)]
+    pub camouflage: f32,
     /// Traits morphologiques héritables (aspect 3D, pattes/bipédie/rampant,
     /// cou, queue, bouche, peau et motifs). Sans effet sur la physique.
     #[serde(default)]
@@ -502,6 +506,7 @@ impl Genome {
             biais_cri: 0.0,
             aquatique: 0.0,
             vol: 0.0,
+            camouflage: 0.0,
             morphologie: Morphologie::default(),
         }
     }

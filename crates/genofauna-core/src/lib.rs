@@ -8,6 +8,7 @@
 pub mod archipel;
 pub mod bilan;
 pub mod cerveau;
+pub mod cognition;
 pub mod collisions;
 pub mod config;
 pub mod creature;
@@ -34,6 +35,7 @@ pub mod terrain;
 pub mod version;
 pub mod vol;
 
+pub use cognition::ConfigCognition;
 pub use config::{
     ConfigClimat, ConfigCreatures, ConfigEvolution, ConfigMonde, ConfigVieInterieure, ErreurConfig,
     TypeCerveau,

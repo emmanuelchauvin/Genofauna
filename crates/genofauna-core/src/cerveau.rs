@@ -314,6 +314,21 @@ impl Cerveau {
         alphas_caches: &[f32],
         valeurs: &mut Vec<f32>,
     ) {
+        self.evaluer_ctrnn_module_avec(entrees, sorties, etats_caches, alphas_caches, 1.0, valeurs);
+    }
+
+    /// Comme [`Cerveau::evaluer_ctrnn_avec`], avec un gain neuromodulateur
+    /// émotionnel `gain_cache` appliqué aux neurones cachés (étape 10b ;
+    /// `1.0` = comportement strictement identique à 7b).
+    pub fn evaluer_ctrnn_module_avec(
+        &self,
+        entrees: &[f32],
+        sorties: &mut [f32],
+        etats_caches: &mut [f32],
+        alphas_caches: &[f32],
+        gain_cache: f32,
+        valeurs: &mut Vec<f32>,
+    ) {
         debug_assert_eq!(entrees.len(), self.nombre_entrees);
         debug_assert_eq!(sorties.len(), self.nombre_sorties);
         debug_assert_eq!(etats_caches.len(), self.nombre_caches);
@@ -333,7 +348,12 @@ impl Cerveau {
                 somme += poids * valeurs[source];
             }
             let alpha = alphas_caches[k];
-            etats_caches[k] = (1.0 - alpha) * etats_caches[k] + alpha * somme.tanh();
+            let entree_tanh = if gain_cache == 1.0 {
+                somme
+            } else {
+                somme * gain_cache
+            };
+            etats_caches[k] = (1.0 - alpha) * etats_caches[k] + alpha * entree_tanh.tanh();
         }
 
         valeurs[premier_cache..].copy_from_slice(etats_caches);

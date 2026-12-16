@@ -407,5 +407,40 @@ namespace Genofauna.Tests
             Assert.IsFalse(RenduTerrain3D.RayonIntersecteSphereSelection(
                 rayon, new Vector3(0f, 0f, -10f), 1f, 0f, out _, out _));
         }
+
+        [Test]
+        public void ArchipelNatif10bCognitionCamouflageEtApprentissageSocial()
+        {
+            string config = Path.Combine(RacineDepot(), "config", "archipel-2x2-10b-cognition.toml");
+            Assert.IsTrue(File.Exists(config), $"Config absente : {config}");
+
+            using var archipel = ArchipelNatif.Creer(
+                config,
+                null,
+                "genomes/herbivore-champion-8b3c.json:8;genomes/oiseau-champion-9a.json:4;genomes/poisson-champion-8b3c.json:4;genomes/meute-carnivore-8b3c.json:4",
+                out string erreur);
+            Assert.IsNotNull(archipel, $"Création archipel 10b échouée : {erreur}");
+            Assert.AreEqual(4, archipel.NombreIlots);
+
+            double budget = archipel.BudgetGlobal();
+            Assert.AreEqual(1_080_000.0, budget, 1e-2);
+            archipel.Avancer(180);
+            Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
+
+            Assert.IsTrue(archipel.StatsIlot(0, out GfStatIlot st));
+            Assert.GreaterOrEqual(st.CamouflageMoy, 0f);
+            Assert.LessOrEqual(st.CamouflageMoy, 1f);
+
+            GfCreature[] cr = null;
+            int nbCr = archipel.LireCreatures(0, ref cr);
+            Assert.Greater(nbCr, 0);
+            Assert.GreaterOrEqual(cr[0].Camouflage, 0f);
+            Assert.LessOrEqual(cr[0].Camouflage, 1f);
+
+            DetailCreature detail = archipel.DetailCreature(0, cr[0].Id);
+            Assert.IsNotNull(detail);
+            Assert.IsTrue(detail.cognition_actif);
+            Assert.AreEqual(cr[0].Camouflage, detail.camouflage, 1e-5f);
+        }
     }
 }
