@@ -51,6 +51,7 @@ Toutes les nouvelles règles sont **inactives par défaut** (`actif = false` dan
 
 - **Module pur passif `crates/genofauna-core/src/telemetrie.rs`** : calcule `nb_especes`, `entropie_especes`, `nb_niches`, `entropie_niches`, `lignees_persistantes` (`generation >= 5`), `complexite_effective` et `diversite_morphologique` en lecture seule, écrits dans chaque `stats.csv`.
 - **Checkpoints atomiques dans `genofauna-lab`** : sauvegarde automatique de `population-checkpoint.json` et `archive-checkpoint.json` toutes les `6 h` simulées (`.tmp` + renommage atomique) + `flush` régulier des CSV.
+- **Script d'analyse automatique `scripts/analyser_run_10.py`** : génère en 1 commande le rapport Markdown complet (bilan par îlot, télémétrie MODES, traits 10a/10b/10c, diagnostic progression/stagnation) et extrait les meilleurs champions vivants de chaque niche (terrestre, carnivore, oiseau, poisson, requin, camouflé, venimeux).
 
 ---
 
