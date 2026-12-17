@@ -26,5 +26,5 @@ cbindgen = "0.29"
 rayon = "1"
 
 [profile.release]
-lto = "thin"
+lto = "fat"
 codegen-units = 1

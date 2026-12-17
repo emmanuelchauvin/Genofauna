@@ -628,8 +628,7 @@ impl Monde {
         if self.config.ecologie.actif {
             self.mettre_a_jour_ecologie(dt); // 1 bis (10c : odeurs & micro-faune)
         }
-        self.percevoir_interne(self.journal.is_some()); // 2
-        self.decider(); // 3
+        self.percevoir_et_decider(self.journal.is_some()); // 2 et 3 (fusionnés, chaud en cache L1)
         self.appliquer_forces(); // 4
         self.integrer_et_contraindre(dt); // 5 et 6
         self.reconstruire_grille_corps(); // 7
@@ -1251,16 +1250,445 @@ impl Monde {
         }
     }
 
+    /// 2 et 3. Perception + évaluation des cerveaux fusionnées en une seule
+    ///         passe par créature : garde `entrees` chaud en cache L1 et divise
+    ///         par deux les synchronisations `rayon` en mode parallèle.
+    fn percevoir_et_decider(&mut self, tous_canaux: bool) {
+        let nombre_canaux = self.config.nombre_canaux();
+        let social_actif = self.config.social.actif;
+        if self.granules_vue_sale {
+            let rayon_g = self.config.rayon_granule;
+            self.grille_granules_vue.reconstruire(
+                rayon_g,
+                self.granules.iter().filter(|g| !g.retiree).map(|g| {
+                    (
+                        g.position,
+                        EntreeGranule {
+                            position: g.position,
+                            espece: g.espece,
+                        },
+                    )
+                }),
+            );
+            self.granules_vue_sale = false;
+        }
+        let mut apercus = std::mem::take(&mut self.tampon_apercus);
+        apercus.clear();
+        let mut crieurs = std::mem::take(&mut self.tampon_crieurs);
+        crieurs.clear();
+        if self.config.predation.actif {
+            if !self.grille_corps_a_jour {
+                self.reconstruire_grille_corps();
+            }
+            let cognition_actif = self.config.cognition.actif;
+            let cognition = &self.config.cognition;
+            apercus.extend(self.creatures.iter().map(|c| Apercu {
+                id: c.id,
+                rayon: c.corps.rayon,
+                arme: c.genome.machoire.is_some(),
+                lignee: c.fondateur,
+                classe: c.genome.classe(),
+                cri: c.cri,
+                facteur_visibilite: if cognition_actif && c.genome.camouflage > 0.0 {
+                    cognition.facteur_visibilite(c.genome.camouflage, c.corps.vitesse.norme())
+                } else {
+                    1.0
+                },
+            }));
+            if social_actif && self.config.social.portee_cri > 0.0 {
+                for c in &self.creatures {
+                    if c.cri > crate::social::SEUIL_CRI_ACOUSTIQUE {
+                        crieurs.push(Crieur {
+                            id: c.id,
+                            position: c.corps.position,
+                            cri: c.cri,
+                            classe: c.genome.classe(),
+                        });
+                    }
+                }
+            }
+        }
+        let predation = &self.config.predation;
+        let social = &self.config.social;
+        let cognition = &self.config.cognition;
+        let portee_cri = social.portee_cri;
+        let portee_cri_carre = portee_cri * portee_cri;
+        let vie_interieure_actif = self.config.vie_interieure.actif;
+        let facteur_peur = if vie_interieure_actif {
+            (-self.config.pas_de_temps / self.config.vie_interieure.duree_peur).exp()
+        } else {
+            0.0
+        };
+        let inv_energie_max = 1.0 / (self.energie_max_creature.milliemes().max(1) as f32);
+        let jour_actif = self.config.climat.duree_jour > 0.0;
+        let lumiere = if jour_actif {
+            self.config.climat.lumiere(self.temps_simule())
+        } else {
+            1.0
+        };
+        let climat = &self.config.climat;
+        let flore_actif = self.config.flore.actif;
+        let poids_olfaction = if self.config.ecologie.actif && self.config.ecologie.olfaction_active
+        {
+            self.config.ecologie.poids_olfaction
+        } else {
+            0.0
+        };
+        let odeurs = self.odeurs.as_ref();
+        let vol = &self.config.vol;
+        let grille_granules = &self.grille_granules_vue;
+        let grille_corps = &self.grille_corps;
+        let apercus_ref = apercus.as_slice();
+        let crieurs_ref = crieurs.as_slice();
+
+        let percevoir_et_decider_une = |tampon: &mut Vec<f32>, creature: &mut Creature| {
+            // --- Phase 2 : perception ---
+            if vie_interieure_actif {
+                creature.faim =
+                    (1.0 - creature.energie.milliemes() as f32 * inv_energie_max).clamp(0.0, 1.0);
+                creature.peur *= facteur_peur;
+            }
+            let masque = if tous_canaux {
+                u64::MAX
+            } else {
+                match &creature.pilote {
+                    Pilote::Cerveau(cerveau) => cerveau.masque_entrees_lues(),
+                    Pilote::Hasard => 0,
+                }
+            };
+            let besoin_danger_peur = vie_interieure_actif && nombre_canaux >= 3;
+            if masque == 0 && !besoin_danger_peur {
+                if vie_interieure_actif {
+                    let base = creature.yeux_precalcules.len() * nombre_canaux;
+                    creature.entrees[base] = creature.faim;
+                    creature.entrees[base + 1] = creature.peur;
+                    creature.entrees[base + 2] = creature.fatigue;
+                }
+            } else {
+                let (moi, mon_rayon, ma_lignee, ma_classe) = (
+                    creature.id,
+                    creature.corps.rayon,
+                    creature.fondateur,
+                    creature.genome.classe(),
+                );
+                let pos_corps = creature.corps.position;
+                let ori_corps = creature.corps.orientation;
+                let (sin_corps, cos_corps) = ori_corps.sin_cos();
+                let mut facteur_portee = if jour_actif {
+                    climat.facteur_vue(lumiere, creature.genome.vision_nocturne)
+                } else {
+                    1.0
+                };
+                if vol.actif && creature.hauteur_vol > 0.1 {
+                    facteur_portee *= vol.facteur_vue(creature.hauteur_vol);
+                }
+                let valences = if flore_actif {
+                    creature.memoire_delta.valences()
+                } else {
+                    [0.0; 4]
+                };
+                let a_aversion = flore_actif && valences.iter().any(|&v| v < -0.05);
+                let est_lu = |idx: usize| idx >= 64 || (masque & (1u64 << idx)) != 0;
+
+                for (numero_oeil, pre) in creature.yeux_precalcules.iter().enumerate() {
+                    let idx_nour = numero_entree(numero_oeil, 0, nombre_canaux);
+                    let lire_nour = est_lu(idx_nour);
+                    let (lire_proie, lire_danger, lire_allie) = if nombre_canaux >= 3 {
+                        (
+                            est_lu(numero_entree(numero_oeil, 1, nombre_canaux)),
+                            est_lu(numero_entree(numero_oeil, 2, nombre_canaux))
+                                || besoin_danger_peur,
+                            nombre_canaux >= 4
+                                && est_lu(numero_entree(numero_oeil, 3, nombre_canaux)),
+                        )
+                    } else {
+                        (false, false, false)
+                    };
+                    if !lire_nour && !lire_proie && !lire_danger && !lire_allie {
+                        continue;
+                    }
+
+                    let oeil_rapide = OeilRapide::depuis_precalcule_echelle(
+                        pre,
+                        pos_corps,
+                        ori_corps,
+                        sin_corps,
+                        cos_corps,
+                        facteur_portee,
+                    );
+
+                    let mut intensite_toxine = 0.0f32;
+                    if !flore_actif {
+                        if lire_nour {
+                            let mut intensite_nourriture = 0.0f32;
+                            grille_granules.parcourir_boite(
+                                oeil_rapide.min,
+                                oeil_rapide.max,
+                                |g| {
+                                    intensite_nourriture = oeil_rapide
+                                        .visibilite_si_mieux(g.position, intensite_nourriture);
+                                },
+                            );
+                            creature.entrees[idx_nour] = intensite_nourriture;
+                        }
+                    } else if lire_nour || (lire_danger && a_aversion) {
+                        let mut intensite_nourriture = 0.0f32;
+                        grille_granules.parcourir_boite(oeil_rapide.min, oeil_rapide.max, |g| {
+                            let v = valences[g.espece as usize];
+                            if v >= 0.0 {
+                                if lire_nour {
+                                    let bonus = 1.0 + 0.5 * v;
+                                    let vis = oeil_rapide.visibilite_si_mieux(
+                                        g.position,
+                                        intensite_nourriture / bonus,
+                                    );
+                                    let eff = (vis * bonus).min(1.0);
+                                    if eff > intensite_nourriture {
+                                        intensite_nourriture = eff;
+                                    }
+                                }
+                            } else {
+                                let seuil_n = if lire_nour && (1.0 + v) > 0.0 {
+                                    intensite_nourriture / (1.0 + v)
+                                } else {
+                                    1.0
+                                };
+                                let seuil_d = if lire_danger && (-v) > 0.0 {
+                                    intensite_toxine / (-v)
+                                } else {
+                                    1.0
+                                };
+                                let seuil = seuil_n.min(seuil_d);
+                                let vis = oeil_rapide.visibilite_si_au_dessus(g.position, seuil);
+                                if vis > 0.0 {
+                                    if lire_nour {
+                                        let eff_n = vis * (1.0 + v).max(0.0);
+                                        if eff_n > intensite_nourriture {
+                                            intensite_nourriture = eff_n;
+                                        }
+                                    }
+                                    if lire_danger {
+                                        let eff_d = vis * (-v);
+                                        if eff_d > intensite_toxine {
+                                            intensite_toxine = eff_d;
+                                        }
+                                    }
+                                }
+                            }
+                        });
+                        if lire_nour {
+                            creature.entrees[idx_nour] = intensite_nourriture;
+                        }
+                    }
+
+                    if lire_proie || lire_danger || lire_allie {
+                        let mut intensite_proie = 0.0f32;
+                        let mut intensite_danger = 0.0f32;
+                        let mut intensite_allie = 0.0f32;
+                        grille_corps.parcourir_boite(oeil_rapide.min, oeil_rapide.max, |entree| {
+                            let rang = entree.rang;
+                            if rang == u32::MAX {
+                                return; // une bille
+                            }
+                            let a = &apercus_ref[rang as usize];
+                            if a.id == moi {
+                                return;
+                            }
+                            let est_proie = lire_proie
+                                && predation.peut_mordre(
+                                    mon_rayon, ma_lignee, ma_classe, a.rayon, a.lignee, a.classe,
+                                );
+                            let est_danger = lire_danger
+                                && a.arme
+                                && predation.peut_mordre(
+                                    a.rayon, a.lignee, a.classe, mon_rayon, ma_lignee, ma_classe,
+                                );
+                            let est_allie = lire_allie && a.classe == ma_classe;
+                            let f_vis = a.facteur_visibilite;
+                            if f_vis == 1.0 {
+                                if est_proie && est_danger {
+                                    let seuil = intensite_proie.min(intensite_danger);
+                                    let vis =
+                                        oeil_rapide.visibilite_si_mieux(entree.position, seuil);
+                                    if vis > seuil {
+                                        intensite_proie = intensite_proie.max(vis);
+                                        intensite_danger = intensite_danger.max(vis);
+                                    }
+                                } else if est_proie {
+                                    intensite_proie = oeil_rapide
+                                        .visibilite_si_mieux(entree.position, intensite_proie);
+                                } else if est_danger {
+                                    intensite_danger = oeil_rapide
+                                        .visibilite_si_mieux(entree.position, intensite_danger);
+                                }
+                            } else if (est_proie || est_danger) && f_vis > 0.0 {
+                                let seuil_eff = if est_proie && est_danger {
+                                    intensite_proie.min(intensite_danger)
+                                } else if est_proie {
+                                    intensite_proie
+                                } else {
+                                    intensite_danger
+                                };
+                                let vis_brut = oeil_rapide
+                                    .visibilite_si_au_dessus(entree.position, seuil_eff / f_vis);
+                                if vis_brut > 0.0 {
+                                    let vis = vis_brut * f_vis;
+                                    if est_proie && vis > intensite_proie {
+                                        intensite_proie = vis;
+                                    }
+                                    if est_danger && vis > intensite_danger {
+                                        intensite_danger = vis;
+                                    }
+                                }
+                            }
+                            if est_allie {
+                                let mult = social.intensite_signal_visuel(a.cri);
+                                if mult > 0.0 {
+                                    let vis = oeil_rapide.visibilite_si_mieux(
+                                        entree.position,
+                                        intensite_allie / mult,
+                                    );
+                                    let eff = vis * mult;
+                                    if eff > intensite_allie {
+                                        intensite_allie = eff;
+                                    }
+                                }
+                            }
+                        });
+                        if lire_allie && portee_cri > 0.0 && !crieurs_ref.is_empty() {
+                            let oeil_cri = crate::perception::Oeil {
+                                position: oeil_rapide.oeil.position,
+                                direction: oeil_rapide.oeil.direction,
+                                portee: portee_cri,
+                                demi_angle: pre.demi_angle,
+                            };
+                            for c in crieurs_ref {
+                                if c.id == moi || c.classe != ma_classe || c.cri <= intensite_allie
+                                {
+                                    continue;
+                                }
+                                let dx = c.position.x - oeil_cri.position.x;
+                                let dy = c.position.y - oeil_cri.position.y;
+                                if dx * dx + dy * dy >= portee_cri_carre {
+                                    continue;
+                                }
+                                let eff = oeil_cri.visibilite(c.position) * c.cri;
+                                if eff > intensite_allie {
+                                    intensite_allie = eff;
+                                }
+                            }
+                        }
+                        if lire_proie {
+                            let mut val_proie = intensite_proie;
+                            if let Some(od) = odeurs
+                                && poids_olfaction > 0.0
+                                && ma_classe != Classe::Herbivore
+                            {
+                                let odeur =
+                                    od.sentir_proie(oeil_rapide.oeil.position) * poids_olfaction;
+                                if odeur > val_proie {
+                                    val_proie = odeur;
+                                }
+                            }
+                            creature.entrees[numero_entree(numero_oeil, 1, nombre_canaux)] =
+                                val_proie;
+                        }
+                        if lire_danger {
+                            let mut val_danger = intensite_danger.max(intensite_toxine);
+                            if let Some(od) = odeurs
+                                && poids_olfaction > 0.0
+                                && ma_classe == Classe::Herbivore
+                            {
+                                let odeur =
+                                    od.sentir_danger(oeil_rapide.oeil.position) * poids_olfaction;
+                                if odeur > val_danger {
+                                    val_danger = odeur;
+                                }
+                            }
+                            creature.entrees[numero_entree(numero_oeil, 2, nombre_canaux)] =
+                                val_danger;
+                            if vie_interieure_actif && intensite_danger > creature.peur {
+                                creature.peur = intensite_danger;
+                            }
+                        }
+                        if lire_allie {
+                            creature.entrees[numero_entree(numero_oeil, 3, nombre_canaux)] =
+                                intensite_allie;
+                        }
+                    }
+                }
+
+                if vie_interieure_actif {
+                    let base = creature.yeux_precalcules.len() * nombre_canaux;
+                    creature.entrees[base] = creature.faim;
+                    creature.entrees[base + 1] = creature.peur;
+                    creature.entrees[base + 2] = creature.fatigue;
+                }
+            }
+
+            // --- Phase 3 : décision cérébrale (entrees encore chaud en cache L1) ---
+            match &creature.pilote {
+                Pilote::Cerveau(cerveau) => {
+                    if cerveau.est_recurrent() {
+                        let gain = cognition.gain_emotionnel(
+                            creature.peur,
+                            creature.faim,
+                            creature.fatigue,
+                        );
+                        cerveau.evaluer_ctrnn_module_avec(
+                            &creature.entrees,
+                            &mut creature.commandes,
+                            &mut creature.etats_caches,
+                            &creature.alphas_caches,
+                            gain,
+                            tampon,
+                        );
+                    } else {
+                        cerveau.evaluer_avec(&creature.entrees, &mut creature.commandes, tampon);
+                    }
+                }
+                Pilote::Hasard => {
+                    for commande in creature.commandes.iter_mut() {
+                        *commande = creature.generateur.random::<f32>();
+                    }
+                }
+            }
+            if social_actif {
+                creature.cri = creature.commandes.get(2).copied().unwrap_or(0.0);
+            }
+        };
+
+        #[cfg(feature = "parallel")]
+        {
+            if self.creatures.len() >= 128 {
+                use rayon::prelude::*;
+                self.creatures
+                    .par_iter_mut()
+                    .with_min_len(64)
+                    .for_each_init(Vec::new, percevoir_et_decider_une);
+                self.tampon_apercus = apercus;
+                self.tampon_crieurs = crieurs;
+                return;
+            }
+        }
+        let mut tampon = std::mem::take(&mut self.tampon_neurones);
+        for creature in &mut self.creatures {
+            percevoir_et_decider_une(&mut tampon, creature);
+        }
+        self.tampon_neurones = tampon;
+        self.tampon_apercus = apercus;
+        self.tampon_crieurs = crieurs;
+    }
+
     /// 2. Perception : remplit toutes les entrées des yeux (utilisée par les
-    ///    tests unitaires et lors de l'enregistrement d'un rejeu).
+    ///    tests unitaires).
     #[allow(dead_code)]
     fn percevoir(&mut self) {
         self.percevoir_interne(true);
     }
 
-    /// 2. Perception interne : si `tous_canaux` est faux (simulation sans
-    ///    journal de rejeu), saute les yeux et canaux qu'aucun câble actif
-    ///    relié aux sorties n'écoute (résultat strictement identique bit à bit).
+    /// 2. Perception interne (conservée pour les tests unitaires ciblés).
+    #[allow(dead_code)]
     fn percevoir_interne(&mut self, tous_canaux: bool) {
         let nombre_canaux = self.config.nombre_canaux();
         let social_actif = self.config.social.actif;
@@ -1342,9 +1770,12 @@ impl Monde {
             0.0
         };
         let odeurs = self.odeurs.as_ref();
+        let vol = &self.config.vol;
         let grille_granules = &self.grille_granules_vue;
         let grille_corps = &self.grille_corps;
-        for creature in &mut self.creatures {
+        let apercus_ref = apercus.as_slice();
+        let crieurs_ref = crieurs.as_slice();
+        let traiter_creature = |creature: &mut Creature| {
             if vie_interieure_actif {
                 creature.faim =
                     (1.0 - creature.energie.milliemes() as f32 * inv_energie_max).clamp(0.0, 1.0);
@@ -1366,7 +1797,7 @@ impl Monde {
                     creature.entrees[base + 1] = creature.peur;
                     creature.entrees[base + 2] = creature.fatigue;
                 }
-                continue;
+                return;
             }
             let (moi, mon_rayon, ma_lignee, ma_classe) = (
                 creature.id,
@@ -1382,8 +1813,8 @@ impl Monde {
             } else {
                 1.0
             };
-            if self.config.vol.actif && creature.hauteur_vol > 0.1 {
-                facteur_portee *= self.config.vol.facteur_vue(creature.hauteur_vol);
+            if vol.actif && creature.hauteur_vol > 0.1 {
+                facteur_portee *= vol.facteur_vue(creature.hauteur_vol);
             }
             let valences = if flore_actif {
                 creature.memoire_delta.valences()
@@ -1443,7 +1874,18 @@ impl Monde {
                                 }
                             }
                         } else {
-                            let vis = oeil_rapide.oeil.visibilite(g.position);
+                            let seuil_n = if lire_nour && (1.0 + v) > 0.0 {
+                                intensite_nourriture / (1.0 + v)
+                            } else {
+                                1.0
+                            };
+                            let seuil_d = if lire_danger && (-v) > 0.0 {
+                                intensite_toxine / (-v)
+                            } else {
+                                1.0
+                            };
+                            let seuil = seuil_n.min(seuil_d);
+                            let vis = oeil_rapide.visibilite_si_au_dessus(g.position, seuil);
                             if vis > 0.0 {
                                 if lire_nour {
                                     let eff_n = vis * (1.0 + v).max(0.0);
@@ -1474,7 +1916,7 @@ impl Monde {
                         if rang == u32::MAX {
                             return; // une bille
                         }
-                        let a = &apercus[rang as usize];
+                        let a = &apercus_ref[rang as usize];
                         if a.id == moi {
                             return;
                         }
@@ -1504,13 +1946,24 @@ impl Monde {
                                 intensite_danger = oeil_rapide
                                     .visibilite_si_mieux(entree.position, intensite_danger);
                             }
-                        } else if est_proie || est_danger {
-                            let vis = oeil_rapide.oeil.visibilite(entree.position) * f_vis;
-                            if est_proie && vis > intensite_proie {
-                                intensite_proie = vis;
-                            }
-                            if est_danger && vis > intensite_danger {
-                                intensite_danger = vis;
+                        } else if (est_proie || est_danger) && f_vis > 0.0 {
+                            let seuil_eff = if est_proie && est_danger {
+                                intensite_proie.min(intensite_danger)
+                            } else if est_proie {
+                                intensite_proie
+                            } else {
+                                intensite_danger
+                            };
+                            let vis_brut = oeil_rapide
+                                .visibilite_si_au_dessus(entree.position, seuil_eff / f_vis);
+                            if vis_brut > 0.0 {
+                                let vis = vis_brut * f_vis;
+                                if est_proie && vis > intensite_proie {
+                                    intensite_proie = vis;
+                                }
+                                if est_danger && vis > intensite_danger {
+                                    intensite_danger = vis;
+                                }
                             }
                         }
                         if est_allie {
@@ -1525,14 +1978,14 @@ impl Monde {
                             }
                         }
                     });
-                    if lire_allie && portee_cri > 0.0 && !crieurs.is_empty() {
+                    if lire_allie && portee_cri > 0.0 && !crieurs_ref.is_empty() {
                         let oeil_cri = crate::perception::Oeil {
                             position: oeil_rapide.oeil.position,
                             direction: oeil_rapide.oeil.direction,
                             portee: portee_cri,
                             demi_angle: pre.demi_angle,
                         };
-                        for c in &crieurs {
+                        for c in crieurs_ref {
                             if c.id == moi || c.classe != ma_classe || c.cri <= intensite_allie {
                                 continue;
                             }
@@ -1591,17 +2044,33 @@ impl Monde {
                 creature.entrees[base + 1] = creature.peur;
                 creature.entrees[base + 2] = creature.fatigue;
             }
+        };
+        #[cfg(feature = "parallel")]
+        {
+            if self.creatures.len() >= 128 {
+                use rayon::prelude::*;
+                self.creatures
+                    .par_iter_mut()
+                    .with_min_len(64)
+                    .for_each(traiter_creature);
+            } else {
+                self.creatures.iter_mut().for_each(traiter_creature);
+            }
+        }
+        #[cfg(not(feature = "parallel"))]
+        {
+            self.creatures.iter_mut().for_each(traiter_creature);
         }
         self.tampon_apercus = apercus;
         self.tampon_crieurs = crieurs;
     }
 
-    /// 3. Évaluation des cerveaux : commandes des déplaceurs (et cri si
-    ///    `[social]` est actif), dans `[0, 1]`.
+    /// 3. Évaluation des cerveaux (conservée pour les tests unitaires ciblés).
+    #[allow(dead_code)]
     fn decider(&mut self) {
         let social_actif = self.config.social.actif;
         let cognition = &self.config.cognition;
-        for creature in &mut self.creatures {
+        let evaluer_une = |tampon: &mut Vec<f32>, creature: &mut Creature| {
             match &creature.pilote {
                 Pilote::Cerveau(cerveau) => {
                     if cerveau.est_recurrent() {
@@ -1616,14 +2085,10 @@ impl Monde {
                             &mut creature.etats_caches,
                             &creature.alphas_caches,
                             gain,
-                            &mut self.tampon_neurones,
+                            tampon,
                         );
                     } else {
-                        cerveau.evaluer_avec(
-                            &creature.entrees,
-                            &mut creature.commandes,
-                            &mut self.tampon_neurones,
-                        );
+                        cerveau.evaluer_avec(&creature.entrees, &mut creature.commandes, tampon);
                     }
                 }
                 Pilote::Hasard => {
@@ -1635,6 +2100,21 @@ impl Monde {
             if social_actif {
                 creature.cri = creature.commandes.get(2).copied().unwrap_or(0.0);
             }
+        };
+        #[cfg(feature = "parallel")]
+        {
+            if self.creatures.len() >= 128 {
+                use rayon::prelude::*;
+                self.creatures
+                    .par_iter_mut()
+                    .with_min_len(64)
+                    .for_each_init(Vec::new, evaluer_une);
+                return;
+            }
+        }
+        let tampon = &mut self.tampon_neurones;
+        for creature in &mut self.creatures {
+            evaluer_une(tampon, creature);
         }
     }
 

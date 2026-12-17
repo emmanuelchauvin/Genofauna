@@ -318,6 +318,36 @@ impl OeilRapide {
         }
         meilleur.max(self.oeil.visibilite(cible))
     }
+
+    /// Comme [`Self::visibilite_si_mieux`], mais renvoie `0.0` lorsque la cible
+    /// est hors cône ou trop loin pour dépasser `seuil`, et la visibilité exacte
+    /// `self.oeil.visibilite(cible)` sinon. Utile quand la visibilité est ensuite
+    /// pondérée (camouflage, aversion toxique).
+    #[inline]
+    pub fn visibilite_si_au_dessus(&self, cible: Vec2, seuil: f32) -> f32 {
+        let dx = cible.x - self.oeil.position.x;
+        let dy = cible.y - self.oeil.position.y;
+        let d2 = dx * dx + dy * dy;
+        if d2 > self.portee_carre {
+            return 0.0;
+        }
+        if seuil > 0.0 {
+            if seuil >= 1.0 {
+                return 0.0;
+            }
+            let r_utile = self.oeil.portee * (1.0 - seuil) + 1e-4;
+            if d2 > r_utile * r_utile {
+                return 0.0;
+            }
+        }
+        if d2 > 0.0 && self.cos_demi_angle > 1e-4 {
+            let proj = dx * self.dir_x + dy * self.dir_y;
+            if proj <= 0.0 || proj * proj < d2 * self.seuil_cos_carre {
+                return 0.0;
+            }
+        }
+        self.oeil.visibilite(cible)
+    }
 }
 
 /// Ramène un angle dans `[−π, π]`.

@@ -100,6 +100,31 @@ namespace Genofauna.Planete3D
         }
         private int ongletGauche; // 0 = Biomes, 1 = Espèces, 2 = Top 10
         private Vector2 scrollEspeces;
+        private struct InfoEspeceUi
+        {
+            public int RangIlot;
+            public uint EspeceId;
+            public int Count;
+            public int Herbivores;
+            public int Carnivores;
+            public float SommeCables;
+            public ulong RepId;
+        }
+        private readonly Dictionary<(int, uint), int> indexEspecesUi = new Dictionary<(int, uint), int>(64);
+        private readonly List<InfoEspeceUi> listeEspecesUi = new List<InfoEspeceUi>(64);
+        private static readonly Comparison<InfoEspeceUi> ComparateurEspecesUi = (a, b) => b.Count.CompareTo(a.Count);
+        private float tempsDernierRafraichissementEspeces = -10f;
+        private int dernierIlotActifEspeces = -2;
+
+        // Cache cadence granules & pause sans reconstruction inutile.
+        private float tempsDernieresGranules = -10f;
+        private Vector3 dernierePosCamPause = new Vector3(1e9f, 1e9f, 1e9f);
+        private ulong derniereIdSelPause = ulong.MaxValue;
+        private int dernierIlotSelPause = -2;
+        private ModeCouleur3D dernierModeCouleurPause;
+        private bool derniereSaisonPause;
+        private bool renduSalePause = true;
+
         private bool afficherEcranAccueil = true;
         private bool partieDejaDemarree;
         private string dossierSauvegarde;
@@ -421,20 +446,25 @@ namespace Genofauna.Planete3D
             AfficherMessage($"{etiquette} · {popLbl} chargé.", false);
         }
 
-        private void LireEtatComplet()
+        private void LireEtatComplet(bool forcerGranules = true)
         {
             if (archipel == null || ilots == null) return;
+            float maintenant = Time.unscaledTime;
+            bool lireGranules = forcerGranules || (maintenant - tempsDernieresGranules >= 0.12f);
             for (int i = 0; i < ilots.Length; i++)
             {
                 EtatIlot3D il = ilots[i];
                 archipel.StatsIlot(i, out il.Stats);
                 il.NbLiens = archipel.LireLiens(i, ref il.Liens);
                 il.NbCreatures = archipel.LireCreatures(i, ref il.Creatures);
-                il.NbGranules = archipel.LireGranules(i, ref il.Granules);
+                if (lireGranules)
+                    il.NbGranules = archipel.LireGranules(i, ref il.Granules);
                 il.NbEssaims = archipel.LireEssaims(i, ref il.Essaims);
                 liensTampon[i] = il.Liens;
                 nbLiensTampon[i] = il.NbLiens;
             }
+            if (lireGranules)
+                tempsDernieresGranules = maintenant;
 
             if (terrain3D != null)
             {
@@ -454,7 +484,13 @@ namespace Genofauna.Planete3D
             {
                 Vector3 posCam = camera3D != null ? camera3D.transform.position : Vector3.zero;
                 float dtAnim = lecture ? Time.unscaledDeltaTime * Mathf.Min(Vitesses[indiceVitesse], 4f) : 0f;
-                monde3D.MettreAJour(terrain3D, ilots, posCam, dtAnim, ilotSelection, idSelection, detailSelection, traceSelection);
+                monde3D.MettreAJour(terrain3D, ilots, posCam, dtAnim, ilotSelection, idSelection, detailSelection, traceSelection, lireGranules);
+                dernierePosCamPause = posCam;
+                derniereIdSelPause = idSelection;
+                dernierIlotSelPause = ilotSelection;
+                dernierModeCouleurPause = monde3D.modeCouleur;
+                derniereSaisonPause = monde3D.afficherSaisons;
+                renduSalePause = false;
             }
         }
 
@@ -486,16 +522,28 @@ namespace Genofauna.Planete3D
                     int cap = Mathf.Min(nbPas, 120);
                     accumulateurPas -= cap;
                     migrationsSession += archipel.Avancer((uint)cap);
-                    LireEtatComplet();
+                    LireEtatComplet(false);
                 }
             }
-            else if (terrain3D != null && ilots.Length > 0)
+            else if (terrain3D != null && ilots.Length > 0 && monde3D != null)
             {
-                // Garde le rendu/LOD/sélection réactif même en pause quand la caméra orbite.
-                if (monde3D != null)
+                // En pause : ne reconstruit le maillage 3D que si la caméra, la sélection ou le mode ont changé.
+                Vector3 posCam = camera3D != null ? camera3D.transform.position : Vector3.zero;
+                bool doitRafraichir = renduSalePause
+                    || (posCam - dernierePosCamPause).sqrMagnitude > 0.0004f
+                    || idSelection != derniereIdSelPause
+                    || ilotSelection != dernierIlotSelPause
+                    || monde3D.modeCouleur != dernierModeCouleurPause
+                    || monde3D.afficherSaisons != derniereSaisonPause;
+                if (doitRafraichir)
                 {
-                    Vector3 posCam = camera3D != null ? camera3D.transform.position : Vector3.zero;
-                    monde3D.MettreAJour(terrain3D, ilots, posCam, 0f, ilotSelection, idSelection, detailSelection, traceSelection);
+                    monde3D.MettreAJour(terrain3D, ilots, posCam, 0f, ilotSelection, idSelection, detailSelection, traceSelection, false);
+                    dernierePosCamPause = posCam;
+                    derniereIdSelPause = idSelection;
+                    dernierIlotSelPause = ilotSelection;
+                    dernierModeCouleurPause = monde3D.modeCouleur;
+                    derniereSaisonPause = monde3D.afficherSaisons;
+                    renduSalePause = false;
                 }
             }
         }
@@ -1210,69 +1258,80 @@ namespace Genofauna.Planete3D
                 $"Lignées persistantes (≥5 gén.) : {sumPers}", stylePetit);
             y += 78f;
 
-            // Agrégation des espèces vivantes par (rangIlot, EspeceId).
-            var groupes = new Dictionary<(int, uint), (int count, int h, int c, float cables, ulong repId)>();
-            for (int r = debutIlot; r < finIlot; r++)
+            // Agrégation des espèces vivantes sans allocation GC (tampons réutilisés, rafraîchis à 4 Hz).
+            float maintenant = Time.unscaledTime;
+            if (Event.current.type == EventType.Layout
+                && (maintenant - tempsDernierRafraichissementEspeces >= 0.25f || ilotActif != dernierIlotActifEspeces))
             {
-                EtatIlot3D il = ilots[r];
-                for (int k = 0; k < il.NbCreatures; k++)
+                indexEspecesUi.Clear();
+                listeEspecesUi.Clear();
+                for (int r = debutIlot; r < finIlot; r++)
                 {
-                    GfCreature cr = il.Creatures[k];
-                    if (cr.EspeceId == 0) continue;
-                    var cle = (r, cr.EspeceId);
-                    if (groupes.TryGetValue(cle, out var cur))
+                    EtatIlot3D il = ilots[r];
+                    for (int k = 0; k < il.NbCreatures; k++)
                     {
-                        groupes[cle] = (
-                            cur.count + 1,
-                            cur.h + (cr.Classe == 0 ? 1 : 0),
-                            cur.c + (cr.Classe == 2 ? 1 : 0),
-                            cur.cables + cr.NbCablesActifs,
-                            cur.repId);
-                    }
-                    else
-                    {
-                        groupes[cle] = (
-                            1,
-                            cr.Classe == 0 ? 1 : 0,
-                            cr.Classe == 2 ? 1 : 0,
-                            cr.NbCablesActifs,
-                            cr.Id);
+                        GfCreature cr = il.Creatures[k];
+                        if (cr.EspeceId == 0) continue;
+                        var cle = (r, cr.EspeceId);
+                        if (indexEspecesUi.TryGetValue(cle, out int idx))
+                        {
+                            InfoEspeceUi cur = listeEspecesUi[idx];
+                            cur.Count++;
+                            if (cr.Classe == 0) cur.Herbivores++;
+                            else if (cr.Classe == 2) cur.Carnivores++;
+                            cur.SommeCables += cr.NbCablesActifs;
+                            listeEspecesUi[idx] = cur;
+                        }
+                        else
+                        {
+                            indexEspecesUi[cle] = listeEspecesUi.Count;
+                            listeEspecesUi.Add(new InfoEspeceUi
+                            {
+                                RangIlot = r,
+                                EspeceId = cr.EspeceId,
+                                Count = 1,
+                                Herbivores = cr.Classe == 0 ? 1 : 0,
+                                Carnivores = cr.Classe == 2 ? 1 : 0,
+                                SommeCables = cr.NbCablesActifs,
+                                RepId = cr.Id,
+                            });
+                        }
                     }
                 }
+                listeEspecesUi.Sort(ComparateurEspecesUi);
+                tempsDernierRafraichissementEspeces = maintenant;
+                dernierIlotActifEspeces = ilotActif;
             }
 
-            if (groupes.Count == 0)
+            if (listeEspecesUi.Count == 0)
             {
                 GUI.Label(new Rect(x, y, iw, 40f), "Aucune espèce répertoriée (mode reproduction sexuée inactif).", stylePetit);
                 return;
             }
 
-            var liste = new List<KeyValuePair<(int, uint), (int count, int h, int c, float cables, ulong repId)>>(groupes);
-            liste.Sort((a, b) => b.Value.count.CompareTo(a.Value.count));
-
-            GUI.Label(new Rect(x, y, iw, 18f), $"Carnet des espèces ({liste.Count} actives) :", styleTitre);
+            GUI.Label(new Rect(x, y, iw, 18f), $"Carnet des espèces ({listeEspecesUi.Count} actives) :", styleTitre);
             y += 20f;
 
             float hautRestante = Mathf.Max(80f, zone.yMax - y - 8f);
             float hautLigne = 26f;
             Rect vue = new Rect(x, y, iw, hautRestante);
-            Rect contenu = new Rect(0f, 0f, iw - 18f, liste.Count * hautLigne);
+            Rect contenu = new Rect(0f, 0f, iw - 18f, listeEspecesUi.Count * hautLigne);
             scrollEspeces = GUI.BeginScrollView(vue, scrollEspeces, contenu);
-            for (int i = 0; i < liste.Count; i++)
+            for (int i = 0; i < listeEspecesUi.Count; i++)
             {
-                int rIlot = liste[i].Key.Item1;
-                uint espId = liste[i].Key.Item2;
-                var info = liste[i].Value;
+                InfoEspeceUi info = listeEspecesUi[i];
+                int rIlot = info.RangIlot;
+                uint espId = info.EspeceId;
                 float ry = i * hautLigne;
                 Color pastille = RenduMonde3D.CouleurPourEspece(espId);
                 DessinInterface.Rectangle(new Rect(0f, ry + 3f, 6f, hautLigne - 6f), pastille);
-                string tagCl = info.c >= info.h ? "C" : "H";
-                float cabMoy = info.count > 0 ? info.cables / info.count : 0f;
-                string txt = $"Esp #{espId} ({AbrevIlot(rIlot)}) · {info.count} {tagCl} · {cabMoy:0.0}c";
+                string tagCl = info.Carnivores >= info.Herbivores ? "C" : "H";
+                float cabMoy = info.Count > 0 ? info.SommeCables / info.Count : 0f;
+                string txt = $"Esp #{espId} ({AbrevIlot(rIlot)}) · {info.Count} {tagCl} · {cabMoy:0.0}c";
                 if (GUI.Button(new Rect(8f, ry + 1f, contenu.width - 8f, hautLigne - 3f), txt))
                 {
-                    Selectionner(rIlot, info.repId, true);
-                    AfficherMessage($"Caméra 3D sur Espèce #{espId} (#{info.repId}, {ilots[rIlot].Nom}).", false);
+                    Selectionner(rIlot, info.RepId, true);
+                    AfficherMessage($"Caméra 3D sur Espèce #{espId} (#{info.RepId}, {ilots[rIlot].Nom}).", false);
                 }
             }
             GUI.EndScrollView();

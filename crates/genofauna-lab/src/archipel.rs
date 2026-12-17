@@ -581,6 +581,16 @@ pub(crate) fn commande_archipel(
     writeln!(csv_mig, "{ENTETE_MIGRATIONS}")
         .map_err(|e| format!("erreur d'écriture dans « {} » : {e}", chemin_mig.display()))?;
 
+    if !sequentiel && std::env::var_os("RAYON_NUM_THREADS").is_none() {
+        let logiques = std::thread::available_parallelism().map_or(nb_ilots * 2, |n| n.get());
+        // Deux threads par îlot (plafonné à 12) : exploite les P-cores sans
+        // saturer les E/LPE-cores des CPU hybrides. Surchargeable via RAYON_NUM_THREADS.
+        let cible = (nb_ilots * 2).min(logiques).clamp(1, 12);
+        let _ = rayon::ThreadPoolBuilder::new()
+            .num_threads(cible)
+            .build_global();
+    }
+
     println!(
         "Archipel : {} îlots, durée = {:.0} s ({} tranches de {} pas), mode = {}",
         nb_ilots,

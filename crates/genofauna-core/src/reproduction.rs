@@ -169,50 +169,83 @@ pub fn distance_genetique(a: &Genome, b: &Genome, cfg: &ConfigReproduction) -> f
             + 0.25 * (a.venin - b.venin).abs());
 
     // 3. Topologie & poids NEAT (câbles actifs alignés par (source, cible))
-    let mut map_a: BTreeMap<CleCable, f32> = BTreeMap::new();
-    for c in &a.cables {
-        if c.actif {
-            map_a.insert(
-                (CleNeurone::depuis(c.source), CleNeurone::depuis(c.cible)),
-                c.poids,
-            );
-        }
-    }
-    let mut map_b: BTreeMap<CleCable, f32> = BTreeMap::new();
-    for c in &b.cables {
-        if c.actif {
-            map_b.insert(
-                (CleNeurone::depuis(c.source), CleNeurone::depuis(c.cible)),
-                c.poids,
-            );
-        }
+    // Tampons réutilisés par thread (zéro allocation après chauffe, tri stable
+    // + fusion linéaire strictement équivalente à deux `BTreeMap`).
+    type EntreeCable = (CleCable, f32);
+    type PaireTamponsCables = (Vec<EntreeCable>, Vec<EntreeCable>);
+    thread_local! {
+        static TAMPON_CABLES: std::cell::RefCell<PaireTamponsCables> =
+            const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
     }
 
-    let n_max = map_a.len().max(map_b.len()).max(1) as f32;
-    let mut disjoints = 0usize;
-    let mut communs = 0usize;
-    let mut somme_diff_poids = 0.0f32;
+    fn remplir_cables_tries(g: &Genome, buf: &mut Vec<EntreeCable>) {
+        buf.clear();
+        for c in &g.cables {
+            if c.actif {
+                buf.push((
+                    (CleNeurone::depuis(c.source), CleNeurone::depuis(c.cible)),
+                    c.poids,
+                ));
+            }
+        }
+        if buf.len() <= 1 {
+            return;
+        }
+        buf.sort_by_key(|&(cle, _)| cle);
+        // Déduplication conservant la dernière occurrence (identique à `BTreeMap::insert`).
+        let mut ecriture = 0usize;
+        for lecture in 1..buf.len() {
+            if buf[lecture].0 == buf[ecriture].0 {
+                buf[ecriture].1 = buf[lecture].1;
+            } else {
+                ecriture += 1;
+                buf[ecriture] = buf[lecture];
+            }
+        }
+        buf.truncate(ecriture + 1);
+    }
 
-    for (cle, poids_a) in &map_a {
-        if let Some(poids_b) = map_b.get(cle) {
-            communs += 1;
-            somme_diff_poids += (poids_a - poids_b).abs();
+    let (d_topo, d_poids) = TAMPON_CABLES.with(|cell| {
+        let mut tampons = cell.borrow_mut();
+        let (ref mut va, ref mut vb) = *tampons;
+        remplir_cables_tries(a, va);
+        remplir_cables_tries(b, vb);
+
+        let n_max = va.len().max(vb.len()).max(1) as f32;
+        let mut disjoints = 0usize;
+        let mut communs = 0usize;
+        let mut somme_diff_poids = 0.0f32;
+
+        let mut ia = 0usize;
+        let mut ib = 0usize;
+        while ia < va.len() && ib < vb.len() {
+            match va[ia].0.cmp(&vb[ib].0) {
+                std::cmp::Ordering::Equal => {
+                    communs += 1;
+                    somme_diff_poids += (va[ia].1 - vb[ib].1).abs();
+                    ia += 1;
+                    ib += 1;
+                }
+                std::cmp::Ordering::Less => {
+                    disjoints += 1;
+                    ia += 1;
+                }
+                std::cmp::Ordering::Greater => {
+                    disjoints += 1;
+                    ib += 1;
+                }
+            }
+        }
+        disjoints += (va.len() - ia) + (vb.len() - ib);
+
+        let d_topo = cfg.poids_topologie * (disjoints as f32 / n_max);
+        let d_poids = if communs > 0 {
+            cfg.poids_poids * (somme_diff_poids / communs as f32)
         } else {
-            disjoints += 1;
-        }
-    }
-    for cle in map_b.keys() {
-        if !map_a.contains_key(cle) {
-            disjoints += 1;
-        }
-    }
-
-    let d_topo = cfg.poids_topologie * (disjoints as f32 / n_max);
-    let d_poids = if communs > 0 {
-        cfg.poids_poids * (somme_diff_poids / communs as f32)
-    } else {
-        0.0
-    };
+            0.0
+        };
+        (d_topo, d_poids)
+    });
 
     (d_corps + d_eco + d_topo + d_poids).max(0.0)
 }

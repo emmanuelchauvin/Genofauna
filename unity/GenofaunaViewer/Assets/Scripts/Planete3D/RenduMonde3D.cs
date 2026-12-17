@@ -58,17 +58,32 @@ namespace Genofauna.Planete3D
         }
 
         private Mesh maillageOpaque;
+        private Mesh maillagePlantes;
         private Mesh maillageSurcouche;
 
-        private readonly List<Vector3> oSom = new List<Vector3>(196608);
-        private readonly List<Vector3> oNor = new List<Vector3>(196608);
-        private readonly List<Color> oCol = new List<Color>(196608);
-        private readonly List<Vector2> oUv = new List<Vector2>(196608);
-        private readonly List<int> oIdx = new List<int>(393216);
+        private List<Vector3> oSom = new List<Vector3>(131072);
+        private List<Vector3> oNor = new List<Vector3>(131072);
+        private List<Color> oCol = new List<Color>(131072);
+        private List<Vector2> oUv = new List<Vector2>(131072);
+        private List<int> oIdx = new List<int>(262144);
 
-        private readonly List<Vector3> sSom = new List<Vector3>(8192);
-        private readonly List<Color> sCol = new List<Color>(8192);
-        private readonly List<int> sIdx = new List<int>(16384);
+        private List<Vector3> pSom = new List<Vector3>(131072);
+        private List<Vector3> pNor = new List<Vector3>(131072);
+        private List<Color> pCol = new List<Color>(131072);
+        private List<Vector2> pUv = new List<Vector2>(131072);
+        private List<int> pIdx = new List<int>(262144);
+
+        private List<Vector3> sSom = new List<Vector3>(8192);
+        private List<Color> sCol = new List<Color>(8192);
+        private List<int> sIdx = new List<int>(16384);
+
+        private List<Vector3> pSurfSom = new List<Vector3>(1024);
+        private List<Color> pSurfCol = new List<Color>(1024);
+        private List<int> pSurfIdx = new List<int>(2048);
+
+        private Vector3 dernierePosCamPlantes = new Vector3(1e9f, 1e9f, 1e9f);
+        private float tempsDernierMaillagePlantes = -10f;
+        private bool plantesSales = true;
 
         private readonly Dictionary<ulong, EtatAnim> anims = new Dictionary<ulong, EtatAnim>(2048);
         private readonly List<ulong> clesPerimees = new List<ulong>(256);
@@ -91,6 +106,7 @@ namespace Genofauna.Planete3D
         {
             if (maillageOpaque != null) return;
             maillageOpaque = CreerEnfant("VivantOpaque3D", materiauOpaque);
+            maillagePlantes = CreerEnfant("PlantesOpaque3D", materiauOpaque);
             maillageSurcouche = CreerEnfant("Surcouche3D", materiauSurcouche);
         }
 
@@ -113,7 +129,13 @@ namespace Genofauna.Planete3D
         public void Effacer()
         {
             anims.Clear();
+            pSurfSom.Clear();
+            pSurfCol.Clear();
+            pSurfIdx.Clear();
+            plantesSales = true;
+            dernierePosCamPlantes = new Vector3(1e9f, 1e9f, 1e9f);
             if (maillageOpaque != null) maillageOpaque.Clear();
+            if (maillagePlantes != null) maillagePlantes.Clear();
             if (maillageSurcouche != null) maillageSurcouche.Clear();
         }
 
@@ -125,7 +147,8 @@ namespace Genofauna.Planete3D
             int ilotSelection,
             ulong idSelection,
             DetailCreature detailSelection,
-            IReadOnlyList<Vector3> traceSelection)
+            IReadOnlyList<Vector3> traceSelection,
+            bool forcerPlantes = true)
         {
             EnsureMeshes();
             oSom.Clear(); oNor.Clear(); oCol.Clear(); oUv.Clear(); oIdx.Clear();
@@ -145,120 +168,180 @@ namespace Genofauna.Planete3D
             bool modeSphereGlobal = terrain3D.ModeSphere;
             float seuilHorizonGran = terrain3D.RayonSphere - 26f;
             float seuilHorizonCrea = terrain3D.RayonSphere - 44f;
+            Vector3 dirCamNorm = (modeSphereGlobal && posCamera.sqrMagnitude > 1e-4f) ? posCamera.normalized : Vector3.up;
 
-            for (int r = 0; r < ilots.Length; r++)
+            bool doitReconstruirePlantes = plantesSales
+                || forcerPlantes
+                || (tempsHorloge - tempsDernierMaillagePlantes >= 0.14f)
+                || (posCamera - dernierePosCamPlantes).sqrMagnitude > 2.25f;
+
+            // Passe plantes & carcasses dans son propre maillage (rafraîchi à ~8 Hz ou sur mouvement caméra).
+            if (doitReconstruirePlantes)
             {
-                EtatIlot3D ilot = ilots[r];
-                Vector3 orig = terrain3D.OrigineIlot(r);
-                bool modeSphere = modeSphereGlobal;
-                float lumiere = ilot.Stats.Lumiere > 0f ? ilot.Stats.Lumiere : 1f;
+                pSom.Clear(); pNor.Clear(); pCol.Clear(); pUv.Clear(); pIdx.Clear();
+                pSurfSom.Clear(); pSurfCol.Clear(); pSurfIdx.Clear();
+                (oSom, pSom) = (pSom, oSom);
+                (oNor, pNor) = (pNor, oNor);
+                (oCol, pCol) = (pCol, oCol);
+                (oUv, pUv) = (pUv, oUv);
+                (oIdx, pIdx) = (pIdx, oIdx);
+                (sSom, pSurfSom) = (pSurfSom, sSom);
+                (sCol, pSurfCol) = (pSurfCol, sCol);
+                (sIdx, pSurfIdx) = (pSurfIdx, sIdx);
 
-                // 1. Zone fertile saisonnière drapée sur le relief.
-                if (afficherSaisons && ilot.Stats.PeriodeSaisonNourriture > 0f)
+                for (int r = 0; r < ilots.Length; r++)
                 {
-                    DessinerZoneSaison3D(terrain3D, r, orig, ilot);
-                }
-
-                // 2. Granules (vraies plantes 3D variées par climat de près, silhouette légère de loin, carcasses).
-                float rGran = Mathf.Max(0.45f, ilot.Stats.RayonGranule * 1.15f);
-                int biomePlante = ClasserBiomePlante(ilot.Nom);
-                for (int k = 0; k < ilot.NbGranules; k++)
-                {
-                    GfGranule g = ilot.Granules[k];
-                    bool estAlgue = ilot.Terrain != null && ilot.Terrain.Actif && g.Altitude < ilot.Terrain.NiveauEau;
-                    float wy = estAlgue ? (ilot.Terrain.NiveauEau - 0.04f) : g.Altitude;
-                    Vector3 posG, estG = Vector3.right, nordG = Vector3.forward, hautG = Vector3.up;
-                    if (modeSphere)
+                    EtatIlot3D ilot = ilots[r];
+                    if (ilot.NbGranules <= 0) continue;
+                    if (modeSphereGlobal)
                     {
-                        terrain3D.ConvertirVersMonde3D(r, g.X, g.Y, wy, out posG, out estG, out nordG, out hautG);
-                        // Occultation rapide de l'hémisphère caché derrière la planète (gain ×2,5–×4 FPS).
-                        if (hautG.x * posCamera.x + hautG.y * posCamera.y + hautG.z * posCamera.z < seuilHorizonGran)
+                        terrain3D.ConvertirVersMonde3D(r, ilot.Stats.Largeur * 0.5f, ilot.Stats.Hauteur * 0.5f, 0f,
+                            out _, out _, out _, out Vector3 hautCentre);
+                        if (Vector3.Dot(hautCentre, dirCamNorm) < -0.85f)
                             continue;
                     }
-                    else
+                    Vector3 orig = terrain3D.OrigineIlot(r);
+                    bool modeSphere = modeSphereGlobal;
+                    float rGran = Mathf.Max(0.45f, ilot.Stats.RayonGranule * 1.15f);
+                    int biomePlante = ClasserBiomePlante(ilot.Nom);
+                    for (int k = 0; k < ilot.NbGranules; k++)
                     {
-                        posG = new Vector3(orig.x + g.X, wy, orig.z + g.Y);
-                    }
-                    float dx = posG.x - posCamera.x;
-                    float dy = posG.y - posCamera.y;
-                    float dz = posG.z - posCamera.z;
-                    bool proche = (dx * dx + dy * dy + dz * dz) <= SeuilLodPlanteSq;
+                        GfGranule g = ilot.Granules[k];
+                        bool estAlgue = ilot.Terrain != null && ilot.Terrain.Actif && g.Altitude < ilot.Terrain.NiveauEau;
+                        float wy = estAlgue ? (ilot.Terrain.NiveauEau - 0.04f) : g.Altitude;
+                        Vector3 posG, estG = Vector3.right, nordG = Vector3.forward, hautG = Vector3.up;
+                        if (modeSphere)
+                        {
+                            terrain3D.ConvertirVersMonde3D(r, g.X, g.Y, wy, out posG, out estG, out nordG, out hautG);
+                            if (hautG.x * posCamera.x + hautG.y * posCamera.y + hautG.z * posCamera.z < seuilHorizonGran)
+                                continue;
+                        }
+                        else
+                        {
+                            posG = new Vector3(orig.x + g.X, wy, orig.z + g.Y);
+                        }
+                        float dx = posG.x - posCamera.x;
+                        float dy = posG.y - posCamera.y;
+                        float dz = posG.z - posCamera.z;
+                        bool proche = (dx * dx + dy * dy + dz * dz) <= SeuilLodPlanteSq;
 
-                    if (modeSphere && !proche)
-                    {
-                        // Chemin rapide LOD sur sphère : zéro Quaternion.LookRotation ni boucle de transformation.
+                        if (modeSphere && !proche)
+                        {
+                            if (g.EstCarcasse != 0)
+                            {
+                                float f = Mathf.Clamp01(g.Fraicheur);
+                                Color cCarc = Color.Lerp(new Color(0.42f, 0.30f, 0.24f), new Color(0.84f, 0.22f, 0.20f), f);
+                                float ech = 0.72f + 0.48f * f;
+                                AjouterPyramideOrientee(posG, estG, nordG, hautG, rGran * 1.35f * ech, rGran * 0.85f * ech, cCarc, 0f);
+                            }
+                            else
+                            {
+                                Color cPlante = CouleurEspecePlante(g.Espece);
+                                if (estAlgue)
+                                    cPlante = Color.Lerp(cPlante, new Color(0.14f, 0.78f, 0.66f), 0.48f);
+                                float hautLoin = g.Espece == 0 ? rGran * 1.45f : rGran * 1.95f;
+                                AjouterPyramideOrientee(posG, estG, nordG, hautG, rGran * (g.Espece == 0 ? 1f : 1.18f), hautLoin, cPlante, g.Espece == 0 ? 0.08f : 0.25f);
+                            }
+                            continue;
+                        }
+
+                        int debutO = oSom.Count;
+                        float gx = modeSphere ? 0f : posG.x;
+                        float gy = modeSphere ? 0f : posG.y;
+                        float gz = modeSphere ? 0f : posG.z;
+
                         if (g.EstCarcasse != 0)
                         {
                             float f = Mathf.Clamp01(g.Fraicheur);
-                            Color cCarc = Color.Lerp(new Color(0.42f, 0.30f, 0.24f), new Color(0.84f, 0.22f, 0.20f), f);
-                            float ech = 0.72f + 0.48f * f;
-                            AjouterPyramideOrientee(posG, estG, nordG, hautG, rGran * 1.35f * ech, rGran * 0.85f * ech, cCarc, 0f);
+                            if (proche)
+                            {
+                                float hDet = Mathf.Abs(Mathf.Sin(g.X * 19.31f + g.Y * 47.17f) * 43758.5453f);
+                                float rotC = (hDet - Mathf.Floor(hDet)) * (Mathf.PI * 2f);
+                                AjouterCarcasseRealiste3D(new Vector3(gx, gy, gz), rGran, f, rotC);
+                                if (f > 0.20f)
+                                {
+                                    AjouterAnneauSurcouche(posG + hautG * 0.05f, estG, nordG, 0.01f, rGran * (1.35f + 0.55f * f),
+                                        new Color(0.32f, 0.04f, 0.04f, 0.32f * f));
+                                }
+                            }
+                            else
+                            {
+                                Color cCarc = Color.Lerp(new Color(0.74f, 0.68f, 0.58f), new Color(0.68f, 0.14f, 0.14f), f);
+                                float ech = 0.72f + 0.48f * f;
+                                AjouterPyramideGranule(gx, gy, gz, rGran * 1.35f * ech, rGran * 0.85f * ech, cCarc, 0f);
+                            }
                         }
                         else
                         {
                             Color cPlante = CouleurEspecePlante(g.Espece);
                             if (estAlgue)
                                 cPlante = Color.Lerp(cPlante, new Color(0.14f, 0.78f, 0.66f), 0.48f);
-                            float hautLoin = g.Espece == 0 ? rGran * 1.45f : rGran * 1.95f;
-                            AjouterPyramideOrientee(posG, estG, nordG, hautG, rGran * (g.Espece == 0 ? 1f : 1.18f), hautLoin, cPlante, g.Espece == 0 ? 0.08f : 0.25f);
-                        }
-                        continue;
-                    }
-
-                    int debutO = oSom.Count;
-                    float gx = modeSphere ? 0f : posG.x;
-                    float gy = modeSphere ? 0f : posG.y;
-                    float gz = modeSphere ? 0f : posG.z;
-
-                    if (g.EstCarcasse != 0)
-                    {
-                        float f = Mathf.Clamp01(g.Fraicheur);
-                        if (proche)
-                        {
-                            float hDet = Mathf.Abs(Mathf.Sin(g.X * 19.31f + g.Y * 47.17f) * 43758.5453f);
-                            float rotC = (hDet - Mathf.Floor(hDet)) * (Mathf.PI * 2f);
-                            AjouterCarcasseRealiste3D(new Vector3(gx, gy, gz), rGran, f, rotC);
-                            if (f > 0.20f)
+                            if (proche)
                             {
-                                AjouterAnneauSurcouche(posG + hautG * 0.05f, estG, nordG, 0.01f, rGran * (1.35f + 0.55f * f),
-                                    new Color(0.32f, 0.04f, 0.04f, 0.32f * f));
+                                float hDet = Mathf.Abs(Mathf.Sin(g.X * 12.9898f + g.Y * 78.233f) * 43758.5453f);
+                                float rotPl = (hDet - Mathf.Floor(hDet)) * (Mathf.PI * 2f);
+                                float echPl = (0.84f + 0.36f * Mathf.Repeat(hDet * 3.17f, 1f)) * 1.35f;
+                                AjouterPlanteClimat3D(gx, gy, gz, rGran * echPl, g.Espece, cPlante, biomePlante, estAlgue, rotPl, tempsHorloge);
+                            }
+                            else
+                            {
+                                float hautLoin = g.Espece == 0 ? rGran * 1.45f : rGran * 1.95f;
+                                AjouterPyramideGranule(gx, gy, gz, rGran * (g.Espece == 0 ? 1f : 1.18f), hautLoin, cPlante, g.Espece == 0 ? 0.08f : 0.25f);
                             }
                         }
-                        else
-                        {
-                            Color cCarc = Color.Lerp(new Color(0.74f, 0.68f, 0.58f), new Color(0.68f, 0.14f, 0.14f), f);
-                            float ech = 0.72f + 0.48f * f;
-                            AjouterPyramideGranule(gx, gy, gz, rGran * 1.35f * ech, rGran * 0.85f * ech, cCarc, 0f);
-                        }
-                    }
-                    else
-                    {
-                        Color cPlante = CouleurEspecePlante(g.Espece);
-                        if (estAlgue)
-                            cPlante = Color.Lerp(cPlante, new Color(0.14f, 0.78f, 0.66f), 0.48f);
-                        if (proche)
-                        {
-                            float hDet = Mathf.Abs(Mathf.Sin(g.X * 12.9898f + g.Y * 78.233f) * 43758.5453f);
-                            float rotPl = (hDet - Mathf.Floor(hDet)) * (Mathf.PI * 2f);
-                            float echPl = (0.84f + 0.36f * Mathf.Repeat(hDet * 3.17f, 1f)) * 1.35f;
-                            AjouterPlanteClimat3D(gx, gy, gz, rGran * echPl, g.Espece, cPlante, biomePlante, estAlgue, rotPl, tempsHorloge);
-                        }
-                        else
-                        {
-                            float hautLoin = g.Espece == 0 ? rGran * 1.45f : rGran * 1.95f;
-                            AjouterPyramideGranule(gx, gy, gz, rGran * (g.Espece == 0 ? 1f : 1.18f), hautLoin, cPlante, g.Espece == 0 ? 0.08f : 0.25f);
-                        }
-                    }
 
-                    if (modeSphere && oSom.Count > debutO)
-                    {
-                        Quaternion q = Quaternion.LookRotation(nordG, hautG);
-                        for (int vi = debutO; vi < oSom.Count; vi++)
+                        if (modeSphere && oSom.Count > debutO)
                         {
-                            oSom[vi] = posG + q * oSom[vi];
-                            oNor[vi] = (q * oNor[vi]).normalized;
+                            Quaternion q = Quaternion.LookRotation(nordG, hautG);
+                            for (int vi = debutO; vi < oSom.Count; vi++)
+                            {
+                                oSom[vi] = posG + q * oSom[vi];
+                                oNor[vi] = (q * oNor[vi]).normalized;
+                            }
                         }
                     }
+                }
+
+                maillagePlantes.Clear();
+                maillagePlantes.SetVertices(oSom);
+                maillagePlantes.SetNormals(oNor);
+                maillagePlantes.SetColors(oCol);
+                maillagePlantes.SetUVs(0, oUv);
+                maillagePlantes.SetTriangles(oIdx, 0, true);
+                maillagePlantes.RecalculateBounds();
+
+                (oSom, pSom) = (pSom, oSom);
+                (oNor, pNor) = (pNor, oNor);
+                (oCol, pCol) = (pCol, oCol);
+                (oUv, pUv) = (pUv, oUv);
+                (oIdx, pIdx) = (pIdx, oIdx);
+                (sSom, pSurfSom) = (pSurfSom, sSom);
+                (sCol, pSurfCol) = (pSurfCol, sCol);
+                (sIdx, pSurfIdx) = (pSurfIdx, sIdx);
+                dernierePosCamPlantes = posCamera;
+                tempsDernierMaillagePlantes = tempsHorloge;
+                plantesSales = false;
+            }
+
+            // Passe créatures, essaims et surcouches dynamiques.
+            for (int r = 0; r < ilots.Length; r++)
+            {
+                EtatIlot3D ilot = ilots[r];
+                bool modeSphere = modeSphereGlobal;
+                if (modeSphere && r != ilotSelection)
+                {
+                    terrain3D.ConvertirVersMonde3D(r, ilot.Stats.Largeur * 0.5f, ilot.Stats.Hauteur * 0.5f, 0f,
+                        out _, out _, out _, out Vector3 hautCentre);
+                    if (Vector3.Dot(hautCentre, dirCamNorm) < -0.85f)
+                        continue;
+                }
+                Vector3 orig = terrain3D.OrigineIlot(r);
+                float lumiere = ilot.Stats.Lumiere > 0f ? ilot.Stats.Lumiere : 1f;
+
+                // 1. Zone fertile saisonnière drapée sur le relief.
+                if (afficherSaisons && ilot.Stats.PeriodeSaisonNourriture > 0f)
+                {
+                    DessinerZoneSaison3D(terrain3D, r, orig, ilot);
                 }
 
                 // 2 bis. Essaims légers de micro-faune (insectes / plancton, étape 10c).
@@ -351,6 +434,15 @@ namespace Genofauna.Planete3D
             maillageOpaque.SetUVs(0, oUv);
             maillageOpaque.SetTriangles(oIdx, 0, true);
             maillageOpaque.RecalculateBounds();
+
+            if (pSurfSom.Count > 0)
+            {
+                int baseS = sSom.Count;
+                sSom.AddRange(pSurfSom);
+                sCol.AddRange(pSurfCol);
+                for (int i = 0; i < pSurfIdx.Count; i++)
+                    sIdx.Add(baseS + pSurfIdx[i]);
+            }
 
             maillageSurcouche.Clear();
             maillageSurcouche.SetVertices(sSom);

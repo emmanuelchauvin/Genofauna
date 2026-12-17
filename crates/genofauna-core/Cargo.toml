@@ -6,7 +6,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = []
+parallel = ["dep:rayon"]
+
 [dependencies]
 serde.workspace = true
 rand.workspace = true
 rand_chacha.workspace = true
+rayon = { workspace = true, optional = true }

@@ -31,15 +31,20 @@ use genofauna_core::obstacles::{Fourre, obstacles_des_fourres};
 use genofauna_core::organes::TypeOrgane;
 use genofauna_core::{
     ConfigClimat, ConfigCognition, ConfigEcologie, ConfigFlore, ConfigMonde, ConfigReproduction,
-    ConfigSocial, ConfigTerrain, ConfigVieInterieure, ConfigVol, EntreeArchive,
+    ConfigSocial, ConfigTerrain, ConfigVieInterieure, ConfigVol, EntreeArchive, MetriquesModes,
 };
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+
+/// Intervalle minimal en pas simulés entre deux recalculs MODES côté FFI
+/// (`15` pas = `0,5 s` simulée = 2 Hz à ×1).
+const INTERVALLE_CACHE_MODES_PAS: u64 = 15;
 
 /// Poignée opaque exposée à Unity pour piloter un continent temps réel.
 pub struct ArchipelFfi {
     archipel: Archipel,
     obstacles_par_ilot: Vec<Vec<[f32; 4]>>,
+    cache_modes: RefCell<Vec<Option<(u64, MetriquesModes)>>>,
 }
 
 thread_local! {
@@ -958,9 +963,11 @@ pub unsafe extern "C" fn gf_archipel_creer(
             .collect();
 
         let archipel = Archipel::nouveau(config, populations)?;
+        let nb_ilots = archipel.ilots.len();
         Ok(ArchipelFfi {
             archipel,
             obstacles_par_ilot,
+            cache_modes: RefCell::new(vec![None; nb_ilots]),
         })
     });
     match res {
@@ -1160,7 +1167,23 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             sum_venin += cr.genome.venin;
         }
         let n = creatures.len() as f32;
-        let modes = ilot.monde.metriques_modes();
+        let pas_actuel = ilot.monde.nombre_de_pas();
+        let modes = {
+            let mut cache = etat.cache_modes.borrow_mut();
+            let idx = rang_ilot as usize;
+            let valide = cache.get(idx).and_then(|c| *c).filter(|&(pas_c, _)| {
+                pas_actuel >= pas_c && pas_actuel - pas_c < INTERVALLE_CACHE_MODES_PAS
+            });
+            if let Some((_, m)) = valide {
+                m
+            } else {
+                let m = ilot.monde.metriques_modes();
+                if let Some(slot) = cache.get_mut(idx) {
+                    *slot = Some((pas_actuel, m));
+                }
+                m
+            }
+        };
         let stats = GfStatIlot {
             largeur: cfg.largeur,
             hauteur: cfg.hauteur,
