@@ -355,6 +355,9 @@ namespace Genofauna.Continent
         [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
         private static extern ulong gf_archipel_transferer_creature(IntPtr archipel, uint depuisIlot, ulong id, uint versIlot);
 
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int gf_archipel_sauvegarder_populations(IntPtr archipel, byte[] dossierSortie);
+
         private IntPtr poignee;
         private byte[] tamponTexte = new byte[16384];
 
@@ -504,6 +507,15 @@ namespace Genofauna.Continent
             ulong nouvelId = gf_archipel_transferer_creature(poignee, (uint)depuisRang, id, (uint)versRang);
             if (nouvelId == 0) erreur = DerniereErreur();
             return nouvelId;
+        }
+
+        public bool SauvegarderPopulations(string dossierSortie, out string erreur)
+        {
+            erreur = null;
+            if (poignee == IntPtr.Zero) { erreur = "Continent non chargé."; return false; }
+            int r = gf_archipel_sauvegarder_populations(poignee, ChaineC(dossierSortie));
+            if (r != 0) { erreur = DerniereErreur(); return false; }
+            return true;
         }
 
         private string LireNomIlot(int rang)

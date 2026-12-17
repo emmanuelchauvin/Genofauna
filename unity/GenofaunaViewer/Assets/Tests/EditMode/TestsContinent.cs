@@ -505,5 +505,41 @@ namespace Genofauna.Tests
             int nbEss = archipel.LireEssaims(0, ref essaims);
             Assert.AreEqual(14, nbEss, "chaque face doit exposer ses 14 essaims de micro-faune");
         }
+
+        [Test]
+        public void ArchipelNatif11aSauvegardeEtRechargementPartie()
+        {
+            string config = Path.Combine(RacineDepot(), "config", "archipel-2x2-10c-complet.toml");
+            string dossierSave = Path.Combine(Path.GetTempPath(), "genofauna_unity_save_test_11a");
+            if (Directory.Exists(dossierSave)) Directory.Delete(dossierSave, true);
+
+            try
+            {
+                using (var a = ArchipelNatif.Creer(
+                    config,
+                    null,
+                    "genomes/herbivore-champion-8b3c.json:8;genomes/meute-carnivore-8b3c.json:3",
+                    out string err))
+                {
+                    Assert.IsNotNull(a, err);
+                    a.Avancer(60);
+                    Assert.IsTrue(a.SauvegarderPopulations(dossierSave, out string errSave), errSave);
+                }
+
+                Assert.IsTrue(File.Exists(Path.Combine(dossierSave, "savane", "population-final.json")));
+
+                using (var b = ArchipelNatif.Creer(config, dossierSave, null, out string errReload))
+                {
+                    Assert.IsNotNull(b, $"Rechargement échoué : {errReload}");
+                    Assert.AreEqual(4, b.NombreIlots);
+                    Assert.IsTrue(b.StatsIlot(0, out GfStatIlot st));
+                    Assert.GreaterOrEqual(st.Population, 8u);
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(dossierSave)) Directory.Delete(dossierSave, true);
+            }
+        }
     }
 }

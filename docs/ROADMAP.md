@@ -91,12 +91,12 @@ Découpée en **3 sous-jalons progressifs** avec démo visible à la fin de chac
 - **10c — Complexité anatomique, écologie & télémétrie MODES (✅ implémenté) :** traces olfactives (`GrilleOdeurs` 32×32), venin offensif/défensif (`Genome::venin`), micro-faune légère (`Essaim`), télémétrie passive MODES (`telemetrie.rs` dans `stats.csv`) et checkpoints atomiques toutes les 6 h simulées (`config/archipel-2x2-10c-complet.toml`). *(Reste le grand run complet pour produire `PREUVES-ETAPE-10.md`.)*
 - **Démo :** des runs longs montrent une hausse mesurable de la complexité cérébrale, de la diversité morphologique et de vrais comportements intelligents émergents (embuscades, migrations saisonnières coordonnées, adaptation rapide à un nouveau biome).
 
-### Étape 11 — Jeu Genofauna fonctionnel, exécutable distribuable & site Web
+### Étape 11 — Jeu Genofauna fonctionnel, exécutable distribuable & site Web *(en cours)*
 
 **Objectif :** transformer le laboratoire 3D en un **vrai jeu autonome** agréable à prendre en main par n'importe quel joueur, téléchargeable et accompagné de sa présence Web.
 
-- **Expérience de jeu complète :** écran d'accueil, tutoriel doux, gestion de son domaine (1 à 4 îlots sur une Planète 96 îlots), sauvegarde/chargement de parties, carnet de découverte / taxonomie des espèces (arbres généalogiques, noms d'espèces, fiches champions) et interface UI soignée (migration hors IMGUI debug).
-- **Exécutable téléchargeable & distribuable :** packaging autonome (build Unity release + `genofauna_ffi` embarqué, installateur / archive propre Windows, puis macOS/Linux), réglages graphiques/qualité et suivi de performances.
+- **Expérience de jeu (✅ premières briques) :** écran d'accueil avec planète 3D vivante en arrière-plan (`Menu` / `Échap`), **sauvegarde / chargement de partie en 1 clic** (`gf_archipel_sauvegarder_populations`, bouton `Sauver` & `Reprendre la sauvegarde`), carnet interactif des espèces + télémétrie MODES temps réel (`Biomes | Espèces | Top 10`), gestion de son domaine sur Planète 96 îlots. *(Reste : tutoriel doux, migration UI hors IMGUI debug.)*
+- **Exécutable téléchargeable & distribuable (✅ Windows 64-bit) :** build autonome Windows (`scripts/build_windows.ps1` + `Assets/Editor/BuildGenofauna.cs` → `target/dist/Genofauna-Windows/Genofauna.exe` avec `genofauna_ffi.dll`, `config/`, `genomes/` et `LISEZMOI.txt` embarqués ; données utilisateur dans `AppData/LocalLow/Genofauna`). *(Reste : réglages graphiques/qualité, builds macOS/Linux.)*
 - **Site Web Genofauna & échanges asynchrones en réseau (ex-9c) :** page de présentation du projet, galerie vidéo/captures, téléchargement de l'exécutable, **bestiaire communautaire en ligne** (partage/téléchargement de champions `.json`), portail d'attribution des parcelles sur les planètes partagées à 96 îlots, et connexion optionnelle des files d'attente frontalières (`FilePassage` + `ExportCreature` JSON) vers le serveur central Genofauna pour les migrations joueur ↔ joueur.
 - **Démo :** un joueur externe télécharge Genofauna depuis le site Web, lance le jeu sur son PC, fait évoluer son domaine et partage ses espèces sur le site.
 

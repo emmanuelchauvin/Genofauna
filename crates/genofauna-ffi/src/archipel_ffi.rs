@@ -31,7 +31,7 @@ use genofauna_core::obstacles::{Fourre, obstacles_des_fourres};
 use genofauna_core::organes::TypeOrgane;
 use genofauna_core::{
     ConfigClimat, ConfigCognition, ConfigEcologie, ConfigFlore, ConfigMonde, ConfigReproduction,
-    ConfigSocial, ConfigTerrain, ConfigVieInterieure, ConfigVol,
+    ConfigSocial, ConfigTerrain, ConfigVieInterieure, ConfigVol, EntreeArchive,
 };
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -1802,6 +1802,78 @@ pub unsafe extern "C" fn gf_archipel_transferer_creature(
     }
 }
 
+/// Sauvegarde de manière atomique (`population-final.json` et `archive-final.json`
+/// dans `<dossier_sortie>/<nom_ilot>/`) l'état des populations de chaque îlot,
+/// directement rechargeable via `gf_archipel_creer(config, dossier_sortie, null)`.
+/// Renvoie `0` si OK, `-1` en cas d'erreur (`gf_archipel_derniere_erreur`).
+///
+/// # Safety
+///
+/// `archipel` doit être un pointeur valide ; `dossier_sortie` une chaîne C UTF-8 valide.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_sauvegarder_populations(
+    archipel: *const ArchipelFfi,
+    dossier_sortie: *const c_char,
+) -> i32 {
+    effacer_erreur();
+    if archipel.is_null() || dossier_sortie.is_null() {
+        enregistrer_erreur("pointeur nul lors de la sauvegarde");
+        return -1;
+    }
+    let etat = unsafe { &*archipel };
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<(), String> {
+        let dossier_str = unsafe { CStr::from_ptr(dossier_sortie) }
+            .to_str()
+            .map_err(|e| format!("dossier_sortie UTF-8 invalide : {e}"))?;
+        let racine = PathBuf::from(dossier_str);
+        fs::create_dir_all(&racine)
+            .map_err(|e| format!("impossible de créer '{}' : {e}", racine.display()))?;
+        for ilot in &etat.archipel.ilots {
+            let dir_ilot = racine.join(&ilot.nom);
+            fs::create_dir_all(&dir_ilot)
+                .map_err(|e| format!("impossible de créer '{}' : {e}", dir_ilot.display()))?;
+            let pop: Vec<EntreeArchive> = ilot
+                .monde
+                .creatures()
+                .iter()
+                .map(|c| EntreeArchive {
+                    id: c.id,
+                    descendants: c.descendants,
+                    generation: c.generation,
+                    fondateur: c.fondateur,
+                    genome: c.genome.clone(),
+                })
+                .collect();
+            let ecrire_atomique = |nom: &str, data: &[u8]| -> Result<(), String> {
+                let cible = dir_ilot.join(nom);
+                let tmp = dir_ilot.join(format!("{nom}.tmp"));
+                fs::write(&tmp, data)
+                    .map_err(|e| format!("écriture '{}' échouée : {e}", tmp.display()))?;
+                fs::rename(&tmp, &cible)
+                    .map_err(|e| format!("remplacement '{}' échoué : {e}", cible.display()))
+            };
+            let pop_json = serde_json::to_vec(&pop)
+                .map_err(|e| format!("sérialisation population '{}' : {e}", ilot.nom))?;
+            ecrire_atomique("population-final.json", &pop_json)?;
+            let arch_json = serde_json::to_vec(ilot.monde.archive())
+                .map_err(|e| format!("sérialisation archive '{}' : {e}", ilot.nom))?;
+            ecrire_atomique("archive-final.json", &arch_json)?;
+        }
+        Ok(())
+    }));
+    match res {
+        Ok(Ok(())) => 0,
+        Ok(Err(msg)) => {
+            enregistrer_erreur(msg);
+            -1
+        }
+        Err(_) => {
+            enregistrer_erreur("panique interne lors de la sauvegarde");
+            -1
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1985,5 +2057,40 @@ mod tests {
 
             gf_archipel_detruire(a);
         }
+    }
+
+    #[test]
+    fn archipel_ffi_sauvegarde_et_recharge_une_partie() {
+        let cfg = CString::new(chemin_config_7b().to_str().unwrap()).unwrap();
+        let spec =
+            CString::new("genomes/proies-5a.json:10;genomes/predateur-amorce.json:2").unwrap();
+        let dossier = std::env::temp_dir().join("genofauna_ffi_test_save_11a");
+        let _ = fs::remove_dir_all(&dossier);
+        let dossier_c = CString::new(dossier.to_str().unwrap()).unwrap();
+
+        unsafe {
+            let a = gf_archipel_creer(cfg.as_ptr(), std::ptr::null(), spec.as_ptr());
+            assert!(!a.is_null());
+            gf_archipel_avancer(a, 60);
+            assert_eq!(
+                gf_archipel_sauvegarder_populations(a, dossier_c.as_ptr()),
+                0
+            );
+            gf_archipel_detruire(a);
+
+            // Rechargement direct depuis le dossier sauvegardé.
+            let b = gf_archipel_creer(cfg.as_ptr(), dossier_c.as_ptr(), std::ptr::null());
+            assert!(
+                !b.is_null(),
+                "rechargement échoué : {:?}",
+                CStr::from_ptr(gf_archipel_derniere_erreur())
+            );
+            assert_eq!(gf_archipel_nombre_ilots(b), 4);
+            let mut st = GfStatIlot::default();
+            assert_eq!(gf_archipel_stats_ilot(b, 0, &mut st), 0);
+            assert!(st.population >= 8);
+            gf_archipel_detruire(b);
+        }
+        let _ = fs::remove_dir_all(&dossier);
     }
 }

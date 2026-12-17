@@ -100,6 +100,21 @@ namespace Genofauna.Planete3D
         }
         private int ongletGauche; // 0 = Biomes, 1 = Espèces, 2 = Top 10
         private Vector2 scrollEspeces;
+        private bool afficherEcranAccueil = true;
+        private bool partieDejaDemarree;
+        private string dossierSauvegarde;
+        private MetaSauvegarde metaSauvegarde;
+        private GUIStyle styleGrandTitre;
+        private GUIStyle styleSousTitre;
+
+        [Serializable]
+        private class MetaSauvegarde
+        {
+            public string mode;
+            public string date;
+            public int population;
+            public double temps_s;
+        }
         private CritereChampion critereChampion = CritereChampion.Descendants;
         private FiltreChampion filtreChampion = FiltreChampion.Tous;
         private int filtreIlotChampion = -1;
@@ -117,11 +132,14 @@ namespace Genofauna.Planete3D
             }
             tailleInterface = Mathf.Clamp(PlayerPrefs.GetFloat(CleTailleInterface, 1f), 0.6f, 2.5f);
             racineDepot = TrouverRacineDepot();
-            dossierBestiaire = Path.Combine(racineDepot, "bestiaire");
+            string baseDonneesUtilisateur = Application.isEditor ? racineDepot : Application.persistentDataPath;
+            dossierBestiaire = Path.Combine(baseDonneesUtilisateur, "bestiaire");
             Directory.CreateDirectory(dossierBestiaire);
+            dossierSauvegarde = Path.Combine(baseDonneesUtilisateur, "sauvegardes", "derniere");
             RafraichirBestiaire();
+            RafraichirMetaSauvegarde();
 
-            // Ouvre directement sur la Planète 96 îlots (écosystème complet Terre + Eau + Air).
+            // Ouvre sur la Planète 96 îlots en arrière-plan de l'écran d'accueil.
             ChargerMonde(true, true, true, true, true, true, false, true);
         }
 
@@ -133,19 +151,102 @@ namespace Genofauna.Planete3D
 
         private static string TrouverRacineDepot()
         {
-            string candidat = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", ".."));
-            if (File.Exists(Path.Combine(candidat, "config", "archipel-2x2-8b-relief.toml")))
-                return candidat;
+            // 1. Build autonome Windows : dossier à côté de Genofauna.exe ou StreamingAssets.
+            string[] candidatsDirects =
+            {
+                Application.streamingAssetsPath,
+                Path.GetFullPath(Path.Combine(Application.dataPath, "..")),
+                Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "..")),
+            };
+            foreach (string c in candidatsDirects)
+            {
+                if (!string.IsNullOrEmpty(c)
+                    && (File.Exists(Path.Combine(c, "config", "archipel-2x2-10c-complet.toml"))
+                        || File.Exists(Path.Combine(c, "config", "archipel-2x2-8b-relief.toml"))))
+                    return c;
+            }
             string dir = Application.dataPath;
             for (int i = 0; i < 6; i++)
             {
                 string parent = Path.GetDirectoryName(dir);
                 if (string.IsNullOrEmpty(parent)) break;
-                if (File.Exists(Path.Combine(parent, "config", "archipel-2x2-8b-relief.toml")))
+                if (File.Exists(Path.Combine(parent, "config", "archipel-2x2-10c-complet.toml"))
+                    || File.Exists(Path.Combine(parent, "config", "archipel-2x2-8b-relief.toml")))
                     return parent;
                 dir = parent;
             }
-            return candidat;
+            return Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+        }
+
+        private void RafraichirMetaSauvegarde()
+        {
+            metaSauvegarde = null;
+            if (string.IsNullOrEmpty(dossierSauvegarde)) return;
+            string pMeta = Path.Combine(dossierSauvegarde, "meta.json");
+            if (!File.Exists(pMeta)) return;
+            try
+            {
+                metaSauvegarde = JsonUtility.FromJson<MetaSauvegarde>(File.ReadAllText(pMeta));
+            }
+            catch
+            {
+                metaSauvegarde = null;
+            }
+        }
+
+        private void SauvegarderPartie()
+        {
+            if (archipel == null || ilots == null || string.IsNullOrEmpty(dossierSauvegarde)) return;
+            if (!archipel.SauvegarderPopulations(dossierSauvegarde, out string err))
+            {
+                AfficherMessage("Échec sauvegarde : " + err, true);
+                return;
+            }
+            int popTot = 0;
+            for (int i = 0; i < ilots.Length; i++) popTot += (int)ilots[i].Stats.Population;
+            var meta = new MetaSauvegarde
+            {
+                mode = modePlanete96 ? "planete_96" : (modeGlobe ? "globe_6" : "continent_2x2"),
+                date = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
+                population = popTot,
+                temps_s = ilots.Length > 0 ? ilots[0].Stats.TempsS : 0.0,
+            };
+            try
+            {
+                File.WriteAllText(Path.Combine(dossierSauvegarde, "meta.json"), JsonUtility.ToJson(meta, true));
+                metaSauvegarde = meta;
+                AfficherMessage($"Partie sauvegardée ({LibelleModeSauvegarde(meta.mode)} · {popTot} créatures).", false);
+            }
+            catch (Exception ex)
+            {
+                AfficherMessage("Sauvegarde métadonnées échouée : " + ex.Message, true);
+            }
+        }
+
+        private void ChargerSauvegarde()
+        {
+            RafraichirMetaSauvegarde();
+            if (metaSauvegarde == null)
+            {
+                AfficherMessage("Aucune sauvegarde disponible.", true);
+                return;
+            }
+            bool globe = metaSauvegarde.mode == "globe_6";
+            bool p96 = metaSauvegarde.mode == "planete_96";
+            ChargerMonde(true, true, true, true, true, true, globe, p96, dossierSauvegarde);
+            afficherEcranAccueil = false;
+            partieDejaDemarree = true;
+            AfficherMessage($"Sauvegarde du {metaSauvegarde.date} chargée ({LibelleModeSauvegarde(metaSauvegarde.mode)}).", false);
+        }
+
+        private static string LibelleModeSauvegarde(string mode)
+        {
+            switch (mode)
+            {
+                case "globe_6": return "Globe 6 faces";
+                case "continent_2x2": return "Continent 2×2";
+                default: return "Planète 96 îlots";
+            }
         }
 
         private string TrouverDossierChampions(bool grandsEspaces3D, bool floreDelta = false, bool socialMeutes = false, bool aquatique = false, bool oiseaux = false, bool globe = false)
@@ -224,7 +325,7 @@ namespace Genofauna.Planete3D
             return null;
         }
 
-        private void ChargerMonde(bool grandsEspaces3D, bool chargerChampions, bool floreDelta = false, bool socialMeutes = false, bool aquatique = false, bool oiseaux = false, bool globe = false, bool planete96 = false)
+        private void ChargerMonde(bool grandsEspaces3D, bool chargerChampions, bool floreDelta = false, bool socialMeutes = false, bool aquatique = false, bool oiseaux = false, bool globe = false, bool planete96 = false, string dossierForce = null)
         {
             archipel?.Dispose();
             archipel = null;
@@ -253,9 +354,11 @@ namespace Genofauna.Planete3D
                                 : (grandsEspaces3D ? "archipel-2x2-8b-relief.toml" : "archipel-2x2-7b-ctrnn.toml")))));
             string configToml = Path.Combine(racineDepot, "config", fichierCfg);
 
-            string dossierPop = (chargerChampions && !modePlanete96)
-                ? TrouverDossierChampions(grandsEspaces3D, modeFloreDelta, modeSocialMeutes, modeAquatique, modeOiseaux, modeGlobe)
-                : null;
+            string dossierPop = !string.IsNullOrEmpty(dossierForce)
+                ? dossierForce
+                : ((chargerChampions && !modePlanete96)
+                    ? TrouverDossierChampions(grandsEspaces3D, modeFloreDelta, modeSocialMeutes, modeAquatique, modeOiseaux, modeGlobe)
+                    : null);
             string specDepart = dossierPop != null
                 ? null
                 : ((chargerChampions && (modeGlobe || modePlanete96))
@@ -412,7 +515,20 @@ namespace Genofauna.Planete3D
             if (cl.digit6Key.wasPressedThisFrame || cl.numpad6Key.wasPressedThisFrame) CadrerIlot(5);
             if (cl.fKey.wasPressedThisFrame) CadrerContinent(false);
             if (cl.tKey.wasPressedThisFrame) ongletGauche = ongletGauche == 2 ? 0 : 2;
-            if (cl.escapeKey.wasPressedThisFrame) Deselectionner();
+            if (cl.escapeKey.wasPressedThisFrame)
+            {
+                if (idSelection != 0 || granuleSelectionActive || decorSelectionActive || parcelleSelectionnee96 >= 0)
+                {
+                    Deselectionner();
+                    parcelleSelectionnee96 = -1;
+                    if (terrain3D != null && terrain3D.ModePlanete96) terrain3D.SelectionnerParcelle96(-1);
+                }
+                else
+                {
+                    afficherEcranAccueil = !afficherEcranAccueil;
+                    if (!afficherEcranAccueil) partieDejaDemarree = true;
+                }
+            }
 
             if (cl.equalsKey.wasPressedThisFrame || cl.numpadPlusKey.wasPressedThisFrame)
                 ChangerTailleInterface(0.1f);
@@ -806,6 +922,13 @@ namespace Genofauna.Planete3D
             GUI.matrix = Matrix4x4.Scale(new Vector3(echelle, echelle, 1f));
             zonesInterface.Clear();
 
+            if (afficherEcranAccueil)
+            {
+                DessinerEcranAccueil(W, H);
+                GUI.matrix = anc;
+                return;
+            }
+
             DessinerEtiquettesBiomes3D(W, H);
             DessinerBarreHaut(W);
             DessinerPanneauGauche(H);
@@ -862,28 +985,37 @@ namespace Genofauna.Planete3D
             float x = barre.x + 8f;
             float y = barre.y + 6f;
 
-            if (GUI.Button(new Rect(x, y, 56f, 24f), lecture ? "Pause" : "Jouer")) lecture = !lecture;
-            x += 60f;
+            if (GUI.Button(new Rect(x, y, 48f, 24f), "Menu"))
+            {
+                afficherEcranAccueil = true;
+                partieDejaDemarree = true;
+            }
+            x += 52f;
+            if (GUI.Button(new Rect(x, y, 52f, 24f), lecture ? "Pause" : "Jouer")) lecture = !lecture;
+            x += 56f;
             if (GUI.Button(new Rect(x, y, 22f, 24f), "-")) indiceVitesse = Mathf.Max(0, indiceVitesse - 1);
             x += 24f;
-            GUI.Label(new Rect(x, y + 3f, 36f, 20f), $"×{Vitesses[indiceVitesse]:0.#}", styleTitre);
-            x += 36f;
+            GUI.Label(new Rect(x, y + 3f, 34f, 20f), $"×{Vitesses[indiceVitesse]:0.#}", styleTitre);
+            x += 34f;
             if (GUI.Button(new Rect(x, y, 22f, 24f), "+")) indiceVitesse = Mathf.Min(Vitesses.Length - 1, indiceVitesse + 1);
-            x += 28f;
+            x += 26f;
 
             bool estContinent2x2 = modeGrandsEspaces && !modeGlobe && !modePlanete96;
-            if (GUI.Button(new Rect(x, y, 108f, 24f), estContinent2x2 ? "▶ Continent 2×2" : "Continent 2×2"))
+            if (GUI.Button(new Rect(x, y, 102f, 24f), estContinent2x2 ? "▶ Continent" : "Continent"))
                 ChargerMonde(true, TrouverDossierChampions(true, true, true, true, true, false) != null, true, true, true, true, false, false);
-            x += 112f;
-            if (GUI.Button(new Rect(x, y, 82f, 24f), modeGlobe ? "▶ Globe 6" : "Globe 6"))
+            x += 106f;
+            if (GUI.Button(new Rect(x, y, 76f, 24f), modeGlobe ? "▶ Globe 6" : "Globe 6"))
                 ChargerMonde(true, true, true, true, true, true, true, false);
-            x += 86f;
-            if (GUI.Button(new Rect(x, y, 92f, 24f), modePlanete96 ? "▶ Planète 96" : "Planète 96"))
+            x += 80f;
+            if (GUI.Button(new Rect(x, y, 88f, 24f), modePlanete96 ? "▶ Planète 96" : "Planète 96"))
                 ChargerMonde(true, true, true, true, true, true, false, true);
-            x += 96f;
-            if (GUI.Button(new Rect(x, y, 76f, 24f), "Départ 0"))
+            x += 92f;
+            if (GUI.Button(new Rect(x, y, 66f, 24f), "Départ 0"))
                 ChargerMonde(modeGrandsEspaces, false, modeFloreDelta, modeSocialMeutes, modeAquatique, modeOiseaux, modeGlobe, modePlanete96);
-            x += 82f;
+            x += 70f;
+            if (GUI.Button(new Rect(x, y, 56f, 24f), "Sauver"))
+                SauvegarderPartie();
+            x += 60f;
 
             if (monde3D != null)
             {
@@ -1791,6 +1923,109 @@ namespace Genofauna.Planete3D
                 {
                     Vector3 centre = terrain3D.PositionCentreParcelle96(p.Id, 6f);
                     camera3D.CadrerPointSphere(centre, 240f, 38f, 0f, false);
+                }
+            }
+        }
+
+        private void DessinerEcranAccueil(float W, float H)
+        {
+            if (styleGrandTitre == null)
+            {
+                styleGrandTitre = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = 30,
+                    fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleCenter,
+                };
+                styleGrandTitre.normal.textColor = new Color(0.88f, 0.96f, 1.0f);
+                styleSousTitre = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = 13,
+                    alignment = TextAnchor.MiddleCenter,
+                };
+                styleSousTitre.normal.textColor = new Color(0.68f, 0.80f, 0.90f);
+            }
+
+            // Voile sombre léger laissant voir la planète 3D vivante derrière.
+            Rect tout = new Rect(0f, 0f, W, H);
+            zonesInterface.Add(tout);
+            DessinInterface.Rectangle(tout, new Color(0.03f, 0.05f, 0.09f, 0.56f));
+
+            float cw = 430f;
+            float ch = metaSauvegarde != null ? 430f : 386f;
+            if (partieDejaDemarree) ch += 38f;
+            Rect carte = new Rect((W - cw) * 0.5f, (H - ch) * 0.5f, cw, ch);
+            DessinInterface.Rectangle(carte, new Color(0.06f, 0.09f, 0.14f, 0.93f));
+            GUI.Box(carte, GUIContent.none);
+
+            float x = carte.x + 24f;
+            float y = carte.y + 18f;
+            float iw = cw - 48f;
+
+            GUI.Label(new Rect(x, y, iw, 38f), "GENOFAUNA", styleGrandTitre);
+            y += 38f;
+            GUI.Label(new Rect(x, y, iw, 22f), "Écosystème évolutif 3D — Terre · Eau · Air", styleSousTitre);
+            y += 34f;
+
+            if (partieDejaDemarree)
+            {
+                if (GUI.Button(new Rect(x, y, iw, 32f), "▶ Retourner à la simulation en cours"))
+                    afficherEcranAccueil = false;
+                y += 38f;
+            }
+
+            if (metaSauvegarde != null)
+            {
+                string lblSave = $"Reprendre la sauvegarde ({LibelleModeSauvegarde(metaSauvegarde.mode)} · {metaSauvegarde.date} · {metaSauvegarde.population} créa.)";
+                if (GUI.Button(new Rect(x, y, iw, 36f), lblSave))
+                    ChargerSauvegarde();
+                y += 44f;
+            }
+
+            if (GUI.Button(new Rect(x, y, iw, 34f), "Planète 96 îlots (Recommandé — 4 actifs + 92 parcelles)"))
+            {
+                if (!modePlanete96 || partieDejaDemarree)
+                    ChargerMonde(true, true, true, true, true, true, false, true);
+                afficherEcranAccueil = false;
+                partieDejaDemarree = true;
+            }
+            y += 40f;
+
+            if (GUI.Button(new Rect(x, y, iw, 32f), "Globe 6 faces (Cubed Sphere complet Terre + Eau + Air)"))
+            {
+                ChargerMonde(true, true, true, true, true, true, true, false);
+                afficherEcranAccueil = false;
+                partieDejaDemarree = true;
+            }
+            y += 38f;
+
+            if (GUI.Button(new Rect(x, y, iw, 32f), "Continent 2×2 (Diorama plat 4 biomes)"))
+            {
+                ChargerMonde(true, TrouverDossierChampions(true, true, true, true, true, false) != null, true, true, true, true, false, false);
+                afficherEcranAccueil = false;
+                partieDejaDemarree = true;
+            }
+            y += 44f;
+
+            DessinInterface.Rectangle(new Rect(x, y, iw, 74f), new Color(0.10f, 0.14f, 0.20f, 0.85f));
+            GUI.Label(new Rect(x + 8f, y + 6f, iw - 16f, 64f),
+                "Commandes :\n"
+                + "• Clic gauche : inspecter une créature, plante ou parcelle\n"
+                + "• Clic droit : pivoter  ·  Molette : zoomer  ·  Espace : pause\n"
+                + "• Échap : menu  ·  Touches 0–6 : cadrer planète / biomes",
+                stylePetit);
+            y += 82f;
+
+            if (GUI.Button(new Rect(x, y, iw, 28f), Application.isEditor ? "Fermer le menu" : "Quitter Genofauna"))
+            {
+                if (Application.isEditor)
+                {
+                    afficherEcranAccueil = false;
+                    partieDejaDemarree = true;
+                }
+                else
+                {
+                    Application.Quit();
                 }
             }
         }

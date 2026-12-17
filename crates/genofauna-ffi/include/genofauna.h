@@ -485,4 +485,15 @@ uint64_t gf_archipel_transferer_creature(struct ArchipelFfi *archipel,
                                          uint64_t id,
                                          uint32_t vers_ilot);
 
+// Sauvegarde de manière atomique (`population-final.json` et `archive-final.json`
+// dans `<dossier_sortie>/<nom_ilot>/`) l'état des populations de chaque îlot,
+// directement rechargeable via `gf_archipel_creer(config, dossier_sortie, null)`.
+// Renvoie `0` si OK, `-1` en cas d'erreur (`gf_archipel_derniere_erreur`).
+//
+// # Safety
+//
+// `archipel` doit être un pointeur valide ; `dossier_sortie` une chaîne C UTF-8 valide.
+int32_t gf_archipel_sauvegarder_populations(const struct ArchipelFfi *archipel,
+                                            const char *dossier_sortie);
+
 #endif  /* GENOFAUNA_H */
