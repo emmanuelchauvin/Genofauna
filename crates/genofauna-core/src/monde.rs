@@ -914,6 +914,11 @@ impl Monde {
         crate::telemetrie::calculer_modes(&self.creatures, crate::telemetrie::SEUIL_PERSISTANCE_GEN)
     }
 
+    /// Essaims mobiles de micro-faune (insectes / plancton, étape 10c).
+    pub fn essaims(&self) -> &[Essaim] {
+        &self.essaims
+    }
+
     #[cfg(test)]
     pub(crate) fn creatures_mut_test(&mut self) -> &mut [Creature] {
         &mut self.creatures

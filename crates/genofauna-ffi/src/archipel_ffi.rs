@@ -113,6 +113,18 @@ pub struct GfStatIlot {
     pub camouflage_moy: f32,
     /// Moyenne du gène `venin` dans la population vivante (`[0 ; 1]`, étape 10c).
     pub venin_moy: f32,
+    /// Entropie de Shannon (bits) des espèces biologiques actives (MODES).
+    pub entropie_especes: f32,
+    /// Nombre de niches fonctionnelles occupées (`régime × milieu × vol × nocturne`, MODES).
+    pub nb_niches: u32,
+    /// Entropie de Shannon (bits) des niches fonctionnelles (MODES).
+    pub entropie_niches: f32,
+    /// Nombre de lignées fondatrices persistantes (`generation >= 5`, MODES).
+    pub lignees_persistantes: u32,
+    /// Complexité cérébrale effective pondérée par le coût métabolique (MODES).
+    pub complexite_effective: f32,
+    /// Nombre de morphologies distinctes actives (MODES).
+    pub diversite_morphologique: u32,
 }
 
 /// État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -225,6 +237,18 @@ pub struct GfGranule {
     /// Espèce de plante (`0` herbe, `1` or, `2` pourpre, `3` cyan ; `0` pour carcasse).
     pub espece: u8,
     pub _pad: [u8; 2],
+}
+
+/// Instantané plat d'un essaim de micro-faune (insectes / plancton, étape 10c).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GfEssaim {
+    pub x: f32,
+    pub y: f32,
+    pub altitude: f32,
+    /// `1` si au-dessus de l'eau (plancton), `0` si au-dessus de la terre (insectes).
+    pub est_plancton: u8,
+    pub _pad: [u8; 3],
 }
 
 // ---------------------------------------------------------------------------
@@ -1136,6 +1160,7 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             sum_venin += cr.genome.venin;
         }
         let n = creatures.len() as f32;
+        let modes = ilot.monde.metriques_modes();
         let stats = GfStatIlot {
             largeur: cfg.largeur,
             hauteur: cfg.hauteur,
@@ -1185,6 +1210,12 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             _pad_repro: [0; 3],
             camouflage_moy: if n > 0.0 { sum_camouflage / n } else { 0.0 },
             venin_moy: if n > 0.0 { sum_venin / n } else { 0.0 },
+            entropie_especes: modes.entropie_especes,
+            nb_niches: modes.nb_niches,
+            entropie_niches: modes.entropie_niches,
+            lignees_persistantes: modes.lignees_persistantes,
+            complexite_effective: modes.complexite_effective,
+            diversite_morphologique: modes.diversite_morphologique,
         };
         // SAFETY : sortie est non nul et valide (contrat).
         unsafe { *sortie = stats };
@@ -1561,6 +1592,53 @@ pub unsafe extern "C" fn gf_archipel_granules_ilot(
                 est_carcasse: u8::from(est_carcasse),
                 espece: g.espece,
                 _pad: [0; 2],
+            };
+            unsafe { *sortie.add(i) = item };
+        }
+        n
+    }))
+    .unwrap_or(-1)
+}
+
+/// Copie les essaims de micro-faune (insectes/plancton, étape 10c) de l'îlot
+/// `rang_ilot` dans `sortie`. Renvoie le nombre d'essaims (ou `-1`).
+///
+/// # Safety
+///
+/// `sortie` doit être nul ou contenir au moins `capacite` `GfEssaim`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_essaims_ilot(
+    archipel: *const ArchipelFfi,
+    rang_ilot: u32,
+    sortie: *mut GfEssaim,
+    capacite: u32,
+) -> i32 {
+    if archipel.is_null() {
+        return -1;
+    }
+    let etat = unsafe { &*archipel };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(ilot) = etat.archipel.ilots.get(rang_ilot as usize) else {
+            return -1;
+        };
+        let essaims = ilot.monde.essaims();
+        let Ok(n) = i32::try_from(essaims.len()) else {
+            return -1;
+        };
+        if sortie.is_null() || (capacite as usize) < essaims.len() {
+            return n;
+        }
+        let niveau_eau = ilot.monde.config().terrain.niveau_eau;
+        let terrain_actif = ilot.monde.config().terrain.actif;
+        for (i, e) in essaims.iter().enumerate() {
+            let alt = ilot.monde.altitude(e.position);
+            let est_plancton = u8::from(terrain_actif && alt < niveau_eau);
+            let item = GfEssaim {
+                x: e.position.x,
+                y: e.position.y,
+                altitude: if est_plancton != 0 { niveau_eau } else { alt },
+                est_plancton,
+                _pad: [0; 3],
             };
             unsafe { *sortie.add(i) = item };
         }

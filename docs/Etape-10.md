@@ -68,8 +68,9 @@ Toutes les nouvelles règles sont **inactives par défaut** (`actif = false` dan
 
 ### Périmètre d'activation et limites connues
 
-- La config `archipel-2x2-10a-speciation.toml` est celle chargée par les boutons **Continent 2×2** et **Planète 96**.
-- **Globe 6** utilise encore `planete-6faces-9b-sphere.toml` : pas de `[reproduction]`, donc `espece_id = 0` et pas de compteur d'espèces (à activer si souhaité).
+- La config `archipel-2x2-10c-complet.toml` est chargée par **Continent 2×2** et **Planète 96**, et `planete-6faces-10c-complet.toml` par **Globe 6** (10a + 10b + 10c actifs sur les 3 modes).
+- Rendus 3D dédiés dans `RenduMonde3D.cs` : camouflage mimétique au sol à l'arrêt/approche lente, glandes aposématiques venimeuses, halo d'empoisonnement et essaims animés (insectes dorés / plancton cyan).
+- Panneau gauche Unity enrichi d'un onglet **`Espèces`** (télémétrie MODES temps réel + carnet cliquable des espèces vivantes).
 - Aucun run long (« grand run ») n'a encore mesuré la spéciation sur plusieurs heures simulées : seuls des tests courts la valident. Les seuils (`seuil_speciation = 1,2`, `rayon_accouplement = 12`) sont des valeurs de départ non calibrées.
 - Le fichier `docs/PREUVES-ETAPE-10.md` reste à produire après un run long.
 

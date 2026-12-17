@@ -58,6 +58,12 @@ namespace Genofauna.Continent
         public byte _padRepro2;
         public float CamouflageMoy;
         public float VeninMoy;
+        public float EntropieEspeces;
+        public uint NbNiches;
+        public float EntropieNiches;
+        public uint LigneesPersistantes;
+        public float ComplexiteEffective;
+        public uint DiversiteMorphologique;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -142,6 +148,18 @@ namespace Genofauna.Continent
         public byte Espece;
         public byte _pad0;
         public byte _pad1;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GfEssaim
+    {
+        public float X;
+        public float Y;
+        public float Altitude;
+        public byte EstPlancton;
+        public byte _pad0;
+        public byte _pad1;
+        public byte _pad2;
     }
 
     /// <summary>Carte d'altitude 3D et de fertilité d'un îlot, lue une fois depuis le cœur Rust.</summary>
@@ -323,6 +341,9 @@ namespace Genofauna.Continent
         private static extern int gf_archipel_granules_ilot(IntPtr archipel, uint rangIlot, [Out] GfGranule[] sortie, uint capacite);
 
         [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int gf_archipel_essaims_ilot(IntPtr archipel, uint rangIlot, [Out] GfEssaim[] sortie, uint capacite);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
         private static extern int gf_archipel_detail_creature_json(IntPtr archipel, uint rangIlot, ulong id, byte[] sortie, uint capacite);
 
         [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
@@ -430,6 +451,16 @@ namespace Genofauna.Continent
             if (n <= 0) return 0;
             if (tampon == null || tampon.Length < n) tampon = new GfGranule[Math.Max(n + 256, 1536)];
             int lu = gf_archipel_granules_ilot(poignee, (uint)rang, tampon, (uint)tampon.Length);
+            return Math.Max(0, lu);
+        }
+
+        public int LireEssaims(int rang, ref GfEssaim[] tampon)
+        {
+            if (poignee == IntPtr.Zero) return 0;
+            int n = gf_archipel_essaims_ilot(poignee, (uint)rang, null, 0);
+            if (n <= 0) return 0;
+            if (tampon == null || tampon.Length < n) tampon = new GfEssaim[Math.Max(n + 8, 24)];
+            int lu = gf_archipel_essaims_ilot(poignee, (uint)rang, tampon, (uint)tampon.Length);
             return Math.Max(0, lu);
         }
 

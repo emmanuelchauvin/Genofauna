@@ -98,7 +98,8 @@ namespace Genofauna.Planete3D
             public GfCreature Creature;
             public float Score;
         }
-        private bool ongletTop10;
+        private int ongletGauche; // 0 = Biomes, 1 = Espèces, 2 = Top 10
+        private Vector2 scrollEspeces;
         private CritereChampion critereChampion = CritereChampion.Descendants;
         private FiltreChampion filtreChampion = FiltreChampion.Tous;
         private int filtreIlotChampion = -1;
@@ -240,7 +241,7 @@ namespace Genofauna.Planete3D
             modeFloreDelta = grandsEspaces3D && (floreDelta || socialMeutes || aquatique || oiseaux || globe || planete96);
 
             string fichierCfg = modeGlobe
-                ? "planete-6faces-9b-sphere.toml"
+                ? "planete-6faces-10c-complet.toml"
                 : (modeOiseaux
                     ? "archipel-2x2-10c-complet.toml"
                     : (modeAquatique
@@ -327,6 +328,7 @@ namespace Genofauna.Planete3D
                 il.NbLiens = archipel.LireLiens(i, ref il.Liens);
                 il.NbCreatures = archipel.LireCreatures(i, ref il.Creatures);
                 il.NbGranules = archipel.LireGranules(i, ref il.Granules);
+                il.NbEssaims = archipel.LireEssaims(i, ref il.Essaims);
                 liensTampon[i] = il.Liens;
                 nbLiensTampon[i] = il.NbLiens;
             }
@@ -409,7 +411,7 @@ namespace Genofauna.Planete3D
             if (cl.digit5Key.wasPressedThisFrame || cl.numpad5Key.wasPressedThisFrame) CadrerIlot(4);
             if (cl.digit6Key.wasPressedThisFrame || cl.numpad6Key.wasPressedThisFrame) CadrerIlot(5);
             if (cl.fKey.wasPressedThisFrame) CadrerContinent(false);
-            if (cl.tKey.wasPressedThisFrame) ongletTop10 = !ongletTop10;
+            if (cl.tKey.wasPressedThisFrame) ongletGauche = ongletGauche == 2 ? 0 : 2;
             if (cl.escapeKey.wasPressedThisFrame) Deselectionner();
 
             if (cl.equalsKey.wasPressedThisFrame || cl.numpadPlusKey.wasPressedThisFrame)
@@ -902,8 +904,8 @@ namespace Genofauna.Planete3D
                 x += 64f;
             }
 
-            if (GUI.Button(new Rect(x, y, 68f, 24f), ongletTop10 ? "▶ Top 10" : "★ Top 10"))
-                ongletTop10 = !ongletTop10;
+            if (GUI.Button(new Rect(x, y, 68f, 24f), ongletGauche == 2 ? "▶ Top 10" : "★ Top 10"))
+                ongletGauche = ongletGauche == 2 ? 0 : 2;
             x += 74f;
 
             if (archipel != null && ilots != null && ilots.Length > 0)
@@ -932,14 +934,21 @@ namespace Genofauna.Planete3D
             float y = zone.y + 8f;
             float iw = w - 16f;
 
-            float ongW = (iw - 4f) * 0.5f;
-            if (GUI.Button(new Rect(x, y, ongW, 24f), !ongletTop10 ? "▶ Biomes 3D" : "Biomes 3D"))
-                ongletTop10 = false;
-            if (GUI.Button(new Rect(x + ongW + 4f, y, ongW, 24f), ongletTop10 ? "▶ ★ Top 10" : "★ Top 10"))
-                ongletTop10 = true;
+            float ongW = (iw - 8f) / 3f;
+            if (GUI.Button(new Rect(x, y, ongW, 24f), ongletGauche == 0 ? "▶ Biomes" : "Biomes"))
+                ongletGauche = 0;
+            if (GUI.Button(new Rect(x + ongW + 4f, y, ongW, 24f), ongletGauche == 1 ? "▶ Espèces" : "Espèces"))
+                ongletGauche = 1;
+            if (GUI.Button(new Rect(x + 2f * (ongW + 4f), y, ongW, 24f), ongletGauche == 2 ? "▶ Top 10" : "★ Top 10"))
+                ongletGauche = 2;
             y += 28f;
 
-            if (ongletTop10)
+            if (ongletGauche == 1)
+            {
+                DessinerOngletEspeces(zone, x, y, iw);
+                return;
+            }
+            if (ongletGauche == 2)
             {
                 DessinerOngletTop10(zone, x, y, iw);
                 return;
@@ -955,7 +964,7 @@ namespace Genofauna.Planete3D
                 DessinInterface.Rectangle(box96, new Color(0.08f, 0.14f, 0.20f, 0.88f));
                 GUI.Label(new Rect(x + 6f, y + 3f, iw - 12f, 18f), "Planète 96 îlots (4×4×6)", styleTitre);
                 GUI.Label(new Rect(x + 6f, y + 21f, iw - 12f, 16f), "4 actifs · 92 verrouillés (0 % CPU)", stylePetit);
-                string[] regs = { "Central", "Émeraude", "Pacifika", "Dunes", "Arctique", "Antarct." };
+                string[] regs = { "Central", "Émer.", "Pacifika", "Dunes", "Arctique", "Antarct." };
                 Vector3[] dirs = { Vector3.forward, Vector3.left, Vector3.back, Vector3.right, Vector3.up, Vector3.down };
                 float brw = (iw - 16f) / 3f;
                 for (int f = 0; f < 6; f++)
@@ -1031,6 +1040,110 @@ namespace Genofauna.Planete3D
                 }
                 GUI.EndScrollView();
             }
+        }
+
+        private void DessinerOngletEspeces(Rect zone, float x, float y, float iw)
+        {
+            if (ilots == null || ilots.Length == 0) return;
+
+            int debutIlot = (ilotActif >= 0 && ilotActif < ilots.Length) ? ilotActif : 0;
+            int finIlot = (ilotActif >= 0 && ilotActif < ilots.Length) ? ilotActif + 1 : ilots.Length;
+            string portee = (ilotActif >= 0 && ilotActif < ilots.Length)
+                ? $"Îlot : {ilots[ilotActif].Nom.ToUpperInvariant()}"
+                : "Télémétrie MODES (continent)";
+
+            // Résumé MODES temps réel.
+            float sumH_esp = 0f, sumH_nic = 0f, sumComp = 0f;
+            uint maxEsp = 0, maxNic = 0, sumPers = 0, maxMorph = 0;
+            int nb = finIlot - debutIlot;
+            for (int r = debutIlot; r < finIlot; r++)
+            {
+                GfStatIlot st = ilots[r].Stats;
+                sumH_esp += st.EntropieEspeces;
+                sumH_nic += st.EntropieNiches;
+                sumComp += st.ComplexiteEffective;
+                if (st.NbEspeces > maxEsp) maxEsp = st.NbEspeces;
+                if (st.NbNiches > maxNic) maxNic = st.NbNiches;
+                sumPers += st.LigneesPersistantes;
+                if (st.DiversiteMorphologique > maxMorph) maxMorph = st.DiversiteMorphologique;
+            }
+            Rect boxM = new Rect(x, y, iw, 74f);
+            DessinInterface.Rectangle(boxM, new Color(0.08f, 0.13f, 0.18f, 0.88f));
+            GUI.Label(new Rect(x + 6f, y + 3f, iw - 12f, 18f), portee, styleTitre);
+            GUI.Label(new Rect(x + 6f, y + 21f, iw - 12f, 16f),
+                $"Espèces : {maxEsp} (H={sumH_esp / nb:0.00} b)  |  Niches : {maxNic} (H={sumH_nic / nb:0.00})", stylePetit);
+            GUI.Label(new Rect(x + 6f, y + 37f, iw - 12f, 16f),
+                $"Complexité eff. : {sumComp / nb:0.0}  |  Morphos : {maxMorph}", stylePetit);
+            GUI.Label(new Rect(x + 6f, y + 53f, iw - 12f, 16f),
+                $"Lignées persistantes (≥5 gén.) : {sumPers}", stylePetit);
+            y += 78f;
+
+            // Agrégation des espèces vivantes par (rangIlot, EspeceId).
+            var groupes = new Dictionary<(int, uint), (int count, int h, int c, float cables, ulong repId)>();
+            for (int r = debutIlot; r < finIlot; r++)
+            {
+                EtatIlot3D il = ilots[r];
+                for (int k = 0; k < il.NbCreatures; k++)
+                {
+                    GfCreature cr = il.Creatures[k];
+                    if (cr.EspeceId == 0) continue;
+                    var cle = (r, cr.EspeceId);
+                    if (groupes.TryGetValue(cle, out var cur))
+                    {
+                        groupes[cle] = (
+                            cur.count + 1,
+                            cur.h + (cr.Classe == 0 ? 1 : 0),
+                            cur.c + (cr.Classe == 2 ? 1 : 0),
+                            cur.cables + cr.NbCablesActifs,
+                            cur.repId);
+                    }
+                    else
+                    {
+                        groupes[cle] = (
+                            1,
+                            cr.Classe == 0 ? 1 : 0,
+                            cr.Classe == 2 ? 1 : 0,
+                            cr.NbCablesActifs,
+                            cr.Id);
+                    }
+                }
+            }
+
+            if (groupes.Count == 0)
+            {
+                GUI.Label(new Rect(x, y, iw, 40f), "Aucune espèce répertoriée (mode reproduction sexuée inactif).", stylePetit);
+                return;
+            }
+
+            var liste = new List<KeyValuePair<(int, uint), (int count, int h, int c, float cables, ulong repId)>>(groupes);
+            liste.Sort((a, b) => b.Value.count.CompareTo(a.Value.count));
+
+            GUI.Label(new Rect(x, y, iw, 18f), $"Carnet des espèces ({liste.Count} actives) :", styleTitre);
+            y += 20f;
+
+            float hautRestante = Mathf.Max(80f, zone.yMax - y - 8f);
+            float hautLigne = 26f;
+            Rect vue = new Rect(x, y, iw, hautRestante);
+            Rect contenu = new Rect(0f, 0f, iw - 18f, liste.Count * hautLigne);
+            scrollEspeces = GUI.BeginScrollView(vue, scrollEspeces, contenu);
+            for (int i = 0; i < liste.Count; i++)
+            {
+                int rIlot = liste[i].Key.Item1;
+                uint espId = liste[i].Key.Item2;
+                var info = liste[i].Value;
+                float ry = i * hautLigne;
+                Color pastille = RenduMonde3D.CouleurPourEspece(espId);
+                DessinInterface.Rectangle(new Rect(0f, ry + 3f, 6f, hautLigne - 6f), pastille);
+                string tagCl = info.c >= info.h ? "C" : "H";
+                float cabMoy = info.count > 0 ? info.cables / info.count : 0f;
+                string txt = $"Esp #{espId} ({AbrevIlot(rIlot)}) · {info.count} {tagCl} · {cabMoy:0.0}c";
+                if (GUI.Button(new Rect(8f, ry + 1f, contenu.width - 8f, hautLigne - 3f), txt))
+                {
+                    Selectionner(rIlot, info.repId, true);
+                    AfficherMessage($"Caméra 3D sur Espèce #{espId} (#{info.repId}, {ilots[rIlot].Nom}).", false);
+                }
+            }
+            GUI.EndScrollView();
         }
 
         private void DessinerOngletTop10(Rect zone, float x, float y, float iw)

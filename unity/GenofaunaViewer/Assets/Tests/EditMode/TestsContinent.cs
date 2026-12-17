@@ -474,5 +474,36 @@ namespace Genofauna.Tests
             Assert.IsTrue(detail.ecologie_actif);
             Assert.AreEqual(cr[0].Venin, detail.venin, 1e-5f);
         }
+
+        [Test]
+        public void ArchipelNatifGlobe6Complet10cModesEtEssaims()
+        {
+            string config = Path.Combine(RacineDepot(), "config", "planete-6faces-10c-complet.toml");
+            Assert.IsTrue(File.Exists(config), $"Config absente : {config}");
+
+            using var archipel = ArchipelNatif.Creer(
+                config,
+                null,
+                "genomes/herbivore-champion-8b3c.json:6;genomes/oiseau-champion-9a.json:3;genomes/poisson-champion-8b3c.json:3;genomes/meute-carnivore-8b3c.json:2;genomes/requin-champion-9a.json:2",
+                out string erreur);
+            Assert.IsNotNull(archipel, $"Création Globe 6 10c échouée : {erreur}");
+            Assert.AreEqual(6, archipel.NombreIlots);
+
+            double budget = archipel.BudgetGlobal();
+            Assert.AreEqual(1_320_000.0, budget, 1e-2);
+            archipel.Avancer(120);
+            Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
+
+            Assert.IsTrue(archipel.StatsIlot(0, out GfStatIlot st));
+            Assert.AreEqual(1, st.ReproductionSexuee);
+            Assert.GreaterOrEqual(st.NbEspeces, 3u);
+            Assert.Greater(st.EntropieEspeces, 0f);
+            Assert.GreaterOrEqual(st.NbNiches, 3u);
+            Assert.Greater(st.ComplexiteEffective, 0f);
+
+            GfEssaim[] essaims = null;
+            int nbEss = archipel.LireEssaims(0, ref essaims);
+            Assert.AreEqual(14, nbEss, "chaque face doit exposer ses 14 essaims de micro-faune");
+        }
     }
 }

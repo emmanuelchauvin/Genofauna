@@ -35,6 +35,8 @@ namespace Genofauna.Planete3D
         public int NbCreatures;
         public GfGranule[] Granules;
         public int NbGranules;
+        public GfEssaim[] Essaims;
+        public int NbEssaims;
         public TerrainIlot Terrain;
     }
 
@@ -259,6 +261,34 @@ namespace Genofauna.Planete3D
                     }
                 }
 
+                // 2 bis. Essaims légers de micro-faune (insectes / plancton, étape 10c).
+                if (ilot.Essaims != null && ilot.NbEssaims > 0)
+                {
+                    for (int k = 0; k < ilot.NbEssaims; k++)
+                    {
+                        GfEssaim e = ilot.Essaims[k];
+                        bool estPlancton = e.EstPlancton != 0;
+                        float altE = estPlancton ? (e.Altitude + 0.12f) : (e.Altitude + 2.2f);
+                        terrain3D.ConvertirVersMonde3D(r, e.X, e.Y, altE, out Vector3 posE, out Vector3 estE, out Vector3 nordE, out Vector3 hautE);
+                        if (modeSphere && (hautE.x * posCamera.x + hautE.y * posCamera.y + hautE.z * posCamera.z < seuilHorizonGran))
+                            continue;
+                        float d2 = (posE - posCamera).sqrMagnitude;
+                        if (d2 > 220f * 220f) continue;
+
+                        Color cEss = estPlancton ? new Color(0.24f, 0.92f, 0.96f) : new Color(0.96f, 0.86f, 0.34f);
+                        float emEss = estPlancton ? 0.55f : 0.35f;
+                        int nbPoints = d2 < 90f * 90f ? 6 : 3;
+                        for (int m = 0; m < nbPoints; m++)
+                        {
+                            float a = tempsHorloge * (1.8f + 0.35f * m) + k * 2.1f + m * 1.05f;
+                            float rad = 1.1f + 1.4f * Mathf.Sin(a * 0.7f + m);
+                            float hOsc = Mathf.Sin(a * 1.9f + m) * (estPlancton ? 0.14f : 0.65f);
+                            Vector3 pM = posE + estE * (Mathf.Cos(a) * rad) + nordE * (Mathf.Sin(a) * rad) + hautE * hOsc;
+                            AjouterEllipsoide3D(pM, estE, hautE, nordE, 0.16f, 0.12f, 0.16f, cEss, cEss, cEss * 0.7f, emEss);
+                        }
+                    }
+                }
+
                 // 3. Créatures 3D articulées avec LOD automatique.
                 for (int k = 0; k < ilot.NbCreatures; k++)
                 {
@@ -414,6 +444,23 @@ namespace Genofauna.Planete3D
             Color coul = CouleurCreature(in c);
             if (aq > 0.30f)
                 coul = Color.Lerp(coul, new Color(0.18f, 0.72f, 0.96f), (aq - 0.30f) * 0.38f);
+            // Camouflage visible (étape 10b) : à l'arrêt/approche lente, la peau se fond dans le sol du biome.
+            if (modeCouleur == ModeCouleur3D.Regime && c.Camouflage > 0.12f)
+            {
+                float immob = Mathf.Clamp01(1f - c.Vitesse / 4.0f);
+                float tCam = Mathf.Clamp01(c.Camouflage) * immob * 0.78f;
+                bool dansEauC = ilot.Terrain != null && ilot.Terrain.Actif && c.Altitude < ilot.Terrain.NiveauEau;
+                Color cSol = CouleurCamouflageBiome(ClasserBiomePlante(ilot.Nom), dansEauC);
+                coul = Color.Lerp(coul, cSol, tCam);
+            }
+            // Empoisonnement visible (étape 10c) : teinte toxique + halo surcouche.
+            if (c.Empoisonnement > 0.08f)
+            {
+                float pPois = Mathf.Clamp01(c.Empoisonnement);
+                coul = Color.Lerp(coul, new Color(0.54f, 0.18f, 0.76f), pPois * 0.55f);
+                AjouterAnneauSurcouche(posC + hautC * 0.08f, estC, nordC, r * 0.95f, r * (1.25f + 0.35f * pPois),
+                    new Color(0.62f, 0.18f, 0.88f, 0.45f * pPois));
+            }
             Color coulVentre = c.Motif == 3 ? Color.Lerp(coul, new Color(0.92f, 0.90f, 0.82f), 0.50f) : coul * 0.68f;
             Color coulDos = c.Motif == 1
                 ? Color.Lerp(coul * 0.45f, new Color(0.14f, 0.14f, 0.16f), 0.45f)
@@ -511,6 +558,18 @@ namespace Genofauna.Planete3D
                 Color cVoile = Color.Lerp(coul, new Color(0.55f, 0.90f, 1.0f), 0.45f);
                 Vector3 pDors = centre + upCorps * (hautCorps * 0.88f) - fwdCorps * (longCorps * 0.05f);
                 AjouterAileron(pDors, fwdCorps, upCorps, right, longCorps * 0.55f, r * 0.58f, cVoile, 0.12f);
+            }
+
+            // 1c bis. Marques aposématiques venimeuses (étape 10c : glandes violet-magenta lumineuses).
+            if (c.Venin > 0.25f)
+            {
+                float vG = Mathf.Clamp01(c.Venin);
+                Color cVen = new Color(0.76f, 0.16f, 0.96f);
+                Vector3 pV1 = centre + upCorps * (hautCorps * 0.92f) + fwdCorps * (longCorps * 0.18f);
+                Vector3 pV2 = centre + upCorps * (hautCorps * 0.88f) - fwdCorps * (longCorps * 0.22f);
+                float rV = r * (0.12f + 0.10f * vG);
+                AjouterEllipsoide3D(pV1, fwdCorps, upCorps, right, rV * 1.2f, rV, rV * 1.4f, cVen, cVen, cVen * 0.6f, 0.42f * vG);
+                AjouterEllipsoide3D(pV2, fwdCorps, upCorps, right, rV, rV * 0.85f, rV * 1.2f, cVen, cVen, cVen * 0.6f, 0.35f * vG);
             }
 
             // 1d. Ailes battantes 3D (étape 9a : oiseaux & rapaces dès `vol >= 0,25`).
@@ -1470,14 +1529,7 @@ namespace Genofauna.Planete3D
                     return PaletteOrigine[idx];
                 }
                 case ModeCouleur3D.Espece:
-                {
-                    if (c.EspeceId == 0)
-                        return new Color(0.62f, 0.66f, 0.72f);
-                    float h = Mathf.Repeat(c.EspeceId * 0.61803398875f + 0.13f, 1f);
-                    float sat = 0.72f + 0.16f * ((c.EspeceId % 3u) * 0.5f);
-                    float val = 0.88f - 0.10f * ((c.EspeceId / 3u) % 2u);
-                    return Color.HSVToRGB(h, Mathf.Clamp01(sat), val);
-                }
+                    return CouleurPourEspece(c.EspeceId);
                 default:
                 {
                     float t = Mathf.Clamp01(c.Teinte);
@@ -1498,6 +1550,29 @@ namespace Genofauna.Planete3D
                     float sat = 0.46f + 0.28f * Mathf.Sin(t * Mathf.PI);
                     return Color.HSVToRGB(hH, sat, 0.86f * noctAssombri);
                 }
+            }
+        }
+
+        public static Color CouleurPourEspece(uint especeId)
+        {
+            if (especeId == 0)
+                return new Color(0.62f, 0.66f, 0.72f);
+            float h = Mathf.Repeat(especeId * 0.61803398875f + 0.13f, 1f);
+            float sat = 0.72f + 0.16f * ((especeId % 3u) * 0.5f);
+            float val = 0.88f - 0.10f * ((especeId / 3u) % 2u);
+            return Color.HSVToRGB(h, Mathf.Clamp01(sat), val);
+        }
+
+        private static Color CouleurCamouflageBiome(int biome, bool dansEau)
+        {
+            if (dansEau) return new Color(0.14f, 0.36f, 0.48f);
+            switch (biome)
+            {
+                case 1: return new Color(0.24f, 0.42f, 0.22f); // forêt
+                case 2: return new Color(0.76f, 0.82f, 0.88f); // polaire / neige
+                case 3: return new Color(0.68f, 0.56f, 0.36f); // aride / sable
+                case 4: return new Color(0.32f, 0.48f, 0.34f); // océan / atoll
+                default: return new Color(0.46f, 0.54f, 0.30f); // savane
             }
         }
 

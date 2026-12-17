@@ -69,6 +69,18 @@ typedef struct GfStatIlot {
   float camouflage_moy;
   // Moyenne du gène `venin` dans la population vivante (`[0 ; 1]`, étape 10c).
   float venin_moy;
+  // Entropie de Shannon (bits) des espèces biologiques actives (MODES).
+  float entropie_especes;
+  // Nombre de niches fonctionnelles occupées (`régime × milieu × vol × nocturne`, MODES).
+  uint32_t nb_niches;
+  // Entropie de Shannon (bits) des niches fonctionnelles (MODES).
+  float entropie_niches;
+  // Nombre de lignées fondatrices persistantes (`generation >= 5`, MODES).
+  uint32_t lignees_persistantes;
+  // Complexité cérébrale effective pondérée par le coût métabolique (MODES).
+  float complexite_effective;
+  // Nombre de morphologies distinctes actives (MODES).
+  uint32_t diversite_morphologique;
 } GfStatIlot;
 
 // État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -176,6 +188,16 @@ typedef struct GfGranule {
   uint8_t espece;
   uint8_t _pad[2];
 } GfGranule;
+
+// Instantané plat d'un essaim de micro-faune (insectes / plancton, étape 10c).
+typedef struct GfEssaim {
+  float x;
+  float y;
+  float altitude;
+  // `1` si au-dessus de l'eau (plancton), `0` si au-dessus de la terre (insectes).
+  uint8_t est_plancton;
+  uint8_t _pad[3];
+} GfEssaim;
 
 // Renvoie la version du cœur.
 //
@@ -402,6 +424,17 @@ int32_t gf_archipel_granules_ilot(const struct ArchipelFfi *archipel,
                                   uint32_t rang_ilot,
                                   struct GfGranule *sortie,
                                   uint32_t capacite);
+
+// Copie les essaims de micro-faune (insectes/plancton, étape 10c) de l'îlot
+// `rang_ilot` dans `sortie`. Renvoie le nombre d'essaims (ou `-1`).
+//
+// # Safety
+//
+// `sortie` doit être nul ou contenir au moins `capacite` `GfEssaim`.
+int32_t gf_archipel_essaims_ilot(const struct ArchipelFfi *archipel,
+                                 uint32_t rang_ilot,
+                                 struct GfEssaim *sortie,
+                                 uint32_t capacite);
 
 // Détail temps réel complet (organes, cônes de vue, vie intérieure, cerveau
 // CTRNN vivant) d'une créature sélectionnée, sérialisé en JSON UTF-8.
