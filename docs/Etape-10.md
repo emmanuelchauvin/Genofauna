@@ -1,6 +1,6 @@
 # Étape 10 — Évolution profonde, complexité des organismes & intelligence croissante
 
-**Statut :** 10a, 10b et 10c ✅ implémentés + télémétrie MODES passive & checkpoints périodiques (prêt pour le grand run de validation `PREUVES-ETAPE-10.md`).
+**Statut :** 10a, 10b et 10c ✅ implémentés et validés sur runs longs (`16 h`, `70 h` et `180 h`, voir `docs/PREUVES-ETAPE-10.md`).
 
 L'étape 9 a stabilisé une planète 3D complète (terre, eau, air, 96 îlots, rendu PBR/URP). L'étape 10 concentre les efforts sur la **profondeur biologique et cognitive** dans `genofauna-core` : faire émerger de vraies espèces, des cerveaux plus complexes et des comportements intelligents sans casser les empreintes historiques des étapes 1 à 9b.
 
@@ -72,8 +72,7 @@ Toutes les nouvelles règles sont **inactives par défaut** (`actif = false` dan
 - La config `archipel-2x2-10c-complet.toml` est chargée par **Continent 2×2** et **Planète 96**, et `planete-6faces-10c-complet.toml` par **Globe 6** (10a + 10b + 10c actifs sur les 3 modes).
 - Rendus 3D dédiés dans `RenduMonde3D.cs` : camouflage mimétique au sol à l'arrêt/approche lente, glandes aposématiques venimeuses, halo d'empoisonnement et essaims animés (insectes dorés / plancton cyan).
 - Panneau gauche Unity enrichi d'un onglet **`Espèces`** (télémétrie MODES temps réel + carnet cliquable des espèces vivantes).
-- Aucun run long (« grand run ») n'a encore mesuré la spéciation sur plusieurs heures simulées : seuls des tests courts la valident. Les seuils (`seuil_speciation = 1,2`, `rayon_accouplement = 12`) sont des valeurs de départ non calibrées.
-- Le fichier `docs/PREUVES-ETAPE-10.md` reste à produire après un run long.
+- Validation sur runs longs effectuée (2026-12-17/18) : voir `docs/PREUVES-ETAPE-10.md` (180 h en `400 × 400`, puis 16 h et 70 h en `250 × 250` avec persistance naturelle des carnivores, 39–70 espèces/îlot, émergence du vol, du camouflage et du venin, et 7 champions `*-10.json` intégrés dans `genomes/`).
 
 ### Outils d'inspection (hors 10a)
 
