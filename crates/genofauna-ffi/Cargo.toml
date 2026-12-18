@@ -11,7 +11,7 @@ license.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-genofauna-core.workspace = true
+genofauna-core = { workspace = true, features = ["parallel"] }
 # Lecture de la configuration TOML (rejeux, archipel 2×2 temps réel).
 toml.workspace = true
 # Sérialisation JSON (export/import autonome de créatures et détail temps réel).
