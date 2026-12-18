@@ -1580,30 +1580,32 @@ impl Monde {
                         }
                         if lire_proie {
                             let mut val_proie = intensite_proie;
-                            if let Some(od) = odeurs
+                            // Olfaction stéréo : uniquement quand aucune proie n'est vue par cet œil
+                            // (ne masque jamais la vision) ; sonde devant l'œil le long de son axe.
+                            if val_proie == 0.0
+                                && let Some(od) = odeurs
                                 && poids_olfaction > 0.0
                                 && ma_classe != Classe::Herbivore
                             {
-                                let odeur =
-                                    od.sentir_proie(oeil_rapide.oeil.position) * poids_olfaction;
-                                if odeur > val_proie {
-                                    val_proie = odeur;
-                                }
+                                let pt = oeil_rapide.oeil.position
+                                    + oeil_rapide.direction_unitaire()
+                                        * (oeil_rapide.oeil.portee * 0.75);
+                                val_proie = od.sentir_proie_bilineaire(pt) * poids_olfaction;
                             }
                             creature.entrees[numero_entree(numero_oeil, 1, nombre_canaux)] =
                                 val_proie;
                         }
                         if lire_danger {
                             let mut val_danger = intensite_danger.max(intensite_toxine);
-                            if let Some(od) = odeurs
+                            if val_danger == 0.0
+                                && let Some(od) = odeurs
                                 && poids_olfaction > 0.0
                                 && ma_classe == Classe::Herbivore
                             {
-                                let odeur =
-                                    od.sentir_danger(oeil_rapide.oeil.position) * poids_olfaction;
-                                if odeur > val_danger {
-                                    val_danger = odeur;
-                                }
+                                let pt = oeil_rapide.oeil.position
+                                    + oeil_rapide.direction_unitaire()
+                                        * (oeil_rapide.oeil.portee * 0.75);
+                                val_danger = od.sentir_danger_bilineaire(pt) * poids_olfaction;
                             }
                             creature.entrees[numero_entree(numero_oeil, 2, nombre_canaux)] =
                                 val_danger;
@@ -2002,29 +2004,29 @@ impl Monde {
                     }
                     if lire_proie {
                         let mut val_proie = intensite_proie;
-                        if let Some(od) = odeurs
+                        if val_proie == 0.0
+                            && let Some(od) = odeurs
                             && poids_olfaction > 0.0
                             && ma_classe != Classe::Herbivore
                         {
-                            let odeur =
-                                od.sentir_proie(oeil_rapide.oeil.position) * poids_olfaction;
-                            if odeur > val_proie {
-                                val_proie = odeur;
-                            }
+                            let pt = oeil_rapide.oeil.position
+                                + oeil_rapide.direction_unitaire()
+                                    * (oeil_rapide.oeil.portee * 0.75);
+                            val_proie = od.sentir_proie_bilineaire(pt) * poids_olfaction;
                         }
                         creature.entrees[numero_entree(numero_oeil, 1, nombre_canaux)] = val_proie;
                     }
                     if lire_danger {
                         let mut val_danger = intensite_danger.max(intensite_toxine);
-                        if let Some(od) = odeurs
+                        if val_danger == 0.0
+                            && let Some(od) = odeurs
                             && poids_olfaction > 0.0
                             && ma_classe == Classe::Herbivore
                         {
-                            let odeur =
-                                od.sentir_danger(oeil_rapide.oeil.position) * poids_olfaction;
-                            if odeur > val_danger {
-                                val_danger = odeur;
-                            }
+                            let pt = oeil_rapide.oeil.position
+                                + oeil_rapide.direction_unitaire()
+                                    * (oeil_rapide.oeil.portee * 0.75);
+                            val_danger = od.sentir_danger_bilineaire(pt) * poids_olfaction;
                         }
                         creature.entrees[numero_entree(numero_oeil, 2, nombre_canaux)] = val_danger;
                         if vie_interieure_actif && intensite_danger > creature.peur {
@@ -3224,6 +3226,15 @@ impl Monde {
         let nombre = self.creatures.len();
         let mut voisins = std::mem::take(&mut self.tampon_voisins_rangs);
         let mut utilises = vec![false; nombre];
+        // Effectif courant par espèce pour le repli asexué facultatif (anti effet Allee
+        // pour les espèces rares : prédateurs, oiseaux, fondateurs migrants).
+        let mut effectifs_especes: std::collections::BTreeMap<u32, u32> =
+            std::collections::BTreeMap::new();
+        if repro.repli_asexue_seuil_pop > 0 {
+            for c in &self.creatures {
+                *effectifs_especes.entry(c.espece_id).or_insert(0) += 1;
+            }
+        }
 
         for i in 0..nombre {
             if self.creatures.len() >= population_max {
@@ -3302,6 +3313,8 @@ impl Monde {
                 );
                 mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
                 mutation::muter_vol(&mut genome, &self.config.vol, &mut generateur);
+                mutation::muter_cognition(&mut genome, &self.config.cognition, &mut generateur);
+                mutation::muter_ecologie(&mut genome, &self.config.ecologie, &mut generateur);
                 let (fondateur_ref, ilot_ref) = if a_plus_fort {
                     (self.creatures[i].fondateur, self.creatures[i].ilot_origine)
                 } else {
@@ -3407,11 +3420,20 @@ impl Monde {
                 self.reservoir += cout_reproduction;
                 self.cumuls.naissances += 1;
                 self.inscrire(petit);
+                if repro.repli_asexue_seuil_pop > 0
+                    && let Some(dernier) = self.creatures.last()
+                {
+                    *effectifs_especes.entry(dernier.espece_id).or_insert(0) += 1;
+                }
             } else if repro.repli_asexue_seuil_pop > 0
-                && self.creatures.len() <= repro.repli_asexue_seuil_pop as usize
+                && effectifs_especes
+                    .get(&self.creatures[i].espece_id)
+                    .copied()
+                    .unwrap_or(1)
+                    <= repro.repli_asexue_seuil_pop
                 && self.creatures[i].generateur.random::<f32>() < repro.proba_repli_asexue
             {
-                // Repli asexué facultatif pour un fondateur isolé.
+                // Repli asexué facultatif pour un fondateur ou une espèce rare isolée.
                 let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
                 let mut genome = self.creatures[i].genome.clone();
                 mutation::muter_tout(
@@ -3426,6 +3448,34 @@ impl Monde {
                 );
                 mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
                 mutation::muter_vol(&mut genome, &self.config.vol, &mut generateur);
+                mutation::muter_cognition(&mut genome, &self.config.cognition, &mut generateur);
+                mutation::muter_ecologie(&mut genome, &self.config.ecologie, &mut generateur);
+                if self.config.evolution.proba_perturber_corps > 0.0
+                    && (self.config.terrain.actif
+                        || self.config.flore.actif
+                        || self.config.social.actif)
+                {
+                    let mut gen_morph =
+                        rng::deriver(self.config.graine ^ 0x4D4F_5250, self.prochain_id);
+                    mutation::muter_morphologie(
+                        &mut genome,
+                        self.creatures[i].fondateur,
+                        self.creatures[i].ilot_origine,
+                        &mut gen_morph,
+                    );
+                }
+                if let Some(terrain) = &self.terrain
+                    && terrain.vie_aquatique()
+                    && !terrain.est_praticable_pour(pos_a, genome.aquatique)
+                {
+                    if terrain.est_dans_l_eau(pos_a) {
+                        genome.aquatique =
+                            genome.aquatique.max(self.config.terrain.seuil_terrestre);
+                    } else {
+                        genome.aquatique =
+                            genome.aquatique.min(self.config.terrain.seuil_aquatique);
+                    }
+                }
                 let prix = energie_initiale
                     + genome.energie_corps(&self.config.creatures)
                     + cout_reproduction;
@@ -3483,6 +3533,9 @@ impl Monde {
                 self.reservoir += cout_reproduction;
                 self.cumuls.naissances += 1;
                 self.inscrire(petit);
+                if let Some(dernier) = self.creatures.last() {
+                    *effectifs_especes.entry(dernier.espece_id).or_insert(0) += 1;
+                }
             }
         }
         self.tampon_voisins_rangs = voisins;
@@ -8303,5 +8356,105 @@ mod tests {
             m.empreinte()
         };
         assert_eq!(lancer(), lancer());
+    }
+
+    #[test]
+    fn reproduction_sexuee_mute_camouflage_et_venin() {
+        let mut c = ConfigMonde {
+            graine: 2026,
+            largeur: 100.0,
+            hauteur: 100.0,
+            energie_totale_max: 20_000.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..ConfigMonde::default()
+        };
+        c.evolution.actif = true;
+        c.evolution.seuil_reproduction = 80.0;
+        c.evolution.age_min_reproduction = 0.0;
+        c.evolution.reserve_apres_naissance = 5.0;
+        c.reproduction.actif = true;
+        c.reproduction.rayon_accouplement = 20.0;
+        c.reproduction.seuil_energie_partenaire = 40.0;
+        c.reproduction.repli_asexue_seuil_pop = 0;
+        c.cognition.actif = true;
+        c.cognition.proba_perturber_camouflage = 1.0;
+        c.cognition.ecart_type_camouflage = 0.25;
+        c.ecologie.actif = true;
+        c.ecologie.proba_perturber_venin = 1.0;
+        c.ecologie.ecart_type_venin = 0.25;
+
+        let g = Genome::immobile(&c.creatures);
+        let (mut m, _) = Monde::nouveau_avec_population(c, vec![(g, 20)]).unwrap();
+        for (idx, cr) in m.creatures.iter_mut().enumerate() {
+            cr.corps.position = Vec2::new(50.0 + (idx % 2) as f32 * 2.0, 50.0 + (idx / 2) as f32 * 0.5);
+            cr.energie = Energie::depuis_unites(150.0);
+        }
+        m.grille_corps_a_jour = false;
+        m.reproduction();
+
+        assert!(m.creatures.len() > 20, "des petits sexués doivent naître");
+        let nouveaux = &m.creatures[20..];
+        assert!(
+            nouveaux.iter().any(|cr| cr.genome.camouflage > 0.0),
+            "camouflage doit muter en reproduction sexuée"
+        );
+        assert!(
+            nouveaux.iter().any(|cr| cr.genome.venin > 0.0),
+            "venin doit muter en reproduction sexuée"
+        );
+    }
+
+    #[test]
+    fn repli_asexue_par_espece_protege_espece_rare_contre_effet_allee() {
+        let mut c = ConfigMonde {
+            graine: 2027,
+            largeur: 200.0,
+            hauteur: 200.0,
+            energie_totale_max: 40_000.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..ConfigMonde::default()
+        };
+        c.evolution.actif = true;
+        c.evolution.seuil_reproduction = 80.0;
+        c.evolution.age_min_reproduction = 0.0;
+        c.evolution.reserve_apres_naissance = 5.0;
+        c.predation.actif = true;
+        c.reproduction.actif = true;
+        c.reproduction.rayon_accouplement = 5.0;
+        c.reproduction.repli_asexue_seuil_pop = 3;
+        c.reproduction.proba_repli_asexue = 1.0;
+
+        let g_herb = Genome::immobile(&c.creatures);
+        let mut g_carn = Genome::immobile(&c.creatures);
+        g_carn.regime = 1.0;
+        g_carn.machoire = Some(crate::genome::Machoire { taille: 1.0 });
+
+        // 10 herbivores dispersés (> seuil 3) + 1 carnivore isolé (<= seuil 3) :
+        // population totale = 11 > 3, seul le carnivore isolé doit utiliser le repli.
+        let (mut m, _) =
+            Monde::nouveau_avec_population(c, vec![(g_herb, 10), (g_carn, 1)]).unwrap();
+        for (idx, cr) in m.creatures.iter_mut().enumerate() {
+            cr.corps.position = Vec2::new(15.0 + idx as f32 * 16.0, 100.0);
+            cr.energie = Energie::depuis_unites(150.0);
+        }
+        let budget = m.energie_totale_exacte();
+        m.grille_corps_a_jour = false;
+        m.reproduction();
+
+        let nb_herb = m
+            .creatures
+            .iter()
+            .filter(|cr| cr.genome.classe() == Classe::Herbivore)
+            .count();
+        let nb_carn = m
+            .creatures
+            .iter()
+            .filter(|cr| cr.genome.classe() == Classe::Carnivore)
+            .count();
+        assert_eq!(nb_herb, 10, "l'espèce abondante (10 > 3) ne doit pas se cloner");
+        assert_eq!(nb_carn, 2, "le carnivore isolé (1 <= 3) doit survivre via le repli par espèce");
+        assert_eq!(m.energie_totale_exacte(), budget);
     }
 }

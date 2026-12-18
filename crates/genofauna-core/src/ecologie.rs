@@ -200,6 +200,40 @@ impl GrilleOdeurs {
         self.danger[self.indice(pos)]
     }
 
+    /// Échantillonnage bilinéaire continu sur les centres de cellules : fournit
+    /// un gradient spatial doux pour la chimiotaxie stéréo gauche/droite.
+    #[inline]
+    fn echantillonner_bilineaire(&self, champ: &[f32], pos: Vec2) -> f32 {
+        let max_f = (RES_ODEURS - 1) as f32;
+        let gx = ((pos.x / self.largeur) * RES_ODEURS as f32 - 0.5).clamp(0.0, max_f);
+        let gy = ((pos.y / self.hauteur) * RES_ODEURS as f32 - 0.5).clamp(0.0, max_f);
+        let x0 = gx.floor() as usize;
+        let y0 = gy.floor() as usize;
+        let x1 = (x0 + 1).min(RES_ODEURS - 1);
+        let y1 = (y0 + 1).min(RES_ODEURS - 1);
+        let tx = gx - x0 as f32;
+        let ty = gy - y0 as f32;
+        let c00 = champ[y0 * RES_ODEURS + x0];
+        let c10 = champ[y0 * RES_ODEURS + x1];
+        let c01 = champ[y1 * RES_ODEURS + x0];
+        let c11 = champ[y1 * RES_ODEURS + x1];
+        let bas = c00 + (c10 - c00) * tx;
+        let haut = c01 + (c11 - c01) * tx;
+        bas + (haut - bas) * ty
+    }
+
+    /// Lit l'odeur de proie/charogne interpolée à `pos` dans `[0 ; 1]`.
+    #[inline]
+    pub fn sentir_proie_bilineaire(&self, pos: Vec2) -> f32 {
+        self.echantillonner_bilineaire(&self.proie, pos)
+    }
+
+    /// Lit l'odeur de danger/prédateur interpolée à `pos` dans `[0 ; 1]`.
+    #[inline]
+    pub fn sentir_danger_bilineaire(&self, pos: Vec2) -> f32 {
+        self.echantillonner_bilineaire(&self.danger, pos)
+    }
+
     /// Évaporation exponentielle déterministe sur toute la grille.
     pub fn evaporer(&mut self, dt: f32, duree_odeur: f32) {
         let facteur = (-dt / duree_odeur.max(0.1)).exp();
@@ -290,5 +324,18 @@ mod tests {
             ..ConfigEcologie::default()
         };
         assert!((c.facteur_force_poison(1.0) - 0.55).abs() < 1e-6);
+    }
+
+    #[test]
+    fn olfaction_bilineaire_donne_un_gradient_stereo_directionnel() {
+        let mut g = GrilleOdeurs::nouvelle(320.0, 320.0);
+        // Piste déposée à gauche (y > 160) devant une créature en (160, 160).
+        g.deposer_proie(Vec2::new(175.0, 175.0), 1.0);
+        let gauche = g.sentir_proie_bilineaire(Vec2::new(170.0, 170.0));
+        let droite = g.sentir_proie_bilineaire(Vec2::new(170.0, 150.0));
+        assert!(
+            gauche > droite + 0.1,
+            "l'échantillonnage bilinéaire doit distinguer gauche ({gauche}) > droite ({droite})"
+        );
     }
 }

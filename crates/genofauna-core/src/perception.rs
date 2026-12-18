@@ -146,6 +146,12 @@ pub struct OeilRapide {
 }
 
 impl OeilRapide {
+    /// Vecteur unitaire de la direction centrale de l'œil.
+    #[inline]
+    pub fn direction_unitaire(&self) -> Vec2 {
+        Vec2::new(self.dir_x, self.dir_y)
+    }
+
     /// Construit un [`OeilRapide`] sans aucun appel `sin`/`cos` supplémentaire,
     /// en réutilisant `(sin_corps, cos_corps)` calculé une fois par créature.
     #[inline]
