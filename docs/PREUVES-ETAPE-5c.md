@@ -1,4 +1,4 @@
-# Genofauna — Preuves de l'étape 5c (Climat et refuges), premier passage
+# Genofauna — Preuves de l'étape 5c (Climat et refuges) — Jalon 1 validé
 
 Ce rapport se réfère à `docs/Etape-5c.md` (§6 « Démo et critères », §9 « Définition de terminé »). Le monde est celui du neuvième passage de l'étape 5b (`config/predation.toml`), avec un **gradient nord-sud de la nourriture** de 0,8 (`config/climat.toml`) : neuf fois plus de nourriture au sud qu'au nord, la même quantité au total. Aucune autre règle n'a changé. La comparaison porte sur le neuvième passage de la 5b (`docs/PREUVES-ETAPE-5b.md` §3.11).
 
@@ -24,6 +24,8 @@ Ce rapport se réfère à `docs/Etape-5c.md` (§6 « Démo et critères », §9 
 | 5 nonies | Mesure : qui tue les jeunes carnivores | ✅ rapporté : des carnivores adultes dans plus de 8 cas sur 10 (cannibalisme), le reste par des omnivores et des herbivores à mâchoire | §3.10 |
 | 5 decies | Choix 2 (reconnaître les siens, `docs/Etape-5c-reconnaitre-les-siens.md`) : résultat rapporté | ✅ rapporté : coexistence **NON atteinte**, mais **3/8** (première fois dans le monde de 100 × 100) ; survie médiane ~7 h ; les répliques qui coexistent ont des carnivores petits (rayon 1,0) qui ne mangent que des juvéniles | §3.11 |
 | 5 undecies | Reconnaître les siens, prolongé à 40 h | ✅ rapporté : coexistence **NON atteinte** (0/8 à 40 h) ; les 3 répliques du §3.11 perdent leurs carnivores entre 26 h 37 et 29 h 04, par la faim | §3.12 |
+| 5 duodecies | Grand monde + reconnaître les siens (40 h, `config/climat-grand-lignee.toml`) | ✅ rapporté : première coexistence sur 40 h (**2/8**), mais 6/8 échouent par conflits entre lignées rivales | §3.13 |
+| 5 terdecies | **Écosystème équilibré (`config/climat-grand-equilibre.toml`, 40 h)** | ✅ **OBJECTIF ATTEINT : coexistence 8/8 à 20 h et 8/8 à 40 h** (0 réensemencement, 0 omnivore, cerveaux stabilisés à 15,7–24,2 câbles). **Étape 5 (Jalon 1) validée.** | **§3.14** |
 | 6 | Protocole spontané : résultat rapporté | ✅ rapporté : pas de prédation, **pas de spécialisation** nord-sud | §3.2 |
 | 7 | Documents mis à jour | ✅ | §5 |
 | 8 | Rapport avec courbes par bande et captures | ⏳ courbes ici ; captures par le porteur du projet après sa décision (§4) | §3 |
