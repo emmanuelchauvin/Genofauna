@@ -306,6 +306,19 @@ pub struct ConfigEvolution {
     /// `fondateur` de l'archive (ou du premier carnivore de départ) au lieu
     /// de créer une lignée rivale. Faux par défaut : comportement d'avant.
     pub lignee_partagee_depart: bool,
+    /// Élaguer les neurones cachés orphelins (sans aucun câble actif) lors des
+    /// mutations (stoppe le gonflement neutre de `neurones_caches`). Faux par
+    /// défaut pour préserver les empreintes historiques.
+    #[serde(default)]
+    pub elaguer_neurones_orphelins: bool,
+    /// Plafond évolutif de la portée visuelle (≤ `PORTEE_MAX = 50.0`). Par
+    /// défaut `25.0` pour préserver strictement les empreintes historiques.
+    #[serde(default = "defaut_portee_oeil_max")]
+    pub portee_oeil_max: f32,
+}
+
+fn defaut_portee_oeil_max() -> f32 {
+    25.0
 }
 
 impl Default for ConfigEvolution {
@@ -338,6 +351,8 @@ impl Default for ConfigEvolution {
             plancher_predateurs_jusqu_a: 0.0,
             carnivores_min: 0,
             lignee_partagee_depart: false,
+            elaguer_neurones_orphelins: false,
+            portee_oeil_max: 25.0,
         }
     }
 }
@@ -1537,7 +1552,7 @@ mod tests {
     fn une_evolution_invalide_est_refusee_avec_un_message_clair() {
         let config = ConfigMonde {
             creatures: ConfigCreatures {
-                portee_oeil: 30.0, // hors des bornes du génome (5 à 25)
+                portee_oeil: 60.0, // hors des bornes du génome (5 à 50)
                 ..ConfigCreatures::default()
             },
             evolution: ConfigEvolution {

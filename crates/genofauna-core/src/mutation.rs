@@ -131,6 +131,9 @@ fn muter_noyau(
         };
         inserer_neurone_avec_tau(genome, tau_init, g);
     }
+    if e.elaguer_neurones_orphelins {
+        elaguer_neurones_orphelins(genome);
+    }
     if p.actif {
         muter_predation(genome, p, g);
     }
@@ -335,7 +338,8 @@ fn perturber_corps(genome: &mut Genome, e: &ConfigEvolution, g: &mut Generateur)
     for paire in &mut genome.paires_yeux {
         perturber(&mut paire.angle, ANGLE_OEIL_MIN, ANGLE_OEIL_MAX);
         perturber(&mut paire.demi_angle, DEMI_ANGLE_MIN, DEMI_ANGLE_MAX);
-        perturber(&mut paire.portee, PORTEE_MIN, PORTEE_MAX);
+        let pmax = e.portee_oeil_max.clamp(PORTEE_MIN, PORTEE_MAX);
+        perturber(&mut paire.portee, PORTEE_MIN, pmax);
     }
     perturber(&mut genome.paire_deplaceurs.force, FORCE_MIN, FORCE_MAX);
 }
@@ -375,7 +379,7 @@ pub fn ajouter_paire_yeux(genome: &mut Genome, g: &mut Generateur) {
     let id = genome.nouvel_identifiant();
     let angle = uniforme(g, ANGLE_OEIL_MIN, ANGLE_OEIL_MAX);
     let demi_angle = uniforme(g, DEMI_ANGLE_MIN, DEMI_ANGLE_MAX);
-    let portee = uniforme(g, PORTEE_MIN, PORTEE_MAX);
+    let portee = uniforme(g, PORTEE_MIN, 25.0);
     genome.paires_yeux.push(PaireYeux {
         id,
         angle,
@@ -663,11 +667,90 @@ fn inserer_neurone_avec_tau(genome: &mut Genome, tau: Option<f32>, g: &mut Gener
     true
 }
 
+/// Supprime les neurones cachés qui ne sont reliés à aucun câble actif (et les
+/// câbles inactifs qui les référencent), afin d'éviter l'accumulation neutre de
+/// neurones fantômes au fil des milliers de générations.
+pub fn elaguer_neurones_orphelins(genome: &mut Genome) {
+    if genome.neurones_caches.is_empty() {
+        return;
+    }
+    let mut utilises = std::collections::BTreeSet::new();
+    for cable in &genome.cables {
+        if !cable.actif {
+            continue;
+        }
+        if let RefNeurone::Cache { id } = cable.source {
+            utilises.insert(id);
+        }
+        if let RefNeurone::Cache { id } = cable.cible {
+            utilises.insert(id);
+        }
+    }
+    if utilises.len() == genome.neurones_caches.len() {
+        return;
+    }
+    genome.neurones_caches.retain(|n| utilises.contains(&n.id));
+    genome.cables.retain(|c| {
+        let src_ok = match c.source {
+            RefNeurone::Cache { id } => utilises.contains(&id),
+            _ => true,
+        };
+        let dst_ok = match c.cible {
+            RefNeurone::Cache { id } => utilises.contains(&id),
+            _ => true,
+        };
+        src_ok && dst_ok
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::ConfigCreatures;
     use crate::genome::Cote;
+
+    #[test]
+    fn elagage_supprime_neurones_caches_orphelins_uniquement() {
+        let c = ConfigCreatures::default();
+        let mut genome = Genome::braitenberg(&c);
+        let id_actif = genome.nouvel_identifiant();
+        let id_orphelin = genome.nouvel_identifiant();
+        genome.neurones_caches.push(NeuroneCache {
+            id: id_actif,
+            biais: 0.0,
+            tau: 1.0,
+        });
+        genome.neurones_caches.push(NeuroneCache {
+            id: id_orphelin,
+            biais: 0.0,
+            tau: 1.0,
+        });
+        let paire0 = genome.paires_yeux[0].id;
+        genome.cables.push(CableGene {
+            source: RefNeurone::Entree {
+                paire: paire0,
+                cote: Cote::Gauche,
+                canal: 0,
+            },
+            cible: RefNeurone::Cache { id: id_actif },
+            poids: 0.5,
+            actif: true,
+        });
+        genome.cables.push(CableGene {
+            source: RefNeurone::Entree {
+                paire: paire0,
+                cote: Cote::Gauche,
+                canal: 0,
+            },
+            cible: RefNeurone::Cache { id: id_orphelin },
+            poids: 0.5,
+            actif: false,
+        });
+        elaguer_neurones_orphelins(&mut genome);
+        assert_eq!(genome.neurones_caches.len(), 1);
+        assert_eq!(genome.neurones_caches[0].id, id_actif);
+        genome.valider().unwrap();
+    }
     use crate::organes::TypeOrgane;
     use crate::rng;
 

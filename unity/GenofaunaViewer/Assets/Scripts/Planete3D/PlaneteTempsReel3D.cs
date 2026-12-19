@@ -387,7 +387,7 @@ namespace Genofauna.Planete3D
             string specDepart = dossierPop != null
                 ? null
                 : ((chargerChampions && (modeGlobe || modePlanete96))
-                    ? "genomes/herbivore-champion-8b3c.json:68;genomes/oiseau-champion-9a.json:36;genomes/poisson-champion-8b3c.json:36;genomes/meute-carnivore-8b3c.json:10;genomes/requin-champion-9a.json:6"
+                    ? "genomes/herbivore-terrestre-10.json:44;genomes/oiseau-10.json:24;genomes/poisson-10.json:28;genomes/camoufle-10.json:18;genomes/venimeux-10.json:18;genomes/carnivore-meute-10.json:16;genomes/requin-10.json:8"
                     : (grandsEspaces3D
                         ? "genomes/proies-5a.json:210;genomes/predateur-grands-espaces.json:18"
                         : "genomes/proies-5a.json:210;genomes/predateur-amorce.json:15"));

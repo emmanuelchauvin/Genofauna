@@ -47,7 +47,7 @@ pub const ANGLE_OEIL_MAX: f32 = 1.5;
 pub const DEMI_ANGLE_MIN: f32 = 0.2;
 pub const DEMI_ANGLE_MAX: f32 = 1.2;
 pub const PORTEE_MIN: f32 = 5.0;
-pub const PORTEE_MAX: f32 = 25.0;
+pub const PORTEE_MAX: f32 = 50.0;
 pub const FORCE_MIN: f32 = 0.5;
 pub const FORCE_MAX: f32 = 1.5;
 

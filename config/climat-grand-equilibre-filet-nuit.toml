@@ -1,4 +1,4 @@
-﻿# Monde de l'Ã©tape 5c, mutations de cÃ¢bles Ã©quilibrÃ©es (2026-12-13) :
+# Monde de l'Ã©tape 5c, mutations de cÃ¢bles Ã©quilibrÃ©es (2026-12-13) :
 # identique Ã  config/climat-grand-lignee-vieillissement.toml (qui a donnÃ©
 # 8/8 Ã  20 h et 2/8 Ã  40 h, mais avec des cerveaux gonflant jusqu'Ã  110â€“180
 # cÃ¢bles Ã  40 h et 270â€“350 cÃ¢bles Ã  80 h), avec uniquement les mutations
@@ -41,6 +41,9 @@ population_max = 4000
 carnivores_min = 6
 plancher_predateurs_jusqu_a = 720000.0
 lignee_partagee_depart = true
+cout_cable = 0.002
+elaguer_neurones_orphelins = true
+portee_oeil_max = 45.0
 proba_ajouter_cable = 0.05
 proba_desactiver_cable = 0.05
 proba_inserer_neurone = 0.01
