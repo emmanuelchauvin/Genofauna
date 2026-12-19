@@ -5,7 +5,7 @@
 
 param(
     [double]$DureeHeures = 200.0,
-    [string]$Sortie = "target\grand-run-nuit-carnivores-10c-20261218",
+    [string]$Sortie = "target\grand-run-nuit-carnivores-10c-$(Get-Date -Format 'yyyyMMdd-HHmm')",
     [int]$Threads = 8
 )
 
