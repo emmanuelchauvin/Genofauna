@@ -9,7 +9,7 @@ cooldown_migration = 45.0
 taux_reequilibrage_reservoir = 0.005
 energie_max_creature = 240.0
 duree_carcasse = 150.0
-config_base = "config/climat-grand-equilibre.toml"
+config_base = "config/climat-grand-equilibre-filet-nuit.toml"
 
 [vie_interieure]
 actif = true
@@ -70,7 +70,7 @@ part_cout_parent_b = 0.5
 repli_asexue_seuil_pop = 25
 proba_repli_asexue = 0.20
 poids_corps = 0.8
-poids_ecologie = 2.0
+poids_ecologie = 2.8
 poids_topologie = 1.0
 poids_poids = 0.35
 
@@ -80,10 +80,10 @@ gain_peur = 0.45
 gain_faim = 0.25
 attenuation_fatigue = 0.35
 reduction_visibilite_max = 0.75
-vitesse_rupture_camouflage = 4.0
-cout_camouflage = 0.22
+vitesse_rupture_camouflage = 2.2
+cout_camouflage = 0.30
 penalite_force_camouflage = 0.12
-bonus_embuscade = 0.85
+bonus_embuscade = 0.45
 proba_perturber_camouflage = 0.12
 ecart_type_camouflage = 0.10
 rayon_apprentissage_social = 16.0
@@ -102,9 +102,10 @@ ecart_type_venin = 0.10
 olfaction_active = true
 duree_odeur = 45.0
 poids_olfaction = 0.55
-nombre_essaims = 14
+nombre_essaims = 16
 rayon_essaim = 7.0
-energie_essaim_par_s = 2.2
+energie_essaim_par_s = 2.4
+niche_omnivore = true
 
 [[ilots]]
 nom = "savane"
@@ -141,7 +142,7 @@ ecart_type_aquatique = 0.12
 
 [ilots.flore]
 actif = true
-part_fruits = 0.22
+part_fruits = 0.025
 part_toxiques = 0.14
 facteur_energie_fruit = 2.0
 cout_toxine = 20.0
@@ -197,7 +198,7 @@ ecart_type_aquatique = 0.12
 
 [ilots.flore]
 actif = true
-part_fruits = 0.22
+part_fruits = 0.025
 part_toxiques = 0.14
 facteur_energie_fruit = 2.0
 cout_toxine = 20.0
@@ -253,7 +254,7 @@ ecart_type_aquatique = 0.12
 
 [ilots.flore]
 actif = true
-part_fruits = 0.22
+part_fruits = 0.025
 part_toxiques = 0.14
 facteur_energie_fruit = 2.0
 cout_toxine = 20.0
@@ -309,7 +310,7 @@ ecart_type_aquatique = 0.12
 
 [ilots.flore]
 actif = true
-part_fruits = 0.22
+part_fruits = 0.025
 part_toxiques = 0.14
 facteur_energie_fruit = 2.0
 cout_toxine = 20.0

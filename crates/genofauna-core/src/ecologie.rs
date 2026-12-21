@@ -67,6 +67,11 @@ pub struct ConfigEcologie {
     pub rayon_essaim: f32,
     /// Énergie récoltée par seconde au contact d'un essaim (prélevée sur le réservoir).
     pub energie_essaim_par_s: f32,
+    /// Active la niche omnivore opportuniste : les essaims d'insectes sont
+    /// réservés aux créatures à mâchoire selon une cloche centrée sur
+    /// `regime = 0,5` (`4 · r · (1 − r)`), et les fruits riches + carcasses
+    /// bénéficient d'un bonus d'assimilation omnivore. Faux par défaut.
+    pub niche_omnivore: bool,
 }
 
 impl Default for ConfigEcologie {
@@ -87,6 +92,7 @@ impl Default for ConfigEcologie {
             nombre_essaims: 14,
             rayon_essaim: 7.0,
             energie_essaim_par_s: 2.2,
+            niche_omnivore: false,
         }
     }
 }
@@ -138,6 +144,14 @@ impl ConfigEcologie {
             return 1.0;
         }
         (1.0 - self.penalite_force_poison * empoisonnement.clamp(0.0, 1.0)).clamp(0.1, 1.0)
+    }
+
+    /// Affinité omnivore en cloche centrée sur `regime = 0,5` : `4 · r · (1 − r)`
+    /// (`1,0` à `r = 0,5`, `0,75` aux bornes `0,25` et `0,75`, `0,0` à `0` et `1`).
+    #[inline]
+    pub fn facteur_niche_omnivore(regime: f32) -> f32 {
+        let r = regime.clamp(0.0, 1.0);
+        (4.0 * r * (1.0 - r)).clamp(0.0, 1.0)
     }
 }
 

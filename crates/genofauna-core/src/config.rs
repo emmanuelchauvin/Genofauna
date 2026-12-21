@@ -299,6 +299,11 @@ pub struct ConfigEvolution {
     /// réensemencement, même si la population totale est au-dessus de
     /// `population_min`. 0 (défaut) : aucun.
     pub carnivores_min: u32,
+    /// Plancher d'omnivores (miroir de `carnivores_min`) : tant que le temps
+    /// simulé reste inférieur à `plancher_predateurs_jusqu_a`, réensemence
+    /// depuis l'archive (ou le départ) si les omnivores tombent sous ce seuil.
+    /// `0` par défaut (inactif).
+    pub omnivores_min: u32,
     /// Partager la lignée au départ et au plancher des carnivores (étape 5c,
     /// option 2 du 2026-12-12) : les clones d'un même génome de départ
     /// reçoivent le même `fondateur` (l'identifiant du premier clone du
@@ -350,6 +355,7 @@ impl Default for ConfigEvolution {
             cout_cable: 0.005,
             plancher_predateurs_jusqu_a: 0.0,
             carnivores_min: 0,
+            omnivores_min: 0,
             lignee_partagee_depart: false,
             elaguer_neurones_orphelins: false,
             portee_oeil_max: 25.0,
@@ -410,6 +416,12 @@ pub struct ConfigPredation {
     /// de carnivore redevenu herbivore redevient donc mangeable. Faux par
     /// défaut.
     pub epargner_sa_lignee_meme_classe: bool,
+    /// Morsure active : module les dégâts de morsure (et conditionne le bonus
+    /// d'embuscade) par la poussée motrice vers l'avant du mordeur. Empêche
+    /// l'exploit « mine invisible immobile/en recul à 0 câble » tout en
+    /// préservant l'embuscade d'un prédateur qui guette puis bondit. Faux par
+    /// défaut.
+    pub morsure_active: bool,
 
     // --- Mutations (§3.5) ---
     /// Ajouter une mâchoire : probabilité par génome.
@@ -451,6 +463,7 @@ impl Default for ConfigPredation {
             cout_canal: 0.2,
             epargner_sa_lignee: false,
             epargner_sa_lignee_meme_classe: false,
+            morsure_active: false,
             proba_ajouter_machoire: 0.01,
             proba_retirer_machoire: 0.01,
             proba_perturber_machoire: 0.1,

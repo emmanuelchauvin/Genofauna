@@ -39,9 +39,11 @@ population_initiale = 400
 population_min = 80
 population_max = 4000
 carnivores_min = 6
+omnivores_min = 6
 plancher_predateurs_jusqu_a = 720000.0
 lignee_partagee_depart = true
 cout_cable = 0.002
+cout_neurone = 0.004
 elaguer_neurones_orphelins = true
 portee_oeil_max = 45.0
 proba_ajouter_cable = 0.05
@@ -53,6 +55,7 @@ actif = true
 epargner_sa_lignee_meme_classe = true
 carcasse_viande_pure = true
 specialisation_digestive = true
+morsure_active = true
 duree_carcasse = 90.0
 
 [croissance]

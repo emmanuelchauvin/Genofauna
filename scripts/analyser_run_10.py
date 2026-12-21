@@ -192,6 +192,7 @@ def extraire_champions(analyses, dossier_sortie):
         "herbivore-terrestre-10.json": lambda g: classe_genome(g) == "herbivore"
         and float(g.get("vol", 0.0)) < 0.30
         and float(g.get("aquatique", 0.0)) < 0.50,
+        "omnivore-10.json": lambda g: classe_genome(g) == "omnivore",
         "carnivore-meute-10.json": lambda g: classe_genome(g) == "carnivore"
         and float(g.get("aquatique", 0.0)) < 0.50,
         "oiseau-10.json": lambda g: float(g.get("vol", 0.0)) >= 0.30,

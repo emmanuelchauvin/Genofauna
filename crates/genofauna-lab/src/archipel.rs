@@ -121,6 +121,8 @@ struct ConfigIlotToml {
     #[serde(default)]
     carnivores_min: Option<u32>,
     #[serde(default)]
+    omnivores_min: Option<u32>,
+    #[serde(default)]
     fourres: Option<Vec<Fourre>>,
     #[serde(default)]
     terrain: Option<ConfigTerrain>,
@@ -226,6 +228,9 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
         }
         if let Some(v) = entree.carnivores_min {
             cfg.evolution.carnivores_min = v;
+        }
+        if let Some(v) = entree.omnivores_min {
+            cfg.evolution.omnivores_min = v;
         }
         if let Some(v) = entree.fourres {
             cfg.fourres = v;

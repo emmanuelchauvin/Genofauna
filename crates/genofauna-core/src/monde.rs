@@ -1189,6 +1189,11 @@ impl Monde {
                     odeurs.deposer_proie(g.position, depot * 1.2);
                 }
             }
+            if self.config.ecologie.niche_omnivore {
+                for ess in &self.essaims {
+                    odeurs.deposer_proie(ess.position, depot * 0.8);
+                }
+            }
         }
         if !self.essaims.is_empty() {
             let l = self.config.largeur;
@@ -1199,11 +1204,26 @@ impl Monde {
             }
             let r_ess = self.config.ecologie.rayon_essaim;
             let r_ess2 = r_ess * r_ess;
+            let niche_omni = self.config.ecologie.niche_omnivore;
             let gain_pas = Energie::depuis_unites(self.config.ecologie.energie_essaim_par_s * dt);
             if gain_pas > Energie::ZERO && self.reservoir > Energie::ZERO {
                 let energie_max = self.energie_max_creature;
                 for c in &mut self.creatures {
                     if c.morte || c.energie >= energie_max || self.reservoir <= Energie::ZERO {
+                        continue;
+                    }
+                    let gain_creature = if niche_omni {
+                        if c.genome.classe() != Classe::Omnivore {
+                            continue;
+                        }
+                        let f = crate::ecologie::ConfigEcologie::facteur_niche_omnivore(
+                            c.genome.regime,
+                        );
+                        gain_pas.part(f)
+                    } else {
+                        gain_pas
+                    };
+                    if gain_creature == Energie::ZERO {
                         continue;
                     }
                     let pos = c.corps.position;
@@ -1213,7 +1233,7 @@ impl Monde {
                         .any(|e| (e.position - pos).norme_carre() <= r_ess2);
                     if touche {
                         let place = (energie_max - c.energie).max(Energie::ZERO);
-                        let pris = gain_pas.min(place).min(self.reservoir);
+                        let pris = gain_creature.min(place).min(self.reservoir);
                         if pris > Energie::ZERO {
                             self.reservoir -= pris;
                             c.energie += pris;
@@ -2428,6 +2448,19 @@ impl Monde {
                     {
                         continue;
                     }
+                    // Niche omnivore protégée (fruits à coque / noix) : quand `niche_omnivore`
+                    // est actif, seuls les omnivores munis d'une mâchoire peuvent briser et
+                    // consommer les fruits riches (`espece_fruit`), évitant que les herbivores
+                    // purs ne les détruisent par compétition d'exploitation.
+                    if self.config.ecologie.actif
+                        && self.config.ecologie.niche_omnivore
+                        && self.config.flore.actif
+                        && self.granules[rang].origine != OrigineGranule::Carcasse
+                        && self.config.flore.est_fruit(self.granules[rang].espece)
+                        && self.creatures[i].genome.classe() != Classe::Omnivore
+                    {
+                        continue;
+                    }
                     let (creature_id, energie_granule) =
                         (self.creatures[i].id, self.granules[rang].energie);
                     self.noter(|| Evenement::Repas {
@@ -2482,6 +2515,21 @@ impl Monde {
                         let p = &self.config.predation;
                         let regime = self.creatures[i].genome.regime;
                         let mut fraction = p.rendement_granule(regime, carcasse);
+                        if self.config.ecologie.actif
+                            && self.config.ecologie.niche_omnivore
+                            && self.creatures[i].genome.classe() == Classe::Omnivore
+                        {
+                            let f_omni =
+                                crate::ecologie::ConfigEcologie::facteur_niche_omnivore(regime);
+                            if carcasse {
+                                fraction = (fraction + 0.50 * f_omni * p.rendement_predation)
+                                    .min(p.rendement_predation);
+                            } else if self.config.flore.actif
+                                && self.config.flore.est_fruit(espece_granule)
+                            {
+                                fraction = (fraction + 0.75 * f_omni).min(1.0);
+                            }
+                        }
                         if carcasse && p.duree_carcasse > 0.0 {
                             fraction *=
                                 p.fraicheur_carcasse(age_granule as f32 * self.config.pas_de_temps);
@@ -2618,7 +2666,18 @@ impl Monde {
                 .config
                 .predation
                 .rendement_viande(mordeur.genome.regime);
-            let prise = Energie::depuis_unites(force * machoire.taille * dt);
+            let (facteur_elan, autorise_embuscade) = if self.config.predation.morsure_active {
+                let poussee_avant = mordeur.commandes.iter().copied().fold(0.0f32, f32::max);
+                if poussee_avant <= 0.0 {
+                    (0.15, false)
+                } else {
+                    (0.15 + 0.85 * poussee_avant.clamp(0.0, 1.0), true)
+                }
+            } else {
+                (1.0, true)
+            };
+            let force_morsure_base = force * machoire.taille * dt * facteur_elan;
+            let prise = Energie::depuis_unites(force_morsure_base);
             // Corps dont le disque touche le disque de portée : candidats (rang direct).
             self.grille_corps
                 .voisins_rangs_dans(point, portee, &mut voisins);
@@ -2647,15 +2706,17 @@ impl Monde {
                 }
                 // La morsure (réduite par la carapace, percée en meute, étape 8b.3b ;
                 // amplifiée en embuscade si prédateur camouflé à l'affût, étape 10b).
-                let facteur_embuscade =
-                    if self.config.cognition.actif && self.creatures[i].genome.camouflage > 0.0 {
-                        self.config.cognition.facteur_embuscade(
-                            self.creatures[i].genome.camouflage,
-                            self.creatures[i].corps.vitesse.norme(),
-                        )
-                    } else {
-                        1.0
-                    };
+                let facteur_embuscade = if autorise_embuscade
+                    && self.config.cognition.actif
+                    && self.creatures[i].genome.camouflage > 0.0
+                {
+                    self.config.cognition.facteur_embuscade(
+                        self.creatures[i].genome.camouflage,
+                        self.creatures[i].corps.vitesse.norme(),
+                    )
+                } else {
+                    1.0
+                };
                 let prise_effective = if self.config.social.actif && victime.genome.carapace > 0.0 {
                     let mut allies_meute = 0u32;
                     let r_meute = self.config.social.rayon_meute;
@@ -2690,11 +2751,9 @@ impl Monde {
                         .config
                         .social
                         .facteur_degats(victime.genome.carapace, allies_meute);
-                    Energie::depuis_unites(
-                        force * machoire.taille * dt * facteur * facteur_embuscade,
-                    )
+                    Energie::depuis_unites(force_morsure_base * facteur * facteur_embuscade)
                 } else if facteur_embuscade > 1.0 {
-                    Energie::depuis_unites(force * machoire.taille * dt * facteur_embuscade)
+                    Energie::depuis_unites(force_morsure_base * facteur_embuscade)
                 } else {
                     prise
                 };
@@ -3599,8 +3658,18 @@ impl Monde {
     /// départ ; s'il n'y en a aucun, rien ne naît. Sans effet (et sans aucun
     /// tirage) quand `carnivores_min` vaut 0.
     fn plancher_carnivores(&mut self) {
+        let c_min = self.config.evolution.carnivores_min as usize;
+        let o_min = self.config.evolution.omnivores_min as usize;
+        if c_min > 0 {
+            self.plancher_classe(Classe::Carnivore, c_min);
+        }
+        if o_min > 0 {
+            self.plancher_classe(Classe::Omnivore, o_min);
+        }
+    }
+
+    fn plancher_classe(&mut self, classe: Classe, minimum: usize) {
         let e = &self.config.evolution;
-        let minimum = e.carnivores_min as usize;
         if minimum == 0 {
             return;
         }
@@ -3608,11 +3677,11 @@ impl Monde {
         if temps >= f64::from(e.plancher_predateurs_jusqu_a) {
             return;
         }
-        let carnivore = |g: &Genome| g.classe() == Classe::Carnivore;
+        let meme_classe = |g: &Genome| g.classe() == classe;
         let mut vivants = self
             .creatures
             .iter()
-            .filter(|c| carnivore(&c.genome))
+            .filter(|c| meme_classe(&c.genome))
             .count();
         if vivants >= minimum {
             return;
@@ -3622,7 +3691,7 @@ impl Monde {
             let de_l_archive: Vec<(Genome, Option<Identifiant>)> = self
                 .archive
                 .iter()
-                .filter(|a| carnivore(&a.genome))
+                .filter(|a| meme_classe(&a.genome))
                 .map(|a| {
                     (
                         a.genome.clone(),
@@ -3633,7 +3702,7 @@ impl Monde {
             if de_l_archive.is_empty() {
                 self.genomes_depart
                     .iter()
-                    .filter(|(g, _)| carnivore(g))
+                    .filter(|(g, _)| meme_classe(g))
                     .map(|(g, f)| (g.clone(), if partager { *f } else { None }))
                     .collect()
             } else {
@@ -3665,7 +3734,7 @@ impl Monde {
                 .is_some();
             debug_assert!(ajoutee, "réservoir vérifié juste avant");
             self.cumuls.reensemencements += 1;
-            self.cumuls.reensemencements_par_classe[Classe::Carnivore.rang()] += 1;
+            self.cumuls.reensemencements_par_classe[classe.rang()] += 1;
             vivants += 1;
         }
     }
@@ -4112,10 +4181,16 @@ impl Monde {
     ///     réservoir (cycle fermé).
     fn pourrir_carcasses(&mut self, dt: f32) {
         let duree = self.config.predation.duree_carcasse;
+        let pourrir_fruits =
+            self.config.ecologie.actif && self.config.ecologie.niche_omnivore && self.config.flore.actif;
         for rang in 0..self.granules.len() {
-            if self.granules[rang].retiree
-                || self.granules[rang].origine != OrigineGranule::Carcasse
-            {
+            if self.granules[rang].retiree {
+                continue;
+            }
+            let est_carcasse = self.granules[rang].origine == OrigineGranule::Carcasse;
+            let est_fruit_perissable =
+                pourrir_fruits && !est_carcasse && self.config.flore.est_fruit(self.granules[rang].espece);
+            if !est_carcasse && !est_fruit_perissable {
                 continue;
             }
             self.granules[rang].age += 1;
@@ -8456,5 +8531,234 @@ mod tests {
         assert_eq!(nb_herb, 10, "l'espèce abondante (10 > 3) ne doit pas se cloner");
         assert_eq!(nb_carn, 2, "le carnivore isolé (1 <= 3) doit survivre via le repli par espèce");
         assert_eq!(m.energie_totale_exacte(), budget);
+    }
+
+    #[test]
+    #[ignore]
+    fn profil_pas_10c() {
+        use std::time::Instant;
+        let mut cfg = ConfigMonde::default();
+        cfg.largeur = 250.0;
+        cfg.hauteur = 250.0;
+        cfg.energie_totale_max = 500_000.0;
+        cfg.debit_nourriture = 200.0;
+        cfg.granules_initiales = 2800;
+        cfg.evolution.actif = true;
+        cfg.evolution.population_initiale = 270;
+        cfg.evolution.population_max = 3000;
+        cfg.predation.actif = true;
+        cfg.predation.duree_carcasse = 150.0;
+        cfg.vie_interieure.actif = true;
+        cfg.vie_interieure.memoire_recurrente = true;
+        cfg.social.actif = true;
+        cfg.vol.actif = true;
+        cfg.reproduction.actif = true;
+        cfg.reproduction.rayon_accouplement = 40.0;
+        cfg.cognition.actif = true;
+        cfg.ecologie.actif = true;
+        cfg.ecologie.olfaction_active = true;
+        cfg.terrain.actif = true;
+        cfg.terrain.vie_aquatique = true;
+        cfg.flore.actif = true;
+
+        let h = Genome::braitenberg(&cfg.creatures);
+        let c = predateur_de_test(&cfg.creatures);
+        let (mut m, _) = Monde::nouveau_avec_population(cfg, vec![(h, 220), (c, 50)]).unwrap();
+
+        for _ in 0..1000 {
+            m.pas();
+        }
+        let pop_debut = m.creatures.len();
+        let noms = [
+            "1  repousse",
+            "1b ecologie (odeurs+essaims)",
+            "2+3 percevoir_et_decider",
+            "4  appliquer_forces",
+            "5+6 integrer_et_contraindre",
+            "7  reconstruire_grille_corps",
+            "8  collisions_entre_corps",
+            "9  repas",
+            "9b morsures",
+            "10 depenses+croissance",
+            "11 morts+carcasses",
+            "12 compacter",
+            "13 reproduction",
+            "14 planchers",
+        ];
+        let mut acc = [0u128; 14];
+        let steps = 2000;
+        let dt = m.config.pas_de_temps;
+        for _ in 0..steps {
+            let mut t = Instant::now();
+            m.repousse(dt); acc[0] += t.elapsed().as_nanos(); t = Instant::now();
+            if m.config.ecologie.actif { m.mettre_a_jour_ecologie(dt); } acc[1] += t.elapsed().as_nanos(); t = Instant::now();
+            m.percevoir_et_decider(false); acc[2] += t.elapsed().as_nanos(); t = Instant::now();
+            m.appliquer_forces(); acc[3] += t.elapsed().as_nanos(); t = Instant::now();
+            m.integrer_et_contraindre(dt); acc[4] += t.elapsed().as_nanos(); t = Instant::now();
+            m.reconstruire_grille_corps(); acc[5] += t.elapsed().as_nanos(); t = Instant::now();
+            m.collisions_entre_corps(); acc[6] += t.elapsed().as_nanos(); t = Instant::now();
+            m.repas(); acc[7] += t.elapsed().as_nanos(); t = Instant::now();
+            if m.config.predation.actif { m.morsures(dt); } acc[8] += t.elapsed().as_nanos(); t = Instant::now();
+            m.depenses(dt);
+            if m.config.croissance.active() { m.croissance(dt); } acc[9] += t.elapsed().as_nanos(); t = Instant::now();
+            m.morts();
+            if m.config.predation.duree_carcasse > 0.0 { m.pourrir_carcasses(dt); } acc[10] += t.elapsed().as_nanos(); t = Instant::now();
+            m.compacter(); acc[11] += t.elapsed().as_nanos(); t = Instant::now();
+            if m.config.evolution.actif { m.reproduction(); } acc[12] += t.elapsed().as_nanos(); t = Instant::now();
+            if m.config.evolution.actif { m.plancher(); m.plancher_carnivores(); } acc[13] += t.elapsed().as_nanos();
+            m.nombre_de_pas += 1;
+        }
+        let total: u128 = acc.iter().sum();
+        println!("Pop debut: {pop_debut} -> fin: {} | {} pas | total: {:.1} ms ({:.1} us/pas)", m.creatures.len(), steps, total as f64 / 1e6, total as f64 / (steps as f64 * 1e3));
+        for (nom, ns) in noms.iter().zip(acc.iter()) {
+            let pct = 100.0 * (*ns as f64) / (total as f64);
+            let us = (*ns as f64) / (steps as f64 * 1e3);
+            println!("  {nom:<30} : {pct:5.1}%  ({us:7.1} us/pas)");
+        }
+    }
+
+    #[test]
+    fn morsure_active_penalise_la_marche_arriere_et_preserve_le_bond() {
+        let mut c = ConfigMonde {
+            graine: 301,
+            largeur: 80.0,
+            hauteur: 80.0,
+            energie_totale_max: 10_000.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..ConfigMonde::default()
+        };
+        c.predation.actif = true;
+        c.predation.morsure_active = true;
+        c.predation.portee_machoire = 2.0;
+        c.predation.force_morsure = 60.0;
+        c.cognition.actif = true;
+        c.cognition.bonus_embuscade = 0.80;
+
+        let mut g_pred = Genome::immobile(&c.creatures);
+        g_pred.rayon = 1.6;
+        g_pred.machoire = Some(crate::genome::Machoire { taille: 1.0 });
+        g_pred.regime = 1.0;
+        g_pred.camouflage = 1.0;
+
+        let mut g_proie = Genome::immobile(&c.creatures);
+        g_proie.rayon = 1.0;
+
+        let (mut m_recul, _) =
+            Monde::nouveau_avec_population(c.clone(), vec![(g_pred.clone(), 1), (g_proie.clone(), 1)])
+                .unwrap();
+        let (mut m_bond, _) =
+            Monde::nouveau_avec_population(c, vec![(g_pred, 1), (g_proie, 1)]).unwrap();
+
+        for m in [&mut m_recul, &mut m_bond] {
+            m.creatures[0].corps.position = Vec2::new(40.0, 40.0);
+            m.creatures[0].corps.orientation = 0.0;
+            m.creatures[1].corps.position = Vec2::new(42.5, 40.0);
+            m.reconstruire_grille_corps();
+        }
+        let budget_recul = m_recul.energie_totale_exacte();
+        let budget_bond = m_bond.energie_totale_exacte();
+
+        // Prédateur en marche arrière vs prédateur qui bondit vers l'avant.
+        m_recul.creatures[0].commandes = vec![-0.8, -0.5];
+        m_bond.creatures[0].commandes = vec![1.0, 1.0];
+
+        let dt = m_recul.config.pas_de_temps;
+        m_recul.morsures(dt);
+        m_bond.morsures(dt);
+
+        let perte_recul = m_recul.creatures[1].bilan.perdu_morsures.en_unites();
+        let perte_bond = m_bond.creatures[1].bilan.perdu_morsures.en_unites();
+        assert!(
+            perte_bond > perte_recul * 5.0,
+            "le bond vers l'avant ({perte_bond}) doit infliger bien plus qu'en recul ({perte_recul})"
+        );
+        assert_eq!(m_recul.energie_totale_exacte(), budget_recul);
+        assert_eq!(m_bond.energie_totale_exacte(), budget_bond);
+    }
+
+    #[test]
+    fn niche_omnivore_reserve_les_essaims_et_favorise_fruits_et_carcasses() {
+        let mut c = ConfigMonde {
+            graine: 302,
+            largeur: 80.0,
+            hauteur: 80.0,
+            energie_totale_max: 10_000.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..ConfigMonde::default()
+        };
+        c.predation.actif = true;
+        c.predation.specialisation_digestive = true;
+        c.predation.carcasse_viande_pure = true;
+        c.flore.actif = true;
+        c.flore.espece_fruit = 1;
+        c.ecologie.actif = true;
+        c.ecologie.niche_omnivore = true;
+        c.ecologie.nombre_essaims = 1;
+        c.ecologie.rayon_essaim = 10.0;
+        c.ecologie.energie_essaim_par_s = 12.0;
+
+        let g_herb = Genome::immobile(&c.creatures);
+        let mut g_omni = Genome::immobile(&c.creatures);
+        g_omni.machoire = Some(crate::genome::Machoire { taille: 0.6 });
+        g_omni.regime = 0.5;
+        let mut g_carn = Genome::immobile(&c.creatures);
+        g_carn.machoire = Some(crate::genome::Machoire { taille: 0.6 });
+        g_carn.regime = 1.0;
+
+        let (mut m, _) = Monde::nouveau_avec_population(
+            c,
+            vec![(g_herb, 1), (g_omni, 1), (g_carn, 1)],
+        )
+        .unwrap();
+        let budget = m.energie_totale_exacte();
+
+        // Place les 3 créatures exactement sur l'essaim.
+        let pos_ess = m.essaims[0].position;
+        for cr in &mut m.creatures {
+            cr.corps.position = pos_ess;
+            cr.energie = Energie::depuis_unites(40.0);
+        }
+        // Recalcule le budget après ajustement manuel d'énergie.
+        let budget_ess = m.energie_totale_exacte();
+        let dt = m.config.pas_de_temps;
+        m.mettre_a_jour_ecologie(dt);
+        assert_eq!(m.energie_totale_exacte(), budget_ess);
+        assert_eq!(m.creatures[0].energie_mangee, Energie::ZERO, "herbivore pur ne récolte pas l'essaim");
+        assert!(m.creatures[1].energie_mangee > Energie::ZERO, "omnivore doit récolter l'essaim");
+        assert_eq!(m.creatures[2].energie_mangee, Energie::ZERO, "carnivore pur ne récolte pas l'essaim");
+
+        // Vérifie le bonus omnivore sur un fruit riche (vs 0,25 sans niche_omnivore).
+        let bouche = m.creatures[1].vers_monde(
+            m.creatures[1]
+                .plan
+                .organes_de_type(TypeOrgane::Bouche)
+                .next()
+                .unwrap()
+                .position,
+        );
+        let avant_fruit = m.creatures[1].energie;
+        let e_fruit = Energie::depuis_unites(10.0);
+        m.reservoir -= e_fruit;
+        m.granules.push(Granule {
+            id: 99999,
+            position: bouche,
+            energie: e_fruit,
+            origine: OrigineGranule::Repousse,
+            espece: 1,
+            age: 0,
+            retiree: false,
+        });
+        let r_g = m.config.rayon_granule;
+        m.grille_granules.inserer(99999, bouche, r_g);
+        m.repas();
+        let gain_fruit = (m.creatures[1].energie - avant_fruit).en_unites();
+        assert!(
+            gain_fruit > 7.5,
+            "l'omnivore doit bien assimiler un fruit riche (attendu > 7,5 sur 10, obtenu {gain_fruit})"
+        );
+        assert_eq!(m.energie_totale_exacte(), budget_ess);
+        let _ = budget;
     }
 }

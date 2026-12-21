@@ -54,11 +54,12 @@ try {
         --config "config\grand-run-nuit-carnivores-10c.toml" `
         --duree $dureeSec `
         --sortie $Sortie `
-        --population-depart "genomes\herbivore-terrestre-10.json:80" `
-        --population-depart "genomes\oiseau-10.json:35" `
+        --population-depart "genomes\herbivore-terrestre-10.json:70" `
+        --population-depart "genomes\oiseau-10.json:30" `
         --population-depart "genomes\poisson-10.json:45" `
-        --population-depart "genomes\camoufle-10.json:30" `
-        --population-depart "genomes\venimeux-10.json:30" `
+        --population-depart "genomes\camoufle-10.json:25" `
+        --population-depart "genomes\venimeux-10.json:25" `
+        --population-depart "genomes\omnivore-10.json:25" `
         --population-depart "genomes\carnivore-meute-10.json:30" `
         --population-depart "genomes\requin-10.json:20" `
         2>&1 | Tee-Object -FilePath $logPath
