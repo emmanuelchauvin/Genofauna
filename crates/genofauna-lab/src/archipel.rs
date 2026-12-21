@@ -37,7 +37,10 @@ migrations_sortantes,migrations_entrantes,natifs,migrants_presents,energie_ilot,
 pct_faim,pct_peur,pct_fatigue,faim_moy,peur_moy,fatigue_moy,effort_moy,\
 pct_recurrent,cables_rec_moy,tau_moy,\
 nb_especes,entropie_especes,nb_niches,entropie_niches,lignees_persistantes,\
-complexite_effective,diversite_morphologique";
+complexite_effective,diversite_morphologique,\
+neurones_caches_actifs_moy,profondeur_cerveau_moy,facultes_actives_moy,\
+morsures_periode,repas_fruits_periode,repas_toxiques_periode,\
+morsures_embuscade_periode,morsures_meute_periode,apprentissages_sociaux_periode";
 
 const ENTETE_MIGRATIONS: &str =
     "temps_s,depuis_ilot,vers_ilot,classe,rayon,generation,code_ilot_origine";
@@ -303,7 +306,15 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
     })
 }
 
-fn ligne_stats_ilot(ilot: &Ilot) -> String {
+/// Derniers compteurs cumulés relevés sur un îlot pour calculer les deltas
+/// comportementaux sur chaque période de `stats.csv`.
+#[derive(Debug, Clone, Copy, Default)]
+struct SuiviCognitionIlot {
+    morsures: u64,
+    cognition: genofauna_core::StatistiquesCognition,
+}
+
+fn ligne_stats_ilot(ilot: &Ilot, suivi: &mut SuiviCognitionIlot) -> String {
     let creatures = ilot.monde.creatures();
     let n = creatures.len() as u64;
     let mut nb_classe = [0u64; 3];
@@ -379,8 +390,29 @@ fn ligne_stats_ilot(ilot: &Ilot) -> String {
         }
     };
     let modes = ilot.monde.metriques_modes();
+    let pred_now = ilot.monde.statistiques_predation().morsures;
+    let cog_now = ilot.monde.statistiques_cognition();
+    let d_morsures = pred_now.saturating_sub(suivi.morsures);
+    let d_fruits = cog_now
+        .repas_fruits_riches
+        .saturating_sub(suivi.cognition.repas_fruits_riches);
+    let d_toxiques = cog_now
+        .repas_baies_toxiques
+        .saturating_sub(suivi.cognition.repas_baies_toxiques);
+    let d_embuscade = cog_now
+        .morsures_embuscade
+        .saturating_sub(suivi.cognition.morsures_embuscade);
+    let d_meute = cog_now
+        .morsures_meute
+        .saturating_sub(suivi.cognition.morsures_meute);
+    let d_social = cog_now
+        .apprentissages_sociaux
+        .saturating_sub(suivi.cognition.apprentissages_sociaux);
+    suivi.morsures = pred_now;
+    suivi.cognition = cog_now;
+
     format!(
-        "{:.2},{},{},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{:.3},{:.3},{:.1},{:.1},{:.1},{:.3},{:.3},{:.3},{:.3},{:.1},{:.2},{:.3},{},{:.3},{},{:.3},{},{:.2},{}",
+        "{:.2},{},{},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{:.3},{:.3},{:.1},{:.1},{:.1},{:.3},{:.3},{:.3},{:.3},{:.1},{:.2},{:.3},{},{:.3},{},{:.3},{},{:.2},{},{:.2},{:.2},{:.2},{},{},{},{},{},{}",
         ilot.monde.temps_simule(),
         ilot.monde.nombre_de_pas(),
         n,
@@ -421,6 +453,15 @@ fn ligne_stats_ilot(ilot: &Ilot) -> String {
         modes.lignees_persistantes,
         modes.complexite_effective,
         modes.diversite_morphologique,
+        modes.neurones_caches_actifs_moy,
+        modes.profondeur_cerveau_moy,
+        modes.facultes_actives_moy,
+        d_morsures,
+        d_fruits,
+        d_toxiques,
+        d_embuscade,
+        d_meute,
+        d_social,
     )
 }
 
@@ -507,14 +548,21 @@ fn ecrire_json_atomique<T: serde::Serialize + ?Sized>(
     })
 }
 
-fn sauvegarder_checkpoint_archipel(archipel: &Archipel, sortie: &Path) -> Result<(), String> {
+fn sauvegarder_checkpoint_archipel(
+    archipel: &Archipel,
+    sortie: &Path,
+    heure_epoque: Option<u64>,
+) -> Result<(), String> {
     for ilot in &archipel.ilots {
         let dir = sortie.join(&ilot.nom);
-        ecrire_json_atomique(
-            &dir.join("population-checkpoint.json"),
-            &entrees_de_la_population(&ilot.monde),
-        )?;
+        let pop = entrees_de_la_population(&ilot.monde);
+        ecrire_json_atomique(&dir.join("population-checkpoint.json"), &pop)?;
         ecrire_json_atomique(&dir.join("archive-checkpoint.json"), ilot.monde.archive())?;
+        if let Some(h) = heure_epoque
+            && h > 0
+        {
+            ecrire_json_atomique(&dir.join(format!("population-{h}.json")), &pop)?;
+        }
     }
     Ok(())
 }
@@ -563,7 +611,8 @@ pub(crate) fn commande_archipel(
         )
     })?;
     let mut csv_ilots = Vec::with_capacity(nb_ilots);
-    for ilot in &archipel.ilots {
+    let mut suivis_cognition = vec![SuiviCognitionIlot::default(); nb_ilots];
+    for (ilot, suivi) in archipel.ilots.iter().zip(&mut suivis_cognition) {
         let dir = sortie.join(&ilot.nom);
         std::fs::create_dir_all(&dir)
             .map_err(|e| format!("impossible de créer « {} » : {e}", dir.display()))?;
@@ -573,7 +622,7 @@ pub(crate) fn commande_archipel(
                 .map_err(|e| format!("impossible de créer « {} » : {e}", chemin_csv.display()))?,
         );
         writeln!(w, "{ENTETE_STATS_ILOT}")
-            .and_then(|()| writeln!(w, "{}", ligne_stats_ilot(ilot)))
+            .and_then(|()| writeln!(w, "{}", ligne_stats_ilot(ilot, suivi)))
             .map_err(|e| format!("erreur d'écriture dans « {} » : {e}", chemin_csv.display()))?;
         csv_ilots.push(w);
     }
@@ -638,8 +687,13 @@ pub(crate) fn commande_archipel(
 
         let t_s = archipel.ilots[0].monde.temps_simule();
         if t_s + 1e-6 >= prochain_releve || tranche == total_tranches {
-            for (ilot, w) in archipel.ilots.iter().zip(&mut csv_ilots) {
-                writeln!(w, "{}", ligne_stats_ilot(ilot))
+            for ((ilot, w), suivi) in archipel
+                .ilots
+                .iter()
+                .zip(&mut csv_ilots)
+                .zip(&mut suivis_cognition)
+            {
+                writeln!(w, "{}", ligne_stats_ilot(ilot, suivi))
                     .map_err(|e| format!("erreur d'écriture stats îlot '{}' : {e}", ilot.nom))?;
             }
             while prochain_releve <= t_s + 1e-6 {
@@ -657,9 +711,10 @@ pub(crate) fn commande_archipel(
             }
         }
         if t_s + 1e-6 >= prochain_checkpoint && tranche < total_tranches {
-            sauvegarder_checkpoint_archipel(&archipel, sortie)?;
+            let heure = (t_s / 3600.0).round() as u64;
+            sauvegarder_checkpoint_archipel(&archipel, sortie, Some(heure))?;
             println!(
-                "  [checkpoint] population-checkpoint.json sauvegardé à t = {:.1} h simulées",
+                "  [checkpoint] population-checkpoint.json + population-{heure}.json sauvegardés à t = {:.1} h simulées",
                 t_s / 3600.0
             );
             while prochain_checkpoint <= t_s + 1e-6 {

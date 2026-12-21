@@ -52,6 +52,9 @@ proba_inserer_neurone = 0.01
 
 [predation]
 actif = true
+rendement_predation = 0.92
+cout_machoire = 0.088
+force_morsure = 330.0
 epargner_sa_lignee_meme_classe = true
 carcasse_viande_pure = true
 specialisation_digestive = true

@@ -133,6 +133,10 @@ pub struct Creature {
     /// Niveau courant d'empoisonnement dans `[0 ; 1]` (étape 10c ; toujours
     /// `0.0` tant que `[ecologie]` est inactif).
     pub empoisonnement: f32,
+    /// Graine de fruit riche en transit intestinal `(espece, pas_restants)`
+    /// pour la dispersion par la faune (endozoochorie, Niveau 2 flore ; `None`
+    /// hors `flore.flore_evolutive`).
+    pub graine_transportee: Option<(u8, u16)>,
 }
 
 impl Creature {
@@ -289,6 +293,7 @@ impl Creature {
             hauteur_vol: 0.0,
             espece_id: 0,
             empoisonnement: 0.0,
+            graine_transportee: None,
         })
     }
 

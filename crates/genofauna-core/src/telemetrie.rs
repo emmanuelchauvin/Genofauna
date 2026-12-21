@@ -17,7 +17,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::creature::Creature;
-use crate::genome::Classe;
+use crate::genome::{Classe, Genome, RefNeurone};
+use crate::perception::Canal;
 
 /// Seuil par défaut du filtre de persistance MODES (en générations).
 pub const SEUIL_PERSISTANCE_GEN: u32 = 5;
@@ -40,6 +41,15 @@ pub struct MetriquesModes {
     pub complexite_effective: f32,
     /// Nombre de morphologies distinctes `(paires_pattes, type_bouche, motif)` présentes.
     pub diversite_morphologique: u32,
+    /// Nombre moyen de neurones cachés reliés à au moins un câble actif.
+    pub neurones_caches_actifs_moy: f32,
+    /// Profondeur moyenne du graphe neuronal actif (`0` sans câble, `1` réflexe
+    /// direct `entrée → sortie`, `≥ 2` traitement via neurones cachés).
+    pub profondeur_cerveau_moy: f32,
+    /// Nombre moyen de facultés avancées actives combinées par créature
+    /// (`0..=6` : CTRNN récurrent, DeltaNet, Social Cri/Allié, Camouflage,
+    /// Venin, Spécialisation Vol/Aquatique).
+    pub facultes_actives_moy: f32,
 }
 
 fn entropie_shannon_bits(comptes: &BTreeMap<u32, u32>, total: u32) -> f32 {
@@ -77,6 +87,103 @@ fn code_niche(c: &Creature) -> u32 {
     ((classe * 3 + milieu) * 2 + volant) * 2 + nocturne
 }
 
+/// Calcule `(neurones_caches_actifs, profondeur_cerveau, facultes_actives)`
+/// sur le génome d'une créature (100 % lecture seule, sûr face aux cycles CTRNN).
+fn metriques_cerveau_genome(g: &Genome) -> (u32, u32, u32) {
+    let mut caches_actifs: BTreeSet<u32> = BTreeSet::new();
+    let mut a_cable_actif = false;
+    let mut a_recurrent = false;
+    let mut a_social = false;
+
+    // Profondeur par relaxation bornée (tolère les cycles CTRNN sans boucle infinie).
+    let canal_allie = Canal::Allie as u8;
+    let mut prof_cache: BTreeMap<u32, u32> = BTreeMap::new();
+    for c in &g.cables {
+        if !c.actif {
+            continue;
+        }
+        a_cable_actif = true;
+        if let RefNeurone::Cache { id } = c.source {
+            caches_actifs.insert(id);
+        }
+        if let RefNeurone::Cache { id } = c.cible {
+            caches_actifs.insert(id);
+        }
+        if matches!(
+            (c.source, c.cible),
+            (RefNeurone::Cache { .. }, RefNeurone::Cache { .. })
+        ) {
+            a_recurrent = true;
+        }
+        if matches!(c.cible, RefNeurone::Cri)
+            || matches!(
+                c.source,
+                RefNeurone::Entree { canal, .. } if canal == canal_allie
+            )
+        {
+            a_social = true;
+        }
+        if matches!(
+            c.source,
+            RefNeurone::Entree { .. } | RefNeurone::Interne { .. }
+        ) && let RefNeurone::Cache { id } = c.cible
+        {
+            prof_cache.entry(id).or_insert(1);
+        }
+    }
+
+    let max_passes = caches_actifs.len().min(8);
+    for _ in 0..max_passes {
+        let mut change = false;
+        for c in &g.cables {
+            if !c.actif {
+                continue;
+            }
+            if let (RefNeurone::Cache { id: src }, RefNeurone::Cache { id: dst }) =
+                (c.source, c.cible)
+                && src != dst
+                && let Some(&p_src) = prof_cache.get(&src)
+            {
+                let cand = (p_src + 1).min(max_passes as u32 + 1);
+                let cur = prof_cache.get(&dst).copied().unwrap_or(0);
+                if cand > cur {
+                    prof_cache.insert(dst, cand);
+                    change = true;
+                }
+            }
+        }
+        if !change {
+            break;
+        }
+    }
+
+    let mut profondeur = u32::from(a_cable_actif);
+    for c in &g.cables {
+        if !c.actif {
+            continue;
+        }
+        if matches!(c.cible, RefNeurone::Sortie { .. } | RefNeurone::Cri) {
+            let p = match c.source {
+                RefNeurone::Entree { .. } | RefNeurone::Interne { .. } => 1,
+                RefNeurone::Cache { id } => prof_cache.get(&id).copied().unwrap_or(1) + 1,
+                RefNeurone::Sortie { .. } | RefNeurone::Cri => 1,
+            };
+            if p > profondeur {
+                profondeur = p;
+            }
+        }
+    }
+
+    let facultes = u32::from(a_recurrent)
+        + u32::from(g.plasticite_delta >= 0.30)
+        + u32::from(a_social)
+        + u32::from(g.camouflage >= 0.30)
+        + u32::from(g.venin >= 0.30)
+        + u32::from(g.vol >= 0.30 || g.aquatique >= 0.50);
+
+    (caches_actifs.len() as u32, profondeur, facultes)
+}
+
 /// Calcule les métriques MODES en lecture seule sur `creatures`.
 pub fn calculer_modes(creatures: &[Creature], seuil_persistance_gen: u32) -> MetriquesModes {
     let n = creatures.len() as u32;
@@ -89,6 +196,9 @@ pub fn calculer_modes(creatures: &[Creature], seuil_persistance_gen: u32) -> Met
     let mut lignees_ok: BTreeSet<u64> = BTreeSet::new();
     let mut morphos: BTreeSet<(u8, u8, u8)> = BTreeSet::new();
     let mut somme_complexite = 0.0f64;
+    let mut somme_caches_actifs = 0.0f64;
+    let mut somme_profondeur = 0.0f64;
+    let mut somme_facultes = 0.0f64;
 
     for c in creatures {
         if c.morte {
@@ -111,17 +221,26 @@ pub fn calculer_modes(creatures: &[Creature], seuil_persistance_gen: u32) -> Met
         let caches = c.genome.neurones_caches.len() as f64;
         let poids_cout = 1.0 + f64::from(c.cout_cerveau.max(0.0));
         somme_complexite += (cables + 2.0 * caches) * poids_cout;
+
+        let (ca, prof, fac) = metriques_cerveau_genome(&c.genome);
+        somme_caches_actifs += f64::from(ca);
+        somme_profondeur += f64::from(prof);
+        somme_facultes += f64::from(fac);
     }
 
     let total_especes: u32 = especes.values().sum();
+    let inv_n = 1.0 / f64::from(n);
     MetriquesModes {
         nb_especes: especes.len() as u32,
         entropie_especes: entropie_shannon_bits(&especes, total_especes),
         nb_niches: niches.len() as u32,
         entropie_niches: entropie_shannon_bits(&niches, n),
         lignees_persistantes: lignees_ok.len() as u32,
-        complexite_effective: (somme_complexite / f64::from(n)) as f32,
+        complexite_effective: (somme_complexite * inv_n) as f32,
         diversite_morphologique: morphos.len() as u32,
+        neurones_caches_actifs_moy: (somme_caches_actifs * inv_n) as f32,
+        profondeur_cerveau_moy: (somme_profondeur * inv_n) as f32,
+        facultes_actives_moy: (somme_facultes * inv_n) as f32,
     }
 }
 
@@ -157,5 +276,63 @@ mod tests {
         assert_eq!(met.nb_niches, 2);
         assert!((met.entropie_niches - 1.0).abs() < 1e-4);
         assert_eq!(met.lignees_persistantes, 2);
+        assert_eq!(met.neurones_caches_actifs_moy, 0.0);
+        assert_eq!(met.profondeur_cerveau_moy, 0.0);
+    }
+
+    #[test]
+    fn thermometre_cerveau_mesure_profondeur_caches_et_facultes() {
+        use crate::genome::{CableGene, Cote, NeuroneCache};
+
+        let c = ConfigMonde::default();
+        let mut g = Genome::immobile(&c.creatures);
+        g.neurones_caches.push(NeuroneCache {
+            id: 1,
+            biais: 0.0,
+            tau: 1.0,
+        });
+        g.neurones_caches.push(NeuroneCache {
+            id: 2,
+            biais: 0.0,
+            tau: 2.0,
+        });
+        // Chaîne entrée -> caché 1 -> caché 2 -> sortie (profondeur 3) + boucle CTRNN.
+        g.cables.push(CableGene {
+            source: RefNeurone::Entree {
+                paire: 0,
+                cote: Cote::Gauche,
+                canal: Canal::Nourriture as u8,
+            },
+            cible: RefNeurone::Cache { id: 1 },
+            poids: 1.0,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Cache { id: 1 },
+            cible: RefNeurone::Cache { id: 2 },
+            poids: 1.0,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Cache { id: 2 },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 1.0,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Cache { id: 2 },
+            cible: RefNeurone::Cri,
+            poids: 0.5,
+            actif: true,
+        });
+        g.plasticite_delta = 0.8;
+        g.camouflage = 0.5;
+        g.venin = 0.4;
+        g.vol = 0.6;
+
+        let (caches, prof, fac) = metriques_cerveau_genome(&g);
+        assert_eq!(caches, 2);
+        assert_eq!(prof, 3);
+        assert_eq!(fac, 6);
     }
 }

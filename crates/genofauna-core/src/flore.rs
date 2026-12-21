@@ -18,6 +18,18 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::geometrie::Vec2;
+use crate::rng::{self, Generateur};
+
+/// Résolution de la grille de fertilité dynamique (`32 × 32` cellules).
+pub const RES_SOL_VIVANT: usize = 32;
+/// Seuil de toxicité dynamique à partir duquel une espèce est une baie toxique.
+pub const SEUIL_ESPECE_TOXIQUE: f32 = 0.55;
+/// Seuil de toxicité dynamique en dessous duquel une espèce est un fruit riche.
+pub const SEUIL_ESPECE_FRUIT: f32 = 0.30;
+/// Rayon de germination locale d'une graine autour de sa plante mère (u).
+pub const RAYON_GRAINE_LOCALE: f32 = 14.0;
+
 /// Nombre d'espèces de flore distinctes (`0` = Herbe, `1` = Or, `2` = Pourpre, `3` = Cyan).
 pub const NB_ESPECES_FLORE: usize = 4;
 /// Dimension de la micro-matrice associative DeltaNet (`4 × 4` = 16 flottants).
@@ -55,6 +67,34 @@ pub struct ConfigFlore {
     pub ecart_type_delta: f32,
     /// Facteur de rétention `λ ∈ ]0 ; 1]` appliqué uniquement lors d'une écriture.
     pub declin_memoire: f32,
+
+    // --- Niveau 1 : Sol vivant & défense adaptative (inactifs par défaut) ---
+    /// Active la grille dynamique `SolVivant` (surpâturage local + engrais des carcasses).
+    pub sol_vivant: bool,
+    /// Baisse de fertilité locale sur la cellule broutée à chaque plante mangée.
+    pub epuisement_paturage: f32,
+    /// Hausse de fertilité locale sur la cellule où meurt une créature (engrais organique).
+    pub engrais_carcasse: f32,
+    /// Temps caractéristique de régénération du sol vers `1.0`, en secondes simulées.
+    pub temps_regeneration_sol: f32,
+    /// Active la défense chimique adaptative : les espèces trop broutées
+    /// deviennent toxiques, celles délaissées redeviennent nutritives.
+    pub defense_adaptative: bool,
+    /// Hausse de toxicité d'une espèce (`1..=3`) par repas subi.
+    pub vitesse_defense_flore: f32,
+    /// Temps caractéristique de relâchement de la toxicité quand une espèce est délaissée (s).
+    pub temps_relachement_flore: f32,
+
+    // --- Niveau 2 : Flore évolutive & endozoochorie (inactif par défaut) ---
+    /// Active la reproduction locale par graines, les traits évolutifs des
+    /// espèces végétales et la dispersion de graines par les mangeurs de fruits.
+    pub flore_evolutive: bool,
+    /// Fraction `[0 ; 1]` des repousses issues d'une graine locale autour d'une plante vivante.
+    pub part_graines_locales: f32,
+    /// Délai (s) de transit intestinal avant qu'un mangeur de fruit ne sème une graine.
+    pub delai_endozoochorie: f32,
+    /// Probabilité de muter légèrement les traits d'une espèce lors d'une germination.
+    pub proba_mutation_flore: f32,
 }
 
 impl Default for ConfigFlore {
@@ -71,6 +111,17 @@ impl Default for ConfigFlore {
             proba_perturber_delta: 0.12,
             ecart_type_delta: 0.10,
             declin_memoire: 0.995,
+            sol_vivant: false,
+            epuisement_paturage: 0.04,
+            engrais_carcasse: 0.25,
+            temps_regeneration_sol: 90.0,
+            defense_adaptative: false,
+            vitesse_defense_flore: 0.0005,
+            temps_relachement_flore: 240.0,
+            flore_evolutive: false,
+            part_graines_locales: 0.45,
+            delai_endozoochorie: 8.0,
+            proba_mutation_flore: 0.15,
         }
     }
 }
@@ -116,7 +167,41 @@ impl ConfigFlore {
         if !self.declin_memoire.is_finite() || !(0.5..=1.0).contains(&self.declin_memoire) {
             return Err("flore.declin_memoire doit être dans [0.5, 1]".to_string());
         }
+        if !self.epuisement_paturage.is_finite() || self.epuisement_paturage < 0.0 {
+            return Err("flore.epuisement_paturage doit être ≥ 0".to_string());
+        }
+        if !self.engrais_carcasse.is_finite() || self.engrais_carcasse < 0.0 {
+            return Err("flore.engrais_carcasse doit être ≥ 0".to_string());
+        }
+        if !self.temps_regeneration_sol.is_finite() || self.temps_regeneration_sol <= 0.0 {
+            return Err("flore.temps_regeneration_sol doit être > 0".to_string());
+        }
+        if !self.vitesse_defense_flore.is_finite() || self.vitesse_defense_flore < 0.0 {
+            return Err("flore.vitesse_defense_flore doit être ≥ 0".to_string());
+        }
+        if !self.temps_relachement_flore.is_finite() || self.temps_relachement_flore <= 0.0 {
+            return Err("flore.temps_relachement_flore doit être > 0".to_string());
+        }
+        if !self.part_graines_locales.is_finite()
+            || !(0.0..=1.0).contains(&self.part_graines_locales)
+        {
+            return Err("flore.part_graines_locales doit être dans [0, 1]".to_string());
+        }
+        if !self.delai_endozoochorie.is_finite() || self.delai_endozoochorie < 0.0 {
+            return Err("flore.delai_endozoochorie doit être ≥ 0".to_string());
+        }
+        if !self.proba_mutation_flore.is_finite()
+            || !(0.0..=1.0).contains(&self.proba_mutation_flore)
+        {
+            return Err("flore.proba_mutation_flore doit être dans [0, 1]".to_string());
+        }
         Ok(())
+    }
+
+    /// Indique si la flore a une dynamique évolutive ou réactive active.
+    #[inline]
+    pub fn dynamique_active(&self) -> bool {
+        self.actif && (self.defense_adaptative || self.flore_evolutive)
     }
 
     /// Indique si cette espèce est toxique dans ce biome.
@@ -129,6 +214,223 @@ impl ConfigFlore {
     #[inline]
     pub fn est_fruit(&self, espece: u8) -> bool {
         self.actif && espece == self.espece_fruit
+    }
+}
+
+/// Grille `32 × 32` de fertilité dynamique du sol (Niveau 1 : construction de niche).
+///
+/// Le broutage répété épuise localement le sol (surpâturage → oblige la faune à
+/// explorer et migrer), tandis que les carcasses fertilisent le sol (engrais
+/// organique → les zones de chasse deviennent des prairies fertiles).
+#[derive(Debug, Clone)]
+pub struct SolVivant {
+    fertilite: Vec<f32>,
+}
+
+impl SolVivant {
+    pub fn nouveau() -> Self {
+        Self {
+            fertilite: vec![1.0; RES_SOL_VIVANT * RES_SOL_VIVANT],
+        }
+    }
+
+    #[inline]
+    fn indice(pos: Vec2, largeur: f32, hauteur: f32) -> usize {
+        let nx = (pos.x / largeur.max(1e-3)).clamp(0.0, 0.9999);
+        let ny = (pos.y / hauteur.max(1e-3)).clamp(0.0, 0.9999);
+        let cx = (nx * RES_SOL_VIVANT as f32) as usize;
+        let cy = (ny * RES_SOL_VIVANT as f32) as usize;
+        cy * RES_SOL_VIVANT + cx
+    }
+
+    /// Fertilité dynamique locale dans `[0.15 ; 1.60]`.
+    #[inline]
+    pub fn fertilite_en(&self, pos: Vec2, largeur: f32, hauteur: f32) -> f32 {
+        self.fertilite[Self::indice(pos, largeur, hauteur)]
+    }
+
+    /// Réduit la fertilité locale suite à un repas sur une plante (surpâturage).
+    #[inline]
+    pub fn brouter(&mut self, pos: Vec2, largeur: f32, hauteur: f32, epuisement: f32) {
+        let idx = Self::indice(pos, largeur, hauteur);
+        self.fertilite[idx] = (self.fertilite[idx] - epuisement).max(0.15);
+    }
+
+    /// Enrichit la fertilité locale suite à la mort d'une créature (engrais).
+    #[inline]
+    pub fn fertiliser(&mut self, pos: Vec2, largeur: f32, hauteur: f32, engrais: f32) {
+        let idx = Self::indice(pos, largeur, hauteur);
+        self.fertilite[idx] = (self.fertilite[idx] + engrais).min(1.60);
+    }
+
+    /// Régénère lentement toutes les cellules vers l'équilibre `1.0`.
+    pub fn regenerer(&mut self, dt: f32, temps_regen: f32) {
+        if temps_regen <= 0.0 || dt <= 0.0 {
+            return;
+        }
+        let alpha = 1.0 - (-dt / temps_regen).exp();
+        for f in &mut self.fertilite {
+            *f += (1.0 - *f) * alpha;
+        }
+    }
+
+    /// Fertilité moyenne de la grille (diagnostic / tests).
+    pub fn moyenne(&self) -> f32 {
+        self.fertilite.iter().sum::<f32>() / self.fertilite.len() as f32
+    }
+}
+
+impl Default for SolVivant {
+    fn default() -> Self {
+        Self::nouveau()
+    }
+}
+
+/// État dynamique et évolutif des 4 espèces de flore (`0` = Herbe neutre,
+/// `1..=3` = espèces spéciales co-évolutives Or / Pourpre / Cyan).
+///
+/// - **Niveau 1 (`defense_adaptative`)** : le broutage répété fait monter
+///   `toxicite[e]` ; les espèces délaissées relâchent leur toxicité et
+///   redeviennent des fruits riches.
+/// - **Niveau 2 (`flore_evolutive`)** : chaque espèce possède ses traits
+///   évolutifs (`toxicite`, `richesse_fruit`, `vitesse_pousse`) soumis à un
+///   compromis énergétique (produire des toxines ou des fruits riches ralentit
+///   la pousse) et mutés lors des germinations par graines / endozoochorie.
+#[derive(Debug, Clone)]
+pub struct EtatFloreDynamique {
+    pub toxicite: [f32; NB_ESPECES_FLORE],
+    pub richesse_fruit: [f32; NB_ESPECES_FLORE],
+    pub vitesse_pousse: [f32; NB_ESPECES_FLORE],
+}
+
+impl EtatFloreDynamique {
+    /// Initialise l'état dynamique à partir des rôles initiaux de `ConfigFlore`.
+    pub fn depuis_config(cfg: &ConfigFlore) -> Self {
+        let mut toxicite = [0.0, 0.40, 0.40, 0.40];
+        let ef = (cfg.espece_fruit as usize).min(NB_ESPECES_FLORE - 1);
+        let et = (cfg.espece_toxique as usize).min(NB_ESPECES_FLORE - 1);
+        if ef > 0 {
+            toxicite[ef] = 0.10;
+        }
+        if et > 0 {
+            toxicite[et] = 0.75;
+        }
+        let richesse_fruit = [
+            1.0,
+            cfg.facteur_energie_fruit,
+            cfg.facteur_energie_fruit,
+            cfg.facteur_energie_fruit,
+        ];
+        let mut etat = Self {
+            toxicite,
+            richesse_fruit,
+            vitesse_pousse: [1.0; NB_ESPECES_FLORE],
+        };
+        etat.recalculer_vitesses();
+        etat
+    }
+
+    /// Compromis énergétique végétal : plus une espèce investit dans les
+    /// toxines ou dans des fruits très riches, plus sa vitesse de pousse baisse.
+    fn recalculer_vitesses(&mut self) {
+        self.vitesse_pousse[0] = 1.0;
+        for e in 1..NB_ESPECES_FLORE {
+            let cout_tox = 0.45 * self.toxicite[e];
+            let cout_fruit = 0.25 * (self.richesse_fruit[e] - 1.0).max(0.0);
+            self.vitesse_pousse[e] = (1.35 - cout_tox - cout_fruit).clamp(0.40, 1.50);
+        }
+    }
+
+    /// Indique si l'espèce `e` est actuellement toxique.
+    #[inline]
+    pub fn est_toxique(&self, espece: u8) -> bool {
+        let i = espece as usize;
+        i > 0 && i < NB_ESPECES_FLORE && self.toxicite[i] >= SEUIL_ESPECE_TOXIQUE
+    }
+
+    /// Indique si l'espèce `e` est actuellement un fruit riche.
+    #[inline]
+    pub fn est_fruit(&self, espece: u8) -> bool {
+        let i = espece as usize;
+        i > 0 && i < NB_ESPECES_FLORE && self.toxicite[i] <= SEUIL_ESPECE_FRUIT
+    }
+
+    /// Facteur énergétique d'une espèce (`richesse_fruit` si fruit riche, `1.0` sinon).
+    #[inline]
+    pub fn facteur_energie(&self, espece: u8) -> f32 {
+        let i = espece as usize;
+        if i > 0 && i < NB_ESPECES_FLORE && self.est_fruit(espece) {
+            self.richesse_fruit[i]
+        } else {
+            1.0
+        }
+    }
+
+    /// Réaction défensive relative à somme nulle (Niveau 1) : l'espèce broutée
+    /// devient plus toxique tandis que les deux autres relâchent symétriquement
+    /// leur toxicité, maintenant en permanence au moins une espèce toxique et
+    /// une espèce de fruit riche qui s'échangent leurs rôles.
+    pub fn noter_repas(&mut self, espece: u8, vitesse_defense: f32) {
+        let i = espece as usize;
+        if i == 0 || i >= NB_ESPECES_FLORE || vitesse_defense <= 0.0 {
+            return;
+        }
+        self.toxicite[i] = (self.toxicite[i] + vitesse_defense).min(0.95);
+        let relache_autres = 0.50 * vitesse_defense;
+        for (j, tox) in self.toxicite.iter_mut().enumerate().skip(1) {
+            if j != i {
+                *tox = (*tox - relache_autres).max(0.05);
+            }
+        }
+        self.recalculer_vitesses();
+    }
+
+    /// Maintient une toxicité moyenne cible (`~0,42`) entre les 3 espèces
+    /// spéciales : garantit qu'il existe toujours à la fois des baies toxiques
+    /// (pression DeltaNet) et des fruits riches sans jamais basculer à 0 % ni
+    /// à 100 % toxique.
+    pub fn evoluer_pas(&mut self, dt: f32, temps_relachement: f32) {
+        if temps_relachement <= 0.0 || dt <= 0.0 {
+            return;
+        }
+        const TOXICITE_MOYENNE_CIBLE: f32 = 0.42;
+        let alpha = 1.0 - (-dt / temps_relachement).exp();
+        let moy = (self.toxicite[1] + self.toxicite[2] + self.toxicite[3]) / 3.0;
+        let correction_moy = (TOXICITE_MOYENNE_CIBLE - moy) * alpha;
+        for tox in self.toxicite.iter_mut().skip(1) {
+            *tox = (*tox + correction_moy).clamp(0.05, 0.95);
+        }
+        self.recalculer_vitesses();
+    }
+
+    /// Petite mutation évolutive (Niveau 2) des traits d'une espèce végétale
+    /// lors d'une germination réussie par graine ou endozoochorie.
+    pub fn muter_espece(&mut self, espece: u8, rng: &mut Generateur) {
+        let i = espece as usize;
+        if i == 0 || i >= NB_ESPECES_FLORE {
+            return;
+        }
+        let dt_tox = rng::uniforme(rng, -0.04, 0.04);
+        let dt_ric = rng::uniforme(rng, -0.10, 0.10);
+        self.toxicite[i] = (self.toxicite[i] + dt_tox).clamp(0.0, 1.0);
+        self.richesse_fruit[i] = (self.richesse_fruit[i] + dt_ric).clamp(1.2, 2.6);
+        self.recalculer_vitesses();
+    }
+
+    /// Tire une espèce spéciale (`1..=3`) pondérée par sa vitesse de pousse.
+    pub fn tirer_espece_speciale(&self, rng: &mut Generateur) -> u8 {
+        let s: f32 = self.vitesse_pousse[1..NB_ESPECES_FLORE].iter().sum();
+        if s <= 0.0 {
+            return 1;
+        }
+        let mut u = rng::uniforme(rng, 0.0, s);
+        for (e, &vitesse) in self.vitesse_pousse.iter().enumerate().skip(1) {
+            u -= vitesse;
+            if u <= 0.0 {
+                return e as u8;
+            }
+        }
+        (NB_ESPECES_FLORE - 1) as u8
     }
 }
 
@@ -308,5 +610,56 @@ mod tests {
         assert_eq!(v.len(), MEMOIRE_DELTA_TAILLE);
         let restaure = MemoireDelta::depuis_tranche(&v).expect("tranche valide");
         assert_eq!(restaure, mem);
+    }
+
+    #[test]
+    fn sol_vivant_surpaturage_engrais_et_regeneration() {
+        let mut sol = SolVivant::nouveau();
+        let pos = Vec2::new(50.0, 50.0);
+        assert_eq!(sol.fertilite_en(pos, 100.0, 100.0), 1.0);
+        sol.brouter(pos, 100.0, 100.0, 0.30);
+        assert!((sol.fertilite_en(pos, 100.0, 100.0) - 0.70).abs() < 1e-5);
+        sol.fertiliser(pos, 100.0, 100.0, 0.60);
+        assert!((sol.fertilite_en(pos, 100.0, 100.0) - 1.30).abs() < 1e-5);
+        sol.regenerer(180.0, 180.0);
+        let apres = sol.fertilite_en(pos, 100.0, 100.0);
+        assert!(apres > 1.0 && apres < 1.30, "retour vers 1.0 : {apres}");
+    }
+
+    #[test]
+    fn flore_dynamique_bascule_toxicite_sous_pression_et_relache() {
+        let cfg = ConfigFlore {
+            actif: true,
+            defense_adaptative: true,
+            flore_evolutive: true,
+            espece_fruit: 1,
+            espece_toxique: 2,
+            ..Default::default()
+        };
+        let mut fd = EtatFloreDynamique::depuis_config(&cfg);
+        assert!(fd.est_fruit(1));
+        assert!(fd.est_toxique(2));
+
+        // Sur-broutage de l'espèce 1 -> elle devient toxique et une espèce
+        // délaissée relâche sa toxicité pour devenir fruit riche !
+        for _ in 0..80 {
+            fd.noter_repas(1, 0.01);
+        }
+        assert!(
+            fd.est_toxique(1),
+            "l'espèce 1 sur-broutée doit devenir toxique"
+        );
+        assert!(
+            fd.est_fruit(2) || fd.est_fruit(3),
+            "une espèce délaissée doit devenir fruit riche"
+        );
+
+        // La toxicité moyenne reste centrée autour de la cible sans tomber à 0.
+        fd.evoluer_pas(360.0, 180.0);
+        let moy = (fd.toxicite[1] + fd.toxicite[2] + fd.toxicite[3]) / 3.0;
+        assert!(
+            (moy - 0.42).abs() < 0.10,
+            "toxicité moyenne attendue ~0.42, obtenu {moy}"
+        );
     }
 }

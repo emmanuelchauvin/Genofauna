@@ -22,8 +22,20 @@ use genofauna_core::genome::Classe;
 use genofauna_core::{ConfigMonde, Genome, Identifiant, Monde};
 use rayon::prelude::*;
 
+use crate::archipel::charger_config_archipel;
 use crate::evolution::{ecrire_json, fichier_population_heure, lire_entrees, lire_genome};
 use crate::{charger_config, pas_pour_duree};
+
+/// Charge une configuration d'arène pour `fuite` ou `tournoi` : accepte aussi
+/// bien un `ConfigMonde` autonome qu'un fichier d'archipel TOML (premier îlot).
+fn charger_config_arene(chemin: &Path) -> Result<ConfigMonde, String> {
+    if let Ok(archipel) = charger_config_archipel(chemin)
+        && let Some(premier) = archipel.ilots.first()
+    {
+        return Ok(premier.config.clone());
+    }
+    charger_config(chemin)
+}
 
 /// Clones de la proie dans une fuite (Etape-5b §5.5).
 pub const PROIES_PAR_FUITE: u32 = 20;
@@ -202,7 +214,7 @@ pub fn lancer_fuite(
     graines: u64,
     duree: f64,
 ) -> Result<bool, String> {
-    let config = config_de_fuite(charger_config(chemin_config)?);
+    let config = config_de_fuite(charger_config_arene(chemin_config)?);
     let pas = pas_pour_duree(duree, config.pas_de_temps)?;
     let proie = lire_genome(fichier_proie)?;
     let predateur = lire_genome(fichier_predateur)?;
@@ -309,7 +321,7 @@ pub struct OptionsTournoi<'a> {
 
 /// Commande `tournoi`.
 pub fn lancer_tournoi(o: &OptionsTournoi) -> Result<bool, String> {
-    let config = config_de_fuite(charger_config(o.chemin_config)?);
+    let config = config_de_fuite(charger_config_arene(o.chemin_config)?);
     let pas = pas_pour_duree(o.duree, config.pas_de_temps)?;
     let proie_ref = lire_genome(o.proie_reference)?;
     let predateur_ref = lire_genome(o.predateur_reference)?;

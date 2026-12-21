@@ -103,10 +103,39 @@ def analyser_ilot(dir_ilot, nom_ilot):
 
     tail = rows[-60:] if len(rows) >= 60 else rows
     has_modes = "nb_especes" in rows[0]
+    has_thermo = "profondeur_cerveau_moy" in rows[0]
     t_fin_h = float_or(rows[-1], "temps_s") / 3600.0
     pop_moy = avg(tail, "population")
     natifs_moy = avg(tail, "natifs")
     pct_natifs = (100.0 * natifs_moy / pop_moy) if pop_moy > 0 else 0.0
+
+    # Thermometre d'intelligence : comparaison 1er tiers vs dernier tiers
+    thermo = {}
+    if has_thermo:
+        n_r = len(rows)
+        t_deb = rows[1 : max(2, n_r // 3)] if n_r >= 6 else rows
+        t_fin = rows[2 * n_r // 3 :] if n_r >= 6 else rows
+        def ratio_fruits(seg):
+            fr = sum(float_or(r, "repas_fruits_periode") for r in seg)
+            tx = sum(float_or(r, "repas_toxiques_periode") for r in seg)
+            return (100.0 * fr / (fr + tx)) if (fr + tx) > 0 else 0.0
+        def pct_type_morsure(seg, col):
+            tot = sum(float_or(r, "morsures_periode") for r in seg)
+            part = sum(float_or(r, col) for r in seg)
+            return (100.0 * part / tot) if tot > 0 else 0.0
+        thermo = {
+            "caches_deb": avg(t_deb, "neurones_caches_actifs_moy"),
+            "caches_fin": avg(t_fin, "neurones_caches_actifs_moy"),
+            "prof_deb": avg(t_deb, "profondeur_cerveau_moy"),
+            "prof_fin": avg(t_fin, "profondeur_cerveau_moy"),
+            "fac_deb": avg(t_deb, "facultes_actives_moy"),
+            "fac_fin": avg(t_fin, "facultes_actives_moy"),
+            "fruits_deb": ratio_fruits(t_deb),
+            "fruits_fin": ratio_fruits(t_fin),
+            "embuscade_fin": pct_type_morsure(t_fin, "morsures_embuscade_periode"),
+            "meute_fin": pct_type_morsure(t_fin, "morsures_meute_periode"),
+            "social_fin": sum(float_or(r, "apprentissages_sociaux_periode") for r in t_fin),
+        }
 
     # Population JSON (final prioritaire, sinon checkpoint)
     pop_source = None
@@ -176,6 +205,7 @@ def analyser_ilot(dir_ilot, nom_ilot):
         "pop_source": pop_source,
         "entrees": entrees,
         "traits": traits,
+        "thermo": thermo,
     }
 
 
@@ -279,8 +309,27 @@ def generer_markdown(dossier_run, analyses, extraits):
             )
         lignes.append("")
 
+    if any(a["thermo"] for a in analyses):
+        lignes.append("## 4. Thermomètre d'intelligence & complexité (début → fin)\n")
+        lignes.append(
+            "| Îlot | Cachés actifs | Profondeur | Facultés (/6) | Ratio fruits/(fruits+tox.) | Embuscade (fin) | Meute (fin) | Appr. social (fin) |"
+        )
+        lignes.append("|---|---:|---:|---:|---:|---:|---:|---:|")
+        for a in analyses:
+            th = a["thermo"]
+            if not th:
+                continue
+            lignes.append(
+                f"| **{a['nom']}** | {th['caches_deb']:.2f} → {th['caches_fin']:.2f} | "
+                f"{th['prof_deb']:.2f} → {th['prof_fin']:.2f} | "
+                f"{th['fac_deb']:.2f} → {th['fac_fin']:.2f} | "
+                f"{th['fruits_deb']:.1f}% → {th['fruits_fin']:.1f}% | "
+                f"{th['embuscade_fin']:.1f}% | {th['meute_fin']:.1f}% | {th['social_fin']:.0f} |"
+            )
+        lignes.append("")
+
     if extraits:
-        lignes.append("## 4. Champions extraits par niche\n")
+        lignes.append("## 5. Champions extraits par niche\n")
         lignes.append("| Fichier | Îlot | ID | Descendants | Câbles | Cachés |")
         lignes.append("|---|---|---:|---:|---:|---:|")
         for nom_f, (ilot, cid, desc, cab, cac) in extraits.items():

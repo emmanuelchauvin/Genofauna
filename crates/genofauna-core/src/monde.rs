@@ -41,6 +41,7 @@ use crate::energie::Energie;
 use crate::entites::{BilleEssai, FORCE_BILLES, Granule, Identifiant, MASSE_BILLE, RAYON_BILLE};
 use crate::evenements::{DescriptionCreature, Evenement, OrigineGranule};
 use crate::export::CreatureExportee;
+use crate::flore::{EtatFloreDynamique, RAYON_GRAINE_LOCALE, SolVivant};
 use crate::genome::{Classe, Cote, Genome, RefNeurone};
 use crate::geometrie::Vec2;
 use crate::grille::{EntreeCorps, GrillePlate, GrilleSpatiale};
@@ -71,6 +72,62 @@ pub const RAYON_CARCASSE: f32 = 3.0;
 
 /// Nombre de génomes gardés dans l'archive (évolution).
 pub const TAILLE_ARCHIVE: usize = 50;
+
+/// Sous-ensemble borné de paramètres écologiques modifiables à chaud par la
+/// boucle méta-évolutive (`genofauna-lab meta`).
+///
+/// Tous ces curseurs n'affectent que l'équilibrage écologique (prédation,
+/// coûts des traits, saisons, toxicité, spéciation) sans jamais altérer la
+/// géométrie, la physique de base, le budget d'énergie ni les taux de mutation
+/// du cerveau.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ReglesMeta {
+    pub rendement_predation: f32,
+    pub cout_machoire: f32,
+    pub force_morsure: f32,
+    pub cout_vol: f32,
+    pub cout_ailes_sol: f32,
+    pub cout_carapace: f32,
+    pub cout_camouflage: f32,
+    pub cout_venin: f32,
+    pub amplitude_saison_debit: f32,
+    pub part_toxiques: f32,
+    pub seuil_speciation: f32,
+}
+
+impl ReglesMeta {
+    /// Lit les curseurs méta-évolutifs depuis une configuration de monde.
+    pub fn depuis_config(config: &ConfigMonde) -> Self {
+        Self {
+            rendement_predation: config.predation.rendement_predation,
+            cout_machoire: config.predation.cout_machoire,
+            force_morsure: config.predation.force_morsure,
+            cout_vol: config.vol.cout_vol,
+            cout_ailes_sol: config.vol.cout_ailes_sol,
+            cout_carapace: config.social.cout_carapace,
+            cout_camouflage: config.cognition.cout_camouflage,
+            cout_venin: config.ecologie.cout_venin,
+            amplitude_saison_debit: config.climat.amplitude_saison_debit,
+            part_toxiques: config.flore.part_toxiques,
+            seuil_speciation: config.reproduction.seuil_speciation,
+        }
+    }
+
+    /// Applique ces curseurs à une configuration de monde.
+    pub fn appliquer_a(&self, config: &mut ConfigMonde) {
+        config.predation.rendement_predation = self.rendement_predation;
+        config.predation.cout_machoire = self.cout_machoire;
+        config.predation.force_morsure = self.force_morsure;
+        config.vol.cout_vol = self.cout_vol;
+        config.vol.cout_ailes_sol = self.cout_ailes_sol;
+        config.social.cout_carapace = self.cout_carapace;
+        config.cognition.cout_camouflage = self.cout_camouflage;
+        config.ecologie.cout_venin = self.cout_venin;
+        config.climat.amplitude_saison_debit = self.amplitude_saison_debit;
+        config.flore.part_toxiques = self.part_toxiques;
+        config.reproduction.seuil_speciation = self.seuil_speciation;
+    }
+}
 
 /// Un génome de l'archive (évolution) : celui d'une créature morte. L'atelier
 /// écrit aussi la population finale dans ce format (créatures vivantes).
@@ -226,6 +283,24 @@ struct Cumuls {
     morts_tuees_juveniles: u64,
     /// Énergie assimilée par les mordeurs (morsures et corps des proies).
     energie_predation: Energie,
+    /// Compteurs comportementaux passifs (thermomètre d'intelligence, hors empreinte).
+    repas_fruits_riches: u64,
+    repas_baies_toxiques: u64,
+    morsures_embuscade: u64,
+    morsures_meute: u64,
+    apprentissages_sociaux: u64,
+}
+
+/// Compteurs comportementaux passifs (thermomètre d'intelligence, étape 10).
+///
+/// 100 % en lecture seule : hors de l'empreinte, zéro impact sur la simulation.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StatistiquesCognition {
+    pub repas_fruits_riches: u64,
+    pub repas_baies_toxiques: u64,
+    pub morsures_embuscade: u64,
+    pub morsures_meute: u64,
+    pub apprentissages_sociaux: u64,
 }
 
 /// Statistiques de la prédation (étape 5b), cumulées depuis le début.
@@ -330,6 +405,10 @@ pub struct Monde {
     odeurs: Option<GrilleOdeurs>,
     /// Essaims légers de micro-faune (insectes / plancton, étape 10c ; vide si inactif).
     essaims: Vec<Essaim>,
+    /// Grille de fertilité dynamique du sol (Niveau 1 : surpâturage + engrais ; `None` si inactif).
+    sol_vivant: Option<SolVivant>,
+    /// État dynamique et évolutif des espèces de flore (Niveaux 1 & 2 ; `None` si inactif).
+    flore_dynamique: Option<EtatFloreDynamique>,
 }
 
 impl Monde {
@@ -529,6 +608,16 @@ impl Monde {
                 )
             } else {
                 Vec::new()
+            },
+            sol_vivant: if config.flore.actif && config.flore.sol_vivant {
+                Some(SolVivant::nouveau())
+            } else {
+                None
+            },
+            flore_dynamique: if config.flore.dynamique_active() {
+                Some(EtatFloreDynamique::depuis_config(&config.flore))
+            } else {
+                None
             },
             config,
         };
@@ -780,6 +869,43 @@ impl Monde {
         &self.config
     }
 
+    /// Extrait le jeu courant des paramètres écologiques pilotables par la
+    /// boucle méta-évolutive (`genofauna-lab meta`).
+    pub fn regles_meta(&self) -> ReglesMeta {
+        ReglesMeta::depuis_config(&self.config)
+    }
+
+    /// Applique à chaud un nouveau jeu de règles écologiques méta-évolutives
+    /// après validation complète.
+    ///
+    /// Ne modifie jamais la géométrie, le budget `energie_totale_max`, la
+    /// grille spatiale ni les paramètres du cerveau, ce qui préserve
+    /// strictement l'invariant exact de conservation de l'énergie.
+    pub fn appliquer_regles_meta(&mut self, regles: ReglesMeta) -> Result<(), ErreurConfig> {
+        let mut candidate = self.config.clone();
+        regles.appliquer_a(&mut candidate);
+        candidate.valider()?;
+        self.config = candidate;
+        Ok(())
+    }
+
+    /// Coupe les béquilles de réensemencement des prédateurs (`carnivores_min`,
+    /// `omnivores_min` et `plancher_predateurs_jusqu_a`) afin de mesurer une
+    /// coexistence réellement autonome.
+    pub fn desactiver_bequilles_predateurs(&mut self) {
+        self.config.evolution.carnivores_min = 0;
+        self.config.evolution.omnivores_min = 0;
+        self.config.evolution.plancher_predateurs_jusqu_a = 0.0;
+    }
+
+    /// Dérive de façon déterministe le générateur aléatoire et la graine d'un
+    /// monde cloné (héritage lamarckien en PBT), afin que parent et copie
+    /// divergent sans partager le même flux aléatoire.
+    pub fn deriver_pour_clone(&mut self, nouvelle_graine: u64, flux: u64) {
+        self.config.graine = nouvelle_graine;
+        self.generateur = rng::deriver(nouvelle_graine, flux);
+    }
+
     /// Terrain 3D de ce monde, s'il est actif (étape 8b.1).
     pub fn terrain(&self) -> Option<&Terrain> {
         self.terrain.as_ref()
@@ -913,9 +1039,59 @@ impl Monde {
         crate::telemetrie::calculer_modes(&self.creatures, crate::telemetrie::SEUIL_PERSISTANCE_GEN)
     }
 
+    /// Compteurs comportementaux passifs (thermomètre d'intelligence).
+    pub fn statistiques_cognition(&self) -> StatistiquesCognition {
+        StatistiquesCognition {
+            repas_fruits_riches: self.cumuls.repas_fruits_riches,
+            repas_baies_toxiques: self.cumuls.repas_baies_toxiques,
+            morsures_embuscade: self.cumuls.morsures_embuscade,
+            morsures_meute: self.cumuls.morsures_meute,
+            apprentissages_sociaux: self.cumuls.apprentissages_sociaux,
+        }
+    }
+
     /// Essaims mobiles de micro-faune (insectes / plancton, étape 10c).
     pub fn essaims(&self) -> &[Essaim] {
         &self.essaims
+    }
+
+    /// Grille de fertilité dynamique du sol (si `flore.sol_vivant` est actif).
+    pub fn sol_vivant(&self) -> Option<&SolVivant> {
+        self.sol_vivant.as_ref()
+    }
+
+    /// État dynamique et évolutif des espèces de flore (si actif).
+    pub fn flore_dynamique(&self) -> Option<&EtatFloreDynamique> {
+        self.flore_dynamique.as_ref()
+    }
+
+    #[inline]
+    fn espece_est_toxique(&self, espece: u8) -> bool {
+        if let Some(fd) = &self.flore_dynamique {
+            fd.est_toxique(espece)
+        } else {
+            self.config.flore.est_toxique(espece)
+        }
+    }
+
+    #[inline]
+    fn espece_est_fruit(&self, espece: u8) -> bool {
+        if let Some(fd) = &self.flore_dynamique {
+            fd.est_fruit(espece)
+        } else {
+            self.config.flore.est_fruit(espece)
+        }
+    }
+
+    #[inline]
+    fn facteur_energie_espece(&self, espece: u8) -> f32 {
+        if let Some(fd) = &self.flore_dynamique {
+            fd.facteur_energie(espece)
+        } else if self.config.flore.est_fruit(espece) {
+            self.config.flore.facteur_energie_fruit
+        } else {
+            1.0
+        }
     }
 
     #[cfg(test)]
@@ -1249,6 +1425,18 @@ impl Monde {
     ///    asymétrique si configurée) ; une granule naît par unité accumulée,
     ///    tant que le réservoir le permet.
     fn repousse(&mut self, dt: f32) {
+        if let Some(sol) = &mut self.sol_vivant {
+            sol.regenerer(dt, self.config.flore.temps_regeneration_sol);
+        }
+        if self.config.flore.defense_adaptative
+            && let Some(fd) = &mut self.flore_dynamique
+        {
+            fd.evoluer_pas(dt, self.config.flore.temps_relachement_flore);
+        }
+        if self.config.flore.actif && self.config.flore.flore_evolutive {
+            self.faner_vieilles_baies_toxiques();
+            self.disperser_graines_endozoochorie();
+        }
         let debit = if self.config.climat.amplitude_saison_debit > 0.0
             && self.config.periode_saison_nourriture > 0.0
         {
@@ -1267,6 +1455,80 @@ impl Monde {
                 return;
             }
             self.accumulateur_repousse -= 1.0;
+        }
+    }
+
+    /// Fait faner les vieilles baies toxiques non mangées (> 120 s simulées)
+    /// pour renvoyer leur énergie au réservoir et empêcher qu'elles ne
+    /// monopolisent le budget énergétique du monde.
+    fn faner_vieilles_baies_toxiques(&mut self) {
+        let age_max_pas = (120.0 / self.config.pas_de_temps).round().max(1.0) as u32;
+        let mut a_retirer: Vec<usize> = Vec::new();
+        for rang in 0..self.granules.len() {
+            if self.granules[rang].retiree
+                || self.granules[rang].origine == OrigineGranule::Carcasse
+            {
+                continue;
+            }
+            let esp = self.granules[rang].espece;
+            if self.espece_est_toxique(esp) {
+                self.granules[rang].age += 1;
+                if self.granules[rang].age >= age_max_pas {
+                    a_retirer.push(rang);
+                }
+            }
+        }
+        for rang in a_retirer {
+            let e = self.marquer_granule_retiree(rang);
+            self.reservoir += e;
+        }
+    }
+
+    /// Niveau 2 (endozoochorie) : les créatures ayant mangé un fruit riche
+    /// sèment sa graine quelques secondes plus tard là où elles se trouvent,
+    /// financée par le réservoir (conservation exacte de l'énergie).
+    fn disperser_graines_endozoochorie(&mut self) {
+        let mut a_semer: Vec<(Vec2, u8)> = Vec::new();
+        for c in &mut self.creatures {
+            if c.morte {
+                continue;
+            }
+            if let Some((espece, restants)) = c.graine_transportee {
+                if restants <= 1 {
+                    c.graine_transportee = None;
+                    a_semer.push((c.corps.position, espece));
+                } else {
+                    c.graine_transportee = Some((espece, restants - 1));
+                }
+            }
+        }
+        for (centre, espece) in a_semer {
+            if !self.reservoir_permet_une_granule() {
+                break;
+            }
+            let Some(pos) = self.place_dans_disque(centre, 4.0) else {
+                continue;
+            };
+            if let Some(terrain) = &self.terrain
+                && !terrain.granule_autorisee(pos)
+            {
+                continue;
+            }
+            let facteur = self.facteur_energie_espece(espece);
+            let e_cible = Energie::depuis_unites(self.config.energie_par_granule * facteur);
+            let (esp_final, energie) = if self.reservoir >= e_cible {
+                (espece, e_cible)
+            } else {
+                (0, self.energie_par_granule)
+            };
+            self.reservoir -= energie;
+            self.creer_granule_complete(pos, OrigineGranule::Repousse, esp_final, energie);
+            if esp_final > 0
+                && self.generateur.random::<f32>() < self.config.flore.proba_mutation_flore
+                && let Some(fd) = &mut self.flore_dynamique
+            {
+                fd.muter_espece(esp_final, &mut self.generateur);
+            }
         }
     }
 
@@ -2456,7 +2718,7 @@ impl Monde {
                         && self.config.ecologie.niche_omnivore
                         && self.config.flore.actif
                         && self.granules[rang].origine != OrigineGranule::Carcasse
-                        && self.config.flore.est_fruit(self.granules[rang].espece)
+                        && self.espece_est_fruit(self.granules[rang].espece)
                         && self.creatures[i].genome.classe() != Classe::Omnivore
                     {
                         continue;
@@ -2469,10 +2731,26 @@ impl Monde {
                         energie: energie_granule,
                     });
                     let carcasse = self.granules[rang].origine == OrigineGranule::Carcasse;
+                    let pos_granule = self.granules[rang].position;
                     let espece_granule = self.granules[rang].espece;
                     let age_granule = self.granules[rang].age;
                     let mut energie = self.marquer_granule_retiree(rang);
-                    let toxique = !carcasse && self.config.flore.est_toxique(espece_granule);
+                    if !carcasse {
+                        if let Some(sol) = &mut self.sol_vivant {
+                            sol.brouter(
+                                pos_granule,
+                                self.config.largeur,
+                                self.config.hauteur,
+                                self.config.flore.epuisement_paturage,
+                            );
+                        }
+                        if self.config.flore.defense_adaptative
+                            && let Some(fd) = &mut self.flore_dynamique
+                        {
+                            fd.noter_repas(espece_granule, self.config.flore.vitesse_defense_flore);
+                        }
+                    }
+                    let toxique = !carcasse && self.espece_est_toxique(espece_granule);
                     if toxique {
                         // Baie toxique (étape 8b.3a) : l'énergie de la baie
                         // retourne au réservoir, et la toxine retire de
@@ -2501,6 +2779,7 @@ impl Monde {
                         );
                         creature.granules_mangees += 1;
                         self.cumuls.granules_mangees += 1;
+                        self.cumuls.repas_baies_toxiques += 1;
                         if self.config.cognition.actif {
                             self.propager_apprentissage_social(i, espece_granule, -1.0);
                         }
@@ -2525,7 +2804,7 @@ impl Monde {
                                 fraction = (fraction + 0.50 * f_omni * p.rendement_predation)
                                     .min(p.rendement_predation);
                             } else if self.config.flore.actif
-                                && self.config.flore.est_fruit(espece_granule)
+                                && self.espece_est_fruit(espece_granule)
                             {
                                 fraction = (fraction + 0.75 * f_omni).min(1.0);
                             }
@@ -2539,12 +2818,31 @@ impl Monde {
                         energie = assimilee;
                     }
                     let flore_actif = self.config.flore.actif;
-                    let est_fruit = self.config.flore.est_fruit(espece_granule);
+                    let est_fruit = self.espece_est_fruit(espece_granule);
                     let declin = self.config.flore.declin_memoire;
+                    let delai_graine = if flore_actif
+                        && est_fruit
+                        && !carcasse
+                        && self.config.flore.flore_evolutive
+                        && self.config.flore.delai_endozoochorie > 0.0
+                    {
+                        Some(
+                            (self.config.flore.delai_endozoochorie / self.config.pas_de_temps)
+                                .round()
+                                .clamp(1.0, f32::from(u16::MAX)) as u16,
+                        )
+                    } else {
+                        None
+                    };
                     let creature = &mut self.creatures[i];
                     creature.energie += energie;
                     creature.granules_mangees += 1;
                     creature.energie_mangee += energie;
+                    if let Some(pas_graine) = delai_graine
+                        && creature.graine_transportee.is_none()
+                    {
+                        creature.graine_transportee = Some((espece_granule, pas_graine));
+                    }
                     if carcasse {
                         creature.bilan.gagne_carcasses += energie;
                     } else {
@@ -2557,8 +2855,11 @@ impl Monde {
                                 creature.genome.plasticite_delta,
                                 declin,
                             );
-                            if est_fruit && self.config.cognition.actif {
-                                self.propager_apprentissage_social(i, espece_granule, 1.0);
+                            if est_fruit {
+                                self.cumuls.repas_fruits_riches += 1;
+                                if self.config.cognition.actif {
+                                    self.propager_apprentissage_social(i, espece_granule, 1.0);
+                                }
                             }
                         }
                     }
@@ -2591,6 +2892,7 @@ impl Monde {
         let min_b = Vec2::new(pos.x - rayon, pos.y - rayon);
         let max_b = Vec2::new(pos.x + rayon, pos.y + rayon);
         let creatures = &mut self.creatures;
+        let mut nb_appris = 0u64;
         self.grille_corps.parcourir_boite(min_b, max_b, |entree| {
             let r_idx = entree.rang;
             if r_idx == u32::MAX {
@@ -2615,8 +2917,10 @@ impl Monde {
                     autre.genome.plasticite_delta * taux,
                     declin,
                 );
+                nb_appris += 1;
             }
         });
+        self.cumuls.apprentissages_sociaux += nb_appris;
     }
 
     /// 9 bis. Morsures (prédation active). Les mordeurs, par identifiant
@@ -2717,36 +3021,36 @@ impl Monde {
                 } else {
                     1.0
                 };
-                let prise_effective = if self.config.social.actif && victime.genome.carapace > 0.0 {
-                    let mut allies_meute = 0u32;
+                let mut allies_meute = 0u32;
+                if self.config.social.actif && self.config.social.rayon_meute > 0.0 {
                     let r_meute = self.config.social.rayon_meute;
-                    if r_meute > 0.0 && self.config.social.bonus_meute > 0.0 {
-                        let pos_v = victime.corps.position;
-                        let r_carre = r_meute * r_meute;
-                        let min_b = Vec2::new(pos_v.x - r_meute, pos_v.y - r_meute);
-                        let max_b = Vec2::new(pos_v.x + r_meute, pos_v.y + r_meute);
-                        self.grille_corps.parcourir_boite(min_b, max_b, |entree| {
-                            let r_idx = entree.rang;
-                            if r_idx == u32::MAX {
-                                return;
-                            }
-                            let k = r_idx as usize;
-                            if k == i || k == j {
-                                return;
-                            }
-                            let autre = &self.creatures[k];
-                            if autre.morte
-                                || autre.genome.machoire.is_none()
-                                || autre.genome.classe() != classe_mordeur
-                            {
-                                return;
-                            }
-                            let d = autre.corps.position - pos_v;
-                            if d.x * d.x + d.y * d.y <= r_carre {
-                                allies_meute += 1;
-                            }
-                        });
-                    }
+                    let pos_v = victime.corps.position;
+                    let r_carre = r_meute * r_meute;
+                    let min_b = Vec2::new(pos_v.x - r_meute, pos_v.y - r_meute);
+                    let max_b = Vec2::new(pos_v.x + r_meute, pos_v.y + r_meute);
+                    self.grille_corps.parcourir_boite(min_b, max_b, |entree| {
+                        let r_idx = entree.rang;
+                        if r_idx == u32::MAX {
+                            return;
+                        }
+                        let k = r_idx as usize;
+                        if k == i || k == j {
+                            return;
+                        }
+                        let autre = &self.creatures[k];
+                        if autre.morte
+                            || autre.genome.machoire.is_none()
+                            || autre.genome.classe() != classe_mordeur
+                        {
+                            return;
+                        }
+                        let d = autre.corps.position - pos_v;
+                        if d.x * d.x + d.y * d.y <= r_carre {
+                            allies_meute += 1;
+                        }
+                    });
+                }
+                let prise_effective = if self.config.social.actif && victime.genome.carapace > 0.0 {
                     let facteur = self
                         .config
                         .social
@@ -2757,6 +3061,12 @@ impl Monde {
                 } else {
                     prise
                 };
+                if facteur_embuscade > 1.0 {
+                    self.cumuls.morsures_embuscade += 1;
+                }
+                if allies_meute > 0 {
+                    self.cumuls.morsures_meute += 1;
+                }
                 let preleve = prise_effective.min(self.creatures[j].energie);
                 self.creatures[j].energie -= preleve;
                 self.creatures[j].bilan.perdu_morsures += preleve;
@@ -3086,6 +3396,14 @@ impl Monde {
                 reste -= self.energie_par_granule;
                 self.creer_granule(position, OrigineGranule::Carcasse);
                 self.cumuls.granules_de_carcasse += 1;
+            }
+            if let Some(sol) = &mut self.sol_vivant {
+                sol.fertiliser(
+                    centre,
+                    self.config.largeur,
+                    self.config.hauteur,
+                    self.config.flore.engrais_carcasse,
+                );
             }
             self.reservoir += reste;
             if tuee {
@@ -4062,6 +4380,59 @@ impl Monde {
     /// dans le réservoir. Jusqu'à 1 + 10 tirages ; renvoie `false` si aucun
     /// n'a abouti. L'appelant vérifie d'abord que le réservoir suffit.
     fn placer_granule(&mut self, origine: OrigineGranule) -> bool {
+        // Niveau 2 : germination locale par graine autour d'une plante vivante
+        // (uniquement les plantes non toxiques ou avec probabilité réduite si
+        // toxique, pour empêcher les baies toxiques non mangées de monopoliser
+        // le budget d'énergie).
+        if self.config.flore.actif
+            && self.config.flore.flore_evolutive
+            && origine == OrigineGranule::Repousse
+            && !self.granules.is_empty()
+            && self.generateur.random::<f32>() < self.config.flore.part_graines_locales
+        {
+            let n_g = self.granules.len();
+            let idx = self.generateur.random_range(0..n_g);
+            let mere = &self.granules[idx];
+            let mere_toxique = self.espece_est_toxique(mere.espece);
+            if !mere.retiree
+                && mere.origine != OrigineGranule::Carcasse
+                && (!mere_toxique || self.generateur.random::<f32>() < 0.15)
+            {
+                let (centre_mere, espece_mere) = (mere.position, mere.espece);
+                if let Some(pos) = self.place_dans_disque(centre_mere, RAYON_GRAINE_LOCALE) {
+                    let terrain_ok = self.terrain.as_ref().is_none_or(|t| {
+                        t.granule_autorisee(pos)
+                            && (t.fertilite(pos) >= 1.0
+                                || self.generateur.random::<f32>() <= t.fertilite(pos))
+                    });
+                    let sol_ok = self.sol_vivant.as_ref().is_none_or(|sol| {
+                        let f = sol.fertilite_en(pos, self.config.largeur, self.config.hauteur);
+                        f >= 1.0 || self.generateur.random::<f32>() <= f
+                    });
+                    if terrain_ok && sol_ok {
+                        let facteur = self.facteur_energie_espece(espece_mere);
+                        let e_cible =
+                            Energie::depuis_unites(self.config.energie_par_granule * facteur);
+                        let (esp, energie) = if self.reservoir >= e_cible {
+                            (espece_mere, e_cible)
+                        } else {
+                            (0, self.energie_par_granule)
+                        };
+                        self.reservoir -= energie;
+                        self.creer_granule_complete(pos, origine, esp, energie);
+                        if esp > 0
+                            && self.generateur.random::<f32>()
+                                < self.config.flore.proba_mutation_flore
+                            && let Some(fd) = &mut self.flore_dynamique
+                        {
+                            fd.muter_espece(esp, &mut self.generateur);
+                        }
+                        return true;
+                    }
+                }
+            }
+        }
+
         let r = self.config.rayon_granule;
         for _ in 0..=NOUVEAUX_TIRAGES_GRANULE {
             let position = self.position_de_granule_au_hasard(r);
@@ -4074,23 +4445,48 @@ impl Monde {
                     continue;
                 }
             }
+            if let Some(sol) = &self.sol_vivant {
+                let fert_sol = sol.fertilite_en(position, self.config.largeur, self.config.hauteur);
+                if fert_sol < 1.0 && self.generateur.random::<f32>() > fert_sol {
+                    continue;
+                }
+            }
             if self.position_libre_pour_granule(position) {
                 if self.config.flore.actif {
                     let u: f32 = self.generateur.random();
-                    let flore = &self.config.flore;
-                    let (espece, energie) = if u < flore.part_fruits {
-                        let e_fruit = Energie::depuis_unites(
-                            self.config.energie_par_granule * flore.facteur_energie_fruit,
-                        );
-                        if self.reservoir >= e_fruit {
-                            (flore.espece_fruit, e_fruit)
+                    let (espece, energie) = if let Some(fd) = &self.flore_dynamique {
+                        let part_speciales = (self.config.flore.part_fruits
+                            + self.config.flore.part_toxiques)
+                            .clamp(0.0, 1.0);
+                        if u < part_speciales {
+                            let esp = fd.tirer_espece_speciale(&mut self.generateur);
+                            let e_cible = Energie::depuis_unites(
+                                self.config.energie_par_granule * fd.facteur_energie(esp),
+                            );
+                            if self.reservoir >= e_cible {
+                                (esp, e_cible)
+                            } else {
+                                (0, self.energie_par_granule)
+                            }
                         } else {
                             (0, self.energie_par_granule)
                         }
-                    } else if u < flore.part_fruits + flore.part_toxiques {
-                        (flore.espece_toxique, self.energie_par_granule)
                     } else {
-                        (0, self.energie_par_granule)
+                        let flore = &self.config.flore;
+                        if u < flore.part_fruits {
+                            let e_fruit = Energie::depuis_unites(
+                                self.config.energie_par_granule * flore.facteur_energie_fruit,
+                            );
+                            if self.reservoir >= e_fruit {
+                                (flore.espece_fruit, e_fruit)
+                            } else {
+                                (0, self.energie_par_granule)
+                            }
+                        } else if u < flore.part_fruits + flore.part_toxiques {
+                            (flore.espece_toxique, self.energie_par_granule)
+                        } else {
+                            (0, self.energie_par_granule)
+                        }
                     };
                     self.reservoir -= energie;
                     self.creer_granule_complete(position, origine, espece, energie);
@@ -4181,15 +4577,17 @@ impl Monde {
     ///     réservoir (cycle fermé).
     fn pourrir_carcasses(&mut self, dt: f32) {
         let duree = self.config.predation.duree_carcasse;
-        let pourrir_fruits =
-            self.config.ecologie.actif && self.config.ecologie.niche_omnivore && self.config.flore.actif;
+        let pourrir_fruits = self.config.ecologie.actif
+            && self.config.ecologie.niche_omnivore
+            && self.config.flore.actif;
         for rang in 0..self.granules.len() {
             if self.granules[rang].retiree {
                 continue;
             }
             let est_carcasse = self.granules[rang].origine == OrigineGranule::Carcasse;
-            let est_fruit_perissable =
-                pourrir_fruits && !est_carcasse && self.config.flore.est_fruit(self.granules[rang].espece);
+            let est_fruit_perissable = pourrir_fruits
+                && !est_carcasse
+                && self.config.flore.est_fruit(self.granules[rang].espece);
             if !est_carcasse && !est_fruit_perissable {
                 continue;
             }
@@ -8462,7 +8860,8 @@ mod tests {
         let g = Genome::immobile(&c.creatures);
         let (mut m, _) = Monde::nouveau_avec_population(c, vec![(g, 20)]).unwrap();
         for (idx, cr) in m.creatures.iter_mut().enumerate() {
-            cr.corps.position = Vec2::new(50.0 + (idx % 2) as f32 * 2.0, 50.0 + (idx / 2) as f32 * 0.5);
+            cr.corps.position =
+                Vec2::new(50.0 + (idx % 2) as f32 * 2.0, 50.0 + (idx / 2) as f32 * 0.5);
             cr.energie = Energie::depuis_unites(150.0);
         }
         m.grille_corps_a_jour = false;
@@ -8528,8 +8927,14 @@ mod tests {
             .iter()
             .filter(|cr| cr.genome.classe() == Classe::Carnivore)
             .count();
-        assert_eq!(nb_herb, 10, "l'espèce abondante (10 > 3) ne doit pas se cloner");
-        assert_eq!(nb_carn, 2, "le carnivore isolé (1 <= 3) doit survivre via le repli par espèce");
+        assert_eq!(
+            nb_herb, 10,
+            "l'espèce abondante (10 > 3) ne doit pas se cloner"
+        );
+        assert_eq!(
+            nb_carn, 2,
+            "le carnivore isolé (1 <= 3) doit survivre via le repli par espèce"
+        );
         assert_eq!(m.energie_totale_exacte(), budget);
     }
 
@@ -8537,12 +8942,14 @@ mod tests {
     #[ignore]
     fn profil_pas_10c() {
         use std::time::Instant;
-        let mut cfg = ConfigMonde::default();
-        cfg.largeur = 250.0;
-        cfg.hauteur = 250.0;
-        cfg.energie_totale_max = 500_000.0;
-        cfg.debit_nourriture = 200.0;
-        cfg.granules_initiales = 2800;
+        let mut cfg = ConfigMonde {
+            largeur: 250.0,
+            hauteur: 250.0,
+            energie_totale_max: 500_000.0,
+            debit_nourriture: 200.0,
+            granules_initiales: 2800,
+            ..Default::default()
+        };
         cfg.evolution.actif = true;
         cfg.evolution.population_initiale = 270;
         cfg.evolution.population_max = 3000;
@@ -8590,26 +8997,72 @@ mod tests {
         let dt = m.config.pas_de_temps;
         for _ in 0..steps {
             let mut t = Instant::now();
-            m.repousse(dt); acc[0] += t.elapsed().as_nanos(); t = Instant::now();
-            if m.config.ecologie.actif { m.mettre_a_jour_ecologie(dt); } acc[1] += t.elapsed().as_nanos(); t = Instant::now();
-            m.percevoir_et_decider(false); acc[2] += t.elapsed().as_nanos(); t = Instant::now();
-            m.appliquer_forces(); acc[3] += t.elapsed().as_nanos(); t = Instant::now();
-            m.integrer_et_contraindre(dt); acc[4] += t.elapsed().as_nanos(); t = Instant::now();
-            m.reconstruire_grille_corps(); acc[5] += t.elapsed().as_nanos(); t = Instant::now();
-            m.collisions_entre_corps(); acc[6] += t.elapsed().as_nanos(); t = Instant::now();
-            m.repas(); acc[7] += t.elapsed().as_nanos(); t = Instant::now();
-            if m.config.predation.actif { m.morsures(dt); } acc[8] += t.elapsed().as_nanos(); t = Instant::now();
+            m.repousse(dt);
+            acc[0] += t.elapsed().as_nanos();
+            t = Instant::now();
+            if m.config.ecologie.actif {
+                m.mettre_a_jour_ecologie(dt);
+            }
+            acc[1] += t.elapsed().as_nanos();
+            t = Instant::now();
+            m.percevoir_et_decider(false);
+            acc[2] += t.elapsed().as_nanos();
+            t = Instant::now();
+            m.appliquer_forces();
+            acc[3] += t.elapsed().as_nanos();
+            t = Instant::now();
+            m.integrer_et_contraindre(dt);
+            acc[4] += t.elapsed().as_nanos();
+            t = Instant::now();
+            m.reconstruire_grille_corps();
+            acc[5] += t.elapsed().as_nanos();
+            t = Instant::now();
+            m.collisions_entre_corps();
+            acc[6] += t.elapsed().as_nanos();
+            t = Instant::now();
+            m.repas();
+            acc[7] += t.elapsed().as_nanos();
+            t = Instant::now();
+            if m.config.predation.actif {
+                m.morsures(dt);
+            }
+            acc[8] += t.elapsed().as_nanos();
+            t = Instant::now();
             m.depenses(dt);
-            if m.config.croissance.active() { m.croissance(dt); } acc[9] += t.elapsed().as_nanos(); t = Instant::now();
+            if m.config.croissance.active() {
+                m.croissance(dt);
+            }
+            acc[9] += t.elapsed().as_nanos();
+            t = Instant::now();
             m.morts();
-            if m.config.predation.duree_carcasse > 0.0 { m.pourrir_carcasses(dt); } acc[10] += t.elapsed().as_nanos(); t = Instant::now();
-            m.compacter(); acc[11] += t.elapsed().as_nanos(); t = Instant::now();
-            if m.config.evolution.actif { m.reproduction(); } acc[12] += t.elapsed().as_nanos(); t = Instant::now();
-            if m.config.evolution.actif { m.plancher(); m.plancher_carnivores(); } acc[13] += t.elapsed().as_nanos();
+            if m.config.predation.duree_carcasse > 0.0 {
+                m.pourrir_carcasses(dt);
+            }
+            acc[10] += t.elapsed().as_nanos();
+            t = Instant::now();
+            m.compacter();
+            acc[11] += t.elapsed().as_nanos();
+            t = Instant::now();
+            if m.config.evolution.actif {
+                m.reproduction();
+            }
+            acc[12] += t.elapsed().as_nanos();
+            t = Instant::now();
+            if m.config.evolution.actif {
+                m.plancher();
+                m.plancher_carnivores();
+            }
+            acc[13] += t.elapsed().as_nanos();
             m.nombre_de_pas += 1;
         }
         let total: u128 = acc.iter().sum();
-        println!("Pop debut: {pop_debut} -> fin: {} | {} pas | total: {:.1} ms ({:.1} us/pas)", m.creatures.len(), steps, total as f64 / 1e6, total as f64 / (steps as f64 * 1e3));
+        println!(
+            "Pop debut: {pop_debut} -> fin: {} | {} pas | total: {:.1} ms ({:.1} us/pas)",
+            m.creatures.len(),
+            steps,
+            total as f64 / 1e6,
+            total as f64 / (steps as f64 * 1e3)
+        );
         for (nom, ns) in noms.iter().zip(acc.iter()) {
             let pct = 100.0 * (*ns as f64) / (total as f64);
             let us = (*ns as f64) / (steps as f64 * 1e3);
@@ -8644,9 +9097,11 @@ mod tests {
         let mut g_proie = Genome::immobile(&c.creatures);
         g_proie.rayon = 1.0;
 
-        let (mut m_recul, _) =
-            Monde::nouveau_avec_population(c.clone(), vec![(g_pred.clone(), 1), (g_proie.clone(), 1)])
-                .unwrap();
+        let (mut m_recul, _) = Monde::nouveau_avec_population(
+            c.clone(),
+            vec![(g_pred.clone(), 1), (g_proie.clone(), 1)],
+        )
+        .unwrap();
         let (mut m_bond, _) =
             Monde::nouveau_avec_population(c, vec![(g_pred, 1), (g_proie, 1)]).unwrap();
 
@@ -8707,11 +9162,8 @@ mod tests {
         g_carn.machoire = Some(crate::genome::Machoire { taille: 0.6 });
         g_carn.regime = 1.0;
 
-        let (mut m, _) = Monde::nouveau_avec_population(
-            c,
-            vec![(g_herb, 1), (g_omni, 1), (g_carn, 1)],
-        )
-        .unwrap();
+        let (mut m, _) =
+            Monde::nouveau_avec_population(c, vec![(g_herb, 1), (g_omni, 1), (g_carn, 1)]).unwrap();
         let budget = m.energie_totale_exacte();
 
         // Place les 3 créatures exactement sur l'essaim.
@@ -8725,9 +9177,20 @@ mod tests {
         let dt = m.config.pas_de_temps;
         m.mettre_a_jour_ecologie(dt);
         assert_eq!(m.energie_totale_exacte(), budget_ess);
-        assert_eq!(m.creatures[0].energie_mangee, Energie::ZERO, "herbivore pur ne récolte pas l'essaim");
-        assert!(m.creatures[1].energie_mangee > Energie::ZERO, "omnivore doit récolter l'essaim");
-        assert_eq!(m.creatures[2].energie_mangee, Energie::ZERO, "carnivore pur ne récolte pas l'essaim");
+        assert_eq!(
+            m.creatures[0].energie_mangee,
+            Energie::ZERO,
+            "herbivore pur ne récolte pas l'essaim"
+        );
+        assert!(
+            m.creatures[1].energie_mangee > Energie::ZERO,
+            "omnivore doit récolter l'essaim"
+        );
+        assert_eq!(
+            m.creatures[2].energie_mangee,
+            Energie::ZERO,
+            "carnivore pur ne récolte pas l'essaim"
+        );
 
         // Vérifie le bonus omnivore sur un fruit riche (vs 0,25 sans niche_omnivore).
         let bouche = m.creatures[1].vers_monde(
@@ -8760,5 +9223,103 @@ mod tests {
         );
         assert_eq!(m.energie_totale_exacte(), budget_ess);
         let _ = budget;
+    }
+
+    #[test]
+    fn regles_meta_conservent_energie_et_derivent_clone() {
+        let mut c = ConfigMonde {
+            largeur: 100.0,
+            hauteur: 100.0,
+            energie_totale_max: 60_000.0,
+            debit_nourriture: 20.0,
+            granules_initiales: 200,
+            ..Default::default()
+        };
+        c.evolution.actif = true;
+        c.evolution.population_initiale = 20;
+        c.evolution.population_min = 5;
+        c.evolution.carnivores_min = 3;
+        c.evolution.omnivores_min = 2;
+        c.evolution.plancher_predateurs_jusqu_a = 3600.0;
+        c.predation.actif = true;
+        c.vol.actif = true;
+        c.social.actif = true;
+        c.cognition.actif = true;
+        c.ecologie.actif = true;
+        c.flore.actif = true;
+        c.reproduction.actif = true;
+
+        let mut monde = Monde::nouveau(c).unwrap();
+        let budget = monde.energie_totale_exacte();
+        for _ in 0..100 {
+            monde.pas();
+        }
+        assert_eq!(monde.energie_totale_exacte(), budget);
+
+        let mut copie = monde.clone();
+        copie.desactiver_bequilles_predateurs();
+        assert_eq!(copie.config().evolution.carnivores_min, 0);
+        assert_eq!(copie.config().evolution.omnivores_min, 0);
+        assert_eq!(copie.config().evolution.plancher_predateurs_jusqu_a, 0.0);
+
+        let mut regles = copie.regles_meta();
+        regles.cout_vol = 1.25;
+        regles.cout_venin = 0.35;
+        regles.amplitude_saison_debit = 0.25;
+        copie.appliquer_regles_meta(regles).unwrap();
+        copie.deriver_pour_clone(999, 7);
+
+        // Une règle invalide doit être refusée sans modifier le monde.
+        let mut invalide = regles;
+        invalide.rendement_predation = -1.0;
+        assert!(copie.appliquer_regles_meta(invalide).is_err());
+        assert_eq!(copie.regles_meta().cout_vol, 1.25);
+
+        for _ in 0..150 {
+            monde.pas();
+            copie.pas();
+        }
+        assert_eq!(monde.energie_totale_exacte(), budget);
+        assert_eq!(copie.energie_totale_exacte(), budget);
+        assert_ne!(monde.empreinte(), copie.empreinte());
+    }
+
+    #[test]
+    fn flore_vivante_niveaux_1_et_2_conserve_energie_et_reste_deterministe() {
+        let faire = || {
+            let mut c = ConfigMonde {
+                graine: 55,
+                largeur: 100.0,
+                hauteur: 100.0,
+                energie_totale_max: 60_000.0,
+                debit_nourriture: 30.0,
+                granules_initiales: 300,
+                ..Default::default()
+            };
+            c.evolution.actif = true;
+            c.evolution.population_initiale = 30;
+            c.evolution.population_min = 10;
+            c.flore.actif = true;
+            c.flore.part_fruits = 0.20;
+            c.flore.part_toxiques = 0.15;
+            c.flore.sol_vivant = true;
+            c.flore.defense_adaptative = true;
+            c.flore.flore_evolutive = true;
+            c.flore.delai_endozoochorie = 2.0;
+            c
+        };
+
+        let mut a = Monde::nouveau(faire()).unwrap();
+        let mut b = Monde::nouveau(faire()).unwrap();
+        let budget = a.energie_totale_exacte();
+        assert!(a.sol_vivant().is_some());
+        assert!(a.flore_dynamique().is_some());
+
+        for _ in 0..600 {
+            a.pas();
+            b.pas();
+            assert_eq!(a.energie_totale_exacte(), budget);
+        }
+        assert_eq!(a.empreinte(), b.empreinte());
     }
 }

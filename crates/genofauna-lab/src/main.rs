@@ -43,6 +43,7 @@ use rayon::prelude::*;
 
 mod archipel;
 mod evolution;
+mod meta;
 mod predation;
 
 #[derive(Parser)]
@@ -248,6 +249,45 @@ enum Commande {
         /// Écrit optionnellement la population résultante dans ce fichier JSON.
         #[arg(long)]
         sortie: Option<PathBuf>,
+    },
+    /// Méta-évolution PBT + Novelty Search des paramètres écologiques du monde.
+    Meta {
+        /// Configuration de référence (TOML d'îlot unique ou d'archipel).
+        #[arg(long, default_value = "config/run-carnivores-10c-250.toml")]
+        config: PathBuf,
+        /// Nom de l'îlot de référence si `--config` est un archipel (défaut : premier îlot).
+        #[arg(long)]
+        ilot: Option<String>,
+        /// Nombre de mondes évalués en parallèle (min 4).
+        #[arg(long, default_value_t = 16, value_parser = clap::value_parser!(u32).range(4..))]
+        population: u32,
+        /// Nombre de méta-itérations PBT.
+        #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u32).range(1..))]
+        iterations: u32,
+        /// Horizon simulé par méta-itération, en secondes (défaut : 1800 = 30 min).
+        #[arg(long, default_value_t = 1800.0)]
+        horizon: f64,
+        /// Phase initiale d'amorçage avant coupure des béquilles, en secondes (défaut : 600 = 10 min).
+        #[arg(long, default_value_t = 600.0)]
+        amorcage: f64,
+        /// Remplace les 25 % pires mondes tous les K méta-itérations.
+        #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..))]
+        periode_remplacement: u32,
+        /// Redimensionne les mondes de travail en carré `taille × taille` à densité constante.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(50..))]
+        taille: Option<u32>,
+        /// Graine maîtresse déterministe de la méta-évolution.
+        #[arg(long, default_value_t = 42)]
+        graine: u64,
+        /// Population de départ (`fichier.json:N`, répétable).
+        #[arg(long = "population-depart", value_name = "FICHIER:N", value_parser = lire_population_depart)]
+        population_depart: Vec<(PathBuf, u32)>,
+        /// Dossier de sortie (`historique.csv`, `meilleur-config.toml`, `champions/`).
+        #[arg(long)]
+        sortie: PathBuf,
+        /// Exécute les mondes en séquentiel au lieu d'utiliser rayon en parallèle.
+        #[arg(long)]
+        sequentiel: bool,
     },
 }
 
@@ -1263,6 +1303,34 @@ fn main() -> ExitCode {
             sortie,
         } => archipel::commande_importer_creature(&creature, &config, sortie.as_deref())
             .map(|()| true),
+        Commande::Meta {
+            config,
+            ilot,
+            population,
+            iterations,
+            horizon,
+            amorcage,
+            periode_remplacement,
+            taille,
+            graine,
+            population_depart,
+            sortie,
+            sequentiel,
+        } => meta::commande_meta(&meta::OptionsMeta {
+            config,
+            ilot,
+            population: population as usize,
+            iterations: iterations as usize,
+            horizon,
+            amorcage,
+            periode_remplacement: periode_remplacement as usize,
+            taille,
+            graine,
+            population_depart,
+            sortie,
+            sequentiel,
+        })
+        .map(|()| true),
     };
     match resultat {
         Ok(true) => ExitCode::SUCCESS,

@@ -46,11 +46,12 @@ pub use creature::Creature;
 pub use ecologie::ConfigEcologie;
 pub use energie::Energie;
 pub use entites::Identifiant;
-pub use flore::{ConfigFlore, MemoireDelta};
+pub use flore::{ConfigFlore, EtatFloreDynamique, MemoireDelta, SolVivant};
 pub use genome::{EtatInterne, Genome};
 pub use geometrie::Vec2;
 pub use monde::{
-    BilanCreatures, EntreeArchive, Monde, RapportDemarrage, Statistiques, StatistiquesEvolution,
+    BilanCreatures, EntreeArchive, Monde, RapportDemarrage, ReglesMeta, Statistiques,
+    StatistiquesCognition, StatistiquesEvolution,
 };
 pub use reproduction::ConfigReproduction;
 pub use social::ConfigSocial;
