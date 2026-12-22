@@ -1538,6 +1538,7 @@ impl Monde {
     fn percevoir_et_decider(&mut self, tous_canaux: bool) {
         let nombre_canaux = self.config.nombre_canaux();
         let social_actif = self.config.social.actif;
+        let dt_pas = self.config.pas_de_temps;
         if self.granules_vue_sale {
             let rayon_g = self.config.rayon_granule;
             self.grille_granules_vue.reconstruire(
@@ -1911,7 +1912,8 @@ impl Monde {
             }
 
             // --- Phase 3 : décision cérébrale (entrees encore chaud en cache L1) ---
-            match &creature.pilote {
+            let hebb_actif = cognition.actif && cognition.plasticite_hebb_active;
+            match &mut creature.pilote {
                 Pilote::Cerveau(cerveau) => {
                     if cerveau.est_recurrent() {
                         let gain = cognition.gain_emotionnel(
@@ -1930,11 +1932,25 @@ impl Monde {
                     } else {
                         cerveau.evaluer_avec(&creature.entrees, &mut creature.commandes, tampon);
                     }
+                    if hebb_actif && creature.genome.plasticite_hebb > 0.01 {
+                        cerveau.appliquer_hebb_neuromodule(
+                            tampon,
+                            creature.neuromodulateur,
+                            cognition.taux_hebb_max * dt_pas * creature.genome.plasticite_hebb,
+                            cognition.rappel_homeostatique * dt_pas,
+                        );
+                    }
                 }
                 Pilote::Hasard => {
                     for commande in creature.commandes.iter_mut() {
                         *commande = creature.generateur.random::<f32>();
                     }
+                }
+            }
+            if hebb_actif && creature.neuromodulateur != 0.0 {
+                creature.neuromodulateur *= (-dt_pas / 1.5).exp();
+                if creature.neuromodulateur.abs() < 1e-4 {
+                    creature.neuromodulateur = 0.0;
                 }
             }
             if social_actif {
@@ -2354,8 +2370,13 @@ impl Monde {
     fn decider(&mut self) {
         let social_actif = self.config.social.actif;
         let cognition = &self.config.cognition;
+        let dt_pas = self.config.pas_de_temps;
+        let hebb_actif = cognition.actif && cognition.plasticite_hebb_active;
+        let taux_hebb_pas = cognition.taux_hebb_max * dt_pas;
+        let rappel_hebb_pas = cognition.rappel_homeostatique * dt_pas;
+        let declin_neuromod = (-dt_pas / 1.5).exp();
         let evaluer_une = |tampon: &mut Vec<f32>, creature: &mut Creature| {
-            match &creature.pilote {
+            match &mut creature.pilote {
                 Pilote::Cerveau(cerveau) => {
                     if cerveau.est_recurrent() {
                         let gain = cognition.gain_emotionnel(
@@ -2374,11 +2395,25 @@ impl Monde {
                     } else {
                         cerveau.evaluer_avec(&creature.entrees, &mut creature.commandes, tampon);
                     }
+                    if hebb_actif && creature.genome.plasticite_hebb > 0.01 {
+                        cerveau.appliquer_hebb_neuromodule(
+                            tampon,
+                            creature.neuromodulateur,
+                            taux_hebb_pas * creature.genome.plasticite_hebb,
+                            rappel_hebb_pas,
+                        );
+                    }
                 }
                 Pilote::Hasard => {
                     for commande in creature.commandes.iter_mut() {
                         *commande = creature.generateur.random::<f32>();
                     }
+                }
+            }
+            if hebb_actif && creature.neuromodulateur != 0.0 {
+                creature.neuromodulateur *= declin_neuromod;
+                if creature.neuromodulateur.abs() < 1e-4 {
+                    creature.neuromodulateur = 0.0;
                 }
             }
             if social_actif {
@@ -2771,6 +2806,11 @@ impl Monde {
                         if vie_active && degats > 0.0 {
                             creature.peur = 1.0;
                         }
+                        if self.config.cognition.actif
+                            && self.config.cognition.plasticite_hebb_active
+                        {
+                            creature.neuromodulateur = (creature.neuromodulateur - 0.85).max(-1.0);
+                        }
                         creature.memoire_delta.apprendre_repas(
                             espece_granule,
                             -1.0,
@@ -2838,6 +2878,10 @@ impl Monde {
                     creature.energie += energie;
                     creature.granules_mangees += 1;
                     creature.energie_mangee += energie;
+                    if self.config.cognition.actif && self.config.cognition.plasticite_hebb_active {
+                        let boost = if est_fruit { 1.0 } else { 0.55 };
+                        creature.neuromodulateur = (creature.neuromodulateur + boost).min(1.0);
+                    }
                     if let Some(pas_graine) = delai_graine
                         && creature.graine_transportee.is_none()
                     {
@@ -3073,6 +3117,12 @@ impl Monde {
                 if self.config.vie_interieure.actif {
                     self.creatures[j].peur = 1.0;
                 }
+                if self.config.cognition.actif && self.config.cognition.plasticite_hebb_active {
+                    self.creatures[i].neuromodulateur =
+                        (self.creatures[i].neuromodulateur + 0.75).min(1.0);
+                    self.creatures[j].neuromodulateur =
+                        (self.creatures[j].neuromodulateur - 0.85).max(-1.0);
+                }
                 if self.config.ecologie.actif {
                     let v_mordeur = self.creatures[i].genome.venin;
                     let v_victime = self.creatures[j].genome.venin;
@@ -3222,7 +3272,13 @@ impl Monde {
                 0.0
             };
             let cout_camouflage = if self.config.cognition.actif {
-                self.config.cognition.cout_camouflage * creature.genome.camouflage
+                let c_cam = self.config.cognition.cout_camouflage * creature.genome.camouflage;
+                let c_hebb = if self.config.cognition.plasticite_hebb_active {
+                    self.config.cognition.cout_plasticite_hebb * creature.genome.plasticite_hebb
+                } else {
+                    0.0
+                };
+                c_cam + c_hebb
             } else {
                 0.0
             };
@@ -9321,5 +9377,47 @@ mod tests {
             assert_eq!(a.energie_totale_exacte(), budget);
         }
         assert_eq!(a.empreinte(), b.empreinte());
+    }
+
+    #[test]
+    fn plasticite_hebb_ctrnn_modifie_poids_en_vie_conserve_energie_et_determinisme() {
+        let faire = || {
+            let mut c = ConfigMonde {
+                graine: 77,
+                largeur: 100.0,
+                hauteur: 100.0,
+                energie_totale_max: 60_000.0,
+                debit_nourriture: 35.0,
+                granules_initiales: 400,
+                ..Default::default()
+            };
+            c.evolution.actif = true;
+            c.vie_interieure.actif = true;
+            c.vie_interieure.memoire_recurrente = true;
+            c.cognition.actif = true;
+            c.cognition.plasticite_hebb_active = true;
+            c.cognition.taux_hebb_max = 0.25;
+            c
+        };
+
+        let mut g = Genome::braitenberg(&ConfigMonde::default().creatures);
+        g.plasticite_hebb = 0.9;
+
+        let (mut a, _) = Monde::nouveau_avec_population(faire(), vec![(g.clone(), 20)]).unwrap();
+        let (mut b, _) = Monde::nouveau_avec_population(faire(), vec![(g, 20)]).unwrap();
+        let budget = a.energie_totale_exacte();
+
+        for _ in 0..400 {
+            a.pas();
+            b.pas();
+            assert_eq!(a.energie_totale_exacte(), budget);
+        }
+        assert_eq!(a.empreinte(), b.empreinte());
+        let modes = a.metriques_modes();
+        assert!(
+            modes.derive_synaptique_moy > 0.0,
+            "les cerveaux plastiques doivent apprendre en vie (dérive = {})",
+            modes.derive_synaptique_moy
+        );
     }
 }

@@ -58,6 +58,21 @@ pub struct ConfigCognition {
     /// Fraction de la plasticité DeltaNet appliquée lors d'un apprentissage
     /// par observation sociale (`[0 ; 1]`).
     pub taux_apprentissage_social: f32,
+
+    // --- 4. Plasticité synaptique générale : Hebb neuromodulé CTRNN (étape 11) ---
+    /// Active la plasticité hebbienne neuromodulée (règle d'Oja bornée) sur
+    /// les poids du cerveau CTRNN au cours de la vie. Inactif par défaut.
+    pub plasticite_hebb_active: bool,
+    /// Vitesse d'apprentissage synaptique maximale à `plasticite_hebb = 1,0` (par s).
+    pub taux_hebb_max: f32,
+    /// Rappel homéostatique lent vers les poids innés du génome (par s).
+    pub rappel_homeostatique: f32,
+    /// Coût métabolique continu par seconde à `plasticite_hebb = 1,0`.
+    pub cout_plasticite_hebb: f32,
+    /// Probabilité de muter `Genome::plasticite_hebb` à chaque naissance.
+    pub proba_perturber_hebb: f32,
+    /// Écart-type gaussien de mutation de `Genome::plasticite_hebb`.
+    pub ecart_type_hebb: f32,
 }
 
 impl Default for ConfigCognition {
@@ -76,6 +91,12 @@ impl Default for ConfigCognition {
             ecart_type_camouflage: 0.10,
             rayon_apprentissage_social: 16.0,
             taux_apprentissage_social: 0.40,
+            plasticite_hebb_active: false,
+            taux_hebb_max: 0.06,
+            rappel_homeostatique: 0.004,
+            cout_plasticite_hebb: 0.20,
+            proba_perturber_hebb: 0.12,
+            ecart_type_hebb: 0.10,
         }
     }
 }
@@ -129,6 +150,21 @@ impl ConfigCognition {
             || !(0.0..=1.0).contains(&self.taux_apprentissage_social)
         {
             return Err("cognition.taux_apprentissage_social doit être dans [0 ; 1]".to_string());
+        }
+        for (nom, val) in [
+            ("cognition.taux_hebb_max", self.taux_hebb_max),
+            ("cognition.rappel_homeostatique", self.rappel_homeostatique),
+            ("cognition.cout_plasticite_hebb", self.cout_plasticite_hebb),
+            ("cognition.ecart_type_hebb", self.ecart_type_hebb),
+        ] {
+            if !val.is_finite() || val < 0.0 {
+                return Err(format!("{nom} doit être ≥ 0 (valeur actuelle : {val})"));
+            }
+        }
+        if !self.proba_perturber_hebb.is_finite()
+            || !(0.0..=1.0).contains(&self.proba_perturber_hebb)
+        {
+            return Err("cognition.proba_perturber_hebb doit être dans [0 ; 1]".to_string());
         }
         Ok(())
     }

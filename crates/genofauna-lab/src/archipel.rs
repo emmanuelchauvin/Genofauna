@@ -40,7 +40,8 @@ nb_especes,entropie_especes,nb_niches,entropie_niches,lignees_persistantes,\
 complexite_effective,diversite_morphologique,\
 neurones_caches_actifs_moy,profondeur_cerveau_moy,facultes_actives_moy,\
 morsures_periode,repas_fruits_periode,repas_toxiques_periode,\
-morsures_embuscade_periode,morsures_meute_periode,apprentissages_sociaux_periode";
+morsures_embuscade_periode,morsures_meute_periode,apprentissages_sociaux_periode,\
+plasticite_hebb_moy,derive_synaptique_moy";
 
 const ENTETE_MIGRATIONS: &str =
     "temps_s,depuis_ilot,vers_ilot,classe,rayon,generation,code_ilot_origine";
@@ -412,7 +413,7 @@ fn ligne_stats_ilot(ilot: &Ilot, suivi: &mut SuiviCognitionIlot) -> String {
     suivi.cognition = cog_now;
 
     format!(
-        "{:.2},{},{},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{:.3},{:.3},{:.1},{:.1},{:.1},{:.3},{:.3},{:.3},{:.3},{:.1},{:.2},{:.3},{},{:.3},{},{:.3},{},{:.2},{},{:.2},{:.2},{:.2},{},{},{},{},{},{}",
+        "{:.2},{},{},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{:.3},{:.3},{:.1},{:.1},{:.1},{:.3},{:.3},{:.3},{:.3},{:.1},{:.2},{:.3},{},{:.3},{},{:.3},{},{:.2},{},{:.2},{:.2},{:.2},{},{},{},{},{},{},{:.3},{:.4}",
         ilot.monde.temps_simule(),
         ilot.monde.nombre_de_pas(),
         n,
@@ -462,6 +463,8 @@ fn ligne_stats_ilot(ilot: &Ilot, suivi: &mut SuiviCognitionIlot) -> String {
         d_embuscade,
         d_meute,
         d_social,
+        modes.plasticite_hebb_moy,
+        modes.derive_synaptique_moy,
     )
 }
 
@@ -660,9 +663,14 @@ pub(crate) fn commande_archipel(
     afficher_resume_archipel(&archipel, 0);
 
     let chrono = Instant::now();
+    let periode_checkpoint = std::env::var("GENOFAUNA_CHECKPOINT_S")
+        .ok()
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v >= 60.0)
+        .unwrap_or(SECONDES_PAR_CHECKPOINT);
     let mut prochain_releve = SECONDES_PAR_RELEVE;
     let mut prochain_bilan = SECONDES_PAR_BILAN;
-    let mut prochain_checkpoint = SECONDES_PAR_CHECKPOINT;
+    let mut prochain_checkpoint = periode_checkpoint;
     let mut total_migrations = 0u64;
 
     for tranche in 1..=total_tranches {
@@ -713,12 +721,16 @@ pub(crate) fn commande_archipel(
         if t_s + 1e-6 >= prochain_checkpoint && tranche < total_tranches {
             let heure = (t_s / 3600.0).round() as u64;
             sauvegarder_checkpoint_archipel(&archipel, sortie, Some(heure))?;
+            for w in &mut csv_ilots {
+                let _ = w.flush();
+            }
+            let _ = csv_mig.flush();
             println!(
                 "  [checkpoint] population-checkpoint.json + population-{heure}.json sauvegardés à t = {:.1} h simulées",
                 t_s / 3600.0
             );
             while prochain_checkpoint <= t_s + 1e-6 {
-                prochain_checkpoint += SECONDES_PAR_CHECKPOINT;
+                prochain_checkpoint += periode_checkpoint;
             }
         }
     }

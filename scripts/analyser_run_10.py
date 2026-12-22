@@ -135,6 +135,8 @@ def analyser_ilot(dir_ilot, nom_ilot):
             "embuscade_fin": pct_type_morsure(t_fin, "morsures_embuscade_periode"),
             "meute_fin": pct_type_morsure(t_fin, "morsures_meute_periode"),
             "social_fin": sum(float_or(r, "apprentissages_sociaux_periode") for r in t_fin),
+            "hebb_fin": avg(t_fin, "plasticite_hebb_moy"),
+            "derive_fin": avg(t_fin, "derive_synaptique_moy"),
         }
 
     # Population JSON (final prioritaire, sinon checkpoint)
@@ -312,7 +314,7 @@ def generer_markdown(dossier_run, analyses, extraits):
     if any(a["thermo"] for a in analyses):
         lignes.append("## 4. Thermomètre d'intelligence & complexité (début → fin)\n")
         lignes.append(
-            "| Îlot | Cachés actifs | Profondeur | Facultés (/6) | Ratio fruits/(fruits+tox.) | Embuscade (fin) | Meute (fin) | Appr. social (fin) |"
+            "| Îlot | Cachés actifs | Profondeur | Facultés (/6) | Ratio fruits/(fruits+tox.) | Embuscade | Meute | Hebb (dérive Δw) |"
         )
         lignes.append("|---|---:|---:|---:|---:|---:|---:|---:|")
         for a in analyses:
@@ -324,7 +326,8 @@ def generer_markdown(dossier_run, analyses, extraits):
                 f"{th['prof_deb']:.2f} → {th['prof_fin']:.2f} | "
                 f"{th['fac_deb']:.2f} → {th['fac_fin']:.2f} | "
                 f"{th['fruits_deb']:.1f}% → {th['fruits_fin']:.1f}% | "
-                f"{th['embuscade_fin']:.1f}% | {th['meute_fin']:.1f}% | {th['social_fin']:.0f} |"
+                f"{th['embuscade_fin']:.1f}% | {th['meute_fin']:.1f}% | "
+                f"{th['hebb_fin']:.2f} ({th['derive_fin']:.4f}) |"
             )
         lignes.append("")
 

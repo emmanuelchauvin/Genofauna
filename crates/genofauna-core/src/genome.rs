@@ -444,6 +444,10 @@ pub struct Genome {
     /// venimeux, `1` = forte charge toxique en morsure et défense chimique.
     #[serde(default)]
     pub venin: f32,
+    /// Plasticité synaptique hebbienne neuromodulée (étape 11) dans `[0 ; 1]` :
+    /// `0` = poids CTRNN figés à la naissance, `1` = apprentissage maximal en vie.
+    #[serde(default)]
+    pub plasticite_hebb: f32,
     /// Traits morphologiques héritables (aspect 3D, pattes/bipédie/rampant,
     /// cou, queue, bouche, peau et motifs). Sans effet sur la physique.
     #[serde(default)]
@@ -512,6 +516,7 @@ impl Genome {
             vol: 0.0,
             camouflage: 0.0,
             venin: 0.0,
+            plasticite_hebb: 0.0,
             morphologie: Morphologie::default(),
         }
     }

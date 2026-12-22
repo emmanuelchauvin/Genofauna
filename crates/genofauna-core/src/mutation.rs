@@ -215,8 +215,8 @@ pub fn muter_vol(genome: &mut Genome, vol: &crate::vol::ConfigVol, g: &mut Gener
     }
 }
 
-/// Mute le gène `camouflage` lorsque `cognition.actif` (étape 10b). Inactif
-/// par défaut : aucun tirage aléatoire consommé sinon.
+/// Mute le gène `camouflage` (étape 10b) et `plasticite_hebb` (étape 11)
+/// lorsque les options correspondantes sont actives. Aucun tirage consommé sinon.
 pub fn muter_cognition(
     genome: &mut Genome,
     cognition: &crate::cognition::ConfigCognition,
@@ -225,6 +225,13 @@ pub fn muter_cognition(
     if cognition.actif && tirer(g, cognition.proba_perturber_camouflage) {
         let bruit = gaussienne(g, cognition.ecart_type_camouflage);
         genome.camouflage = (genome.camouflage + bruit).clamp(0.0, 1.0);
+    }
+    if cognition.actif
+        && cognition.plasticite_hebb_active
+        && tirer(g, cognition.proba_perturber_hebb)
+    {
+        let bruit = gaussienne(g, cognition.ecart_type_hebb);
+        genome.plasticite_hebb = (genome.plasticite_hebb + bruit).clamp(0.0, 1.0);
     }
 }
 

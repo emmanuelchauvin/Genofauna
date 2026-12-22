@@ -50,6 +50,11 @@ pub struct MetriquesModes {
     /// (`0..=6` : CTRNN récurrent, DeltaNet, Social Cri/Allié, Camouflage,
     /// Venin, Spécialisation Vol/Aquatique).
     pub facultes_actives_moy: f32,
+    /// Valeur moyenne du gène `plasticite_hebb` (étape 11) chez les vivantes.
+    pub plasticite_hebb_moy: f32,
+    /// Dérive synaptique moyenne `|w(t) − w(0)|` mesurant l'apprentissage
+    /// réel accumulé au cours de la vie sur les cerveaux CTRNN (étape 11).
+    pub derive_synaptique_moy: f32,
 }
 
 fn entropie_shannon_bits(comptes: &BTreeMap<u32, u32>, total: u32) -> f32 {
@@ -199,6 +204,8 @@ pub fn calculer_modes(creatures: &[Creature], seuil_persistance_gen: u32) -> Met
     let mut somme_caches_actifs = 0.0f64;
     let mut somme_profondeur = 0.0f64;
     let mut somme_facultes = 0.0f64;
+    let mut somme_hebb = 0.0f64;
+    let mut somme_derive = 0.0f64;
 
     for c in creatures {
         if c.morte {
@@ -226,6 +233,10 @@ pub fn calculer_modes(creatures: &[Creature], seuil_persistance_gen: u32) -> Met
         somme_caches_actifs += f64::from(ca);
         somme_profondeur += f64::from(prof);
         somme_facultes += f64::from(fac);
+        somme_hebb += f64::from(c.genome.plasticite_hebb);
+        if let crate::creature::Pilote::Cerveau(cerveau) = &c.pilote {
+            somme_derive += f64::from(cerveau.derive_synaptique_moyenne());
+        }
     }
 
     let total_especes: u32 = especes.values().sum();
@@ -241,6 +252,8 @@ pub fn calculer_modes(creatures: &[Creature], seuil_persistance_gen: u32) -> Met
         neurones_caches_actifs_moy: (somme_caches_actifs * inv_n) as f32,
         profondeur_cerveau_moy: (somme_profondeur * inv_n) as f32,
         facultes_actives_moy: (somme_facultes * inv_n) as f32,
+        plasticite_hebb_moy: (somme_hebb * inv_n) as f32,
+        derive_synaptique_moy: (somme_derive * inv_n) as f32,
     }
 }
 

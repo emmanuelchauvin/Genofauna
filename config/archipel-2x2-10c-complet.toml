@@ -88,6 +88,10 @@ proba_perturber_camouflage = 0.12
 ecart_type_camouflage = 0.10
 rayon_apprentissage_social = 16.0
 taux_apprentissage_social = 0.40
+plasticite_hebb_active = true
+taux_hebb_max = 0.10
+rappel_homeostatique = 0.004
+cout_plasticite_hebb = 0.05
 
 [ecologie]
 actif = true

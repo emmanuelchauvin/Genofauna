@@ -137,6 +137,9 @@ pub struct Creature {
     /// pour la dispersion par la faune (endozoochorie, Niveau 2 flore ; `None`
     /// hors `flore.flore_evolutive`).
     pub graine_transportee: Option<(u8, u16)>,
+    /// Signal neuromodulateur interne dans `[−1 ; +1]` (étape 11 : récompense
+    /// énergétique > 0, douleur/toxine < 0 ; toujours `0.0` hors plasticité Hebb).
+    pub neuromodulateur: f32,
 }
 
 impl Creature {
@@ -294,6 +297,7 @@ impl Creature {
             espece_id: 0,
             empoisonnement: 0.0,
             graine_transportee: None,
+            neuromodulateur: 0.0,
         })
     }
 

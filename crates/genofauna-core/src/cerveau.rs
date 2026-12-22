@@ -45,6 +45,10 @@ pub struct Cerveau {
     etapes: Vec<Etape>,
     /// Câbles entrants actifs `(source, poids)`, rangés par neurone cible.
     liens: Vec<(usize, f32)>,
+    /// Poids innés de chaque lien actif à la naissance (parallèle à `liens`,
+    /// utilisé par la plasticité hebbienne neuromodulée de l'étape 11 pour le
+    /// rappel homéostatique et la mesure de dérive synaptique).
+    poids_initiaux: Vec<f32>,
     /// Masque de bits des entrées (0..64) qui atteignent au moins une sortie
     /// via des câbles actifs (permet de sauter les capteurs inutilisés hors
     /// enregistrement de rejeu).
@@ -198,6 +202,8 @@ impl Cerveau {
             }
         }
 
+        let poids_initiaux: Vec<f32> = liens.iter().map(|&(_, p)| p).collect();
+
         Ok(Self {
             nombre_entrees,
             nombre_sorties,
@@ -206,6 +212,7 @@ impl Cerveau {
             biais,
             etapes,
             liens,
+            poids_initiaux,
             masque_entrees_lues,
             recurrent,
         })
@@ -300,6 +307,62 @@ impl Cerveau {
         self.cables.iter().filter(|c| c.actif).count()
     }
 
+    /// Applique un pas de **plasticité hebbienne neuromodulée (règle d'Oja
+    /// bornée + rappel homéostatique)** sur les poids actifs du cerveau
+    /// (étape 11).
+    ///
+    /// - `valeurs` : activations courantes de tous les neurones après évaluation ;
+    /// - `neuromod` : signal interne dans `[−1 ; +1]` (récompense énergétique > 0,
+    ///   douleur / morsure / toxine < 0) ;
+    /// - `eta` : pas d'apprentissage effectif (`taux_hebb_max × plasticite_hebb × dt`) ;
+    /// - `rappel` : rappel homéostatique lent vers les poids innés (`rappel × dt`).
+    pub fn appliquer_hebb_neuromodule(
+        &mut self,
+        valeurs: &[f32],
+        neuromod: f32,
+        eta: f32,
+        rappel: f32,
+    ) {
+        const POIDS_HEBB_MAX: f32 = 4.0;
+        const FACTEUR_OJA: f32 = 0.15;
+        if eta <= 0.0 || self.liens.is_empty() || valeurs.len() < self.nombre_neurones() {
+            return;
+        }
+        let mod_actif = neuromod.abs() > 0.02;
+        if !mod_actif && rappel <= 0.0 {
+            return;
+        }
+        for etape in &self.etapes {
+            let post = valeurs[etape.neurone];
+            let post2 = post * post;
+            for k in etape.debut..etape.fin {
+                let (source, ref mut poids) = self.liens[k];
+                let p_init = self.poids_initiaux[k];
+                let mut dw = rappel * (p_init - *poids);
+                if mod_actif {
+                    let pre = valeurs[source];
+                    dw += eta * neuromod * (pre * post - FACTEUR_OJA * post2 * *poids);
+                }
+                *poids = (*poids + dw).clamp(-POIDS_HEBB_MAX, POIDS_HEBB_MAX);
+            }
+        }
+    }
+
+    /// Écart moyen `|poids_actuel − poids_initial|` sur les liens actifs :
+    /// mesure directe de l'apprentissage synaptique accumulé pendant la vie.
+    pub fn derive_synaptique_moyenne(&self) -> f32 {
+        if self.liens.is_empty() {
+            return 0.0;
+        }
+        let somme: f32 = self
+            .liens
+            .iter()
+            .zip(self.poids_initiaux.iter())
+            .map(|(&(_, p), &p0)| (p - p0).abs())
+            .sum();
+        somme / self.liens.len() as f32
+    }
+
     /// Évalue un pas d'un cerveau CTRNN récurrent (étape 7b) :
     /// 1. les neurones cachés lisent les entrées courantes et les états cachés
     ///    précédents `h(t)` de façon synchrone, puis se mettent à jour selon
@@ -363,7 +426,9 @@ impl Cerveau {
             for &(source, poids) in &self.liens[etape.debut..etape.fin] {
                 somme += poids * valeurs[source];
             }
-            sorties[n - premiere_sortie] = somme.clamp(0.0, 1.0);
+            let s = somme.clamp(0.0, 1.0);
+            sorties[n - premiere_sortie] = s;
+            valeurs[n] = s;
         }
     }
 
@@ -525,5 +590,30 @@ mod tests {
         assert!(Cerveau::nouveau(1, 2, 0, vec![cable(1, 2, 1.0)], vec![0.0; 2]).is_err());
         // Neurone inexistant.
         assert!(Cerveau::nouveau(1, 1, 0, vec![cable(0, 7, 1.0)], vec![0.0]).is_err());
+    }
+
+    #[test]
+    fn hebb_neuromodule_renforce_sur_recompense_et_affaiblit_sur_punition() {
+        let mut c = Cerveau::nouveau_ctrnn(1, 1, 0, vec![cable(0, 1, 0.5)], vec![0.0]).unwrap();
+        assert_eq!(c.derive_synaptique_moyenne(), 0.0);
+
+        // Co-activation positive avec neuromodulateur positif (récompense) -> poids augmente.
+        let valeurs = vec![1.0, 0.8];
+        for _ in 0..20 {
+            c.appliquer_hebb_neuromodule(&valeurs, 1.0, 0.05, 0.0);
+        }
+        let apres_rec = c.liens[0].1;
+        assert!(apres_rec > 0.5, "récompense doit renforcer : {apres_rec}");
+        assert!(c.derive_synaptique_moyenne() > 0.1);
+
+        // Punition (neuromodulateur négatif) -> poids diminue.
+        for _ in 0..40 {
+            c.appliquer_hebb_neuromodule(&valeurs, -1.0, 0.05, 0.0);
+        }
+        assert!(
+            c.liens[0].1 < apres_rec,
+            "punition doit affaiblir : {}",
+            c.liens[0].1
+        );
     }
 }

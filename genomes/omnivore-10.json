@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "rayon": 1.0202363,
+  "rayon": 1.0155816,
   "paires_yeux": [
     {
       "id": 1,
@@ -14,7 +14,7 @@
     "force": 1.30601
   },
   "biais_sorties": [
-    5.853445,
+    5.965886,
     -5.129949
   ],
   "neurones_caches": [
@@ -25,32 +25,32 @@
     },
     {
       "id": 645,
-      "biais": -1.3700651,
-      "tau": 74.560394
+      "biais": -1.4743999,
+      "tau": 93.76353
     },
     {
       "id": 1544,
-      "biais": 0.31770945,
-      "tau": 6.651869
+      "biais": 0.3259129,
+      "tau": 6.7483354
     },
     {
       "id": 2264,
       "biais": -2.8814266,
-      "tau": 120.0
+      "tau": 93.00646
     },
     {
       "id": 2359,
       "biais": -2.8306642,
-      "tau": 91.26761
+      "tau": 120.0
     },
     {
       "id": 2790,
       "biais": -5.1927023,
-      "tau": 63.593224
+      "tau": 78.72598
     },
     {
       "id": 2791,
-      "biais": 2.5183237,
+      "biais": 1.9809952,
       "tau": 38.20109
     },
     {
@@ -60,13 +60,13 @@
     },
     {
       "id": 3091,
-      "biais": 4.4555655,
-      "tau": 14.146348
+      "biais": 4.398893,
+      "tau": 10.931366
     },
     {
       "id": 3219,
-      "biais": 0.90464616,
-      "tau": 84.77188
+      "biais": 0.8045658,
+      "tau": 120.0
     },
     {
       "id": 3683,
@@ -77,6 +77,11 @@
       "id": 3764,
       "biais": -0.16647834,
       "tau": 0.14045142
+    },
+    {
+      "id": 3777,
+      "biais": 0.0,
+      "tau": 0.05
     }
   ],
   "cables": [
@@ -93,7 +98,7 @@
           "cote": "gauche"
         }
       },
-      "poids": 1.0150254,
+      "poids": 1.4977208,
       "actif": false
     },
     {
@@ -109,7 +114,7 @@
           "cote": "gauche"
         }
       },
-      "poids": 0.50925523,
+      "poids": 0.70694417,
       "actif": false
     },
     {
@@ -187,7 +192,7 @@
           "id": 3
         }
       },
-      "poids": -5.256941,
+      "poids": -5.2306085,
       "actif": true
     },
     {
@@ -201,7 +206,7 @@
           "cote": "droite"
         }
       },
-      "poids": -8.125202,
+      "poids": -8.028975,
       "actif": true
     },
     {
@@ -213,7 +218,7 @@
         }
       },
       "cible": "cri",
-      "poids": 2.2025506,
+      "poids": 1.7499416,
       "actif": false
     },
     {
@@ -229,8 +234,8 @@
           "cote": "gauche"
         }
       },
-      "poids": -33.42734,
-      "actif": true
+      "poids": -33.740658,
+      "actif": false
     },
     {
       "source": {
@@ -259,7 +264,7 @@
           "id": 3
         }
       },
-      "poids": 0.9236653,
+      "poids": 1.0946974,
       "actif": false
     },
     {
@@ -317,7 +322,7 @@
           "id": 3
         }
       },
-      "poids": -0.7271281,
+      "poids": 1.2924485,
       "actif": false
     },
     {
@@ -345,7 +350,7 @@
         }
       },
       "cible": "cri",
-      "poids": 1.4780812,
+      "poids": 1.1055822,
       "actif": false
     },
     {
@@ -369,7 +374,7 @@
         }
       },
       "cible": "cri",
-      "poids": 0.90750146,
+      "poids": 0.7859441,
       "actif": false
     },
     {
@@ -381,7 +386,7 @@
         }
       },
       "cible": "cri",
-      "poids": -2.084925,
+      "poids": -2.1507912,
       "actif": false
     },
     {
@@ -397,7 +402,7 @@
           "cote": "droite"
         }
       },
-      "poids": -1.847846,
+      "poids": -1.4734762,
       "actif": false
     },
     {
@@ -413,7 +418,7 @@
           "cote": "droite"
         }
       },
-      "poids": 0.26734987,
+      "poids": 0.3793888,
       "actif": false
     },
     {
@@ -473,7 +478,7 @@
           "cote": "gauche"
         }
       },
-      "poids": -0.2684886,
+      "poids": -0.4875266,
       "actif": false
     },
     {
@@ -489,7 +494,7 @@
           "cote": "droite"
         }
       },
-      "poids": -1.2753178,
+      "poids": -1.004044,
       "actif": false
     },
     {
@@ -499,7 +504,7 @@
         }
       },
       "cible": "cri",
-      "poids": -1.8916211,
+      "poids": -2.3262565,
       "actif": false
     },
     {
@@ -513,7 +518,7 @@
           "id": 3
         }
       },
-      "poids": -1.2392639,
+      "poids": -1.5607808,
       "actif": false
     },
     {
@@ -555,7 +560,7 @@
         }
       },
       "cible": "cri",
-      "poids": -2.0323253,
+      "poids": -1.7100382,
       "actif": false
     },
     {
@@ -567,7 +572,7 @@
         }
       },
       "cible": "cri",
-      "poids": 2.8458197,
+      "poids": 2.7437289,
       "actif": false
     },
     {
@@ -597,7 +602,7 @@
           "id": 3
         }
       },
-      "poids": 0.37594634,
+      "poids": 0.6024584,
       "actif": false
     },
     {
@@ -607,7 +612,7 @@
         }
       },
       "cible": "cri",
-      "poids": -1.9402385,
+      "poids": -1.7736087,
       "actif": false
     },
     {
@@ -649,7 +654,7 @@
           "id": 3
         }
       },
-      "poids": 3.1778784,
+      "poids": 2.5097675,
       "actif": false
     },
     {
@@ -695,7 +700,7 @@
           "cote": "gauche"
         }
       },
-      "poids": -0.9225881,
+      "poids": -0.6126311,
       "actif": false
     },
     {
@@ -709,7 +714,7 @@
           "id": 645
         }
       },
-      "poids": -1.7582605,
+      "poids": -1.887858,
       "actif": false
     },
     {
@@ -725,7 +730,7 @@
           "cote": "droite"
         }
       },
-      "poids": 0.38220522,
+      "poids": 1.0736659,
       "actif": false
     },
     {
@@ -795,7 +800,7 @@
           "id": 645
         }
       },
-      "poids": 1.4897113,
+      "poids": 1.4771038,
       "actif": false
     },
     {
@@ -805,7 +810,7 @@
         }
       },
       "cible": "cri",
-      "poids": -2.0948505,
+      "poids": -0.7070725,
       "actif": false
     },
     {
@@ -851,7 +856,7 @@
           "cote": "gauche"
         }
       },
-      "poids": 0.9806848,
+      "poids": 1.7488995,
       "actif": false
     },
     {
@@ -867,7 +872,7 @@
           "id": 645
         }
       },
-      "poids": -0.7622721,
+      "poids": -0.9836423,
       "actif": false
     },
     {
@@ -881,7 +886,7 @@
           "cote": "droite"
         }
       },
-      "poids": -0.23737165,
+      "poids": -0.7308326,
       "actif": false
     },
     {
@@ -941,7 +946,7 @@
           "id": 1544
         }
       },
-      "poids": -0.6514071,
+      "poids": -0.5109784,
       "actif": false
     },
     {
@@ -957,7 +962,7 @@
           "cote": "gauche"
         }
       },
-      "poids": -0.07454025,
+      "poids": 0.36552542,
       "actif": false
     },
     {
@@ -1001,7 +1006,7 @@
           "id": 645
         }
       },
-      "poids": 0.21757221,
+      "poids": 0.27229935,
       "actif": false
     },
     {
@@ -1063,7 +1068,7 @@
           "id": 1544
         }
       },
-      "poids": 0.83588225,
+      "poids": 0.80650055,
       "actif": false
     },
     {
@@ -1079,7 +1084,7 @@
           "id": 2264
         }
       },
-      "poids": -0.5199714,
+      "poids": -0.21268559,
       "actif": false
     },
     {
@@ -1093,7 +1098,7 @@
           "id": 2359
         }
       },
-      "poids": 1.2418759,
+      "poids": 1.0665218,
       "actif": false
     },
     {
@@ -1179,7 +1184,7 @@
         }
       },
       "cible": "cri",
-      "poids": -1.1093433,
+      "poids": -0.79776204,
       "actif": false
     },
     {
@@ -1203,7 +1208,7 @@
           "id": 2264
         }
       },
-      "poids": -0.71356833,
+      "poids": -0.878817,
       "actif": false
     },
     {
@@ -1219,7 +1224,7 @@
           "id": 2359
         }
       },
-      "poids": 1.040556,
+      "poids": 0.58579016,
       "actif": false
     },
     {
@@ -1247,7 +1252,7 @@
           "id": 2359
         }
       },
-      "poids": 0.5045675,
+      "poids": 0.5620105,
       "actif": false
     },
     {
@@ -1295,7 +1300,7 @@
           "id": 2359
         }
       },
-      "poids": 0.59011865,
+      "poids": 0.00014096498,
       "actif": false
     },
     {
@@ -1309,7 +1314,7 @@
           "id": 2791
         }
       },
-      "poids": -0.4662683,
+      "poids": -0.36804974,
       "actif": false
     },
     {
@@ -1383,7 +1388,7 @@
           "cote": "droite"
         }
       },
-      "poids": 1.6063179,
+      "poids": 1.7098258,
       "actif": false
     },
     {
@@ -1427,7 +1432,7 @@
           "cote": "droite"
         }
       },
-      "poids": -4.813429,
+      "poids": -4.748021,
       "actif": false
     },
     {
@@ -1457,7 +1462,7 @@
           "id": 2359
         }
       },
-      "poids": -0.07251235,
+      "poids": -0.2827834,
       "actif": false
     },
     {
@@ -1489,7 +1494,7 @@
           "id": 3091
         }
       },
-      "poids": 3.1744246,
+      "poids": 2.9997344,
       "actif": false
     },
     {
@@ -1503,7 +1508,7 @@
           "id": 645
         }
       },
-      "poids": -1.8509398,
+      "poids": -2.2489393,
       "actif": false
     },
     {
@@ -1519,7 +1524,7 @@
           "id": 2791
         }
       },
-      "poids": -0.7136665,
+      "poids": -0.706079,
       "actif": false
     },
     {
@@ -1565,7 +1570,7 @@
           "id": 2264
         }
       },
-      "poids": 0.19141468,
+      "poids": 0.92061013,
       "actif": false
     },
     {
@@ -1641,7 +1646,7 @@
           "cote": "gauche"
         }
       },
-      "poids": -1.6827178,
+      "poids": -1.6517767,
       "actif": false
     },
     {
@@ -1657,7 +1662,7 @@
           "id": 2359
         }
       },
-      "poids": -0.71067363,
+      "poids": -0.6012356,
       "actif": false
     },
     {
@@ -1707,7 +1712,7 @@
           "cote": "droite"
         }
       },
-      "poids": -1.6731951,
+      "poids": -1.9118929,
       "actif": false
     },
     {
@@ -1721,7 +1726,7 @@
           "cote": "gauche"
         }
       },
-      "poids": -0.0003501475,
+      "poids": -0.0056898147,
       "actif": false
     },
     {
@@ -1753,7 +1758,7 @@
           "id": 2790
         }
       },
-      "poids": 3.2928238,
+      "poids": 4.161306,
       "actif": false
     },
     {
@@ -1809,7 +1814,7 @@
           "id": 1544
         }
       },
-      "poids": -1.1597104,
+      "poids": -0.78401136,
       "actif": true
     },
     {
@@ -1855,7 +1860,7 @@
           "id": 645
         }
       },
-      "poids": 0.88580894,
+      "poids": 0.83870184,
       "actif": true
     },
     {
@@ -1887,7 +1892,7 @@
           "id": 3764
         }
       },
-      "poids": -1.4365807,
+      "poids": -1.2316065,
       "actif": true
     },
     {
@@ -1901,7 +1906,7 @@
           "id": 2790
         }
       },
-      "poids": -0.91531974,
+      "poids": -1.5719382,
       "actif": true
     },
     {
@@ -1948,7 +1953,7 @@
         }
       },
       "poids": -0.4061681,
-      "actif": true
+      "actif": false
     },
     {
       "source": {
@@ -1963,7 +1968,7 @@
           "id": 1544
         }
       },
-      "poids": 1.2167866,
+      "poids": 1.9112153,
       "actif": true
     },
     {
@@ -1993,7 +1998,7 @@
           "id": 2264
         }
       },
-      "poids": -0.23422624,
+      "poids": -0.30133677,
       "actif": true
     },
     {
@@ -2007,7 +2012,7 @@
           "cote": "gauche"
         }
       },
-      "poids": -0.8122814,
+      "poids": -1.0844253,
       "actif": true
     },
     {
@@ -2021,7 +2026,7 @@
           "cote": "droite"
         }
       },
-      "poids": -0.18232405,
+      "poids": -1.0948572,
       "actif": true
     },
     {
@@ -2038,31 +2043,62 @@
         }
       },
       "poids": -0.122749805,
+      "actif": false
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 2
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 3777
+        }
+      },
+      "poids": 1.0,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 3777
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "poids": -33.740658,
       "actif": true
     }
   ],
-  "prochain_id": 3777,
+  "prochain_id": 3778,
   "machoire": {
-    "taille": 0.4372649
+    "taille": 0.4842596
   },
   "regime": 0.38007173,
-  "vision_nocturne": 0.64665776,
-  "plasticite_delta": 0.6673001,
-  "carapace": 0.105621055,
+  "vision_nocturne": 0.7059326,
+  "plasticite_delta": 0.77953297,
+  "carapace": 0.13379289,
   "biais_cri": -1.3819003,
   "aquatique": 0.0,
-  "vol": 0.054102316,
-  "camouflage": 0.06050531,
-  "venin": 0.067544006,
+  "vol": 0.08756189,
+  "camouflage": 0.030252654,
+  "venin": 0.0,
+  "plasticite_hebb": 0.0,
   "morphologie": {
     "personnalisee": true,
     "paires_pattes": 3,
     "elancement": 0.56526923,
-    "longueur_cou": 0.60813653,
+    "longueur_cou": 0.68470937,
     "longueur_queue": 0.02236915,
     "segmentation": 0.0,
-    "type_bouche": 3,
-    "teinte": 0.56672853,
+    "type_bouche": 0,
+    "teinte": 0.6115919,
     "motif": 2
   }
 }
