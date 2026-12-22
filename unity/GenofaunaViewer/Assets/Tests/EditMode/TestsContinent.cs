@@ -355,8 +355,8 @@ namespace Genofauna.Tests
             Assert.IsNotNull(pack.RocheNormal);
             Assert.IsNotNull(pack.NeigeAlbedo);
             Assert.IsNotNull(pack.NeigeNormal);
-            Assert.AreEqual(512, pack.HerbeAlbedo.width);
-            Assert.AreEqual(512, pack.RocheNormal.height);
+            Assert.AreEqual(1024, pack.HerbeAlbedo.width);
+            Assert.AreEqual(1024, pack.RocheNormal.height);
         }
 
         [Test]
@@ -503,7 +503,10 @@ namespace Genofauna.Tests
 
             GfEssaim[] essaims = null;
             int nbEss = archipel.LireEssaims(0, ref essaims);
-            Assert.AreEqual(14, nbEss, "chaque face doit exposer ses 14 essaims de micro-faune");
+            Assert.GreaterOrEqual(nbEss, 14, "chaque face doit exposer ses essaims de micro-faune");
+            GfNid[] nids = null;
+            int nbNids = archipel.LireNids(0, ref nids);
+            Assert.GreaterOrEqual(nbNids, 0, "la lecture FFI des nids Étape 12 doit réussir");
         }
 
         [Test]

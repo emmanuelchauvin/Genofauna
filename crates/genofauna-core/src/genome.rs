@@ -23,6 +23,7 @@ use crate::cerveau::{Cable, Cerveau};
 use crate::config::{ConfigCreatures, ConfigPredation, ConfigVieInterieure, TypeCerveau};
 use crate::energie::Energie;
 use crate::geometrie::Vec2;
+use crate::niche::ConfigNiche;
 use crate::organes::{Organe, PlanCorps};
 use crate::perception::{CANAUX_SOCIAUX, numero_entree};
 use crate::rng::Generateur;
@@ -159,24 +160,41 @@ pub struct NeuroneCache {
     pub tau: f32,
 }
 
-/// État interne ressenti par la créature (étape 7a : vie intérieure).
+/// État interne ressenti par la créature (étape 7a : vie intérieure ;
+/// étape 12 : perception de transport et de nid).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EtatInterne {
     Faim,
     Peur,
     Fatigue,
+    /// Charge alimentaire portée par la créature dans `[0 ; 1]` (étape 12).
+    Transport,
+    /// Qualité de l'abri d'un nid allié à la position courante dans `[0 ; 1]` (étape 12).
+    AbriNid,
+    /// Cap relatif normalisé `[−1 ; +1]` vers le nid allié le plus proche (étape 12).
+    CapNid,
 }
 
 impl EtatInterne {
-    /// Les trois états internes, dans l'ordre fixe des entrées du cerveau.
+    /// Les trois états internes de vie intérieure (étape 7a), dans l'ordre fixe.
     pub const TOUS: [EtatInterne; 3] = [EtatInterne::Faim, EtatInterne::Peur, EtatInterne::Fatigue];
+
+    /// Les trois entrées internes de construction de niche (étape 12).
+    pub const TOUS_NICHE: [EtatInterne; 3] = [
+        EtatInterne::Transport,
+        EtatInterne::AbriNid,
+        EtatInterne::CapNid,
+    ];
 
     pub fn rang(self) -> usize {
         match self {
             EtatInterne::Faim => 0,
             EtatInterne::Peur => 1,
             EtatInterne::Fatigue => 2,
+            EtatInterne::Transport => 3,
+            EtatInterne::AbriNid => 4,
+            EtatInterne::CapNid => 5,
         }
     }
 }
@@ -187,12 +205,14 @@ impl EtatInterne {
 pub enum RefNeurone {
     /// Entrée : l'œil `cote` de la paire `paire`, pour le canal `canal`.
     Entree { paire: u32, cote: Cote, canal: u8 },
-    /// Entrée interne : faim, peur ou fatigue (étape 7a).
+    /// Entrée interne : faim, peur, fatigue (7a) ou transport/nid (12).
     Interne { etat: EtatInterne },
     /// Sortie : la commande du déplaceur `cote`.
     Sortie { cote: Cote },
     /// Sortie : intensité du cri / signal bioluminescent (étape 8b.3b).
     Cri,
+    /// Sortie : action de construction de niche (saisie/dépôt ou construction de nid, étape 12).
+    Niche,
     /// Neurone caché d'identifiant `id`.
     Cache { id: u32 },
 }
@@ -427,6 +447,9 @@ pub struct Genome {
     /// Biais de la sortie `Cri` (étape 8b.3b ; `0.0` par défaut = silencieux).
     #[serde(default)]
     pub biais_cri: f32,
+    /// Biais de la sortie `Niche` (étape 12 ; `0.0` par défaut = neutre).
+    #[serde(default)]
+    pub biais_niche: f32,
     /// Spécialisation aquatique (étape 8b.3c) dans `[0 ; 1]` : `0` = terrestre
     /// pur (bloqué par l'eau), `0,5` = amphibie (terre et eau), `1` = aquatique
     /// pur (nage rapide, bloqué sur terre). `0.0` par défaut.
@@ -512,6 +535,7 @@ impl Genome {
             plasticite_delta: 0.0,
             carapace: 0.0,
             biais_cri: 0.0,
+            biais_niche: 0.0,
             aquatique: 0.0,
             vol: 0.0,
             camouflage: 0.0,
@@ -605,6 +629,43 @@ impl Genome {
         })
     }
 
+    /// Comme [`Genome::numero`], avec `nb_internes` entrées internes de vie
+    /// intérieure, `avec_cri` (`[social]`), `avec_niche` (`[niche]`) et le
+    /// rang d'un neurone caché donné par `rang_cache`.
+    fn numero_avec_niche(
+        &self,
+        r: RefNeurone,
+        nombre_canaux: usize,
+        nb_internes_vie: usize,
+        avec_cri: bool,
+        avec_niche: bool,
+        rang_cache: impl Fn(u32) -> Option<usize>,
+    ) -> Option<usize> {
+        let entrees_yeux = self.nombre_entrees(nombre_canaux);
+        let nb_internes = nb_internes_vie + if avec_niche { 3 } else { 0 };
+        let entrees = entrees_yeux + nb_internes;
+        let nb_sorties = 2 + usize::from(avec_cri) + usize::from(avec_niche);
+        match r {
+            RefNeurone::Entree { paire, cote, canal } => {
+                let rang = self.paires_yeux.iter().position(|p| p.id == paire)?;
+                ((canal as usize) < nombre_canaux)
+                    .then(|| numero_entree(2 * rang + cote.rang(), canal as usize, nombre_canaux))
+            }
+            RefNeurone::Interne { etat } => match etat {
+                EtatInterne::Faim => (0 < nb_internes_vie).then_some(entrees_yeux),
+                EtatInterne::Peur => (1 < nb_internes_vie).then_some(entrees_yeux + 1),
+                EtatInterne::Fatigue => (2 < nb_internes_vie).then_some(entrees_yeux + 2),
+                EtatInterne::Transport => avec_niche.then_some(entrees_yeux + nb_internes_vie),
+                EtatInterne::AbriNid => avec_niche.then_some(entrees_yeux + nb_internes_vie + 1),
+                EtatInterne::CapNid => avec_niche.then_some(entrees_yeux + nb_internes_vie + 2),
+            },
+            RefNeurone::Sortie { cote } => Some(entrees + cote.rang()),
+            RefNeurone::Cri => avec_cri.then_some(entrees + 2),
+            RefNeurone::Niche => avec_niche.then_some(entrees + 2 + usize::from(avec_cri)),
+            RefNeurone::Cache { id } => Some(entrees + nb_sorties + rang_cache(id)?),
+        }
+    }
+
     /// Comme [`Genome::numero`], avec `nb_internes` entrées internes,
     /// `nb_sorties` sorties (`2` par défaut, `3` avec `[social]`) et le
     /// rang d'un neurone caché donné par `rang_cache`.
@@ -616,22 +677,14 @@ impl Genome {
         nb_sorties: usize,
         rang_cache: impl Fn(u32) -> Option<usize>,
     ) -> Option<usize> {
-        let entrees_yeux = self.nombre_entrees(nombre_canaux);
-        let entrees = entrees_yeux + nb_internes;
-        match r {
-            RefNeurone::Entree { paire, cote, canal } => {
-                let rang = self.paires_yeux.iter().position(|p| p.id == paire)?;
-                ((canal as usize) < nombre_canaux)
-                    .then(|| numero_entree(2 * rang + cote.rang(), canal as usize, nombre_canaux))
-            }
-            RefNeurone::Interne { etat } => {
-                let idx = etat.rang();
-                (idx < nb_internes).then_some(entrees_yeux + idx)
-            }
-            RefNeurone::Sortie { cote } => Some(entrees + cote.rang()),
-            RefNeurone::Cri => (nb_sorties >= 3).then_some(entrees + 2),
-            RefNeurone::Cache { id } => Some(entrees + nb_sorties + rang_cache(id)?),
-        }
+        self.numero_avec_niche(
+            r,
+            nombre_canaux,
+            nb_internes,
+            nb_sorties >= 3,
+            false,
+            rang_cache,
+        )
     }
 
     /// Les références des neurones cachés, dans l'ordre du génome.
@@ -661,12 +714,14 @@ impl Genome {
     }
 
     /// Toutes les références de neurones d'entrée (yeux + éventuelles entrées
-    /// internes de l'étape 7a).
-    pub fn entrees_avec_internes(
+    /// internes de l'étape 7a et de construction de niche de l'étape 12).
+    pub fn entrees_avec_internes_niche(
         &self,
         nombre_canaux: usize,
-        nb_internes: usize,
+        nb_internes_vie: usize,
+        avec_niche: bool,
     ) -> Vec<RefNeurone> {
+        let nb_internes = nb_internes_vie + if avec_niche { 3 } else { 0 };
         let mut refs =
             Vec::with_capacity(self.nombre_entrees_avec_internes(nombre_canaux, nb_internes));
         for paire in &self.paires_yeux {
@@ -680,10 +735,25 @@ impl Genome {
                 }
             }
         }
-        for etat in EtatInterne::TOUS.into_iter().take(nb_internes) {
+        for etat in EtatInterne::TOUS.into_iter().take(nb_internes_vie) {
             refs.push(RefNeurone::Interne { etat });
         }
+        if avec_niche {
+            for etat in EtatInterne::TOUS_NICHE {
+                refs.push(RefNeurone::Interne { etat });
+            }
+        }
         refs
+    }
+
+    /// Toutes les références de neurones d'entrée (yeux + éventuelles entrées
+    /// internes de l'étape 7a).
+    pub fn entrees_avec_internes(
+        &self,
+        nombre_canaux: usize,
+        nb_internes: usize,
+    ) -> Vec<RefNeurone> {
+        self.entrees_avec_internes_niche(nombre_canaux, nb_internes, false)
     }
 
     /// Le cerveau décrit par le génome, dans un monde à `nombre_canaux`
@@ -722,7 +792,21 @@ impl Genome {
         avec_cri: bool,
         recurrent: bool,
     ) -> Result<Cerveau, ErreurGenome> {
-        let nb_sorties = 2 + usize::from(avec_cri);
+        self.cerveau_complet_niche(nombre_canaux, nb_internes, avec_cri, false, recurrent)
+    }
+
+    /// Le cerveau complet décrit par le génome, incluant `[social]` (`Cri`) et
+    /// `[niche]` (entrées `Transport`/`AbriNid`/`CapNid` et sortie `Niche`, étape 12).
+    pub fn cerveau_complet_niche(
+        &self,
+        nombre_canaux: usize,
+        nb_internes_vie: usize,
+        avec_cri: bool,
+        avec_niche: bool,
+        recurrent: bool,
+    ) -> Result<Cerveau, ErreurGenome> {
+        let nb_internes = nb_internes_vie + if avec_niche { 3 } else { 0 };
+        let nb_sorties = 2 + usize::from(avec_cri) + usize::from(avec_niche);
         let rangs: BTreeMap<u32, usize> = self
             .neurones_caches
             .iter()
@@ -730,9 +814,14 @@ impl Genome {
             .map(|(rang, n)| (n.id, rang))
             .collect();
         let numero = |r| {
-            self.numero_avec(r, nombre_canaux, nb_internes, nb_sorties, |id| {
-                rangs.get(&id).copied()
-            })
+            self.numero_avec_niche(
+                r,
+                nombre_canaux,
+                nb_internes_vie,
+                avec_cri,
+                avec_niche,
+                |id| rangs.get(&id).copied(),
+            )
         };
         let mut cables = Vec::with_capacity(self.cables.len());
         for c in &self.cables {
@@ -753,6 +842,9 @@ impl Genome {
         biais.extend_from_slice(&self.biais_sorties);
         if avec_cri {
             biais.push(self.biais_cri);
+        }
+        if avec_niche {
+            biais.push(self.biais_niche);
         }
         biais.extend(self.neurones_caches.iter().map(|n| n.biais));
         let nb_entrees = self.nombre_entrees_avec_internes(nombre_canaux, nb_internes);
@@ -853,12 +945,31 @@ impl Genome {
         vie_interieure: &ConfigVieInterieure,
         social: &ConfigSocial,
     ) -> Result<Phenotype, ErreurGenome> {
+        self.phenotype_complet_niche(
+            c,
+            predation,
+            vie_interieure,
+            social,
+            &ConfigNiche::default(),
+        )
+    }
+
+    /// Phénotype complet incluant `[social]` et `[niche]` (étape 12).
+    pub fn phenotype_complet_niche(
+        &self,
+        c: &ConfigCreatures,
+        predation: &ConfigPredation,
+        vie_interieure: &ConfigVieInterieure,
+        social: &ConfigSocial,
+        niche: &ConfigNiche,
+    ) -> Result<Phenotype, ErreurGenome> {
         let nombre_canaux =
             predation.nombre_canaux() + usize::from(social.actif && predation.actif);
-        let cerveau = self.cerveau_complet_social(
+        let cerveau = self.cerveau_complet_niche(
             nombre_canaux,
             vie_interieure.nombre_entrees(),
             social.actif,
+            niche.actif,
             vie_interieure.memoire_recurrente,
         )?;
         let facteur = self.facteur_taille(c);
@@ -1010,6 +1121,7 @@ impl Genome {
             .biais_sorties
             .iter()
             .chain(std::iter::once(&self.biais_cri))
+            .chain(std::iter::once(&self.biais_niche))
             .chain(self.neurones_caches.iter().map(|n| &n.biais));
         if biais
             .chain(self.cables.iter().map(|c| &c.poids))
@@ -1048,9 +1160,13 @@ impl Genome {
         // de perception + 3 états internes + 3 sorties + récurrence CTRNN) ;
         // un monde qui n'active pas ces options refusera un câble correspondant
         // à la construction.
-        if let Err(e) =
-            self.cerveau_complet_social(CANAUX_SOCIAUX.len(), EtatInterne::TOUS.len(), true, true)
-        {
+        if let Err(e) = self.cerveau_complet_niche(
+            CANAUX_SOCIAUX.len(),
+            EtatInterne::TOUS.len(),
+            true,
+            true,
+            true,
+        ) {
             problemes.push(e.0);
         }
         if problemes.is_empty() {

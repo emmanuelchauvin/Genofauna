@@ -104,17 +104,19 @@ Shader "Genofauna/Eau3D"
                 float jourHemi = estSphere ? smoothstep(-0.25, 0.25, dot(upEau, l)) : 1.0;
                 float fresnel = pow(1.0 - saturate(dot(n, v)), 3.4);
 
-                // Caustiques solaires subtiles visibles de près en regardant sous la surface.
-                float caust = pow(saturate(0.5 + 0.5 * sin(w1 * 2.6 + w2 * 2.4)), 4.0) * atten * (1.0 - fresnel) * jourHemi;
+                // Caustiques solaires fines et miroitement de crêtes visibles de près.
+                float caust = pow(saturate(0.5 + 0.5 * sin(w1 * 2.8 + w2 * 2.6 + w4 * 1.3)), 4.2) * atten * (1.0 - fresnel) * jourHemi;
+                float ecume = smoothstep(0.66, 0.94, onde + 0.25 * w4) * atten * 0.28 * jourHemi;
 
-                // Double reflet spéculaire : miroitement large + étincelles solaires HDR.
+                // Double reflet spéculaire : miroitement large + étincelles solaires cristallines.
                 float ndh = saturate(dot(n, h));
-                float specFin = pow(ndh, 140.0) * (1.25 * atten + 0.30) * jourHemi;
-                float specLarge = pow(ndh, 24.0) * 0.26 * jourHemi;
+                float specFin = pow(ndh, 165.0) * (1.45 * atten + 0.32) * jourHemi;
+                float specLarge = pow(ndh, 26.0) * 0.30 * jourHemi;
 
                 // Couleur de l'eau : turquoise lumineux en vue plongeante / bleu abyssal au large.
-                float3 teinteBase = lerp(_CouleurProfonde.rgb, _CouleurSurface.rgb, saturate(0.45 + 0.32 * onde)) * input.color.rgb;
-                teinteBase += float3(0.10, 0.28, 0.32) * (caust * 0.55);
+                float3 teinteBase = lerp(_CouleurProfonde.rgb, _CouleurSurface.rgb, saturate(0.46 + 0.34 * onde)) * input.color.rgb;
+                teinteBase += float3(0.12, 0.34, 0.38) * (caust * 0.68);
+                teinteBase = lerp(teinteBase, float3(0.86, 0.94, 0.98), ecume);
 
                 float3 lum = _GfCielCouleur.rgb * 0.78 + _GfSoleilCouleur.rgb * (0.72 * lerp(0.16, 1.05, jourHemi));
                 float3 eclaire = teinteBase * lum;

@@ -137,6 +137,10 @@ def analyser_ilot(dir_ilot, nom_ilot):
             "social_fin": sum(float_or(r, "apprentissages_sociaux_periode") for r in t_fin),
             "hebb_fin": avg(t_fin, "plasticite_hebb_moy"),
             "derive_fin": avg(t_fin, "derive_synaptique_moy"),
+            "tau_deb": avg(t_deb, "tau_moy"),
+            "tau_fin": avg(t_fin, "tau_moy"),
+            "nids_fin": avg(t_fin, "nb_nids"),
+            "porteurs_fin": avg(t_fin, "pct_porteurs"),
         }
 
     # Population JSON (final prioritaire, sinon checkpoint)
@@ -314,9 +318,9 @@ def generer_markdown(dossier_run, analyses, extraits):
     if any(a["thermo"] for a in analyses):
         lignes.append("## 4. Thermomètre d'intelligence & complexité (début → fin)\n")
         lignes.append(
-            "| Îlot | Cachés actifs | Profondeur | Facultés (/6) | Ratio fruits/(fruits+tox.) | Embuscade | Meute | Hebb (dérive Δw) |"
+            "| Îlot | Cachés actifs | Profondeur | Facultés (/7) | τ CTRNN (s) | Fruits/(F+T) | Embuscade | Meute | Hebb (Δw) | Nids (porteurs) |"
         )
-        lignes.append("|---|---:|---:|---:|---:|---:|---:|---:|")
+        lignes.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
         for a in analyses:
             th = a["thermo"]
             if not th:
@@ -325,9 +329,11 @@ def generer_markdown(dossier_run, analyses, extraits):
                 f"| **{a['nom']}** | {th['caches_deb']:.2f} → {th['caches_fin']:.2f} | "
                 f"{th['prof_deb']:.2f} → {th['prof_fin']:.2f} | "
                 f"{th['fac_deb']:.2f} → {th['fac_fin']:.2f} | "
+                f"{th['tau_deb']:.2f} → {th['tau_fin']:.2f} | "
                 f"{th['fruits_deb']:.1f}% → {th['fruits_fin']:.1f}% | "
                 f"{th['embuscade_fin']:.1f}% | {th['meute_fin']:.1f}% | "
-                f"{th['hebb_fin']:.2f} ({th['derive_fin']:.4f}) |"
+                f"{th['hebb_fin']:.2f} ({th['derive_fin']:.4f}) | "
+                f"{th['nids_fin']:.1f} ({th['porteurs_fin']:.1f}%) |"
             )
         lignes.append("")
 

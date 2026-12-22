@@ -1157,7 +1157,16 @@ namespace Genofauna.Continent
             if (idx >= nYeux)
             {
                 int r = idx - nYeux;
-                return r == 0 ? "Faim" : (r == 1 ? "Peur" : "Fatig.");
+                switch (r)
+                {
+                    case 0: return "Faim";
+                    case 1: return "Peur";
+                    case 2: return "Fatig.";
+                    case 3: return "Transp.";
+                    case 4: return "Abri";
+                    case 5: return "CapNid";
+                    default: return $"Int{r}";
+                }
             }
             int oeil = idx / Math.Max(1, d.nb_canaux);
             int canal = idx % Math.Max(1, d.nb_canaux);

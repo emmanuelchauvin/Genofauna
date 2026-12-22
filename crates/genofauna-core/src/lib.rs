@@ -24,6 +24,7 @@ pub mod geometrie;
 pub mod grille;
 pub mod monde;
 pub mod mutation;
+pub mod niche;
 pub mod obstacles;
 pub mod organes;
 pub mod perception;
@@ -53,6 +54,7 @@ pub use monde::{
     BilanCreatures, EntreeArchive, Monde, RapportDemarrage, ReglesMeta, Statistiques,
     StatistiquesCognition, StatistiquesEvolution,
 };
+pub use niche::{ConfigNiche, Nid};
 pub use reproduction::ConfigReproduction;
 pub use social::ConfigSocial;
 pub use telemetrie::{MetriquesModes, SEUIL_PERSISTANCE_GEN, calculer_modes};

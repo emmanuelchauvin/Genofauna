@@ -1,76 +1,76 @@
 {
   "version": 2,
-  "rayon": 1.0,
+  "rayon": 1.0093663,
   "paires_yeux": [
     {
       "id": 1,
-      "angle": 0.5585891,
-      "demi_angle": 0.87495935,
-      "portee": 32.59716
+      "angle": 0.5846634,
+      "demi_angle": 0.42425543,
+      "portee": 15.992596
     }
   ],
   "paire_deplaceurs": {
     "id": 2,
-    "force": 1.4596702
+    "force": 1.5
   },
   "biais_sorties": [
-    5.8904624,
-    -5.172804
+    6.782323,
+    -6.1156654
   ],
   "neurones_caches": [
     {
       "id": 3,
-      "biais": -1.9108863,
-      "tau": 0.056349516
-    },
-    {
-      "id": 3219,
-      "biais": 6.099374,
-      "tau": 29.529097
-    },
-    {
-      "id": 4261,
-      "biais": -0.59079957,
-      "tau": 120.0
+      "biais": -0.8934859,
+      "tau": 0.05
     },
     {
       "id": 4275,
-      "biais": 3.1524482,
-      "tau": 53.959435
-    },
-    {
-      "id": 4343,
-      "biais": -0.33918172,
-      "tau": 112.908226
-    },
-    {
-      "id": 4391,
-      "biais": 0.4352942,
-      "tau": 0.31734967
-    },
-    {
-      "id": 4398,
-      "biais": 0.8601512,
-      "tau": 91.98839
-    },
-    {
-      "id": 4399,
-      "biais": -0.96311945,
-      "tau": 11.302141
+      "biais": 3.3120282,
+      "tau": 36.642826
     },
     {
       "id": 4507,
-      "biais": 3.4510355,
-      "tau": 64.49884
+      "biais": 2.2604508,
+      "tau": 58.20826
     },
     {
-      "id": 4562,
-      "biais": 1.7457964,
-      "tau": 0.26393867
+      "id": 4693,
+      "biais": -0.43911195,
+      "tau": 2.0468392
     },
     {
-      "id": 4593,
-      "biais": -0.088097475,
+      "id": 4696,
+      "biais": 1.8785298,
+      "tau": 16.839115
+    },
+    {
+      "id": 4776,
+      "biais": 1.5025796,
+      "tau": 14.178669
+    },
+    {
+      "id": 4794,
+      "biais": 0.39666742,
+      "tau": 0.18424213
+    },
+    {
+      "id": 4799,
+      "biais": -1.4123778,
+      "tau": 0.14609085
+    },
+    {
+      "id": 4810,
+      "biais": 2.157173,
+      "tau": 0.94130886
+    },
+    {
+      "id": 4820,
+      "biais": 0.43251562,
+      "tau": 0.28047574
+    },
+    {
+      "id": 4856,
+      "biais": 0.0,
       "tau": 0.05
     }
   ],
@@ -88,7 +88,7 @@
           "cote": "gauche"
         }
       },
-      "poids": 0.0053147078,
+      "poids": 4.0621467,
       "actif": false
     },
     {
@@ -104,7 +104,7 @@
           "cote": "gauche"
         }
       },
-      "poids": -3.2782526,
+      "poids": -0.3347872,
       "actif": false
     },
     {
@@ -120,7 +120,7 @@
           "cote": "droite"
         }
       },
-      "poids": -1.3209342,
+      "poids": -2.1661596,
       "actif": false
     },
     {
@@ -136,7 +136,7 @@
           "cote": "droite"
         }
       },
-      "poids": 1.2290967,
+      "poids": 0.12274067,
       "actif": false
     },
     {
@@ -152,7 +152,7 @@
           "id": 3
         }
       },
-      "poids": 8.351102,
+      "poids": 14.222242,
       "actif": true
     },
     {
@@ -166,7 +166,7 @@
           "cote": "gauche"
         }
       },
-      "poids": 14.2095,
+      "poids": 15.145527,
       "actif": true
     },
     {
@@ -182,7 +182,7 @@
           "id": 3
         }
       },
-      "poids": -4.8759613,
+      "poids": -9.068577,
       "actif": true
     },
     {
@@ -196,7 +196,7 @@
           "cote": "droite"
         }
       },
-      "poids": -13.12621,
+      "poids": -18.245752,
       "actif": true
     },
     {
@@ -208,7 +208,7 @@
         }
       },
       "cible": "cri",
-      "poids": 2.1432073,
+      "poids": 0.030360663,
       "actif": false
     },
     {
@@ -224,8 +224,8 @@
           "cote": "gauche"
         }
       },
-      "poids": -36.57478,
-      "actif": true
+      "poids": -2.4132507,
+      "actif": false
     },
     {
       "source": {
@@ -238,7 +238,7 @@
           "id": 3
         }
       },
-      "poids": -1.4308593,
+      "poids": -2.4683275,
       "actif": false
     },
     {
@@ -254,7 +254,7 @@
           "id": 3
         }
       },
-      "poids": 1.8219709,
+      "poids": -0.0020230357,
       "actif": false
     },
     {
@@ -266,7 +266,7 @@
         }
       },
       "cible": "cri",
-      "poids": 1.550087,
+      "poids": 0.6876291,
       "actif": false
     },
     {
@@ -280,7 +280,7 @@
           "cote": "droite"
         }
       },
-      "poids": 0.19570674,
+      "poids": 0.046449292,
       "actif": false
     },
     {
@@ -296,7 +296,7 @@
           "cote": "gauche"
         }
       },
-      "poids": 0.29765764,
+      "poids": -0.3935209,
       "actif": false
     },
     {
@@ -312,7 +312,7 @@
           "id": 3
         }
       },
-      "poids": 4.05508,
+      "poids": -1.0186853,
       "actif": false
     },
     {
@@ -328,7 +328,7 @@
           "cote": "droite"
         }
       },
-      "poids": 0.5555678,
+      "poids": -1.6922811,
       "actif": false
     },
     {
@@ -340,7 +340,7 @@
         }
       },
       "cible": "cri",
-      "poids": -2.7681909,
+      "poids": 1.6189954,
       "actif": false
     },
     {
@@ -352,7 +352,7 @@
         }
       },
       "cible": "cri",
-      "poids": 0.7036563,
+      "poids": -2.7145772,
       "actif": false
     },
     {
@@ -364,7 +364,7 @@
         }
       },
       "cible": "cri",
-      "poids": -1.749988,
+      "poids": 1.2251954,
       "actif": false
     },
     {
@@ -376,7 +376,7 @@
         }
       },
       "cible": "cri",
-      "poids": 1.3120561,
+      "poids": -0.040990144,
       "actif": false
     },
     {
@@ -392,7 +392,7 @@
           "cote": "droite"
         }
       },
-      "poids": 1.6570497,
+      "poids": 0.3896944,
       "actif": false
     },
     {
@@ -408,7 +408,7 @@
           "cote": "droite"
         }
       },
-      "poids": 1.8965201,
+      "poids": 1.3331507,
       "actif": false
     },
     {
@@ -422,7 +422,7 @@
           "cote": "gauche"
         }
       },
-      "poids": -1.6964008,
+      "poids": -2.1067932,
       "actif": false
     },
     {
@@ -438,7 +438,7 @@
           "id": 3
         }
       },
-      "poids": -0.10976556,
+      "poids": 0.7414723,
       "actif": false
     },
     {
@@ -454,7 +454,7 @@
           "id": 3
         }
       },
-      "poids": -1.7496588,
+      "poids": -0.14676106,
       "actif": false
     },
     {
@@ -468,7 +468,7 @@
           "cote": "gauche"
         }
       },
-      "poids": 1.4343185,
+      "poids": -0.21563196,
       "actif": false
     },
     {
@@ -484,7 +484,7 @@
           "cote": "droite"
         }
       },
-      "poids": -1.7816936,
+      "poids": 0.7889002,
       "actif": false
     },
     {
@@ -494,7 +494,7 @@
         }
       },
       "cible": "cri",
-      "poids": -0.7256192,
+      "poids": -0.10937852,
       "actif": false
     },
     {
@@ -508,7 +508,7 @@
           "id": 3
         }
       },
-      "poids": -1.2931434,
+      "poids": -2.1543796,
       "actif": false
     },
     {
@@ -524,7 +524,7 @@
           "cote": "gauche"
         }
       },
-      "poids": -1.2578605,
+      "poids": -0.9749007,
       "actif": false
     },
     {
@@ -540,7 +540,7 @@
           "cote": "gauche"
         }
       },
-      "poids": 0.34117997,
+      "poids": 1.8287911,
       "actif": false
     },
     {
@@ -550,7 +550,7 @@
         }
       },
       "cible": "cri",
-      "poids": 0.7399579,
+      "poids": -2.3455758,
       "actif": false
     },
     {
@@ -562,7 +562,7 @@
         }
       },
       "cible": "cri",
-      "poids": -2.2174418,
+      "poids": -0.7652805,
       "actif": false
     },
     {
@@ -576,7 +576,7 @@
           "cote": "gauche"
         }
       },
-      "poids": -0.40499198,
+      "poids": -0.41171518,
       "actif": false
     },
     {
@@ -592,7 +592,7 @@
           "id": 3
         }
       },
-      "poids": -0.7772956,
+      "poids": 2.810393,
       "actif": false
     },
     {
@@ -602,7 +602,7 @@
         }
       },
       "cible": "cri",
-      "poids": -0.82311916,
+      "poids": -0.31071383,
       "actif": false
     },
     {
@@ -616,7 +616,7 @@
           "id": 3
         }
       },
-      "poids": 0.38524592,
+      "poids": -0.3973025,
       "actif": false
     },
     {
@@ -628,7 +628,7 @@
         }
       },
       "cible": "cri",
-      "poids": 0.10816926,
+      "poids": 1.816456,
       "actif": false
     },
     {
@@ -644,7 +644,7 @@
           "id": 3
         }
       },
-      "poids": -0.6014488,
+      "poids": -1.8169571,
       "actif": false
     },
     {
@@ -660,8 +660,8 @@
           "cote": "droite"
         }
       },
-      "poids": 35.803562,
-      "actif": true
+      "poids": 1.8949025,
+      "actif": false
     },
     {
       "source": {
@@ -674,7 +674,7 @@
           "id": 3
         }
       },
-      "poids": -3.1973417,
+      "poids": -0.28736237,
       "actif": false
     },
     {
@@ -690,7 +690,7 @@
           "cote": "gauche"
         }
       },
-      "poids": 0.35611445,
+      "poids": -1.3182249,
       "actif": false
     },
     {
@@ -706,7 +706,7 @@
           "cote": "droite"
         }
       },
-      "poids": -1.7738129,
+      "poids": 2.587506,
       "actif": false
     },
     {
@@ -716,7 +716,7 @@
         }
       },
       "cible": "cri",
-      "poids": -1.7602556,
+      "poids": 0.7006731,
       "actif": false
     },
     {
@@ -730,7 +730,7 @@
           "cote": "droite"
         }
       },
-      "poids": 2.0277529,
+      "poids": 0.7977623,
       "actif": false
     },
     {
@@ -746,7 +746,7 @@
           "cote": "gauche"
         }
       },
-      "poids": 1.1301124,
+      "poids": 0.5719748,
       "actif": false
     },
     {
@@ -760,197 +760,7 @@
           "cote": "droite"
         }
       },
-      "poids": 0.42720065,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 1
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 3219
-        }
-      },
-      "poids": 0.20541966,
-      "actif": false
-    },
-    {
-      "source": {
-        "interne": {
-          "etat": "faim"
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 3219
-        }
-      },
-      "poids": -1.1467053,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "droite",
-          "canal": 0
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 3219
-        }
-      },
-      "poids": 0.3628919,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 3
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 3219
-        }
-      },
-      "poids": 0.465788,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "droite",
-          "canal": 2
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 3219
-        }
-      },
-      "poids": 0.25195947,
-      "actif": false
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 3219
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 3219
-        }
-      },
-      "poids": 0.12562063,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 2
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 3219
-        }
-      },
-      "poids": 0.70410883,
-      "actif": false
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 3219
-        }
-      },
-      "cible": "cri",
-      "poids": -1.2855895,
-      "actif": false
-    },
-    {
-      "source": {
-        "interne": {
-          "etat": "fatigue"
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 3219
-        }
-      },
-      "poids": -1.5120744,
-      "actif": false
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 3219
-        }
-      },
-      "cible": {
-        "sortie": {
-          "cote": "gauche"
-        }
-      },
-      "poids": 1.4346066,
-      "actif": false
-    },
-    {
-      "source": {
-        "interne": {
-          "etat": "peur"
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 3219
-        }
-      },
-      "poids": -0.10342738,
-      "actif": false
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 3219
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4261
-        }
-      },
-      "poids": -1.1218028,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 0
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4261
-        }
-      },
-      "poids": 2.209777,
+      "poids": -0.45996532,
       "actif": false
     },
     {
@@ -966,7 +776,7 @@
           "id": 4275
         }
       },
-      "poids": -0.7884855,
+      "poids": -1.9070551,
       "actif": false
     },
     {
@@ -982,39 +792,7 @@
           "id": 4275
         }
       },
-      "poids": 1.3149965,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 0
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 3219
-        }
-      },
-      "poids": 0.24281919,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 2
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4343
-        }
-      },
-      "poids": 0.2356306,
+      "poids": -0.1746659,
       "actif": false
     },
     {
@@ -1030,135 +808,7 @@
           "id": 4275
         }
       },
-      "poids": 2.7841678,
-      "actif": false
-    },
-    {
-      "source": {
-        "interne": {
-          "etat": "peur"
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4343
-        }
-      },
-      "poids": 1.6241884,
-      "actif": false
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4343
-        }
-      },
-      "cible": "cri",
-      "poids": -0.6754694,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 3
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4391
-        }
-      },
-      "poids": 0.66622686,
-      "actif": false
-    },
-    {
-      "source": {
-        "interne": {
-          "etat": "peur"
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4398
-        }
-      },
-      "poids": 3.139409,
-      "actif": true
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4398
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4343
-        }
-      },
-      "poids": 0.49401355,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "droite",
-          "canal": 1
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4261
-        }
-      },
-      "poids": 0.05649832,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 2
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4399
-        }
-      },
-      "poids": -1.0555322,
-      "actif": false
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4343
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 3219
-        }
-      },
-      "poids": -0.48954016,
-      "actif": true
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4391
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4399
-        }
-      },
-      "poids": -1.8980528,
+      "poids": 0.5874667,
       "actif": false
     },
     {
@@ -1174,113 +824,7 @@
           "id": 4275
         }
       },
-      "poids": -1.0689118,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 1
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4391
-        }
-      },
-      "poids": 0.122349806,
-      "actif": false
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4398
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4275
-        }
-      },
-      "poids": -1.4977293,
-      "actif": false
-    },
-    {
-      "source": {
-        "interne": {
-          "etat": "fatigue"
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4399
-        }
-      },
-      "poids": -0.6470837,
-      "actif": true
-    },
-    {
-      "source": {
-        "interne": {
-          "etat": "fatigue"
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4391
-        }
-      },
-      "poids": 0.16855378,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "droite",
-          "canal": 3
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4261
-        }
-      },
-      "poids": -0.3342491,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 3
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4261
-        }
-      },
-      "poids": 1.1136117,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "droite",
-          "canal": 3
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4399
-        }
-      },
-      "poids": -0.078507155,
+      "poids": 1.0344309,
       "actif": false
     },
     {
@@ -1294,8 +838,8 @@
           "id": 4275
         }
       },
-      "poids": -0.32157755,
-      "actif": true
+      "poids": 1.7471485,
+      "actif": false
     },
     {
       "source": {
@@ -1308,63 +852,7 @@
           "id": 4275
         }
       },
-      "poids": 1.0495272,
-      "actif": false
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4261
-        }
-      },
-      "cible": {
-        "sortie": {
-          "cote": "gauche"
-        }
-      },
-      "poids": -1.3170564,
-      "actif": false
-    },
-    {
-      "source": {
-        "interne": {
-          "etat": "faim"
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4261
-        }
-      },
-      "poids": 0.4272988,
-      "actif": false
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4261
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4343
-        }
-      },
-      "poids": 1.4008163,
-      "actif": true
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4261
-        }
-      },
-      "cible": {
-        "sortie": {
-          "cote": "droite"
-        }
-      },
-      "poids": -2.4924717,
+      "poids": -0.23778953,
       "actif": false
     },
     {
@@ -1378,23 +866,7 @@
           "cote": "droite"
         }
       },
-      "poids": 0.094790936,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "droite",
-          "canal": 0
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4343
-        }
-      },
-      "poids": -0.3305688,
+      "poids": 1.0570107,
       "actif": false
     },
     {
@@ -1410,35 +882,7 @@
           "id": 4507
         }
       },
-      "poids": 0.5325821,
-      "actif": false
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4507
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4261
-        }
-      },
-      "poids": -3.1156306,
-      "actif": false
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 3219
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4391
-        }
-      },
-      "poids": -1.088932,
+      "poids": 2.5516815,
       "actif": false
     },
     {
@@ -1454,67 +898,7 @@
           "id": 4507
         }
       },
-      "poids": -0.7161945,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 2
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4398
-        }
-      },
-      "poids": 0.16715851,
-      "actif": false
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4343
-        }
-      },
-      "cible": {
-        "sortie": {
-          "cote": "gauche"
-        }
-      },
-      "poids": 0.10247484,
-      "actif": true
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "droite",
-          "canal": 1
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4399
-        }
-      },
-      "poids": 2.5530427,
-      "actif": true
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4399
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 3
-        }
-      },
-      "poids": 0.16808836,
+      "poids": -0.0902369,
       "actif": false
     },
     {
@@ -1530,21 +914,7 @@
           "id": 4507
         }
       },
-      "poids": -2.1472893,
-      "actif": false
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4261
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4391
-        }
-      },
-      "poids": -0.49611494,
+      "poids": 1.7607267,
       "actif": false
     },
     {
@@ -1560,7 +930,7 @@
           "id": 4507
         }
       },
-      "poids": -1.5262306,
+      "poids": 0.37404948,
       "actif": false
     },
     {
@@ -1576,35 +946,7 @@
           "id": 4507
         }
       },
-      "poids": -1.6105455,
-      "actif": true
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 3
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4399
-        }
-      },
-      "poids": 0.2517007,
-      "actif": true
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4398
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4398
-        }
-      },
-      "poids": -1.1036458,
+      "poids": 1.6033103,
       "actif": false
     },
     {
@@ -1618,99 +960,7 @@
           "id": 4275
         }
       },
-      "poids": 0.07074006,
-      "actif": false
-    },
-    {
-      "source": {
-        "interne": {
-          "etat": "peur"
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4399
-        }
-      },
-      "poids": 0.23261982,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 1
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4343
-        }
-      },
-      "poids": 0.7574807,
-      "actif": true
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 2
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4391
-        }
-      },
-      "poids": -1.3438303,
-      "actif": true
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 1
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4398
-        }
-      },
-      "poids": -0.8603634,
-      "actif": true
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "droite",
-          "canal": 0
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4399
-        }
-      },
-      "poids": -0.8152249,
-      "actif": true
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 3
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4343
-        }
-      },
-      "poids": 1.0048617,
+      "poids": 1.008849,
       "actif": false
     },
     {
@@ -1724,128 +974,8 @@
           "id": 4507
         }
       },
-      "poids": 0.258188,
-      "actif": true
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 0
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4398
-        }
-      },
-      "poids": -2.787452,
+      "poids": -1.3115995,
       "actif": false
-    },
-    {
-      "source": {
-        "interne": {
-          "etat": "peur"
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4391
-        }
-      },
-      "poids": -2.3628561,
-      "actif": false
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4399
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4275
-        }
-      },
-      "poids": -1.546684,
-      "actif": true
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "droite",
-          "canal": 2
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4343
-        }
-      },
-      "poids": 2.52077,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 1
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4562
-        }
-      },
-      "poids": -0.7713052,
-      "actif": true
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4562
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4507
-        }
-      },
-      "poids": -0.9585161,
-      "actif": false
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 2
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4261
-        }
-      },
-      "poids": 1.0984005,
-      "actif": false
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4507
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4343
-        }
-      },
-      "poids": 3.654785,
-      "actif": true
     },
     {
       "source": {
@@ -1860,22 +990,8 @@
           "id": 4507
         }
       },
-      "poids": -0.23176719,
+      "poids": -0.6666509,
       "actif": false
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4398
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4399
-        }
-      },
-      "poids": 0.0040789247,
-      "actif": true
     },
     {
       "source": {
@@ -1888,84 +1004,8 @@
           "id": 4507
         }
       },
-      "poids": -1.2480338,
-      "actif": true
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "droite",
-          "canal": 3
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4562
-        }
-      },
-      "poids": -2.3301282,
-      "actif": true
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "gauche",
-          "canal": 2
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4562
-        }
-      },
-      "poids": -0.012354262,
-      "actif": true
-    },
-    {
-      "source": {
-        "interne": {
-          "etat": "peur"
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4593
-        }
-      },
-      "poids": 1.6936333,
+      "poids": 2.9982038,
       "actif": false
-    },
-    {
-      "source": {
-        "cache": {
-          "id": 4593
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4507
-        }
-      },
-      "poids": -1.1666498,
-      "actif": true
-    },
-    {
-      "source": {
-        "entree": {
-          "paire": 1,
-          "cote": "droite",
-          "canal": 2
-        }
-      },
-      "cible": {
-        "cache": {
-          "id": 4391
-        }
-      },
-      "poids": -1.3981651,
-      "actif": true
     },
     {
       "source": {
@@ -1978,13 +1018,49 @@
           "id": 4507
         }
       },
-      "poids": -0.66096807,
-      "actif": true
+      "poids": 2.3132493,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "transport"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4275
+        }
+      },
+      "poids": 1.4886456,
+      "actif": false
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 1
+        }
+      },
+      "cible": "niche",
+      "poids": -1.605505,
+      "actif": false
     },
     {
       "source": {
         "cache": {
-          "id": 4562
+          "id": 4275
+        }
+      },
+      "cible": "cri",
+      "poids": 1.2968922,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "transport"
         }
       },
       "cible": {
@@ -1992,8 +1068,418 @@
           "cote": "gauche"
         }
       },
-      "poids": 0.3854177,
+      "poids": 0.36153555,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4507
+        }
+      },
+      "poids": -1.2059363,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "abrinid"
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "poids": 0.92173254,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "abrinid"
+        }
+      },
+      "cible": "niche",
+      "poids": 1.9897147,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 3
+        }
+      },
+      "cible": "niche",
+      "poids": -1.7134416,
+      "actif": false
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 2
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4275
+        }
+      },
+      "poids": -0.26562345,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "transport"
+        }
+      },
+      "cible": "niche",
+      "poids": 0.74094206,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "transport"
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "poids": -0.28721786,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "capnid"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 3
+        }
+      },
+      "poids": -1.107743,
+      "actif": false
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 0
+        }
+      },
+      "cible": "niche",
+      "poids": -2.3832788,
+      "actif": false
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 2
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4507
+        }
+      },
+      "poids": -1.5594096,
       "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "fatigue"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "poids": -1.31831,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4507
+        }
+      },
+      "poids": 2.1117992,
+      "actif": false
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4275
+        }
+      },
+      "poids": 1.7388961,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "peur"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4696
+        }
+      },
+      "poids": -1.4493532,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4696
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4507
+        }
+      },
+      "poids": 1.8248856,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "abrinid"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4275
+        }
+      },
+      "poids": -2.3249958,
+      "actif": false
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4696
+        }
+      },
+      "poids": -2.8887947,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "poids": 0.20063046,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4507
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4275
+        }
+      },
+      "poids": 0.4557764,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4696
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "poids": 1.4107118,
+      "actif": false
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 1
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "poids": -1.2110837,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4696
+        }
+      },
+      "cible": "cri",
+      "poids": -1.5756562,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "transport"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4696
+        }
+      },
+      "poids": -1.3838052,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4507
+        }
+      },
+      "cible": "cri",
+      "poids": 2.5017145,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 2
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "poids": 1.7388766,
+      "actif": false
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "poids": 0.10623363,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "poids": 0.13972232,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4507
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "poids": -0.3236426,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "peur"
+        }
+      },
+      "cible": "niche",
+      "poids": -1.6724026,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 2
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4275
+        }
+      },
+      "poids": -2.2044754,
+      "actif": false
     },
     {
       "source": {
@@ -2005,34 +1491,753 @@
       },
       "cible": {
         "cache": {
-          "id": 3219
+          "id": 4507
         }
       },
-      "poids": 0.7946353,
+      "poids": -1.3842635,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 3
+        }
+      },
+      "poids": 0.3534032,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4696
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4275
+        }
+      },
+      "poids": 0.093358725,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "abrinid"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "poids": -2.6375935,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "fatigue"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4696
+        }
+      },
+      "poids": 1.7965331,
+      "actif": false
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 2
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "poids": -0.5965365,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "fatigue"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4776
+        }
+      },
+      "poids": 2.0698032,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4776
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4696
+        }
+      },
+      "poids": 0.61283433,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4507
+        }
+      },
+      "cible": "niche",
+      "poids": -2.9641151,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "capnid"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4275
+        }
+      },
+      "poids": 0.15056011,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "capnid"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4507
+        }
+      },
+      "poids": 0.78455555,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "abrinid"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4776
+        }
+      },
+      "poids": -1.1526009,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 2
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4776
+        }
+      },
+      "poids": 0.32705402,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "peur"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "poids": -0.918913,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4275
+        }
+      },
+      "cible": "niche",
+      "poids": 1.4224136,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4275
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4275
+        }
+      },
+      "poids": -1.7065849,
+      "actif": false
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 2
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4794
+        }
+      },
+      "poids": 3.1484025,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4794
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "poids": -1.2579129,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4794
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4794
+        }
+      },
+      "poids": 0.5674368,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "capnid"
+        }
+      },
+      "cible": "niche",
+      "poids": -0.27126566,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4794
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4275
+        }
+      },
+      "poids": -3.5028658,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4794
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4799
+        }
+      },
+      "poids": -0.22249126,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4799
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "poids": 0.5541431,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "transport"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4799
+        }
+      },
+      "poids": 1.1529284,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "fatigue"
+        }
+      },
+      "cible": "niche",
+      "poids": -1.02616,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "capnid"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "poids": 0.38726085,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "capnid"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4810
+        }
+      },
+      "poids": -0.8703453,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4810
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "poids": 3.1081226,
+      "actif": false
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 2
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4776
+        }
+      },
+      "poids": 0.25520852,
+      "actif": false
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 1
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4810
+        }
+      },
+      "poids": 0.451182,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "capnid"
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "poids": 0.0029693693,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4794
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4820
+        }
+      },
+      "poids": 0.060098927,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4820
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4275
+        }
+      },
+      "poids": -0.7418969,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 2
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4696
+        }
+      },
+      "poids": 1.641178,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4820
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 3
+        }
+      },
+      "poids": 0.40265033,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4776
+        }
+      },
+      "poids": -1.0963955,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4820
+        }
+      },
+      "poids": -1.6545734,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "faim"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "poids": -1.2889894,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4799
+        }
+      },
+      "cible": "cri",
+      "poids": 0.0048005283,
+      "actif": false
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4696
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4810
+        }
+      },
+      "poids": -0.4007778,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4820
+        }
+      },
+      "cible": "niche",
+      "poids": 1.6710418,
+      "actif": false
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "abrinid"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4799
+        }
+      },
+      "poids": -2.1243255,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4693
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4696
+        }
+      },
+      "poids": 0.11777559,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4776
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4799
+        }
+      },
+      "poids": 1.7372301,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "peur"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4810
+        }
+      },
+      "poids": -0.30678058,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "abrinid"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4696
+        }
+      },
+      "poids": -0.31121367,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "capnid"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4696
+        }
+      },
+      "poids": 2.0137117,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4275
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4820
+        }
+      },
+      "poids": -1.7205651,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 1
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4820
+        }
+      },
+      "poids": 0.11517079,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "abrinid"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 3
+        }
+      },
+      "poids": 0.17524189,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4776
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4776
+        }
+      },
+      "poids": -0.096223295,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4799
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 4856
+        }
+      },
+      "poids": 1.0,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 4856
+        }
+      },
+      "cible": "cri",
+      "poids": 0.0048005283,
       "actif": true
     }
   ],
-  "prochain_id": 4611,
-  "machoire": null,
+  "prochain_id": 4857,
+  "machoire": {
+    "taille": 0.5461987
+  },
   "regime": 0.0,
-  "vision_nocturne": 0.31369698,
-  "plasticite_delta": 0.41141862,
+  "vision_nocturne": 0.26477963,
+  "plasticite_delta": 0.15546824,
   "carapace": 0.0,
-  "biais_cri": -0.98432827,
-  "aquatique": 0.004939181,
-  "vol": 0.47324622,
-  "camouflage": 0.09310965,
-  "venin": 0.26621947,
+  "biais_cri": -1.9454706,
+  "biais_niche": -3.569676,
+  "aquatique": 0.0021328498,
+  "vol": 0.3459267,
+  "camouflage": 0.0,
+  "venin": 0.011504861,
   "plasticite_hebb": 0.0,
   "morphologie": {
     "personnalisee": true,
-    "paires_pattes": 4,
-    "elancement": 0.6242911,
-    "longueur_cou": 0.30762255,
-    "longueur_queue": 0.71959203,
-    "segmentation": 0.43259433,
-    "type_bouche": 1,
-    "teinte": 0.90762204,
+    "paires_pattes": 0,
+    "elancement": 0.0,
+    "longueur_cou": 0.50533116,
+    "longueur_queue": 0.16984403,
+    "segmentation": 0.36847615,
+    "type_bouche": 2,
+    "teinte": 0.36619025,
     "motif": 1
   }
 }

@@ -36,11 +36,11 @@ poids_initial_recurrent_max = 0.25
 duree_jour = 180.0
 lumiere_nuit_min = 0.25
 eblouissement_jour = 0.60
-froid_nuit = 0.18
+froid_nuit = 0.42
 cout_vision_nocturne = 0.35
 proba_perturber_vision_nocturne = 0.12
 ecart_type_vision_nocturne = 0.08
-amplitude_saison_debit = 0.29
+amplitude_saison_debit = 0.65
 
 [social]
 actif = true
@@ -116,6 +116,9 @@ nombre_essaims = 16
 rayon_essaim = 7.0
 energie_essaim_par_s = 2.4
 niche_omnivore = true
+
+[niche]
+actif = true
 
 [[ilots]]
 nom = "savane"
@@ -248,7 +251,7 @@ debit_nourriture = 230.0
 granules_initiales = 2600
 gradient_nord_sud = 0.8
 periode_saison_nourriture = 360.0
-cout_froid_nord = 0.9
+cout_froid_nord = 1.25
 population_initiale = 270
 population_min = 60
 population_max = 3000

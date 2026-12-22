@@ -116,6 +116,9 @@ nombre_essaims = 16
 rayon_essaim = 7.0
 energie_essaim_par_s = 2.2
 
+[niche]
+actif = true
+
 [[ilots]]
 nom = "savane"
 graine = 301

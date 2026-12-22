@@ -30,8 +30,9 @@ use genofauna_core::genome::{Classe, Genome, RefNeurone};
 use genofauna_core::obstacles::{Fourre, obstacles_des_fourres};
 use genofauna_core::organes::TypeOrgane;
 use genofauna_core::{
-    ConfigClimat, ConfigCognition, ConfigEcologie, ConfigFlore, ConfigMonde, ConfigReproduction,
-    ConfigSocial, ConfigTerrain, ConfigVieInterieure, ConfigVol, EntreeArchive, MetriquesModes,
+    ConfigClimat, ConfigCognition, ConfigEcologie, ConfigFlore, ConfigMonde, ConfigNiche,
+    ConfigReproduction, ConfigSocial, ConfigTerrain, ConfigVieInterieure, ConfigVol, EntreeArchive,
+    MetriquesModes,
 };
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -130,6 +131,8 @@ pub struct GfStatIlot {
     pub complexite_effective: f32,
     /// Nombre de morphologies distinctes actives (MODES).
     pub diversite_morphologique: u32,
+    /// Nombre de nids actifs sur cet îlot (étape 12).
+    pub nb_nids: u32,
 }
 
 /// État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -228,6 +231,17 @@ pub struct GfCreature {
     pub venin: f32,
     /// Niveau courant d'empoisonnement (`[0 ; 1]`, étape 10c).
     pub empoisonnement: f32,
+    /// Énergie alimentaire transportée en poche/gueule (étape 12).
+    pub energie_transportee: f32,
+    /// Qualité d'abri d'un nid allié à la position courante (`[0 ; 1]`, étape 12).
+    pub abri_nid: f32,
+    /// Commande cérébrale courante de construction de niche (`[0 ; 1]`, étape 12).
+    pub action_niche: f32,
+    /// Gène de plasticité synaptique hebbienne (`[0 ; 1]`, étape 11).
+    pub plasticite_hebb: f32,
+    /// Espèce de la granule transportée (`0` herbe, `1..=3` fruits/baies, étape 12).
+    pub espece_transportee: u8,
+    pub _pad_niche: [u8; 3],
 }
 
 /// Instantané plat d'une granule (plante ou carcasse).
@@ -254,6 +268,22 @@ pub struct GfEssaim {
     /// `1` si au-dessus de l'eau (plancton), `0` si au-dessus de la terre (insectes).
     pub est_plancton: u8,
     pub _pad: [u8; 3],
+}
+
+/// Instantané plat d'un nid / abri physique construit par la faune (étape 12).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GfNid {
+    pub x: f32,
+    pub y: f32,
+    pub altitude: f32,
+    pub rayon: f32,
+    /// Intégrité normalisée dans `[0 ; 1]`.
+    pub integrite: f32,
+    /// Identifiant d'espèce propriétaire (`0` si spéciation inactive).
+    pub espece_id: u32,
+    /// Nombre cumulé de dépôts de nourriture effectués dans ce nid.
+    pub depots_caches: u32,
 }
 
 // ---------------------------------------------------------------------------
@@ -284,6 +314,8 @@ struct ConfigArchipelToml {
     cognition: Option<ConfigCognition>,
     #[serde(default)]
     ecologie: Option<ConfigEcologie>,
+    #[serde(default)]
+    niche: Option<ConfigNiche>,
     #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
@@ -354,6 +386,8 @@ struct ConfigIlotToml {
     cognition: Option<ConfigCognition>,
     #[serde(default)]
     ecologie: Option<ConfigEcologie>,
+    #[serde(default)]
+    niche: Option<ConfigNiche>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -499,6 +533,12 @@ fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, String> {
         }
         if let Some(ec) = item.ecologie {
             cfg.ecologie = ec;
+        }
+        if let Some(ref ni) = brut.niche {
+            cfg.niche = ni.clone();
+        }
+        if let Some(ni) = item.niche {
+            cfg.niche = ni;
         }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;
@@ -699,7 +739,7 @@ fn construire_detail_creature(
         .find(|c| c.id == id && !c.morte)?;
     let cfg = ilot.monde.config();
     let nb_canaux = cfg.nombre_canaux();
-    let nb_internes = cfg.vie_interieure.nombre_entrees();
+    let nb_internes = cfg.vie_interieure.nombre_entrees() + cfg.niche.entrees_supplementaires();
     let nb_yeux = creature.plan.nombre(TypeOrgane::Oeil);
     let nb_entrees_yeux = nb_yeux * nb_canaux;
     let nb_entrees = nb_entrees_yeux + nb_internes;
@@ -1244,6 +1284,7 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             lignees_persistantes: modes.lignees_persistantes,
             complexite_effective: modes.complexite_effective,
             diversite_morphologique: modes.diversite_morphologique,
+            nb_nids: ilot.monde.nids().len() as u32,
         };
         // SAFETY : sortie est non nul et valide (contrat).
         unsafe { *sortie = stats };
@@ -1567,6 +1608,12 @@ pub unsafe extern "C" fn gf_archipel_creatures_ilot(
                 camouflage: c.genome.camouflage,
                 venin: c.genome.venin,
                 empoisonnement: c.empoisonnement,
+                energie_transportee: c.energie_transportee.en_unites() as f32,
+                abri_nid: c.abri_nid,
+                action_niche: c.action_niche,
+                plasticite_hebb: c.genome.plasticite_hebb,
+                espece_transportee: c.espece_transportee,
+                _pad_niche: [0; 3],
             };
             unsafe { *sortie.add(i) = item };
         }
@@ -1667,6 +1714,52 @@ pub unsafe extern "C" fn gf_archipel_essaims_ilot(
                 altitude: if est_plancton != 0 { niveau_eau } else { alt },
                 est_plancton,
                 _pad: [0; 3],
+            };
+            unsafe { *sortie.add(i) = item };
+        }
+        n
+    }))
+    .unwrap_or(-1)
+}
+
+/// Copie les nids / abris physiques (étape 12) de l'îlot `rang_ilot` dans
+/// `sortie`. Renvoie le nombre de nids actifs (ou `-1`).
+///
+/// # Safety
+///
+/// `sortie` doit être nul ou contenir au moins `capacite` `GfNid`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_nids_ilot(
+    archipel: *const ArchipelFfi,
+    rang_ilot: u32,
+    sortie: *mut GfNid,
+    capacite: u32,
+) -> i32 {
+    if archipel.is_null() {
+        return -1;
+    }
+    let etat = unsafe { &*archipel };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(ilot) = etat.archipel.ilots.get(rang_ilot as usize) else {
+            return -1;
+        };
+        let nids = ilot.monde.nids();
+        let Ok(n) = i32::try_from(nids.len()) else {
+            return -1;
+        };
+        if sortie.is_null() || (capacite as usize) < nids.len() {
+            return n;
+        }
+        let e_max = ilot.monde.config().niche.energie_nid_max;
+        for (i, nid) in nids.iter().enumerate() {
+            let item = GfNid {
+                x: nid.position.x,
+                y: nid.position.y,
+                altitude: ilot.monde.altitude(nid.position),
+                rayon: nid.rayon,
+                integrite: nid.integrite(e_max),
+                espece_id: nid.espece_id,
+                depots_caches: nid.depots_caches,
             };
             unsafe { *sortie.add(i) = item };
         }

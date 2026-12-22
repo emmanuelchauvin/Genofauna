@@ -290,6 +290,9 @@ namespace Genofauna.Planete3D
             {
                 candidats = new[]
                 {
+                    Path.Combine(racineDepot, "target", "run-24h-etape12b-20261222"),
+                    Path.Combine(racineDepot, "target", "run-24h-etape12-20261222"),
+                    Path.Combine(racineDepot, "target", "grand-run-48h-etape11-20261221"),
                     Path.Combine(racineDepot, "target", "evolution-9a-nuit"),
                     Path.Combine(racineDepot, "target", "evolution-9a-4h"),
                     Path.Combine(racineDepot, "target", "evolution-8b3c-12h"),
@@ -460,6 +463,7 @@ namespace Genofauna.Planete3D
                 if (lireGranules)
                     il.NbGranules = archipel.LireGranules(i, ref il.Granules);
                 il.NbEssaims = archipel.LireEssaims(i, ref il.Essaims);
+                il.NbNids = archipel.LireNids(i, ref il.Nids);
                 liensTampon[i] = il.Liens;
                 nbLiensTampon[i] = il.NbLiens;
             }
@@ -609,22 +613,20 @@ namespace Genofauna.Planete3D
             bool aDecor = terrain3D != null && terrain3D.TrouverVegetationSousRayon(
                 rayon, camera3D.Distance, out decor, out distanceDecor);
 
+            // Priorité stricte à la faune vivante, puis à la flore nourricière, puis aux décors
+            // (un arbre au premier plan ou une fougère ne doit jamais voler le clic d'une créature).
             int typeSelection = 0;
-            float distanceSelection = float.MaxValue;
             if (aCreature)
             {
                 typeSelection = 1;
-                distanceSelection = distanceCreature;
             }
-            if (aGranule && distanceGranule < distanceSelection)
+            else if (aGranule)
             {
                 typeSelection = 2;
-                distanceSelection = distanceGranule;
             }
-            if (aDecor && distanceDecor < distanceSelection)
+            else if (aDecor)
             {
                 typeSelection = 3;
-                distanceSelection = distanceDecor;
             }
 
             if (typeSelection == 1)
@@ -1767,7 +1769,7 @@ namespace Genofauna.Planete3D
                 GUI.Label(new Rect(pos[idx].x + dxLbl, pos[idx].y - 8f, 40f, 16f), tauLbl, stylePetit);
             }
 
-            string[] nomsSorties = { "Mot G", "Mot D", "Cri" };
+            string[] nomsSorties = { "Mot G", "Mot D", "Cri", "Niche" };
             for (int k = 0; k < nSorties; k++)
             {
                 int idx = nEntrees + k;
@@ -1850,7 +1852,16 @@ namespace Genofauna.Planete3D
             if (idx >= nYeux)
             {
                 int r = idx - nYeux;
-                return r == 0 ? "Faim" : (r == 1 ? "Peur" : "Fatig.");
+                switch (r)
+                {
+                    case 0: return "Faim";
+                    case 1: return "Peur";
+                    case 2: return "Fatig.";
+                    case 3: return "Transp.";
+                    case 4: return "Abri";
+                    case 5: return "CapNid";
+                    default: return $"Int{r}";
+                }
             }
             int oeil = idx / Math.Max(1, d.nb_canaux);
             int canal = idx % Math.Max(1, d.nb_canaux);

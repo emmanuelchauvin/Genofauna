@@ -81,6 +81,8 @@ typedef struct GfStatIlot {
   float complexite_effective;
   // Nombre de morphologies distinctes actives (MODES).
   uint32_t diversite_morphologique;
+  // Nombre de nids actifs sur cet îlot (étape 12).
+  uint32_t nb_nids;
 } GfStatIlot;
 
 // État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -175,6 +177,17 @@ typedef struct GfCreature {
   float venin;
   // Niveau courant d'empoisonnement (`[0 ; 1]`, étape 10c).
   float empoisonnement;
+  // Énergie alimentaire transportée en poche/gueule (étape 12).
+  float energie_transportee;
+  // Qualité d'abri d'un nid allié à la position courante (`[0 ; 1]`, étape 12).
+  float abri_nid;
+  // Commande cérébrale courante de construction de niche (`[0 ; 1]`, étape 12).
+  float action_niche;
+  // Gène de plasticité synaptique hebbienne (`[0 ; 1]`, étape 11).
+  float plasticite_hebb;
+  // Espèce de la granule transportée (`0` herbe, `1..=3` fruits/baies, étape 12).
+  uint8_t espece_transportee;
+  uint8_t _pad_niche[3];
 } GfCreature;
 
 // Instantané plat d'une granule (plante ou carcasse).
@@ -198,6 +211,20 @@ typedef struct GfEssaim {
   uint8_t est_plancton;
   uint8_t _pad[3];
 } GfEssaim;
+
+// Instantané plat d'un nid / abri physique construit par la faune (étape 12).
+typedef struct GfNid {
+  float x;
+  float y;
+  float altitude;
+  float rayon;
+  // Intégrité normalisée dans `[0 ; 1]`.
+  float integrite;
+  // Identifiant d'espèce propriétaire (`0` si spéciation inactive).
+  uint32_t espece_id;
+  // Nombre cumulé de dépôts de nourriture effectués dans ce nid.
+  uint32_t depots_caches;
+} GfNid;
 
 // Renvoie la version du cœur.
 //
@@ -435,6 +462,17 @@ int32_t gf_archipel_essaims_ilot(const struct ArchipelFfi *archipel,
                                  uint32_t rang_ilot,
                                  struct GfEssaim *sortie,
                                  uint32_t capacite);
+
+// Copie les nids / abris physiques (étape 12) de l'îlot `rang_ilot` dans
+// `sortie`. Renvoie le nombre de nids actifs (ou `-1`).
+//
+// # Safety
+//
+// `sortie` doit être nul ou contenir au moins `capacite` `GfNid`.
+int32_t gf_archipel_nids_ilot(const struct ArchipelFfi *archipel,
+                              uint32_t rang_ilot,
+                              struct GfNid *sortie,
+                              uint32_t capacite);
 
 // Détail temps réel complet (organes, cônes de vue, vie intérieure, cerveau
 // CTRNN vivant) d'une créature sélectionnée, sérialisé en JSON UTF-8.

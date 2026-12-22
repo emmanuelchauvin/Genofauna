@@ -46,6 +46,7 @@ use crate::genome::{Classe, Cote, Genome, RefNeurone};
 use crate::geometrie::Vec2;
 use crate::grille::{EntreeCorps, GrillePlate, GrilleSpatiale};
 use crate::mutation;
+use crate::niche::{Nid, SEUIL_CONSTRUIRE_NID, SEUIL_TRANSPORT, percevoir_nids_allies};
 use crate::obstacles::{Rectangle, obstacles_des_fourres, repousser_des_obstacles};
 use crate::organes::{TypeOrgane, produit_vectoriel};
 use crate::perception::{OeilRapide, numero_entree};
@@ -409,6 +410,8 @@ pub struct Monde {
     sol_vivant: Option<SolVivant>,
     /// État dynamique et évolutif des espèces de flore (Niveaux 1 & 2 ; `None` si inactif).
     flore_dynamique: Option<EtatFloreDynamique>,
+    /// Nids & abris physiques construits par la faune (étape 12 ; vide si inactif).
+    nids: Vec<Nid>,
 }
 
 impl Monde {
@@ -453,10 +456,11 @@ impl Monde {
         }
         if let Err(erreur) = genome.valider() {
             problemes.push(format!("génome refusé : {erreur}"));
-        } else if let Err(erreur) = genome.cerveau_complet_social(
+        } else if let Err(erreur) = genome.cerveau_complet_niche(
             config.nombre_canaux(),
             config.vie_interieure.nombre_entrees(),
             config.social.actif,
+            config.niche.actif,
             config.vie_interieure.memoire_recurrente,
         ) {
             let detail = if !config.predation.actif {
@@ -508,10 +512,11 @@ impl Monde {
         for (rang, (genome, _)) in population.iter().enumerate() {
             if let Err(erreur) = genome.valider() {
                 problemes.push(format!("génome {} refusé : {erreur}", rang + 1));
-            } else if let Err(erreur) = genome.cerveau_complet_social(
+            } else if let Err(erreur) = genome.cerveau_complet_niche(
                 config.nombre_canaux(),
                 config.vie_interieure.nombre_entrees(),
                 config.social.actif,
+                config.niche.actif,
                 config.vie_interieure.memoire_recurrente,
             ) {
                 let detail = if !config.predation.actif {
@@ -619,6 +624,7 @@ impl Monde {
             } else {
                 None
             },
+            nids: Vec::new(),
             config,
         };
 
@@ -723,6 +729,9 @@ impl Monde {
         self.reconstruire_grille_corps(); // 7
         self.collisions_entre_corps(); // 8
         self.repas(); // 9
+        if self.config.niche.actif {
+            self.appliquer_niche(dt); // 9 bis-niche (étape 12 : dépôts, construction & érosion des nids)
+        }
         if self.config.predation.actif {
             self.morsures(dt); // 9 bis
         }
@@ -983,7 +992,13 @@ impl Monde {
             .map(|g| g.energie)
             .sum();
         let creatures: Energie = self.creatures.iter().map(Creature::energie_totale).sum();
-        granules + creatures + self.reservoir
+        let nids: Energie = self.nids.iter().map(|n| n.energie_structure).sum();
+        granules + creatures + nids + self.reservoir
+    }
+
+    /// Nids actifs dans le monde (étape 12 ; vide si `[niche]` est inactif).
+    pub fn nids(&self) -> &[Nid] {
+        &self.nids
     }
 
     /// Énergie contenue dans les granules présentes (exacte).
@@ -1144,8 +1159,10 @@ impl Monde {
     pub fn statistiques(&self) -> Statistiques {
         let dt = f64::from(self.config.pas_de_temps);
         let energie_creatures: Energie = self.creatures.iter().map(Creature::energie_totale).sum();
+        let energie_nids: Energie = self.nids.iter().map(|n| n.energie_structure).sum();
         let reserves: Energie = self.creatures.iter().map(|c| c.energie).sum();
-        let energie_totale = self.energie_granules + energie_creatures + self.reservoir;
+        let energie_totale =
+            self.energie_granules + energie_creatures + energie_nids + self.reservoir;
         let moyenne = |total: f64, nombre: u64| {
             if nombre == 0 {
                 0.0
@@ -1332,6 +1349,25 @@ impl Monde {
             for creature in &self.creatures {
                 e.ecrire_f32(creature.genome.venin);
                 e.ecrire_f32(creature.empoisonnement);
+            }
+        }
+        // Construction de niche physique : seulement si actif (étape 12).
+        if self.config.niche.actif {
+            e.ecrire_u64(self.nids.len() as u64);
+            for nid in &self.nids {
+                e.ecrire_u64(nid.id);
+                e.ecrire_f32(nid.position.x);
+                e.ecrire_f32(nid.position.y);
+                e.ecrire_i64(nid.energie_structure.milliemes());
+                e.ecrire_u64(u64::from(nid.espece_id));
+                e.ecrire_u64(nid.fondateur);
+                e.ecrire_u64(u64::from(nid.depots_caches));
+            }
+            for creature in &self.creatures {
+                e.ecrire_f32(creature.genome.biais_niche);
+                e.ecrire_i64(creature.energie_transportee.milliemes());
+                e.ecrire_f32(creature.action_niche);
+                e.ecrire_u64(u64::from(creature.cooldown_niche));
             }
         }
         e.valeur()
@@ -1565,18 +1601,26 @@ impl Monde {
             }
             let cognition_actif = self.config.cognition.actif;
             let cognition = &self.config.cognition;
-            apercus.extend(self.creatures.iter().map(|c| Apercu {
-                id: c.id,
-                rayon: c.corps.rayon,
-                arme: c.genome.machoire.is_some(),
-                lignee: c.fondateur,
-                classe: c.genome.classe(),
-                cri: c.cri,
-                facteur_visibilite: if cognition_actif && c.genome.camouflage > 0.0 {
+            let niche_actif_vis = self.config.niche.actif;
+            let dissim_nid = self.config.niche.dissimulation_nid;
+            apercus.extend(self.creatures.iter().map(|c| {
+                let mut vis = if cognition_actif && c.genome.camouflage > 0.0 {
                     cognition.facteur_visibilite(c.genome.camouflage, c.corps.vitesse.norme())
                 } else {
                     1.0
-                },
+                };
+                if niche_actif_vis && c.abri_nid > 0.0 {
+                    vis *= (1.0 - dissim_nid * c.abri_nid).clamp(0.05, 1.0);
+                }
+                Apercu {
+                    id: c.id,
+                    rayon: c.corps.rayon,
+                    arme: c.genome.machoire.is_some(),
+                    lignee: c.fondateur,
+                    classe: c.genome.classe(),
+                    cri: c.cri,
+                    facteur_visibilite: vis,
+                }
             }));
             if social_actif && self.config.social.portee_cri > 0.0 {
                 for c in &self.creatures {
@@ -1619,6 +1663,10 @@ impl Monde {
         };
         let odeurs = self.odeurs.as_ref();
         let vol = &self.config.vol;
+        let niche = &self.config.niche;
+        let niche_actif = niche.actif;
+        let idx_sortie_niche = 2 + usize::from(social_actif);
+        let nids_ref = self.nids.as_slice();
         let grille_granules = &self.grille_granules_vue;
         let grille_corps = &self.grille_corps;
         let apercus_ref = apercus.as_slice();
@@ -1910,6 +1958,23 @@ impl Monde {
                     creature.entrees[base + 2] = creature.fatigue;
                 }
             }
+            if niche_actif {
+                let (abri, cap) = percevoir_nids_allies(
+                    nids_ref,
+                    creature.corps.position,
+                    creature.corps.orientation,
+                    creature.espece_id,
+                    creature.fondateur,
+                    niche,
+                );
+                creature.abri_nid = abri;
+                let base = creature.entrees.len() - 3;
+                creature.entrees[base] = (creature.energie_transportee.en_unites() as f32
+                    / niche.energie_transport_max)
+                    .clamp(0.0, 1.0);
+                creature.entrees[base + 1] = abri;
+                creature.entrees[base + 2] = cap;
+            }
 
             // --- Phase 3 : décision cérébrale (entrees encore chaud en cache L1) ---
             let hebb_actif = cognition.actif && cognition.plasticite_hebb_active;
@@ -1955,6 +2020,13 @@ impl Monde {
             }
             if social_actif {
                 creature.cri = creature.commandes.get(2).copied().unwrap_or(0.0);
+            }
+            if niche_actif {
+                creature.action_niche = creature
+                    .commandes
+                    .get(idx_sortie_niche)
+                    .copied()
+                    .unwrap_or(0.0);
             }
         };
 
@@ -2018,18 +2090,26 @@ impl Monde {
             }
             let cognition_actif = self.config.cognition.actif;
             let cognition = &self.config.cognition;
-            apercus.extend(self.creatures.iter().map(|c| Apercu {
-                id: c.id,
-                rayon: c.corps.rayon,
-                arme: c.genome.machoire.is_some(),
-                lignee: c.fondateur,
-                classe: c.genome.classe(),
-                cri: c.cri,
-                facteur_visibilite: if cognition_actif && c.genome.camouflage > 0.0 {
+            let niche_actif_vis = self.config.niche.actif;
+            let dissim_nid = self.config.niche.dissimulation_nid;
+            apercus.extend(self.creatures.iter().map(|c| {
+                let mut vis = if cognition_actif && c.genome.camouflage > 0.0 {
                     cognition.facteur_visibilite(c.genome.camouflage, c.corps.vitesse.norme())
                 } else {
                     1.0
-                },
+                };
+                if niche_actif_vis && c.abri_nid > 0.0 {
+                    vis *= (1.0 - dissim_nid * c.abri_nid).clamp(0.05, 1.0);
+                }
+                Apercu {
+                    id: c.id,
+                    rayon: c.corps.rayon,
+                    arme: c.genome.machoire.is_some(),
+                    lignee: c.fondateur,
+                    classe: c.genome.classe(),
+                    cri: c.cri,
+                    facteur_visibilite: vis,
+                }
             }));
             if social_actif && self.config.social.portee_cri > 0.0 {
                 for c in &self.creatures {
@@ -2369,6 +2449,8 @@ impl Monde {
     #[allow(dead_code)]
     fn decider(&mut self) {
         let social_actif = self.config.social.actif;
+        let niche_actif = self.config.niche.actif;
+        let idx_sortie_niche = 2 + usize::from(social_actif);
         let cognition = &self.config.cognition;
         let dt_pas = self.config.pas_de_temps;
         let hebb_actif = cognition.actif && cognition.plasticite_hebb_active;
@@ -2418,6 +2500,13 @@ impl Monde {
             }
             if social_actif {
                 creature.cri = creature.commandes.get(2).copied().unwrap_or(0.0);
+            }
+            if niche_actif {
+                creature.action_niche = creature
+                    .commandes
+                    .get(idx_sortie_niche)
+                    .copied()
+                    .unwrap_or(0.0);
             }
         };
         #[cfg(feature = "parallel")]
@@ -2698,9 +2787,27 @@ impl Monde {
     ///    sortie de la grille : personne d'autre ne peut la manger.
     fn repas(&mut self) {
         let capture = self.config.rayon_granule + MARGE_CAPTURE_BOUCHE;
+        let niche_actif = self.config.niche.actif;
+        let energie_transport_max = if niche_actif {
+            Energie::depuis_unites(self.config.niche.energie_transport_max)
+        } else {
+            Energie::ZERO
+        };
+        let delai_transport_pas = if niche_actif {
+            (self.config.niche.delai_transport / self.config.pas_de_temps)
+                .round()
+                .max(1.0) as u16
+        } else {
+            0
+        };
         let mut voisins = std::mem::take(&mut self.tampon_voisins);
         for i in 0..self.creatures.len() {
-            if self.creatures[i].energie >= self.energie_max_creature {
+            let veut_saisir = niche_actif
+                && self.creatures[i].cooldown_niche == 0
+                && self.creatures[i].energie_transportee < energie_transport_max
+                && self.creatures[i].action_niche >= SEUIL_TRANSPORT
+                && self.creatures[i].action_niche < SEUIL_CONSTRUIRE_NID;
+            if self.creatures[i].energie >= self.energie_max_creature && !veut_saisir {
                 continue;
             }
             if self.config.vol.actif
@@ -2710,7 +2817,13 @@ impl Monde {
             }
             let nombre_bouches = self.creatures[i].plan.nombre(TypeOrgane::Bouche);
             for numero_bouche in 0..nombre_bouches {
-                if self.creatures[i].energie >= self.energie_max_creature {
+                let peut_saisir_maintenant = niche_actif
+                    && self.creatures[i].cooldown_niche == 0
+                    && self.creatures[i].energie_transportee < energie_transport_max
+                    && self.creatures[i].action_niche >= SEUIL_TRANSPORT
+                    && self.creatures[i].action_niche < SEUIL_CONSTRUIRE_NID;
+                if self.creatures[i].energie >= self.energie_max_creature && !peut_saisir_maintenant
+                {
                     break;
                 }
                 let bouche = {
@@ -2725,7 +2838,12 @@ impl Monde {
                 self.grille_granules
                     .voisins_dans(bouche, capture, &mut voisins);
                 for &id in &voisins {
-                    if self.creatures[i].energie >= self.energie_max_creature {
+                    let peut_saisir = niche_actif
+                        && self.creatures[i].cooldown_niche == 0
+                        && self.creatures[i].energie_transportee < energie_transport_max
+                        && self.creatures[i].action_niche >= SEUIL_TRANSPORT
+                        && self.creatures[i].action_niche < SEUIL_CONSTRUIRE_NID;
+                    if self.creatures[i].energie >= self.energie_max_creature && !peut_saisir {
                         break;
                     }
                     let Some(rang) = self.rang_granule(id) else {
@@ -2743,6 +2861,33 @@ impl Monde {
                             .as_ref()
                             .is_some_and(|t| t.est_dans_l_eau(self.granules[rang].position))
                     {
+                        continue;
+                    }
+                    // Étape 12b : protection des caches stockées dans un nid solide d'une autre espèce.
+                    if niche_actif
+                        && self.config.niche.protection_caches_nid
+                        && !self.nids.is_empty()
+                    {
+                        let pos_g = self.granules[rang].position;
+                        let esp_c = self.creatures[i].espece_id;
+                        let fond_c = self.creatures[i].fondateur;
+                        let e_max_n = self.config.niche.energie_nid_max;
+                        let protegee_par_autre = self.nids.iter().any(|nid| {
+                            nid.integrite(e_max_n) >= 0.25
+                                && (nid.position - pos_g).norme() < nid.rayon
+                                && !nid.est_allie(esp_c, fond_c)
+                        });
+                        if protegee_par_autre {
+                            continue;
+                        }
+                    }
+                    // Étape 12 : saisie pour transport/stockage en poche (conservation exacte).
+                    if peut_saisir {
+                        let espece_g = self.granules[rang].espece;
+                        let e_g = self.marquer_granule_retiree(rang);
+                        self.creatures[i].energie_transportee += e_g;
+                        self.creatures[i].espece_transportee = espece_g;
+                        self.creatures[i].cooldown_niche = delai_transport_pas;
                         continue;
                     }
                     // Niche omnivore protégée (fruits à coque / noix) : quand `niche_omnivore`
@@ -2984,6 +3129,211 @@ impl Monde {
     ///     dépasser `energie_max`), la part non assimilable au réservoir, et
     ///     ce que le mordeur ne peut plus absorber reste dans le corps, qui
     ///     devient une carcasse à l'étape 11.
+    /// 9 bis-niche. Construction de niche physique (étape 12) :
+    ///     - dépôt des granules transportées en poche (conservation exacte),
+    ///     - construction / entretien des nids (transfert exact créature → nid),
+    ///     - érosion naturelle des nids (retour exact nid → réservoir).
+    fn appliquer_niche(&mut self, dt: f32) {
+        let cfg = self.config.niche.clone();
+        let delai_pas = (cfg.delai_transport / self.config.pas_de_temps)
+            .round()
+            .max(1.0) as u16;
+        let reserve_securite = Energie::depuis_unites(30.0);
+        let energie_nid_max = Energie::depuis_unites(cfg.energie_nid_max);
+        let delta_construction = Energie::depuis_unites(cfg.debit_construction_nid * dt);
+        let dist_min_nids = cfg.rayon_nid * 2.2;
+        let hebb_actif =
+            self.config.cognition.actif && self.config.cognition.plasticite_hebb_active;
+        let vol_actif = self.config.vol.actif;
+
+        // Dépôts à créer après la boucle sur les créatures.
+        let mut depots: Vec<(Vec2, u8, Energie)> = Vec::new();
+        // Soins parentaux au nid à appliquer après la boucle (passage 12b).
+        let mut soins_nid: Vec<(usize, Vec2, f32, u32, Identifiant, u8, Energie)> = Vec::new();
+        // Nouveaux nids à créer après la boucle sur les créatures.
+        let mut nouveaux_nids: Vec<(Vec2, Energie, u32, Identifiant)> = Vec::new();
+
+        for i in 0..self.creatures.len() {
+            let creature = &mut self.creatures[i];
+            if creature.morte {
+                continue;
+            }
+            if creature.cooldown_niche > 0 {
+                creature.cooldown_niche -= 1;
+            }
+            if vol_actif && creature.hauteur_vol > crate::vol::HAUTEUR_CONTACT_VOL {
+                continue;
+            }
+            let act = creature.action_niche;
+
+            // 1. Dépôt d'une granule transportée (zone moyenne).
+            if (SEUIL_TRANSPORT..SEUIL_CONSTRUIRE_NID).contains(&act)
+                && creature.cooldown_niche == 0
+                && creature.energie_transportee > Energie::ZERO
+            {
+                let e = creature.energie_transportee;
+                let esp = creature.espece_transportee;
+                let pos = creature.corps.position;
+                creature.energie_transportee = Energie::ZERO;
+                creature.cooldown_niche = delai_pas;
+                // Si déposée dans un nid allié, on crédite le nid (et on tente le soin parental
+                // direct aux juvéniles du nid, passage 12b).
+                let mut nid_allie_trouve: Option<(Vec2, f32)> = None;
+                for nid in &mut self.nids {
+                    if nid.est_allie(creature.espece_id, creature.fondateur)
+                        && (nid.position - pos).norme() < nid.rayon
+                    {
+                        nid.depots_caches = nid.depots_caches.saturating_add(1);
+                        nid_allie_trouve = Some((nid.position, nid.rayon));
+                        if hebb_actif {
+                            creature.neuromodulateur = (creature.neuromodulateur + 0.25).min(1.0);
+                        }
+                        break;
+                    }
+                }
+                if let Some((nid_pos, nid_r)) = nid_allie_trouve
+                    && cfg.soin_juveniles_nid
+                {
+                    soins_nid.push((
+                        i,
+                        nid_pos,
+                        nid_r,
+                        creature.espece_id,
+                        creature.fondateur,
+                        esp,
+                        e,
+                    ));
+                } else {
+                    depots.push((pos, esp, e));
+                }
+                continue;
+            }
+
+            // 2. Construction / entretien d'un nid (zone haute).
+            if act >= SEUIL_CONSTRUIRE_NID
+                && delta_construction > Energie::ZERO
+                && creature.energie > reserve_securite
+            {
+                let dispo = creature.energie - reserve_securite;
+                let invest = delta_construction.min(dispo);
+                if invest <= Energie::ZERO {
+                    continue;
+                }
+                let pos = creature.corps.position;
+                // Cherche un nid allié existant à portée d'entretien.
+                let mut nid_allie_proche: Option<usize> = None;
+                let mut trop_proche_autre = false;
+                for (idx, nid) in self.nids.iter().enumerate() {
+                    let d = (nid.position - pos).norme();
+                    if d < dist_min_nids {
+                        if nid.est_allie(creature.espece_id, creature.fondateur) {
+                            nid_allie_proche = Some(idx);
+                            break;
+                        } else {
+                            trop_proche_autre = true;
+                        }
+                    }
+                }
+                if let Some(idx) = nid_allie_proche {
+                    let nid = &mut self.nids[idx];
+                    if nid.energie_structure < energie_nid_max {
+                        let ajout = invest.min(energie_nid_max - nid.energie_structure);
+                        creature.energie -= ajout;
+                        creature.bilan.depense_totale += ajout;
+                        nid.energie_structure += ajout;
+                    }
+                } else if !trop_proche_autre
+                    && self.nids.len() + nouveaux_nids.len() < cfg.max_nids
+                    && !nouveaux_nids
+                        .iter()
+                        .any(|(p, _, _, _)| (*p - pos).norme() < dist_min_nids)
+                {
+                    let ajout = invest.min(energie_nid_max);
+                    creature.energie -= ajout;
+                    creature.bilan.depense_totale += ajout;
+                    nouveaux_nids.push((pos, ajout, creature.espece_id, creature.fondateur));
+                }
+            }
+        }
+
+        // Étape 12b : soin parental direct aux juvéniles alliés affamés dans le nid (conservation exacte).
+        for (idx_parent, nid_pos, nid_r, esp_p, fond_p, esp_g, mut reste_e) in soins_nid {
+            let mut meilleur_juv: Option<usize> = None;
+            let mut min_energie = self.energie_max_creature;
+            for (j, cand) in self.creatures.iter().enumerate() {
+                if j == idx_parent || cand.morte || !cand.en_croissance {
+                    continue;
+                }
+                if cand.energie >= min_energie {
+                    continue;
+                }
+                let allie = if esp_p > 0 && cand.espece_id > 0 {
+                    esp_p == cand.espece_id
+                } else {
+                    fond_p == cand.fondateur
+                };
+                if allie && (cand.corps.position - nid_pos).norme() < nid_r {
+                    min_energie = cand.energie;
+                    meilleur_juv = Some(j);
+                }
+            }
+            if let Some(j) = meilleur_juv {
+                let place = self.energie_max_creature - self.creatures[j].energie;
+                let donne = reste_e.min(place);
+                if donne > Energie::ZERO {
+                    self.creatures[j].energie += donne;
+                    self.creatures[j].bilan.gagne_plantes += donne;
+                    reste_e -= donne;
+                    if hebb_actif {
+                        self.creatures[idx_parent].neuromodulateur =
+                            (self.creatures[idx_parent].neuromodulateur + 0.35).min(1.0);
+                        self.creatures[j].neuromodulateur =
+                            (self.creatures[j].neuromodulateur + 0.30).min(1.0);
+                    }
+                }
+            }
+            if reste_e > Energie::ZERO {
+                let pos_parent = self.creatures[idx_parent].corps.position;
+                depots.push((pos_parent, esp_g, reste_e));
+            }
+        }
+
+        // Création des granules déposées (énergie déjà prélevée de `energie_transportee`).
+        for (pos, esp, e) in depots {
+            let marge = self.config.rayon_granule;
+            let pos_valide = Vec2::new(
+                pos.x.clamp(marge, self.config.largeur - marge),
+                pos.y.clamp(marge, self.config.hauteur - marge),
+            );
+            self.creer_granule_complete(pos_valide, OrigineGranule::Repousse, esp, e);
+        }
+
+        // Création des nouveaux nids.
+        for (pos, energie_structure, espece_id, fondateur) in nouveaux_nids {
+            let id = self.nouvel_identifiant();
+            self.nids.push(Nid {
+                id,
+                position: pos,
+                rayon: cfg.rayon_nid,
+                energie_structure,
+                espece_id,
+                fondateur,
+                age: 0,
+                depots_caches: 0,
+            });
+        }
+
+        // 3. Érosion naturelle des nids (retour exact au réservoir).
+        let erosion = Energie::depuis_unites(cfg.taux_erosion_nid * dt);
+        for nid in &mut self.nids {
+            let perte = erosion.min(nid.energie_structure);
+            nid.energie_structure -= perte;
+            self.reservoir += perte;
+            nid.age += 1;
+        }
+        self.nids.retain(|n| n.energie_structure > Energie::ZERO);
+    }
+
     fn morsures(&mut self, dt: f32) {
         // Les corps ont pu bouger pendant les collisions : grille à jour.
         if !self.grille_corps_a_jour {
@@ -3094,14 +3444,46 @@ impl Monde {
                         }
                     });
                 }
-                let prise_effective = if self.config.social.actif && victime.genome.carapace > 0.0 {
+                let prise_base = if self.config.social.actif && victime.genome.carapace > 0.0 {
                     let facteur = self
                         .config
                         .social
                         .facteur_degats(victime.genome.carapace, allies_meute);
-                    Energie::depuis_unites(force_morsure_base * facteur * facteur_embuscade)
+                    force_morsure_base * facteur * facteur_embuscade
                 } else if facteur_embuscade > 1.0 {
-                    Energie::depuis_unites(force_morsure_base * facteur_embuscade)
+                    force_morsure_base * facteur_embuscade
+                } else {
+                    prise.en_unites() as f32
+                };
+                let prise_effective = if self.config.niche.actif {
+                    let mut mult_nid = 1.0f32;
+                    // Protection de l'abri (surtout pour les juvéniles dans un nid allié).
+                    if victime.abri_nid > 0.0 {
+                        let prot = if victime.en_croissance {
+                            self.config.niche.protection_juvenile_nid
+                        } else {
+                            self.config.niche.protection_adulte_nid
+                        };
+                        mult_nid *= (1.0 - prot * victime.abri_nid).clamp(0.1, 1.0);
+                    }
+                    // Bonus de défense territoriale si le mordeur défend son propre nid.
+                    if self.creatures[i].abri_nid > 0.0 {
+                        mult_nid *=
+                            1.0 + self.config.niche.bonus_defense_nid * self.creatures[i].abri_nid;
+                    }
+                    if (mult_nid - 1.0).abs() > 1e-6 {
+                        Energie::depuis_unites(prise_base * mult_nid)
+                    } else if self.config.social.actif && victime.genome.carapace > 0.0
+                        || facteur_embuscade > 1.0
+                    {
+                        Energie::depuis_unites(prise_base)
+                    } else {
+                        prise
+                    }
+                } else if self.config.social.actif && victime.genome.carapace > 0.0
+                    || facteur_embuscade > 1.0
+                {
+                    Energie::depuis_unites(prise_base)
                 } else {
                     prise
                 };
@@ -3230,16 +3612,27 @@ impl Monde {
                     .facteur_metabolisme(creature.age as f32 * dt, creature.genome.rayon);
                 facteur_modifie = true;
             }
+            let facteur_abri_froid = if self.config.niche.actif && creature.abri_nid > 0.0 {
+                (1.0 - self.config.niche.reduction_froid_nid * creature.abri_nid).clamp(0.05, 1.0)
+            } else {
+                1.0
+            };
             let mut cout_corps = if cout_froid_nord > 0.0 {
                 let nord = (creature.corps.position.y * inv_hauteur).clamp(0.0, 1.0);
                 let r = creature.genome.rayon;
-                creature.cout_corps + cout_froid_nord * nord / (r * r)
+                creature.cout_corps + cout_froid_nord * nord * facteur_abri_froid / (r * r)
             } else {
                 creature.cout_corps
             };
             if froid_nuit_effectif > 0.0 {
                 let r = creature.genome.rayon;
-                cout_corps += froid_nuit_effectif / (r * r);
+                cout_corps += froid_nuit_effectif * facteur_abri_froid / (r * r);
+            }
+            if self.config.niche.actif && creature.energie_transportee > Energie::ZERO {
+                let ratio_charge = (creature.energie_transportee.en_unites() as f32
+                    / self.config.niche.energie_transport_max)
+                    .clamp(0.0, 1.0);
+                cout_corps += self.config.niche.cout_portage * ratio_charge;
             }
             let cout_yeux = if jour_actif && cout_vision_nocturne > 0.0 {
                 creature.cout_yeux * (1.0 + cout_vision_nocturne * creature.genome.vision_nocturne)
@@ -3440,6 +3833,7 @@ impl Monde {
             });
             creature.energie = Energie::ZERO;
             creature.energie_corps = Energie::ZERO;
+            creature.energie_transportee = Energie::ZERO;
             self.noter(|| mort);
             if let Some(entree) = entree {
                 self.archiver(entree);
@@ -3533,7 +3927,7 @@ impl Monde {
             // avec son propre générateur.
             let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
             let mut genome = parent.genome.clone();
-            mutation::muter_tout(
+            mutation::muter_tout_niche(
                 &mut genome,
                 &self.config.evolution,
                 &self.config.predation,
@@ -3541,6 +3935,7 @@ impl Monde {
                 &self.config.climat,
                 &self.config.flore,
                 &self.config.social,
+                &self.config.niche,
                 &mut generateur,
             );
             mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
@@ -3606,7 +4001,7 @@ impl Monde {
             );
             let cout_cerveau = self.prix_cerveau(&genome);
             let id = self.nouvel_identifiant();
-            let mut petit = Creature::depuis_genome_complet(
+            let mut petit = Creature::depuis_genome_complet_niche(
                 id,
                 position,
                 orientation,
@@ -3616,6 +4011,7 @@ impl Monde {
                 &self.config.predation,
                 &self.config.vie_interieure,
                 &self.config.social,
+                &self.config.niche,
                 generateur,
             )
             .expect("une mutation garde le génome valide");
@@ -3734,7 +4130,7 @@ impl Monde {
                     a_plus_fort,
                     &mut generateur,
                 );
-                mutation::muter_tout(
+                mutation::muter_tout_niche(
                     &mut genome,
                     &self.config.evolution,
                     &self.config.predation,
@@ -3742,6 +4138,7 @@ impl Monde {
                     &self.config.climat,
                     &self.config.flore,
                     &self.config.social,
+                    &self.config.niche,
                     &mut generateur,
                 );
                 mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
@@ -3812,7 +4209,7 @@ impl Monde {
                     + 1;
                 let cout_cerveau = self.prix_cerveau(&genome);
                 let id = self.nouvel_identifiant();
-                let mut petit = Creature::depuis_genome_complet(
+                let mut petit = Creature::depuis_genome_complet_niche(
                     id,
                     position,
                     orientation,
@@ -3822,6 +4219,7 @@ impl Monde {
                     &self.config.predation,
                     &self.config.vie_interieure,
                     &self.config.social,
+                    &self.config.niche,
                     generateur,
                 )
                 .expect("un croisement NEAT muté garde le génome valide");
@@ -3869,7 +4267,7 @@ impl Monde {
                 // Repli asexué facultatif pour un fondateur ou une espèce rare isolée.
                 let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
                 let mut genome = self.creatures[i].genome.clone();
-                mutation::muter_tout(
+                mutation::muter_tout_niche(
                     &mut genome,
                     &self.config.evolution,
                     &self.config.predation,
@@ -3877,6 +4275,7 @@ impl Monde {
                     &self.config.climat,
                     &self.config.flore,
                     &self.config.social,
+                    &self.config.niche,
                     &mut generateur,
                 );
                 mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
@@ -3935,7 +4334,7 @@ impl Monde {
                 );
                 let cout_cerveau = self.prix_cerveau(&genome);
                 let id = self.nouvel_identifiant();
-                let mut petit = Creature::depuis_genome_complet(
+                let mut petit = Creature::depuis_genome_complet_niche(
                     id,
                     position,
                     orientation,
@@ -3945,6 +4344,7 @@ impl Monde {
                     &self.config.predation,
                     &self.config.vie_interieure,
                     &self.config.social,
+                    &self.config.niche,
                     generateur,
                 )
                 .expect("une mutation garde le génome valide");
@@ -4340,7 +4740,7 @@ impl Monde {
         }
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&genome);
-        let mut creature = Creature::depuis_genome_complet(
+        let mut creature = Creature::depuis_genome_complet_niche(
             id,
             position,
             orientation,
@@ -4350,6 +4750,7 @@ impl Monde {
             &self.config.predation,
             &self.config.vie_interieure,
             &self.config.social,
+            &self.config.niche,
             rng::deriver(self.config.graine, id),
         )
         .expect("génome validé avant la création de la créature");
@@ -4636,6 +5037,16 @@ impl Monde {
         let pourrir_fruits = self.config.ecologie.actif
             && self.config.ecologie.niche_omnivore
             && self.config.flore.actif;
+        let conservation_nid_pas = if self.config.niche.actif
+            && !self.nids.is_empty()
+            && self.config.niche.facteur_conservation_nid > 0.0
+        {
+            (1.0 / self.config.niche.facteur_conservation_nid)
+                .round()
+                .max(1.0) as u64
+        } else {
+            1
+        };
         for rang in 0..self.granules.len() {
             if self.granules[rang].retiree {
                 continue;
@@ -4646,6 +5057,16 @@ impl Monde {
                 && self.config.flore.est_fruit(self.granules[rang].espece);
             if !est_carcasse && !est_fruit_perissable {
                 continue;
+            }
+            if conservation_nid_pas > 1 && !self.nombre_de_pas.is_multiple_of(conservation_nid_pas)
+            {
+                let pos_g = self.granules[rang].position;
+                let dans_nid = self.nids.iter().any(|n| {
+                    n.energie_structure > Energie::ZERO && (n.position - pos_g).norme() < n.rayon
+                });
+                if dans_nid {
+                    continue;
+                }
             }
             self.granules[rang].age += 1;
             if self.granules[rang].age as f32 * dt >= duree {
@@ -4751,7 +5172,7 @@ impl Monde {
             self.position_de_corps_au_hasard_pour(export.genome.rayon, export.genome.aquatique);
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&export.genome);
-        let mut creature = Creature::depuis_genome_complet(
+        let mut creature = Creature::depuis_genome_complet_niche(
             id,
             position,
             export.orientation,
@@ -4761,6 +5182,7 @@ impl Monde {
             &self.config.predation,
             &self.config.vie_interieure,
             &self.config.social,
+            &self.config.niche,
             rng::deriver(self.config.graine, id),
         )
         .map_err(|e| format!("génome invalide : {e}"))?;
@@ -4908,7 +5330,7 @@ impl Monde {
         };
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&migrant.genome);
-        let Ok(mut creature) = Creature::depuis_genome_complet(
+        let Ok(mut creature) = Creature::depuis_genome_complet_niche(
             id,
             pos_effective,
             orientation,
@@ -4918,6 +5340,7 @@ impl Monde {
             &self.config.predation,
             &self.config.vie_interieure,
             &self.config.social,
+            &self.config.niche,
             rng::deriver(self.config.graine, id),
         ) else {
             return Err(Box::new(migrant));
@@ -4956,6 +5379,7 @@ impl Monde {
         creature.cout_cerveau = cout_cerveau;
         creature.energie = Energie(migrant.energie_milliemes);
         creature.energie_corps = Energie(migrant.energie_corps_milliemes);
+        creature.energie_transportee = Energie(migrant.energie_transportee_milliemes);
         creature.corps.vitesse = vitesse;
         if self.config.croissance.active() {
             let facteur = self
@@ -5088,6 +5512,9 @@ fn ecrire_ref_neurone(e: &mut Empreinte, r: RefNeurone) {
         }
         RefNeurone::Cri => {
             e.ecrire_u64(4);
+        }
+        RefNeurone::Niche => {
+            e.ecrire_u64(5);
         }
     }
 }
@@ -9418,6 +9845,186 @@ mod tests {
             modes.derive_synaptique_moy > 0.0,
             "les cerveaux plastiques doivent apprendre en vie (dérive = {})",
             modes.derive_synaptique_moy
+        );
+    }
+
+    #[test]
+    fn niche_construction_erosion_et_conservation_exacte_energie() {
+        let faire = || {
+            let mut c = ConfigMonde {
+                graine: 12_001,
+                largeur: 80.0,
+                hauteur: 80.0,
+                energie_totale_max: 20_000.0,
+                granules_initiales: 40,
+                ..Default::default()
+            };
+            c.predation.actif = true;
+            c.vie_interieure.actif = true;
+            c.social.actif = true;
+            c.niche.actif = true;
+            c
+        };
+        let mut g = Genome::immobile(&ConfigMonde::default().creatures);
+        g.biais_niche = 2.0; // sortie Niche ≈ 1.0 → construction de nid
+
+        let (mut a, _) = Monde::nouveau_avec_population(faire(), vec![(g.clone(), 4)]).unwrap();
+        let (mut b, _) = Monde::nouveau_avec_population(faire(), vec![(g, 4)]).unwrap();
+        let budget = a.energie_totale_exacte();
+
+        for _ in 0..120 {
+            a.pas();
+            b.pas();
+            assert_eq!(a.energie_totale_exacte(), budget);
+        }
+        assert_eq!(a.empreinte(), b.empreinte());
+        assert!(
+            !a.nids().is_empty(),
+            "des créatures avec biais_niche élevé doivent construire au moins un nid"
+        );
+        let energie_nids_avant: Energie = a.nids().iter().map(|n| n.energie_structure).sum();
+        assert!(energie_nids_avant > Energie::ZERO);
+
+        // On vérifie aussi l'abri thermique : en mode froid, la créature dans son nid a `abri_nid > 0`.
+        assert!(
+            a.creatures().iter().any(|c| c.abri_nid > 0.1),
+            "les bâtisseurs doivent percevoir l'abri de leur nid"
+        );
+    }
+
+    #[test]
+    fn niche_transport_saisie_et_depot_conservent_energie() {
+        let mut c = ConfigMonde {
+            graine: 12_002,
+            largeur: 60.0,
+            hauteur: 60.0,
+            energie_totale_max: 10_000.0,
+            debit_nourriture: 0.0,
+            granules_initiales: 0,
+            ..Default::default()
+        };
+        c.vie_interieure.actif = true;
+        c.niche.actif = true;
+        c.niche.delai_transport = 0.2;
+
+        let mut g = Genome::immobile(&c.creatures);
+        g.biais_niche = 0.5; // zone moyenne [0.35 ; 0.72) → saisir puis déposer
+
+        let (mut m, _) = Monde::nouveau_avec_population(c, vec![(g, 1)]).unwrap();
+        let budget = m.energie_totale_exacte();
+
+        // Pose une granule exactement devant la bouche de la créature.
+        let pos_bouche = {
+            let cr = &m.creatures()[0];
+            let bouche = cr.plan.organes_de_type(TypeOrgane::Bouche).next().unwrap();
+            cr.vers_monde(bouche.position)
+        };
+        let e_g = m.energie_par_granule;
+        m.reservoir -= e_g;
+        m.creer_granule_complete(pos_bouche, OrigineGranule::Repousse, 0, e_g);
+        assert_eq!(m.energie_totale_exacte(), budget);
+
+        let mut a_porte = false;
+        let mut a_depose = false;
+        for _ in 0..40 {
+            m.pas();
+            assert_eq!(m.energie_totale_exacte(), budget);
+            if m.creatures()[0].energie_transportee > Energie::ZERO {
+                a_porte = true;
+            } else if a_porte {
+                a_depose = true;
+                break;
+            }
+        }
+        assert!(a_porte, "la créature doit saisir la granule en poche");
+        assert!(
+            a_depose,
+            "la créature doit déposer la granule après le délai de transport"
+        );
+    }
+
+    #[test]
+    fn niche_12b_protection_caches_et_nourrissage_juvenile_conservent_energie() {
+        let mut c = ConfigMonde {
+            graine: 12_003,
+            largeur: 60.0,
+            hauteur: 60.0,
+            energie_totale_max: 20_000.0,
+            debit_nourriture: 0.0,
+            granules_initiales: 0,
+            ..Default::default()
+        };
+        c.vie_interieure.actif = true;
+        c.niche.actif = true;
+        c.niche.protection_caches_nid = true;
+        c.niche.soin_juveniles_nid = true;
+
+        let mut g_parent = Genome::immobile(&c.creatures);
+        g_parent.biais_niche = 0.5; // zone moyenne → dépôt
+        let g_intrus = Genome::immobile(&c.creatures);
+
+        let (mut m, _) =
+            Monde::nouveau_avec_population(c, vec![(g_parent.clone(), 2), (g_intrus, 1)]).unwrap();
+        let budget = m.energie_totale_exacte();
+
+        // Place le parent (0) et le juvénile allié (1) dans un nid solide (lignée 1), et l'intrus (2) aussi.
+        let pos_nid = Vec2::new(30.0, 30.0);
+        let fondateur_allie = m.creatures[0].fondateur;
+        m.creatures[1].fondateur = fondateur_allie;
+        m.creatures[1].en_croissance = true;
+        m.creatures[0].corps.position = pos_nid;
+        m.creatures[1].corps.position = pos_nid + Vec2::new(1.0, 0.0);
+        m.creatures[2].corps.position = pos_nid + Vec2::new(-1.0, 0.0);
+
+        // Crée un nid solide appartenant au fondateur allié (prélève sur le réservoir pour conserver le budget).
+        let e_nid = Energie::depuis_unites(30.0);
+        m.reservoir -= e_nid;
+        let id_nid = m.nouvel_identifiant();
+        m.nids.push(Nid {
+            id: id_nid,
+            position: pos_nid,
+            rayon: 7.5,
+            energie_structure: e_nid,
+            espece_id: 0,
+            fondateur: fondateur_allie,
+            age: 0,
+            depots_caches: 0,
+        });
+
+        // 1. Pose une cache devant la bouche de l'intrus : il ne doit PAS pouvoir la manger.
+        let bouche_intrus = {
+            let cr = &m.creatures[2];
+            let b = cr.plan.organes_de_type(TypeOrgane::Bouche).next().unwrap();
+            cr.vers_monde(b.position)
+        };
+        let e_cache = Energie::depuis_unites(10.0);
+        m.reservoir -= e_cache;
+        m.creer_granule_complete(bouche_intrus, OrigineGranule::Repousse, 0, e_cache);
+
+        // 2. Donne de la nourriture en poche au parent (0) et vérifie qu'elle nourrit le juvénile (1).
+        let e_poche = Energie::depuis_unites(12.0);
+        m.reservoir -= e_poche;
+        m.creatures[0].energie_transportee = e_poche;
+        let e_juv_avant = m.creatures[1].energie;
+        let nb_gran_avant = m.granules.len();
+        assert_eq!(m.energie_totale_exacte(), budget);
+
+        m.pas();
+
+        assert_eq!(m.energie_totale_exacte(), budget);
+        assert_eq!(
+            m.creatures[1].energie,
+            m.creatures[1].bilan.reserve_attendue(),
+            "le bilan d'énergie du juvénile nourri doit rester exact au millième"
+        );
+        assert!(
+            m.creatures[1].energie > e_juv_avant + Energie::depuis_unites(10.0),
+            "le juvénile allié au nid doit recevoir directement la nourriture déposée par le parent"
+        );
+        assert_eq!(
+            m.granules.len(),
+            nb_gran_avant,
+            "l'intrus ne doit pas pouvoir piller une cache protégée dans un nid solide allié"
         );
     }
 }

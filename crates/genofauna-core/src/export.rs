@@ -46,6 +46,9 @@ pub struct CreatureExportee {
     /// Énergie du corps (en millièmes) transportée en migration naturelle.
     #[serde(default)]
     pub energie_corps_milliemes: i64,
+    /// Énergie alimentaire transportée en poche (en millièmes, étape 12).
+    #[serde(default)]
+    pub energie_transportee_milliemes: i64,
     /// Orientation au départ (radians).
     #[serde(default)]
     pub orientation: f32,
@@ -100,6 +103,7 @@ impl CreatureExportee {
             age: creature.age,
             energie_milliemes: creature.energie.milliemes(),
             energie_corps_milliemes: creature.energie_corps.milliemes(),
+            energie_transportee_milliemes: creature.energie_transportee.milliemes(),
             orientation: creature.corps.orientation,
             vitesse: creature.corps.vitesse,
             cooldown_migration: creature.cooldown_migration,
@@ -109,9 +113,13 @@ impl CreatureExportee {
         }
     }
 
-    /// Énergie totale transportée (`réserve + corps`), en millièmes exacts.
+    /// Énergie totale transportée (`réserve + corps + transportée`), en millièmes exacts.
     pub fn energie_totale(&self) -> Energie {
-        Energie(self.energie_milliemes + self.energie_corps_milliemes)
+        Energie(
+            self.energie_milliemes
+                + self.energie_corps_milliemes
+                + self.energie_transportee_milliemes,
+        )
     }
 
     /// Vérifie que le format et le génome sont valides.
@@ -178,6 +186,7 @@ mod tests {
             age: 300,
             energie_milliemes: 65_000,
             energie_corps_milliemes: 20_000,
+            energie_transportee_milliemes: 0,
             orientation: 1.25,
             vitesse: Vec2::new(1.5, -0.5),
             cooldown_migration: 900,

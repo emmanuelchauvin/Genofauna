@@ -10,6 +10,7 @@ use crate::entites::Identifiant;
 use crate::flore::MemoireDelta;
 use crate::genome::{ErreurGenome, Genome};
 use crate::geometrie::Vec2;
+use crate::niche::ConfigNiche;
 use crate::organes::{PlanCorps, TypeOrgane};
 use crate::perception::OeilPrecalcule;
 use crate::physique::CorpsPhysique;
@@ -140,6 +141,18 @@ pub struct Creature {
     /// Signal neuromodulateur interne dans `[−1 ; +1]` (étape 11 : récompense
     /// énergétique > 0, douleur/toxine < 0 ; toujours `0.0` hors plasticité Hebb).
     pub neuromodulateur: f32,
+    /// Énergie alimentaire transportée dans la poche/gueule (étape 12 :
+    /// stockage/caches ; conservation exacte `Energie(i64)` ; toujours `ZERO`
+    /// tant que `[niche]` est inactif).
+    pub energie_transportee: Energie,
+    /// Espèce de la granule transportée (pour la restituer fidèlement au dépôt).
+    pub espece_transportee: u8,
+    /// Dernière commande de la sortie cérébrale `Niche` dans `[0 ; 1]` (étape 12).
+    pub action_niche: f32,
+    /// Délai anti-oscillation (en pas) avant une nouvelle saisie/dépôt (étape 12).
+    pub cooldown_niche: u16,
+    /// Qualité d'abri du nid allié à la position courante dans `[0 ; 1]` (étape 12).
+    pub abri_nid: f32,
 }
 
 impl Creature {
@@ -219,17 +232,54 @@ impl Creature {
         social: &ConfigSocial,
         generateur: Generateur,
     ) -> Result<Self, ErreurGenome> {
-        let phenotype = genome.phenotype_complet(config, predation, vie_interieure, social)?;
+        Self::depuis_genome_complet_niche(
+            id,
+            position,
+            orientation,
+            genome,
+            hasard,
+            config,
+            predation,
+            vie_interieure,
+            social,
+            &ConfigNiche::default(),
+            generateur,
+        )
+    }
+
+    /// Construction complète d'une créature, incluant `[social]` et `[niche]`
+    /// (étape 12 : entrées `Transport`/`AbriNid`/`CapNid` et sortie `Niche`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn depuis_genome_complet_niche(
+        id: Identifiant,
+        position: Vec2,
+        orientation: f32,
+        genome: Genome,
+        hasard: bool,
+        config: &ConfigCreatures,
+        predation: &ConfigPredation,
+        vie_interieure: &ConfigVieInterieure,
+        social: &ConfigSocial,
+        niche: &ConfigNiche,
+        generateur: Generateur,
+    ) -> Result<Self, ErreurGenome> {
+        let phenotype =
+            genome.phenotype_complet_niche(config, predation, vie_interieure, social, niche)?;
         let plan = phenotype.plan;
         let mut corps = CorpsPhysique::new(position, phenotype.masse, phenotype.rayon);
         corps.orientation = orientation;
         let nombre_canaux =
             predation.nombre_canaux() + usize::from(social.actif && predation.actif);
-        let nb_entrees =
-            plan.nombre(TypeOrgane::Oeil) * nombre_canaux + vie_interieure.nombre_entrees();
+        let nb_entrees = plan.nombre(TypeOrgane::Oeil) * nombre_canaux
+            + vie_interieure.nombre_entrees()
+            + niche.entrees_supplementaires();
         let entrees = vec![0.0; nb_entrees];
-        let commandes =
-            vec![0.0; plan.nombre(TypeOrgane::Deplaceur) + social.sorties_supplementaires()];
+        let commandes = vec![
+            0.0;
+            plan.nombre(TypeOrgane::Deplaceur)
+                + social.sorties_supplementaires()
+                + niche.sorties_supplementaires()
+        ];
         let yeux_precalcules = plan
             .organes_de_type(TypeOrgane::Oeil)
             .map(|o| OeilPrecalcule::nouveau(o.position, o.orientation, o.portee, o.demi_angle))
@@ -298,6 +348,11 @@ impl Creature {
             empoisonnement: 0.0,
             graine_transportee: None,
             neuromodulateur: 0.0,
+            energie_transportee: Energie::ZERO,
+            espece_transportee: 0,
+            action_niche: 0.0,
+            cooldown_niche: 0,
+            abri_nid: 0.0,
         })
     }
 
@@ -368,9 +423,9 @@ impl Creature {
         .expect("les génomes de l'étape 3 sont valides")
     }
 
-    /// Énergie totale portée par la créature : réserve + corps.
+    /// Énergie totale portée par la créature : réserve + corps + nourriture transportée.
     pub fn energie_totale(&self) -> Energie {
-        self.energie + self.energie_corps
+        self.energie + self.energie_corps + self.energie_transportee
     }
 
     /// Position d'un point du repère local, dans le repère du monde.

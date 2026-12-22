@@ -107,6 +107,9 @@ pub struct ConfigMonde {
     /// Écologie avancée : venin, traces olfactives et micro-faune légère
     /// (section `[ecologie]`, étape 10c). Inactif par défaut (`actif = false`).
     pub ecologie: crate::ecologie::ConfigEcologie,
+    /// Construction de niche physique : stockage, nids & abris territoriaux
+    /// (section `[niche]`, étape 12). Inactif par défaut (`actif = false`).
+    pub niche: crate::niche::ConfigNiche,
 }
 
 /// Cerveau des créatures créées au démarrage.
@@ -913,6 +916,7 @@ impl Default for ConfigMonde {
             reproduction: crate::reproduction::ConfigReproduction::default(),
             cognition: crate::cognition::ConfigCognition::default(),
             ecologie: crate::ecologie::ConfigEcologie::default(),
+            niche: crate::niche::ConfigNiche::default(),
         }
     }
 }
@@ -946,9 +950,9 @@ impl ConfigMonde {
     }
 
     /// Nombre de sorties du cerveau dans ce monde : `2` (déplaceurs gauche et
-    /// droit) par défaut, `3` avec `[social]` (ajout de la sortie `Cri`).
+    /// droit) par défaut, `+1` avec `[social]` (`Cri`), `+1` avec `[niche]` (`Niche`).
     pub fn nombre_sorties(&self) -> usize {
-        2 + self.social.sorties_supplementaires()
+        2 + self.social.sorties_supplementaires() + self.niche.sorties_supplementaires()
     }
 
     /// Vérifie que la configuration est utilisable. Renvoie tous les
@@ -1095,6 +1099,9 @@ impl ConfigMonde {
             problemes.push(msg);
         }
         if let Err(msg) = self.ecologie.valider() {
+            problemes.push(msg);
+        }
+        if let Err(msg) = self.niche.valider() {
             problemes.push(msg);
         }
 

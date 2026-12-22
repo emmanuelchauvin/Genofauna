@@ -18,8 +18,8 @@ use genofauna_core::export::{CreatureExportee, VERSION_EXPORT};
 use genofauna_core::genome::{Classe, EtatInterne, RefNeurone};
 use genofauna_core::obstacles::Fourre;
 use genofauna_core::{
-    ConfigClimat, ConfigCognition, ConfigEcologie, ConfigFlore, ConfigMonde, ConfigReproduction,
-    ConfigSocial, ConfigTerrain, ConfigVieInterieure, ConfigVol, Genome, Monde,
+    ConfigClimat, ConfigCognition, ConfigEcologie, ConfigFlore, ConfigMonde, ConfigNiche,
+    ConfigReproduction, ConfigSocial, ConfigTerrain, ConfigVieInterieure, ConfigVol, Genome, Monde,
 };
 use rayon::prelude::*;
 use serde::Deserialize;
@@ -41,7 +41,8 @@ complexite_effective,diversite_morphologique,\
 neurones_caches_actifs_moy,profondeur_cerveau_moy,facultes_actives_moy,\
 morsures_periode,repas_fruits_periode,repas_toxiques_periode,\
 morsures_embuscade_periode,morsures_meute_periode,apprentissages_sociaux_periode,\
-plasticite_hebb_moy,derive_synaptique_moy";
+plasticite_hebb_moy,derive_synaptique_moy,\
+nb_nids,energie_nids,depots_caches,pct_porteurs";
 
 const ENTETE_MIGRATIONS: &str =
     "temps_s,depuis_ilot,vers_ilot,classe,rayon,generation,code_ilot_origine";
@@ -70,6 +71,8 @@ struct ConfigArchipelToml {
     cognition: Option<ConfigCognition>,
     #[serde(default)]
     ecologie: Option<ConfigEcologie>,
+    #[serde(default)]
+    niche: Option<ConfigNiche>,
     #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
@@ -142,6 +145,8 @@ struct ConfigIlotToml {
     cognition: Option<ConfigCognition>,
     #[serde(default)]
     ecologie: Option<ConfigEcologie>,
+    #[serde(default)]
+    niche: Option<ConfigNiche>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -284,6 +289,12 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
         if let Some(ec) = entree.ecologie {
             cfg.ecologie = ec;
         }
+        if let Some(ref ni) = brut.niche {
+            cfg.niche = ni.clone();
+        }
+        if let Some(ni) = entree.niche {
+            cfg.niche = ni;
+        }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;
         }
@@ -344,7 +355,9 @@ fn ligne_stats_ilot(ilot: &Ilot, suivi: &mut SuiviCognitionIlot) -> String {
         let mut a_rec = false;
         for cb in c.genome.cables.iter().filter(|cb| cb.actif) {
             sum_cables += 1.0;
-            if let RefNeurone::Interne { etat } = cb.source {
+            if let RefNeurone::Interne { etat } = cb.source
+                && etat.rang() < a_etat.len()
+            {
                 a_etat[etat.rang()] = true;
             }
             if matches!(cb.source, RefNeurone::Cache { .. })
@@ -412,8 +425,21 @@ fn ligne_stats_ilot(ilot: &Ilot, suivi: &mut SuiviCognitionIlot) -> String {
     suivi.morsures = pred_now;
     suivi.cognition = cog_now;
 
+    let nb_nids = ilot.monde.nids().len();
+    let energie_nids: f64 = ilot
+        .monde
+        .nids()
+        .iter()
+        .map(|nid| nid.energie_structure.en_unites())
+        .sum();
+    let depots_caches: u64 = ilot
+        .monde
+        .nids()
+        .iter()
+        .map(|nid| u64::from(nid.depots_caches))
+        .sum();
     format!(
-        "{:.2},{},{},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{:.3},{:.3},{:.1},{:.1},{:.1},{:.3},{:.3},{:.3},{:.3},{:.1},{:.2},{:.3},{},{:.3},{},{:.3},{},{:.2},{},{:.2},{:.2},{:.2},{},{},{},{},{},{},{:.3},{:.4}",
+        "{:.2},{},{},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{:.3},{:.3},{:.1},{:.1},{:.1},{:.3},{:.3},{:.3},{:.3},{:.1},{:.2},{:.3},{},{:.3},{},{:.3},{},{:.2},{},{:.2},{:.2},{:.2},{},{},{},{},{},{},{:.3},{:.4},{},{:.1},{},{:.1}",
         ilot.monde.temps_simule(),
         ilot.monde.nombre_de_pas(),
         n,
@@ -465,6 +491,10 @@ fn ligne_stats_ilot(ilot: &Ilot, suivi: &mut SuiviCognitionIlot) -> String {
         d_social,
         modes.plasticite_hebb_moy,
         modes.derive_synaptique_moy,
+        nb_nids,
+        energie_nids,
+        depots_caches,
+        modes.pct_porteurs,
     )
 }
 
@@ -805,6 +835,7 @@ pub(crate) fn commande_exporter_creature(
         age: 0,
         energie_milliemes: 0,
         energie_corps_milliemes: 0,
+        energie_transportee_milliemes: 0,
         orientation: 0.0,
         vitesse: genofauna_core::geometrie::Vec2::ZERO,
         cooldown_migration: 0,
