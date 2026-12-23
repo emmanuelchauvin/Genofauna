@@ -86,3 +86,20 @@ Commande `genofauna-lab playback` (entrées sensorielles et états CTRNN gelés 
   - **Forêt** : **`CIC = 0,052 bit`**, `I(R;A) = 0,202 b` — **spécialisation fonctionnelle des 2 canaux** (`SigA` = réaction **motrice** `7,5 %`, `SigB` = **écho pur `B → B`** `4,4 %` et `0,0 %` moteur) ;
   - **Aride** : **`CIC = 0,024 bit`**, discrimination motrice nette `SigA` (`5,5 %`) vs `SigB` (`0,2 %`) ;
   - **Polaire** : `0,0 %` causal (`CIC = 0,000 b`) malgré `89,9 %` de câbles — confirmant la capacité du test causal à écarter les circuits inertes en phase de régression MODES.
+
+---
+
+## 6. Expérience complémentaire — Étalon « Palier 1 » conçu à la main (`genomes/etalon-palier1.json`)
+
+Pour évaluer la faisabilité physique d'un comportement social de Palier 1 (alarme directionnelle `SigA`, ralliement directionnel `SigB`, tromperie tactique, mémoire d'alerte CTRNN et stockage/nid), un génome de référence de `46` câbles actifs et `7` neurones cachés CTRNN (dont 4 portes logiques directionnelles `EcouteA/B × CapSignal`) a été câblé à la main dans `genomes/etalon-palier1.json` et soumis à 3 épreuves :
+
+1. **Preuve de faisabilité (*playback* causal à `t = 0`)** : **`CIC = 0,304 bit`**, fuite directionnelle symétrique sur `SigA` (`Δatt = −0,054` à gauche / `−0,051` à droite), ralliement directionnel symétrique sur `SigB` (`Δatt = +0,049` / `+0,113`), symétrie exacte sur `AB_centre` (`Δatt = 0,000`).
+2. **Duel face à nos champions `100 h` 100 % évolués** :
+   - **`fuite` face au prédateur `100 h` (5 graines, `600 s`)** : `97,9 s` de survie (`0 %` tuées, `100 %` mortes de faim par surcoût métabolique) contre **`443,2 s`** (`×4,53`, `53 %` vivantes à la fin) pour `genomes/herbivore-terrestre-10.json` ;
+   - **Duel écologique direct 50/50 (`1 h`, 4 biomes, empreinte `df895d77b979aa3f`)** : **`0,0 %`** de survivants pour l'étalon fait main contre **`4/4` biomes** remportés par les lignées évoluées `100 h`.
+3. **Stabilité évolutive (`1 h` d'évolution libre face aux prédateurs, empreinte `fa6fbf7265c2144b`)** : loin d'être éliminé par la sélection, le langage de Palier 1 est **massivement amplifié et spécialisé sur `4/4` biomes** :
+   - `CIC causal` : `0,304 b` → **`0,392 – 0,467 bit`** (`+29 %` à **`+54 %`**), répondants `52 %` → **`82,1 – 87,6 %`** ;
+   - fuite directionnelle `SigA` amplifiée **`×3` à `×8`** (jusqu'à `Δatt = −0,293 / −0,467` en forêt) ;
+   - divergence spontanée de `SigB` en 4 dialectes régionaux (ralliement + écho `16 %` en savane, 2e évitement en forêt, sprint pur `+0,150` en polaire, nouveau relais inter-canaux `A → B` à `23,6 %` en aride).
+
+**Enseignement clé pour l'Étape 14 :** un circuit vocal directionnel symétrique de Palier 1 est à la fois **physiquement exécutable** et **évolutivement très avantageux** une fois atteint ; s'il n'est pas encore apparu spontanément en `100 h` sur PC local, c'est qu'il forme un pic adaptatif derrière une vallée combinatoire, motivant le passage à l'échelle (Mode Grille + POET/PBT) et/ou des mutations modulaires/symétriques à l'Étape 14.
