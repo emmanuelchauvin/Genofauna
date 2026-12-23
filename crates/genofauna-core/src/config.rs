@@ -110,6 +110,9 @@ pub struct ConfigMonde {
     /// Construction de niche physique : stockage, nids & abris territoriaux
     /// (section `[niche]`, étape 12). Inactif par défaut (`actif = false`).
     pub niche: crate::niche::ConfigNiche,
+    /// Communication multi-canaux, proto-langage & transmission culturelle
+    /// (section `[culture]`, étape 13). Inactif par défaut (`actif = false`).
+    pub culture: crate::culture::ConfigCulture,
 }
 
 /// Cerveau des créatures créées au démarrage.
@@ -917,6 +920,7 @@ impl Default for ConfigMonde {
             cognition: crate::cognition::ConfigCognition::default(),
             ecologie: crate::ecologie::ConfigEcologie::default(),
             niche: crate::niche::ConfigNiche::default(),
+            culture: crate::culture::ConfigCulture::default(),
         }
     }
 }
@@ -950,9 +954,12 @@ impl ConfigMonde {
     }
 
     /// Nombre de sorties du cerveau dans ce monde : `2` (déplaceurs gauche et
-    /// droit) par défaut, `+1` avec `[social]` (`Cri`), `+1` avec `[niche]` (`Niche`).
+    /// droit) par défaut, `+1` avec `[social]` (`Cri`), `+1` avec `[niche]`
+    /// (`Niche`), `+2` avec `[culture]` (`SignalA`, `SignalB`).
     pub fn nombre_sorties(&self) -> usize {
-        2 + self.social.sorties_supplementaires() + self.niche.sorties_supplementaires()
+        2 + self.social.sorties_supplementaires()
+            + self.niche.sorties_supplementaires()
+            + self.culture.sorties_supplementaires()
     }
 
     /// Vérifie que la configuration est utilisable. Renvoie tous les
@@ -1102,6 +1109,9 @@ impl ConfigMonde {
             problemes.push(msg);
         }
         if let Err(msg) = self.niche.valider() {
+            problemes.push(msg);
+        }
+        if let Err(msg) = self.culture.valider() {
             problemes.push(msg);
         }
 

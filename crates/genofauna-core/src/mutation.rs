@@ -35,6 +35,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rand::RngExt;
 
 use crate::config::{ConfigClimat, ConfigEvolution, ConfigPredation, ConfigVieInterieure};
+use crate::culture::ConfigCulture;
 use crate::flore::ConfigFlore;
 use crate::genome::{
     ANGLE_OEIL_MAX, ANGLE_OEIL_MIN, CableGene, DEMI_ANGLE_MAX, DEMI_ANGLE_MIN, FORCE_MAX,
@@ -72,10 +73,12 @@ pub fn muter_avec_internes(
         v,
         &ConfigSocial::default(),
         &ConfigNiche::default(),
+        &ConfigCulture::default(),
         g,
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn muter_noyau(
     genome: &mut Genome,
     e: &ConfigEvolution,
@@ -83,6 +86,7 @@ fn muter_noyau(
     v: &ConfigVieInterieure,
     social: &ConfigSocial,
     niche: &ConfigNiche,
+    culture: &ConfigCulture,
     g: &mut Generateur,
 ) {
     perturber_corps(genome, e, g);
@@ -93,6 +97,14 @@ fn muter_noyau(
     }
     if niche.actif && tirer(g, e.proba_perturber_biais) {
         genome.biais_niche += gaussienne(g, e.ecart_type_biais);
+    }
+    if culture.actif {
+        if tirer(g, e.proba_perturber_biais) {
+            genome.biais_signal_a += gaussienne(g, e.ecart_type_biais);
+        }
+        if tirer(g, e.proba_perturber_biais) {
+            genome.biais_signal_b += gaussienne(g, e.ecart_type_biais);
+        }
     }
     if v.memoire_recurrente {
         perturber_taus(genome, v, g);
@@ -108,7 +120,7 @@ fn muter_noyau(
     let nombre_canaux = p.nombre_canaux() + usize::from(social.actif && p.actif);
     if tirer(g, e.proba_ajouter_cable) {
         if v.memoire_recurrente {
-            ajouter_cable_ctrnn_niche(
+            ajouter_cable_ctrnn_culture(
                 genome,
                 e.poids_nouveau_cable_max,
                 v.poids_initial_recurrent_max,
@@ -117,16 +129,18 @@ fn muter_noyau(
                 v.nombre_entrees(),
                 social.actif,
                 niche.actif,
+                culture.actif,
                 g,
             );
         } else {
-            ajouter_cable_complet_niche(
+            ajouter_cable_complet_culture(
                 genome,
                 e.poids_nouveau_cable_max,
                 nombre_canaux,
                 v.nombre_entrees(),
                 social.actif,
                 niche.actif,
+                culture.actif,
                 false,
                 g,
             );
@@ -218,7 +232,36 @@ pub fn muter_tout_niche(
     niche: &ConfigNiche,
     g: &mut Generateur,
 ) {
-    muter_noyau(genome, e, p, v, social, niche, g);
+    muter_tout_culture(
+        genome,
+        e,
+        p,
+        v,
+        climat,
+        flore,
+        social,
+        niche,
+        &ConfigCulture::default(),
+        g,
+    );
+}
+
+/// Mutation complète incluant `[culture]` (étape 13 : biais `SignalA`/`SignalB`
+/// et câbles sur `EcouteA`/`EcouteB`/`CapSignal` → `SignalA`/`SignalB`).
+#[allow(clippy::too_many_arguments)]
+pub fn muter_tout_culture(
+    genome: &mut Genome,
+    e: &ConfigEvolution,
+    p: &ConfigPredation,
+    v: &ConfigVieInterieure,
+    climat: &ConfigClimat,
+    flore: &ConfigFlore,
+    social: &ConfigSocial,
+    niche: &ConfigNiche,
+    culture: &ConfigCulture,
+    g: &mut Generateur,
+) {
+    muter_noyau(genome, e, p, v, social, niche, culture, g);
     if climat.duree_jour > 0.0 && tirer(g, climat.proba_perturber_vision_nocturne) {
         let bruit = gaussienne(g, climat.ecart_type_vision_nocturne);
         genome.vision_nocturne = (genome.vision_nocturne + bruit).clamp(0.0, 1.0);
@@ -490,7 +533,7 @@ pub fn ajouter_cable_ctrnn(
     nb_internes: usize,
     g: &mut Generateur,
 ) -> bool {
-    ajouter_cable_ctrnn_niche(
+    ajouter_cable_ctrnn_culture(
         genome,
         poids_max,
         poids_recurrent_max,
@@ -499,12 +542,13 @@ pub fn ajouter_cable_ctrnn(
         nb_internes,
         false,
         false,
+        false,
         g,
     )
 }
 
 #[allow(clippy::too_many_arguments)]
-fn ajouter_cable_ctrnn_niche(
+fn ajouter_cable_ctrnn_culture(
     genome: &mut Genome,
     poids_max: f32,
     poids_recurrent_max: f32,
@@ -513,6 +557,7 @@ fn ajouter_cable_ctrnn_niche(
     nb_internes: usize,
     avec_cri: bool,
     avec_niche: bool,
+    avec_culture: bool,
     g: &mut Generateur,
 ) -> bool {
     let caches = genome.caches();
@@ -537,7 +582,8 @@ fn ajouter_cable_ctrnn_niche(
         }
         return false;
     }
-    let mut sources = genome.entrees_avec_internes_niche(nombre_canaux, nb_internes, avec_niche);
+    let mut sources =
+        genome.entrees_avec_internes_culture(nombre_canaux, nb_internes, avec_niche, avec_culture);
     sources.extend(&caches);
     let mut cibles = caches;
     cibles.extend(Genome::sorties());
@@ -546,6 +592,10 @@ fn ajouter_cable_ctrnn_niche(
     }
     if avec_niche {
         cibles.push(RefNeurone::Niche);
+    }
+    if avec_culture {
+        cibles.push(RefNeurone::SignalA);
+        cibles.push(RefNeurone::SignalB);
     }
     for _ in 0..ESSAIS_AJOUT_CABLE {
         let source = sources[choisir(g, sources.len())];
@@ -578,11 +628,12 @@ pub fn ajouter_cable_complet(
     recurrent: bool,
     g: &mut Generateur,
 ) -> bool {
-    ajouter_cable_complet_niche(
+    ajouter_cable_complet_culture(
         genome,
         poids_max,
         nombre_canaux,
         nb_internes,
+        false,
         false,
         false,
         recurrent,
@@ -591,18 +642,20 @@ pub fn ajouter_cable_complet(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn ajouter_cable_complet_niche(
+fn ajouter_cable_complet_culture(
     genome: &mut Genome,
     poids_max: f32,
     nombre_canaux: usize,
     nb_internes: usize,
     avec_cri: bool,
     avec_niche: bool,
+    avec_culture: bool,
     recurrent: bool,
     g: &mut Generateur,
 ) -> bool {
     let caches = genome.caches();
-    let mut sources = genome.entrees_avec_internes_niche(nombre_canaux, nb_internes, avec_niche);
+    let mut sources =
+        genome.entrees_avec_internes_culture(nombre_canaux, nb_internes, avec_niche, avec_culture);
     sources.extend(&caches);
     let mut cibles = caches;
     cibles.extend(Genome::sorties());
@@ -611,6 +664,10 @@ fn ajouter_cable_complet_niche(
     }
     if avec_niche {
         cibles.push(RefNeurone::Niche);
+    }
+    if avec_culture {
+        cibles.push(RefNeurone::SignalA);
+        cibles.push(RefNeurone::SignalB);
     }
     // Cibles de chaque neurone (tous câbles), pour la recherche de cycle hors CTRNN.
     let mut suivants: BTreeMap<RefNeurone, Vec<RefNeurone>> = BTreeMap::new();

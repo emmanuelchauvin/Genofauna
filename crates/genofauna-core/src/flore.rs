@@ -475,6 +475,35 @@ impl MemoireDelta {
         self.matrice[0]
     }
 
+    /// Transmission culturelle verticale/horizontale (étape 13b) : un apprenant
+    /// (ex. juvénile) absorbe une fraction `taux ∈ [0 ; 1]` du **savoir confirmé**
+    /// d'un mentor allié, apprenant fruits riches et baies toxiques sans avoir à
+    /// subir lui-même le poison — sans jamais qu'un mentor ignorant (`saillance`
+    /// plus faible) puisse effacer ce que l'apprenant sait déjà.
+    #[inline]
+    pub fn copier_culturellement(&mut self, mentor: &Self, taux: f32) -> bool {
+        if taux <= 0.0 || mentor.est_vide() {
+            return false;
+        }
+        let t = taux.clamp(0.0, 1.0);
+        let mut modifie = false;
+        for c in 0..NB_ESPECES_FLORE {
+            let saillance_mentor = mentor.matrice[1][c];
+            let saillance_moi = self.matrice[1][c];
+            if saillance_mentor <= saillance_moi + 0.05 || saillance_mentor < 0.15 {
+                continue;
+            }
+            let diff_v = mentor.matrice[0][c] - self.matrice[0][c];
+            let diff_s = saillance_mentor - saillance_moi;
+            if diff_v.abs() > 0.02 || diff_s.abs() > 0.02 {
+                self.matrice[0][c] = (self.matrice[0][c] + t * diff_v).clamp(-1.0, 1.0);
+                self.matrice[1][c] = (self.matrice[1][c] + t * diff_s).clamp(0.0, 1.0);
+                modifie = true;
+            }
+        }
+        modifie
+    }
+
     /// Valence prédite pour une espèce donnée (`0..4`).
     #[inline]
     pub fn predire_valence(&self, espece: u8) -> f32 {
@@ -660,6 +689,30 @@ mod tests {
         assert!(
             (moy - 0.42).abs() < 0.10,
             "toxicité moyenne attendue ~0.42, obtenu {moy}"
+        );
+    }
+
+    #[test]
+    fn transmission_culturelle_ne_jamais_effacer_savoir_par_ignorance() {
+        let mut mentor = MemoireDelta::nouvelle();
+        // Le mentor connaît le fruit (espèce 1), mais ignore la toxine (espèce 3).
+        mentor.apprendre_repas(1, 0.9, 1.0, 0.995);
+
+        let mut apprenant = MemoireDelta::nouvelle();
+        // L'apprenant connaît déjà la toxine (espèce 3), mais ignore le fruit (espèce 1).
+        apprenant.apprendre_repas(3, -0.9, 1.0, 0.995);
+        let aversion_avant = apprenant.predire_valence(3);
+
+        let modifie = apprenant.copier_culturellement(&mentor, 0.5);
+        assert!(modifie);
+        assert!(
+            apprenant.predire_valence(1) > 0.3,
+            "le savoir confirmé du mentor sur le fruit doit être transmis"
+        );
+        assert_eq!(
+            apprenant.predire_valence(3),
+            aversion_avant,
+            "l'ignorance du mentor sur la toxine ne doit jamais effacer l'aversion apprise"
         );
     }
 }

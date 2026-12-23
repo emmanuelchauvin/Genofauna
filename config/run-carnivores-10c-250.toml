@@ -119,6 +119,9 @@ energie_essaim_par_s = 2.2
 [niche]
 actif = true
 
+[culture]
+actif = true
+
 [[ilots]]
 nom = "savane"
 graine = 301

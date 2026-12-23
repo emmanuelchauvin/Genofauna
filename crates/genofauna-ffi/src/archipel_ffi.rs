@@ -30,9 +30,9 @@ use genofauna_core::genome::{Classe, Genome, RefNeurone};
 use genofauna_core::obstacles::{Fourre, obstacles_des_fourres};
 use genofauna_core::organes::TypeOrgane;
 use genofauna_core::{
-    ConfigClimat, ConfigCognition, ConfigEcologie, ConfigFlore, ConfigMonde, ConfigNiche,
-    ConfigReproduction, ConfigSocial, ConfigTerrain, ConfigVieInterieure, ConfigVol, EntreeArchive,
-    MetriquesModes,
+    ConfigClimat, ConfigCognition, ConfigCulture, ConfigEcologie, ConfigFlore, ConfigMonde,
+    ConfigNiche, ConfigReproduction, ConfigSocial, ConfigTerrain, ConfigVieInterieure, ConfigVol,
+    EntreeArchive, MetriquesModes,
 };
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -317,6 +317,8 @@ struct ConfigArchipelToml {
     #[serde(default)]
     niche: Option<ConfigNiche>,
     #[serde(default)]
+    culture: Option<ConfigCulture>,
+    #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
     duree_carcasse: Option<f32>,
@@ -388,6 +390,8 @@ struct ConfigIlotToml {
     ecologie: Option<ConfigEcologie>,
     #[serde(default)]
     niche: Option<ConfigNiche>,
+    #[serde(default)]
+    culture: Option<ConfigCulture>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -539,6 +543,12 @@ fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, String> {
         }
         if let Some(ni) = item.niche {
             cfg.niche = ni;
+        }
+        if let Some(ref cu) = brut.culture {
+            cfg.culture = cu.clone();
+        }
+        if let Some(cu) = item.culture {
+            cfg.culture = cu;
         }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;
@@ -739,7 +749,9 @@ fn construire_detail_creature(
         .find(|c| c.id == id && !c.morte)?;
     let cfg = ilot.monde.config();
     let nb_canaux = cfg.nombre_canaux();
-    let nb_internes = cfg.vie_interieure.nombre_entrees() + cfg.niche.entrees_supplementaires();
+    let nb_internes = cfg.vie_interieure.nombre_entrees()
+        + cfg.niche.entrees_supplementaires()
+        + cfg.culture.entrees_supplementaires();
     let nb_yeux = creature.plan.nombre(TypeOrgane::Oeil);
     let nb_entrees_yeux = nb_yeux * nb_canaux;
     let nb_entrees = nb_entrees_yeux + nb_internes;

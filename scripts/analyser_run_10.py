@@ -141,6 +141,11 @@ def analyser_ilot(dir_ilot, nom_ilot):
             "tau_fin": avg(t_fin, "tau_moy"),
             "nids_fin": avg(t_fin, "nb_nids"),
             "porteurs_fin": avg(t_fin, "pct_porteurs"),
+            "im_em_fin": avg(t_fin, "im_emission_bits"),
+            "im_rec_fin": avg(t_fin, "im_reception_bits"),
+            "sig_a_fin": avg(t_fin, "pct_signal_a"),
+            "sig_b_fin": avg(t_fin, "pct_signal_b"),
+            "imit_tot": sum(float_or(r, "imitations_periode") for r in rows),
         }
 
     # Population JSON (final prioritaire, sinon checkpoint)
@@ -318,9 +323,9 @@ def generer_markdown(dossier_run, analyses, extraits):
     if any(a["thermo"] for a in analyses):
         lignes.append("## 4. Thermomètre d'intelligence & complexité (début → fin)\n")
         lignes.append(
-            "| Îlot | Cachés actifs | Profondeur | Facultés (/7) | τ CTRNN (s) | Fruits/(F+T) | Embuscade | Meute | Hebb (Δw) | Nids (porteurs) |"
+            "| Îlot | Cachés actifs | Profondeur | Facultés (/8) | τ CTRNN (s) | Fruits/(F+T) | Embuscade | Meute | Hebb (Δw) | Nids (porteurs) | Proto-lang I(S;C)/I(R;A) | Imitations |"
         )
-        lignes.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+        lignes.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
         for a in analyses:
             th = a["thermo"]
             if not th:
@@ -333,7 +338,9 @@ def generer_markdown(dossier_run, analyses, extraits):
                 f"{th['fruits_deb']:.1f}% → {th['fruits_fin']:.1f}% | "
                 f"{th['embuscade_fin']:.1f}% | {th['meute_fin']:.1f}% | "
                 f"{th['hebb_fin']:.2f} ({th['derive_fin']:.4f}) | "
-                f"{th['nids_fin']:.1f} ({th['porteurs_fin']:.1f}%) |"
+                f"{th['nids_fin']:.1f} ({th['porteurs_fin']:.1f}%) | "
+                f"{th['im_em_fin']:.3f} / {th['im_rec_fin']:.3f} b | "
+                f"{th['imit_tot']:.0f} |"
             )
         lignes.append("")
 

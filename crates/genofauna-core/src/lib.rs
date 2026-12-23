@@ -12,6 +12,7 @@ pub mod cognition;
 pub mod collisions;
 pub mod config;
 pub mod creature;
+pub mod culture;
 pub mod ecologie;
 pub mod empreinte;
 pub mod energie;
@@ -44,6 +45,7 @@ pub use config::{
     TypeCerveau,
 };
 pub use creature::Creature;
+pub use culture::{ConfigCulture, StatsProtoLangage};
 pub use ecologie::ConfigEcologie;
 pub use energie::Energie;
 pub use entites::Identifiant;

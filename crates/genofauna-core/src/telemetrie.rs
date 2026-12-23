@@ -47,8 +47,9 @@ pub struct MetriquesModes {
     /// direct `entrée → sortie`, `≥ 2` traitement via neurones cachés).
     pub profondeur_cerveau_moy: f32,
     /// Nombre moyen de facultés avancées actives combinées par créature
-    /// (`0..=7` : CTRNN récurrent, DeltaNet, Social Cri/Allié, Camouflage,
-    /// Venin, Spécialisation Vol/Aquatique, Construction de niche).
+    /// (`0..=8` : CTRNN récurrent, DeltaNet, Social Cri/Allié, Camouflage,
+    /// Venin, Spécialisation Vol/Aquatique, Construction de niche,
+    /// Communication multi-canaux / Culture).
     pub facultes_actives_moy: f32,
     /// Valeur moyenne du gène `plasticite_hebb` (étape 11) chez les vivantes.
     pub plasticite_hebb_moy: f32,
@@ -58,6 +59,10 @@ pub struct MetriquesModes {
     /// Pourcentage de créatures vivantes portant actuellement de la nourriture
     /// en poche (étape 12).
     pub pct_porteurs: f32,
+    /// Pourcentage de créatures vivantes émettant activement `SignalA` (étape 13).
+    pub pct_signal_a: f32,
+    /// Pourcentage de créatures vivantes émettant activement `SignalB` (étape 13).
+    pub pct_signal_b: f32,
 }
 
 fn entropie_shannon_bits(comptes: &BTreeMap<u32, u32>, total: u32) -> f32 {
@@ -103,6 +108,7 @@ fn metriques_cerveau_genome(g: &Genome) -> (u32, u32, u32) {
     let mut a_recurrent = false;
     let mut a_social = false;
     let mut a_niche = false;
+    let mut a_culture = false;
 
     // Profondeur par relaxation bornée (tolère les cycles CTRNN sans boucle infinie).
     let canal_allie = Canal::Allie as u8;
@@ -146,6 +152,20 @@ fn metriques_cerveau_genome(g: &Genome) -> (u32, u32, u32) {
         {
             a_niche = true;
         }
+        if matches!(c.cible, RefNeurone::SignalA | RefNeurone::SignalB)
+            || matches!(
+                c.source,
+                RefNeurone::Interne { etat }
+                    if matches!(
+                        etat,
+                        crate::genome::EtatInterne::EcouteA
+                            | crate::genome::EtatInterne::EcouteB
+                            | crate::genome::EtatInterne::CapSignal
+                    )
+            )
+        {
+            a_culture = true;
+        }
         if matches!(
             c.source,
             RefNeurone::Entree { .. } | RefNeurone::Interne { .. }
@@ -187,12 +207,20 @@ fn metriques_cerveau_genome(g: &Genome) -> (u32, u32, u32) {
         }
         if matches!(
             c.cible,
-            RefNeurone::Sortie { .. } | RefNeurone::Cri | RefNeurone::Niche
+            RefNeurone::Sortie { .. }
+                | RefNeurone::Cri
+                | RefNeurone::Niche
+                | RefNeurone::SignalA
+                | RefNeurone::SignalB
         ) {
             let p = match c.source {
                 RefNeurone::Entree { .. } | RefNeurone::Interne { .. } => 1,
                 RefNeurone::Cache { id } => prof_cache.get(&id).copied().unwrap_or(1) + 1,
-                RefNeurone::Sortie { .. } | RefNeurone::Cri | RefNeurone::Niche => 1,
+                RefNeurone::Sortie { .. }
+                | RefNeurone::Cri
+                | RefNeurone::Niche
+                | RefNeurone::SignalA
+                | RefNeurone::SignalB => 1,
             };
             if p > profondeur {
                 profondeur = p;
@@ -206,7 +234,8 @@ fn metriques_cerveau_genome(g: &Genome) -> (u32, u32, u32) {
         + u32::from(g.camouflage >= 0.30)
         + u32::from(g.venin >= 0.30)
         + u32::from(g.vol >= 0.30 || g.aquatique >= 0.50)
-        + u32::from(a_niche);
+        + u32::from(a_niche)
+        + u32::from(a_culture);
 
     (caches_actifs.len() as u32, profondeur, facultes)
 }
@@ -229,6 +258,8 @@ pub fn calculer_modes(creatures: &[Creature], seuil_persistance_gen: u32) -> Met
     let mut somme_hebb = 0.0f64;
     let mut somme_derive = 0.0f64;
     let mut nb_porteurs = 0u32;
+    let mut nb_signal_a = 0u32;
+    let mut nb_signal_b = 0u32;
 
     for c in creatures {
         if c.morte {
@@ -263,6 +294,12 @@ pub fn calculer_modes(creatures: &[Creature], seuil_persistance_gen: u32) -> Met
         if c.energie_transportee > crate::energie::Energie::ZERO {
             nb_porteurs += 1;
         }
+        if c.signal_a >= crate::culture::SEUIL_SIGNAL_VOCAL {
+            nb_signal_a += 1;
+        }
+        if c.signal_b >= crate::culture::SEUIL_SIGNAL_VOCAL {
+            nb_signal_b += 1;
+        }
     }
 
     let total_especes: u32 = especes.values().sum();
@@ -281,6 +318,8 @@ pub fn calculer_modes(creatures: &[Creature], seuil_persistance_gen: u32) -> Met
         plasticite_hebb_moy: (somme_hebb * inv_n) as f32,
         derive_synaptique_moy: (somme_derive * inv_n) as f32,
         pct_porteurs: (100.0 * f64::from(nb_porteurs) * inv_n) as f32,
+        pct_signal_a: (100.0 * f64::from(nb_signal_a) * inv_n) as f32,
+        pct_signal_b: (100.0 * f64::from(nb_signal_b) * inv_n) as f32,
     }
 }
 

@@ -18,8 +18,9 @@ use genofauna_core::export::{CreatureExportee, VERSION_EXPORT};
 use genofauna_core::genome::{Classe, EtatInterne, RefNeurone};
 use genofauna_core::obstacles::Fourre;
 use genofauna_core::{
-    ConfigClimat, ConfigCognition, ConfigEcologie, ConfigFlore, ConfigMonde, ConfigNiche,
-    ConfigReproduction, ConfigSocial, ConfigTerrain, ConfigVieInterieure, ConfigVol, Genome, Monde,
+    ConfigClimat, ConfigCognition, ConfigCulture, ConfigEcologie, ConfigFlore, ConfigMonde,
+    ConfigNiche, ConfigReproduction, ConfigSocial, ConfigTerrain, ConfigVieInterieure, ConfigVol,
+    Genome, Monde, StatsProtoLangage,
 };
 use rayon::prelude::*;
 use serde::Deserialize;
@@ -42,7 +43,8 @@ neurones_caches_actifs_moy,profondeur_cerveau_moy,facultes_actives_moy,\
 morsures_periode,repas_fruits_periode,repas_toxiques_periode,\
 morsures_embuscade_periode,morsures_meute_periode,apprentissages_sociaux_periode,\
 plasticite_hebb_moy,derive_synaptique_moy,\
-nb_nids,energie_nids,depots_caches,pct_porteurs";
+nb_nids,energie_nids,depots_caches,pct_porteurs,\
+im_emission_bits,im_reception_bits,pct_signal_a,pct_signal_b,imitations_periode";
 
 const ENTETE_MIGRATIONS: &str =
     "temps_s,depuis_ilot,vers_ilot,classe,rayon,generation,code_ilot_origine";
@@ -73,6 +75,8 @@ struct ConfigArchipelToml {
     ecologie: Option<ConfigEcologie>,
     #[serde(default)]
     niche: Option<ConfigNiche>,
+    #[serde(default)]
+    culture: Option<ConfigCulture>,
     #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
@@ -147,6 +151,8 @@ struct ConfigIlotToml {
     ecologie: Option<ConfigEcologie>,
     #[serde(default)]
     niche: Option<ConfigNiche>,
+    #[serde(default)]
+    culture: Option<ConfigCulture>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -295,6 +301,12 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
         if let Some(ni) = entree.niche {
             cfg.niche = ni;
         }
+        if let Some(ref cu) = brut.culture {
+            cfg.culture = cu.clone();
+        }
+        if let Some(cu) = entree.culture {
+            cfg.culture = cu;
+        }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;
         }
@@ -320,10 +332,11 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
 
 /// Derniers compteurs cumulés relevés sur un îlot pour calculer les deltas
 /// comportementaux sur chaque période de `stats.csv`.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 struct SuiviCognitionIlot {
     morsures: u64,
     cognition: genofauna_core::StatistiquesCognition,
+    proto_langage: StatsProtoLangage,
 }
 
 fn ligne_stats_ilot(ilot: &Ilot, suivi: &mut SuiviCognitionIlot) -> String {
@@ -438,8 +451,15 @@ fn ligne_stats_ilot(ilot: &Ilot, suivi: &mut SuiviCognitionIlot) -> String {
         .iter()
         .map(|nid| u64::from(nid.depots_caches))
         .sum();
+    let proto_now = ilot.monde.stats_proto_langage();
+    let im_emission = proto_now.im_emission_delta_bits(&suivi.proto_langage);
+    let im_reception = proto_now.im_reception_delta_bits(&suivi.proto_langage);
+    let d_imitations = proto_now
+        .imitations_cumulees
+        .saturating_sub(suivi.proto_langage.imitations_cumulees);
+    suivi.proto_langage = proto_now.clone();
     format!(
-        "{:.2},{},{},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{:.3},{:.3},{:.1},{:.1},{:.1},{:.3},{:.3},{:.3},{:.3},{:.1},{:.2},{:.3},{},{:.3},{},{:.3},{},{:.2},{},{:.2},{:.2},{:.2},{},{},{},{},{},{},{:.3},{:.4},{},{:.1},{},{:.1}",
+        "{:.2},{},{},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{:.3},{:.3},{:.1},{:.1},{:.1},{:.3},{:.3},{:.3},{:.3},{:.1},{:.2},{:.3},{},{:.3},{},{:.3},{},{:.2},{},{:.2},{:.2},{:.2},{},{},{},{},{},{},{:.3},{:.4},{},{:.1},{},{:.1},{:.4},{:.4},{:.1},{:.1},{}",
         ilot.monde.temps_simule(),
         ilot.monde.nombre_de_pas(),
         n,
@@ -495,6 +515,11 @@ fn ligne_stats_ilot(ilot: &Ilot, suivi: &mut SuiviCognitionIlot) -> String {
         energie_nids,
         depots_caches,
         modes.pct_porteurs,
+        im_emission,
+        im_reception,
+        modes.pct_signal_a,
+        modes.pct_signal_b,
+        d_imitations,
     )
 }
 

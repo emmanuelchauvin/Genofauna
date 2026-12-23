@@ -1769,7 +1769,7 @@ namespace Genofauna.Planete3D
                 GUI.Label(new Rect(pos[idx].x + dxLbl, pos[idx].y - 8f, 40f, 16f), tauLbl, stylePetit);
             }
 
-            string[] nomsSorties = { "Mot G", "Mot D", "Cri", "Niche" };
+            string[] nomsSorties = { "Mot G", "Mot D", "Cri", "Niche", "SigA", "SigB" };
             for (int k = 0; k < nSorties; k++)
             {
                 int idx = nEntrees + k;
@@ -1860,6 +1860,9 @@ namespace Genofauna.Planete3D
                     case 3: return "Transp.";
                     case 4: return "Abri";
                     case 5: return "CapNid";
+                    case 6: return "EcA";
+                    case 7: return "EcB";
+                    case 8: return "CapS";
                     default: return $"Int{r}";
                 }
             }

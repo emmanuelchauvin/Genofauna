@@ -5,6 +5,7 @@
 use crate::bilan::BilanEnergie;
 use crate::cerveau::Cerveau;
 use crate::config::{ConfigCreatures, ConfigPredation, ConfigVieInterieure, TypeCerveau};
+use crate::culture::ConfigCulture;
 use crate::energie::Energie;
 use crate::entites::Identifiant;
 use crate::flore::MemoireDelta;
@@ -153,6 +154,12 @@ pub struct Creature {
     pub cooldown_niche: u16,
     /// Qualité d'abri du nid allié à la position courante dans `[0 ; 1]` (étape 12).
     pub abri_nid: f32,
+    /// Intensités des canaux vocaux/visuels libres A et B dans `[0 ; 1]` (étape 13).
+    pub signal_a: f32,
+    pub signal_b: f32,
+    /// Dernières intensités reçues d'alliés sur les canaux A et B dans `[0 ; 1]` (étape 13).
+    pub ecoute_a: f32,
+    pub ecoute_b: f32,
 }
 
 impl Creature {
@@ -263,8 +270,48 @@ impl Creature {
         niche: &ConfigNiche,
         generateur: Generateur,
     ) -> Result<Self, ErreurGenome> {
-        let phenotype =
-            genome.phenotype_complet_niche(config, predation, vie_interieure, social, niche)?;
+        Self::depuis_genome_complet_culture(
+            id,
+            position,
+            orientation,
+            genome,
+            hasard,
+            config,
+            predation,
+            vie_interieure,
+            social,
+            niche,
+            &ConfigCulture::default(),
+            generateur,
+        )
+    }
+
+    /// Construction complète d'une créature, incluant `[social]`, `[niche]` et
+    /// `[culture]` (étape 13 : entrées `EcouteA`/`EcouteB`/`CapSignal` et
+    /// sorties `SignalA`/`SignalB`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn depuis_genome_complet_culture(
+        id: Identifiant,
+        position: Vec2,
+        orientation: f32,
+        genome: Genome,
+        hasard: bool,
+        config: &ConfigCreatures,
+        predation: &ConfigPredation,
+        vie_interieure: &ConfigVieInterieure,
+        social: &ConfigSocial,
+        niche: &ConfigNiche,
+        culture: &ConfigCulture,
+        generateur: Generateur,
+    ) -> Result<Self, ErreurGenome> {
+        let phenotype = genome.phenotype_complet_culture(
+            config,
+            predation,
+            vie_interieure,
+            social,
+            niche,
+            culture,
+        )?;
         let plan = phenotype.plan;
         let mut corps = CorpsPhysique::new(position, phenotype.masse, phenotype.rayon);
         corps.orientation = orientation;
@@ -272,13 +319,15 @@ impl Creature {
             predation.nombre_canaux() + usize::from(social.actif && predation.actif);
         let nb_entrees = plan.nombre(TypeOrgane::Oeil) * nombre_canaux
             + vie_interieure.nombre_entrees()
-            + niche.entrees_supplementaires();
+            + niche.entrees_supplementaires()
+            + culture.entrees_supplementaires();
         let entrees = vec![0.0; nb_entrees];
         let commandes = vec![
             0.0;
             plan.nombre(TypeOrgane::Deplaceur)
                 + social.sorties_supplementaires()
                 + niche.sorties_supplementaires()
+                + culture.sorties_supplementaires()
         ];
         let yeux_precalcules = plan
             .organes_de_type(TypeOrgane::Oeil)
@@ -353,6 +402,10 @@ impl Creature {
             action_niche: 0.0,
             cooldown_niche: 0,
             abri_nid: 0.0,
+            signal_a: 0.0,
+            signal_b: 0.0,
+            ecoute_a: 0.0,
+            ecoute_b: 0.0,
         })
     }
 

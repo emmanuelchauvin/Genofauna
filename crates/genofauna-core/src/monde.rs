@@ -35,6 +35,9 @@ use crate::bilan::{BilanFinal, Fin, Tueur};
 use crate::collisions::resoudre_paire;
 use crate::config::{ConfigMonde, ErreurConfig, TypeCerveau};
 use crate::creature::{Creature, OrigineCreature, Pilote};
+use crate::culture::{
+    EmetteurSignal, SEUIL_SIGNAL_VOCAL, StatsProtoLangage, code_signal, percevoir_signaux_allies,
+};
 use crate::ecologie::{Essaim, GrilleOdeurs};
 use crate::empreinte::Empreinte;
 use crate::energie::Energie;
@@ -374,6 +377,8 @@ pub struct Monde {
     tampon_apercus: Vec<Apercu>,
     /// Tampon des créatures émettant un cri acoustique (étape 8b.3b).
     tampon_crieurs: Vec<Crieur>,
+    /// Tampon des créatures émettant un signal multi-canaux (étape 13).
+    tampon_emetteurs: Vec<EmetteurSignal>,
     ordre_corps: Vec<(Identifiant, Place)>,
     /// Valeurs des neurones pendant l'évaluation d'un cerveau.
     tampon_neurones: Vec<f32>,
@@ -412,6 +417,9 @@ pub struct Monde {
     flore_dynamique: Option<EtatFloreDynamique>,
     /// Nids & abris physiques construits par la faune (étape 12 ; vide si inactif).
     nids: Vec<Nid>,
+    /// Télémétrie passive d'information mutuelle du proto-langage et comptage
+    /// d'imitations culturelles (étape 13 ; lecture seule hors empreinte).
+    stats_proto_langage: StatsProtoLangage,
 }
 
 impl Monde {
@@ -456,11 +464,12 @@ impl Monde {
         }
         if let Err(erreur) = genome.valider() {
             problemes.push(format!("génome refusé : {erreur}"));
-        } else if let Err(erreur) = genome.cerveau_complet_niche(
+        } else if let Err(erreur) = genome.cerveau_complet_culture(
             config.nombre_canaux(),
             config.vie_interieure.nombre_entrees(),
             config.social.actif,
             config.niche.actif,
+            config.culture.actif,
             config.vie_interieure.memoire_recurrente,
         ) {
             let detail = if !config.predation.actif {
@@ -512,11 +521,12 @@ impl Monde {
         for (rang, (genome, _)) in population.iter().enumerate() {
             if let Err(erreur) = genome.valider() {
                 problemes.push(format!("génome {} refusé : {erreur}", rang + 1));
-            } else if let Err(erreur) = genome.cerveau_complet_niche(
+            } else if let Err(erreur) = genome.cerveau_complet_culture(
                 config.nombre_canaux(),
                 config.vie_interieure.nombre_entrees(),
                 config.social.actif,
                 config.niche.actif,
+                config.culture.actif,
                 config.vie_interieure.memoire_recurrente,
             ) {
                 let detail = if !config.predation.actif {
@@ -576,6 +586,7 @@ impl Monde {
             tampon_voisins_rangs: Vec::new(),
             tampon_apercus: Vec::new(),
             tampon_crieurs: Vec::new(),
+            tampon_emetteurs: Vec::new(),
             ordre_corps: Vec::new(),
             tampon_neurones: Vec::new(),
             archive: Vec::new(),
@@ -625,6 +636,7 @@ impl Monde {
                 None
             },
             nids: Vec::new(),
+            stats_proto_langage: StatsProtoLangage::default(),
             config,
         };
 
@@ -734,6 +746,9 @@ impl Monde {
         }
         if self.config.predation.actif {
             self.morsures(dt); // 9 bis
+        }
+        if self.config.culture.actif {
+            self.appliquer_culture(dt); // 9 ter (étape 13 : imitation culturelle & mesure proto-langage)
         }
         self.depenses(dt); // 10
         if self.config.croissance.active() {
@@ -999,6 +1014,12 @@ impl Monde {
     /// Nids actifs dans le monde (étape 12 ; vide si `[niche]` est inactif).
     pub fn nids(&self) -> &[Nid] {
         &self.nids
+    }
+
+    /// Télémétrie passive d'information mutuelle du proto-langage et
+    /// d'imitations culturelles (étape 13).
+    pub fn stats_proto_langage(&self) -> &StatsProtoLangage {
+        &self.stats_proto_langage
     }
 
     /// Énergie contenue dans les granules présentes (exacte).
@@ -1370,6 +1391,17 @@ impl Monde {
                 e.ecrire_u64(u64::from(creature.cooldown_niche));
             }
         }
+        // Communication multi-canaux & culture : seulement si actif (étape 13).
+        if self.config.culture.actif {
+            for creature in &self.creatures {
+                e.ecrire_f32(creature.genome.biais_signal_a);
+                e.ecrire_f32(creature.genome.biais_signal_b);
+                e.ecrire_f32(creature.signal_a);
+                e.ecrire_f32(creature.signal_b);
+                e.ecrire_f32(creature.ecoute_a);
+                e.ecrire_f32(creature.ecoute_b);
+            }
+        }
         e.valeur()
     }
 
@@ -1595,6 +1627,8 @@ impl Monde {
         apercus.clear();
         let mut crieurs = std::mem::take(&mut self.tampon_crieurs);
         crieurs.clear();
+        let mut emetteurs = std::mem::take(&mut self.tampon_emetteurs);
+        emetteurs.clear();
         if self.config.predation.actif {
             if !self.grille_corps_a_jour {
                 self.reconstruire_grille_corps();
@@ -1665,8 +1699,26 @@ impl Monde {
         let vol = &self.config.vol;
         let niche = &self.config.niche;
         let niche_actif = niche.actif;
+        let culture = &self.config.culture;
+        let culture_actif = culture.actif;
+        if culture_actif && culture.portee_signal > 0.0 {
+            for c in &self.creatures {
+                if c.signal_a >= SEUIL_SIGNAL_VOCAL || c.signal_b >= SEUIL_SIGNAL_VOCAL {
+                    emetteurs.push(EmetteurSignal {
+                        id: c.id,
+                        position: c.corps.position,
+                        signal_a: c.signal_a,
+                        signal_b: c.signal_b,
+                        espece_id: c.espece_id,
+                        classe: c.genome.classe(),
+                    });
+                }
+            }
+        }
         let idx_sortie_niche = 2 + usize::from(social_actif);
+        let idx_sortie_signal_a = idx_sortie_niche + usize::from(niche_actif);
         let nids_ref = self.nids.as_slice();
+        let emetteurs_ref = emetteurs.as_slice();
         let grille_granules = &self.grille_granules_vue;
         let grille_corps = &self.grille_corps;
         let apercus_ref = apercus.as_slice();
@@ -1958,6 +2010,8 @@ impl Monde {
                     creature.entrees[base + 2] = creature.fatigue;
                 }
             }
+            let base_niche = creature.yeux_precalcules.len() * nombre_canaux
+                + usize::from(vie_interieure_actif) * 3;
             if niche_actif {
                 let (abri, cap) = percevoir_nids_allies(
                     nids_ref,
@@ -1968,12 +2022,28 @@ impl Monde {
                     niche,
                 );
                 creature.abri_nid = abri;
-                let base = creature.entrees.len() - 3;
-                creature.entrees[base] = (creature.energie_transportee.en_unites() as f32
+                creature.entrees[base_niche] = (creature.energie_transportee.en_unites() as f32
                     / niche.energie_transport_max)
                     .clamp(0.0, 1.0);
-                creature.entrees[base + 1] = abri;
-                creature.entrees[base + 2] = cap;
+                creature.entrees[base_niche + 1] = abri;
+                creature.entrees[base_niche + 2] = cap;
+            }
+            if culture_actif {
+                let (ea, eb, cap_s) = percevoir_signaux_allies(
+                    emetteurs_ref,
+                    creature.id,
+                    creature.corps.position,
+                    creature.corps.orientation,
+                    creature.espece_id,
+                    creature.genome.classe(),
+                    culture,
+                );
+                creature.ecoute_a = ea;
+                creature.ecoute_b = eb;
+                let base_culture = base_niche + usize::from(niche_actif) * 3;
+                creature.entrees[base_culture] = ea;
+                creature.entrees[base_culture + 1] = eb;
+                creature.entrees[base_culture + 2] = cap_s;
             }
 
             // --- Phase 3 : décision cérébrale (entrees encore chaud en cache L1) ---
@@ -2028,6 +2098,18 @@ impl Monde {
                     .copied()
                     .unwrap_or(0.0);
             }
+            if culture_actif {
+                creature.signal_a = creature
+                    .commandes
+                    .get(idx_sortie_signal_a)
+                    .copied()
+                    .unwrap_or(0.0);
+                creature.signal_b = creature
+                    .commandes
+                    .get(idx_sortie_signal_a + 1)
+                    .copied()
+                    .unwrap_or(0.0);
+            }
         };
 
         #[cfg(feature = "parallel")]
@@ -2040,6 +2122,7 @@ impl Monde {
                     .for_each_init(Vec::new, percevoir_et_decider_une);
                 self.tampon_apercus = apercus;
                 self.tampon_crieurs = crieurs;
+                self.tampon_emetteurs = emetteurs;
                 return;
             }
         }
@@ -2050,6 +2133,7 @@ impl Monde {
         self.tampon_neurones = tampon;
         self.tampon_apercus = apercus;
         self.tampon_crieurs = crieurs;
+        self.tampon_emetteurs = emetteurs;
     }
 
     /// 2. Perception : remplit toutes les entrées des yeux (utilisée par les
@@ -2084,6 +2168,8 @@ impl Monde {
         apercus.clear();
         let mut crieurs = std::mem::take(&mut self.tampon_crieurs);
         crieurs.clear();
+        let mut emetteurs = std::mem::take(&mut self.tampon_emetteurs);
+        emetteurs.clear();
         if self.config.predation.actif {
             if !self.grille_corps_a_jour {
                 self.reconstruire_grille_corps();
@@ -2450,7 +2536,9 @@ impl Monde {
     fn decider(&mut self) {
         let social_actif = self.config.social.actif;
         let niche_actif = self.config.niche.actif;
+        let culture_actif = self.config.culture.actif;
         let idx_sortie_niche = 2 + usize::from(social_actif);
+        let idx_sortie_signal_a = idx_sortie_niche + usize::from(niche_actif);
         let cognition = &self.config.cognition;
         let dt_pas = self.config.pas_de_temps;
         let hebb_actif = cognition.actif && cognition.plasticite_hebb_active;
@@ -2505,6 +2593,18 @@ impl Monde {
                 creature.action_niche = creature
                     .commandes
                     .get(idx_sortie_niche)
+                    .copied()
+                    .unwrap_or(0.0);
+            }
+            if culture_actif {
+                creature.signal_a = creature
+                    .commandes
+                    .get(idx_sortie_signal_a)
+                    .copied()
+                    .unwrap_or(0.0);
+                creature.signal_b = creature
+                    .commandes
+                    .get(idx_sortie_signal_a + 1)
                     .copied()
                     .unwrap_or(0.0);
             }
@@ -3334,6 +3434,177 @@ impl Monde {
         self.nids.retain(|n| n.energie_structure > Energie::ZERO);
     }
 
+    /// 9 ter. Transmission culturelle, imitation mentor → apprenant et mesure
+    ///        passive d'information mutuelle du proto-langage (étape 13).
+    ///
+    /// Cadencée tous les 15 pas (~0,5 s simulé) pour conjuguer coût CPU
+    /// négligeable, apprentissage lisse et déterminisme strict.
+    fn appliquer_culture(&mut self, dt: f32) {
+        const PERIODE_CULTURE: u64 = 15;
+        if !self.nombre_de_pas.is_multiple_of(PERIODE_CULTURE) {
+            return;
+        }
+        let cfg = self.config.culture.clone();
+        let flore_actif = self.config.flore.actif;
+        let niche_actif = self.config.niche.actif;
+        let dt_eff = dt * PERIODE_CULTURE as f32;
+
+        // 1. Imitation comportementale et transfert de mémoire gustative DeltaNet.
+        if cfg.rayon_imitation > 0.0
+            && (cfg.taux_imitation > 0.0 || (flore_actif && cfg.taux_transmission_delta > 0.0))
+        {
+            if !self.grille_corps_a_jour {
+                self.reconstruire_grille_corps();
+            }
+            let r2 = cfg.rayon_imitation * cfg.rayon_imitation;
+            let n = self.creatures.len();
+            let mut voisins = std::mem::take(&mut self.tampon_voisins_rangs);
+            let mut transferts: Vec<(usize, [f32; 8], usize, f32, crate::flore::MemoireDelta)> =
+                Vec::new();
+
+            for i in 0..n {
+                let app = &self.creatures[i];
+                if app.morte || (!app.en_croissance && app.genome.plasticite_hebb < 0.15) {
+                    continue;
+                }
+                let pos_i = app.corps.position;
+                let esp_i = app.espece_id;
+                let classe_i = app.genome.classe();
+                let age_i = app.age;
+                let energie_i = app.energie;
+
+                self.grille_corps
+                    .voisins_rangs_dans(pos_i, cfg.rayon_imitation, &mut voisins);
+                let mut meilleur: Option<(usize, u32, i64, Identifiant)> = None;
+                for &(id_autre, rang_autre) in &voisins {
+                    if rang_autre == u32::MAX {
+                        continue;
+                    }
+                    let j = rang_autre as usize;
+                    if j == i || j >= n {
+                        continue;
+                    }
+                    let cand = &self.creatures[j];
+                    if cand.morte || cand.age <= age_i || cand.energie <= energie_i {
+                        continue;
+                    }
+                    let allie = if esp_i > 0 && cand.espece_id > 0 {
+                        esp_i == cand.espece_id
+                    } else {
+                        classe_i == cand.genome.classe()
+                    };
+                    if !allie || (cand.corps.position - pos_i).norme_carre() > r2 {
+                        continue;
+                    }
+                    let cle = (cand.descendants, cand.energie.milliemes());
+                    match meilleur {
+                        None => meilleur = Some((j, cle.0, cle.1, id_autre)),
+                        Some((_, d_best, e_best, id_best))
+                            if cle > (d_best, e_best)
+                                || (cle == (d_best, e_best) && id_autre < id_best) =>
+                        {
+                            meilleur = Some((j, cle.0, cle.1, id_autre));
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some((j, _, _, _)) = meilleur {
+                    let mentor = &self.creatures[j];
+                    let mut cmds = [0.0f32; 8];
+                    let nb_cmd = mentor.commandes.len().min(8);
+                    cmds[..nb_cmd].copy_from_slice(&mentor.commandes[..nb_cmd]);
+                    transferts.push((
+                        i,
+                        cmds,
+                        nb_cmd,
+                        mentor.corps.orientation,
+                        mentor.memoire_delta,
+                    ));
+                }
+            }
+            self.tampon_voisins_rangs = voisins;
+
+            for (i, cmds_mentor, nb_cmd, ori_mentor, delta_mentor) in transferts {
+                let app = &mut self.creatures[i];
+                let mult_juv = if app.en_croissance {
+                    cfg.bonus_imitation_juvenile
+                } else {
+                    1.0
+                };
+                let mut modifie = false;
+                let alignes = (ori_mentor - app.corps.orientation).cos() > 0.7;
+                let taux_cerv = cfg.taux_imitation
+                    * dt_eff
+                    * (0.08 + 0.92 * app.genome.plasticite_hebb)
+                    * mult_juv;
+                if taux_cerv > 0.0
+                    && let Pilote::Cerveau(cerveau) = &mut app.pilote
+                    && cerveau.appliquer_imitation_culturelle(
+                        &app.entrees,
+                        &app.etats_caches,
+                        &app.commandes,
+                        &cmds_mentor[..nb_cmd],
+                        taux_cerv,
+                        alignes,
+                    )
+                {
+                    modifie = true;
+                }
+                if flore_actif && cfg.taux_transmission_delta > 0.0 {
+                    let taux_delta = (cfg.taux_transmission_delta * dt_eff * mult_juv).min(1.0);
+                    if app
+                        .memoire_delta
+                        .copier_culturellement(&delta_mentor, taux_delta)
+                    {
+                        modifie = true;
+                    }
+                }
+                if modifie {
+                    self.stats_proto_langage.imitations_cumulees += 1;
+                }
+            }
+        }
+
+        // 2. Mesure passive de l'information mutuelle de Shannon (lecture seule,
+        //    aucune récompense scriptée : l'évolution choisit librement le code).
+        for c in &self.creatures {
+            if c.morte {
+                continue;
+            }
+            let sig = code_signal(c.signal_a, c.signal_b);
+            let mot_g = c.commandes.first().copied().unwrap_or(0.0);
+            let mot_d = c.commandes.get(1).copied().unwrap_or(0.0);
+            let ctx = if c.peur >= 0.35 {
+                1 // danger
+            } else if niche_actif
+                && (c.energie_transportee > Energie::ZERO
+                    || c.action_niche >= SEUIL_TRANSPORT
+                    || c.abri_nid >= 0.5)
+            {
+                3 // niche / transport / abri
+            } else if c.genome.machoire.is_some() && (mot_g + mot_d) >= 1.35 && c.faim >= 0.30 {
+                4 // chasse active
+            } else if c.faim >= 0.55 {
+                2 // faim
+            } else {
+                0 // calme
+            };
+            self.stats_proto_langage.noter_emission(sig, ctx);
+
+            let recu = code_signal(c.ecoute_a, c.ecoute_b);
+            let action = if niche_actif && c.action_niche >= SEUIL_TRANSPORT {
+                3 // action niche
+            } else if (mot_g + mot_d) >= 1.45 {
+                1 // sprint / fuite / poursuite
+            } else if (mot_g - mot_d).abs() >= 0.35 {
+                2 // virage / réorientation
+            } else {
+                0 // calme / croisière
+            };
+            self.stats_proto_langage.noter_reception(recu, action);
+        }
+    }
+
     fn morsures(&mut self, dt: f32) {
         // Les corps ont pu bouger pendant les collisions : grille à jour.
         if !self.grille_corps_a_jour {
@@ -3688,6 +3959,11 @@ impl Monde {
             } else {
                 (0.0, 0.0)
             };
+            let cout_signal = if self.config.culture.actif {
+                self.config.culture.cout_signal * (creature.signal_a + creature.signal_b)
+            } else {
+                0.0
+            };
             let cout_total_par_s = cout_corps
                 + cout_carapace
                 + cout_vol
@@ -3699,6 +3975,7 @@ impl Monde {
                 + creature.cout_cerveau
                 + cout_delta
                 + cout_cri
+                + cout_signal
                 // 0 sans prédation : `x + 0` vaut exactement `x`.
                 + creature.cout_machoire;
             let cout = Energie::depuis_unites(if facteur_modifie {
@@ -3927,7 +4204,7 @@ impl Monde {
             // avec son propre générateur.
             let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
             let mut genome = parent.genome.clone();
-            mutation::muter_tout_niche(
+            mutation::muter_tout_culture(
                 &mut genome,
                 &self.config.evolution,
                 &self.config.predation,
@@ -3936,6 +4213,7 @@ impl Monde {
                 &self.config.flore,
                 &self.config.social,
                 &self.config.niche,
+                &self.config.culture,
                 &mut generateur,
             );
             mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
@@ -4001,7 +4279,7 @@ impl Monde {
             );
             let cout_cerveau = self.prix_cerveau(&genome);
             let id = self.nouvel_identifiant();
-            let mut petit = Creature::depuis_genome_complet_niche(
+            let mut petit = Creature::depuis_genome_complet_culture(
                 id,
                 position,
                 orientation,
@@ -4012,6 +4290,7 @@ impl Monde {
                 &self.config.vie_interieure,
                 &self.config.social,
                 &self.config.niche,
+                &self.config.culture,
                 generateur,
             )
             .expect("une mutation garde le génome valide");
@@ -4130,7 +4409,7 @@ impl Monde {
                     a_plus_fort,
                     &mut generateur,
                 );
-                mutation::muter_tout_niche(
+                mutation::muter_tout_culture(
                     &mut genome,
                     &self.config.evolution,
                     &self.config.predation,
@@ -4139,6 +4418,7 @@ impl Monde {
                     &self.config.flore,
                     &self.config.social,
                     &self.config.niche,
+                    &self.config.culture,
                     &mut generateur,
                 );
                 mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
@@ -4209,7 +4489,7 @@ impl Monde {
                     + 1;
                 let cout_cerveau = self.prix_cerveau(&genome);
                 let id = self.nouvel_identifiant();
-                let mut petit = Creature::depuis_genome_complet_niche(
+                let mut petit = Creature::depuis_genome_complet_culture(
                     id,
                     position,
                     orientation,
@@ -4220,6 +4500,7 @@ impl Monde {
                     &self.config.vie_interieure,
                     &self.config.social,
                     &self.config.niche,
+                    &self.config.culture,
                     generateur,
                 )
                 .expect("un croisement NEAT muté garde le génome valide");
@@ -4267,7 +4548,7 @@ impl Monde {
                 // Repli asexué facultatif pour un fondateur ou une espèce rare isolée.
                 let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
                 let mut genome = self.creatures[i].genome.clone();
-                mutation::muter_tout_niche(
+                mutation::muter_tout_culture(
                     &mut genome,
                     &self.config.evolution,
                     &self.config.predation,
@@ -4276,6 +4557,7 @@ impl Monde {
                     &self.config.flore,
                     &self.config.social,
                     &self.config.niche,
+                    &self.config.culture,
                     &mut generateur,
                 );
                 mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
@@ -4334,7 +4616,7 @@ impl Monde {
                 );
                 let cout_cerveau = self.prix_cerveau(&genome);
                 let id = self.nouvel_identifiant();
-                let mut petit = Creature::depuis_genome_complet_niche(
+                let mut petit = Creature::depuis_genome_complet_culture(
                     id,
                     position,
                     orientation,
@@ -4345,6 +4627,7 @@ impl Monde {
                     &self.config.vie_interieure,
                     &self.config.social,
                     &self.config.niche,
+                    &self.config.culture,
                     generateur,
                 )
                 .expect("une mutation garde le génome valide");
@@ -4740,7 +5023,7 @@ impl Monde {
         }
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&genome);
-        let mut creature = Creature::depuis_genome_complet_niche(
+        let mut creature = Creature::depuis_genome_complet_culture(
             id,
             position,
             orientation,
@@ -4751,6 +5034,7 @@ impl Monde {
             &self.config.vie_interieure,
             &self.config.social,
             &self.config.niche,
+            &self.config.culture,
             rng::deriver(self.config.graine, id),
         )
         .expect("génome validé avant la création de la créature");
@@ -5172,7 +5456,7 @@ impl Monde {
             self.position_de_corps_au_hasard_pour(export.genome.rayon, export.genome.aquatique);
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&export.genome);
-        let mut creature = Creature::depuis_genome_complet_niche(
+        let mut creature = Creature::depuis_genome_complet_culture(
             id,
             position,
             export.orientation,
@@ -5183,6 +5467,7 @@ impl Monde {
             &self.config.vie_interieure,
             &self.config.social,
             &self.config.niche,
+            &self.config.culture,
             rng::deriver(self.config.graine, id),
         )
         .map_err(|e| format!("génome invalide : {e}"))?;
@@ -5330,7 +5615,7 @@ impl Monde {
         };
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&migrant.genome);
-        let Ok(mut creature) = Creature::depuis_genome_complet_niche(
+        let Ok(mut creature) = Creature::depuis_genome_complet_culture(
             id,
             pos_effective,
             orientation,
@@ -5341,6 +5626,7 @@ impl Monde {
             &self.config.vie_interieure,
             &self.config.social,
             &self.config.niche,
+            &self.config.culture,
             rng::deriver(self.config.graine, id),
         ) else {
             return Err(Box::new(migrant));
@@ -5515,6 +5801,12 @@ fn ecrire_ref_neurone(e: &mut Empreinte, r: RefNeurone) {
         }
         RefNeurone::Niche => {
             e.ecrire_u64(5);
+        }
+        RefNeurone::SignalA => {
+            e.ecrire_u64(6);
+        }
+        RefNeurone::SignalB => {
+            e.ecrire_u64(7);
         }
     }
 }
@@ -10025,6 +10317,102 @@ mod tests {
             m.granules.len(),
             nb_gran_avant,
             "l'intrus ne doit pas pouvoir piller une cache protégée dans un nid solide allié"
+        );
+    }
+
+    #[test]
+    fn culture_signaux_multi_canaux_imitation_et_determinisme() {
+        let mut c = ConfigMonde {
+            graine: 13_001,
+            largeur: 80.0,
+            hauteur: 80.0,
+            energie_totale_max: 20_000.0,
+            debit_nourriture: 0.0,
+            granules_initiales: 0,
+            ..Default::default()
+        };
+        c.predation.actif = true;
+        c.vie_interieure.actif = true;
+        c.flore.actif = true;
+        c.social.actif = true;
+        c.niche.actif = true;
+        c.culture.actif = true;
+
+        let mut g_mentor = Genome::immobile(&c.creatures);
+        g_mentor.biais_signal_a = 2.0; // émet SignalA fort
+        g_mentor.biais_sorties = [1.5, -1.5];
+        g_mentor.plasticite_delta = 1.0;
+
+        let mut g_juv = Genome::immobile(&c.creatures);
+        g_juv.plasticite_hebb = 0.8;
+        g_juv.plasticite_delta = 1.0;
+        // Câble EcouteA -> MotG pour tester l'imitation synaptique et la réception.
+        g_juv.cables.push(crate::genome::CableGene {
+            source: RefNeurone::Interne {
+                etat: crate::genome::EtatInterne::EcouteA,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: -0.5,
+            actif: true,
+        });
+
+        let lancer = || {
+            let (mut m, _) = Monde::nouveau_avec_population(
+                c.clone(),
+                vec![(g_mentor.clone(), 1), (g_juv.clone(), 1)],
+            )
+            .unwrap();
+            let budget = m.energie_totale_exacte();
+
+            // Place mentor (0) et juvénile (1) proches l'un de l'autre.
+            m.creatures[0].corps.position = Vec2::new(40.0, 40.0);
+            m.creatures[1].corps.position = Vec2::new(45.0, 40.0);
+            m.creatures[0].age = 500;
+            m.creatures[1].age = 10;
+            m.creatures[1].en_croissance = true;
+            // Le mentor a plus d'énergie et connaît déjà la toxine (espèce 3) et le fruit (espèce 1).
+            let bonus = Energie::depuis_unites(40.0);
+            m.reservoir -= bonus;
+            m.creatures[0].energie += bonus;
+            m.creatures[0].bilan.gagne_plantes += bonus;
+            m.creatures[0]
+                .memoire_delta
+                .apprendre_repas(1, 0.9, 1.0, 0.995);
+            m.creatures[0]
+                .memoire_delta
+                .apprendre_repas(3, -0.9, 1.0, 0.995);
+
+            for _ in 0..35 {
+                m.pas();
+                assert_eq!(m.energie_totale_exacte(), budget);
+            }
+            let val_fruit_juv = m.creatures[1].memoire_delta.valences()[1];
+            let val_tox_juv = m.creatures[1].memoire_delta.valences()[3];
+            (
+                m.empreinte(),
+                m.creatures[0].signal_a,
+                m.creatures[1].ecoute_a,
+                val_fruit_juv,
+                val_tox_juv,
+                m.stats_proto_langage().imitations_cumulees,
+            )
+        };
+
+        let (emp1, sig_a, ec_a, v_fruit, v_tox, imits) = lancer();
+        let (emp2, _, _, _, _, _) = lancer();
+        assert_eq!(emp1, emp2, "la culture doit être strictement déterministe");
+        assert!(sig_a > 0.7, "le mentor doit émettre SignalA (eu {sig_a})");
+        assert!(
+            ec_a > 0.5,
+            "le juvénile proche doit percevoir EcouteA (eu {ec_a})"
+        );
+        assert!(
+            v_fruit > 0.1 && v_tox < -0.1,
+            "le juvénile doit hériter culturellement des valences DeltaNet du mentor (fruit={v_fruit}, tox={v_tox})"
+        );
+        assert!(
+            imits >= 2,
+            "au moins 2 imitations culturelles doivent être comptabilisées (eu {imits})"
         );
     }
 }

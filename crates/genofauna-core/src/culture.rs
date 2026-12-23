@@ -1,0 +1,389 @@
+//! Communication multi-canaux, proto-langage émergent et transmission
+//! culturelle (étape 13).
+//!
+//! Module 100 % pur et déterministe :
+//! - `ConfigCulture` est **inactif par défaut** (`actif = false`), afin que
+//!   toutes les empreintes historiques des étapes 1 à 12 restent strictement
+//!   inchangées ;
+//! - **Signaux multi-canaux non scriptés** : deux sorties continues
+//!   supplémentaires (`SignalA`, `SignalB` ∈ `[0 ; 1]`, en plus de `Cri`) et
+//!   trois entrées internes (`EcouteA`, `EcouteB`, `CapSignal` ∈ `[−1 ; +1]`),
+//!   soumises à un coût métabolique honnête (`cout_signal`). Aucun sens n'est
+//!   codé en dur : l'évolution associe librement les canaux aux contextes
+//!   (alarme sol/air, ressource riche, ralliement, défense de nid) ;
+//! - **Transmission culturelle & imitation** : un apprenant (notamment un
+//!   juvénile) proche d'un mentor allié performant adapte ses poids moteurs et
+//!   vocaux par règle delta locale et acquiert une fraction de la mémoire
+//!   gustative `DeltaNet` du mentor sans avoir à goûter lui-même les toxines ;
+//! - **Preuve mathématique du proto-langage** : mesure passive (lecture seule)
+//!   de l'**Information Mutuelle de Shannon** (en bits) entre signaux émis et
+//!   contexte écologique `I(Signal ; Contexte)`, ainsi qu'entre signaux reçus
+//!   et réaction comportementale `I(Écoute ; Action)`.
+
+use serde::{Deserialize, Serialize};
+
+use crate::entites::Identifiant;
+use crate::genome::Classe;
+use crate::geometrie::Vec2;
+
+/// Seuil au-dessus duquel un canal vocal (`SignalA` ou `SignalB`) est considéré
+/// actif pour la transmission directionnelle et la télémétrie d'information mutuelle.
+pub const SEUIL_SIGNAL_VOCAL: f32 = 0.25;
+
+/// Paramètres de la communication multi-canaux et de la culture (section `[culture]`).
+///
+/// Inactif par défaut (`actif = false`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ConfigCulture {
+    /// Active les 2 canaux vocaux supplémentaires (`SignalA`, `SignalB`), les 3
+    /// entrées (`EcouteA`, `EcouteB`, `CapSignal`), l'imitation culturelle et
+    /// la mesure d'information mutuelle du proto-langage.
+    pub actif: bool,
+
+    // --- 1. Communication multi-canaux ---
+    /// Portée de réception des signaux `SignalA` et `SignalB` (unités de monde).
+    pub portee_signal: f32,
+    /// Coût métabolique par seconde à pleine intensité d'un canal vocal (`signal = 1,0`).
+    pub cout_signal: f32,
+
+    // --- 2. Imitation comportementale & transmission culturelle ---
+    /// Rayon (u) dans lequel un apprenant observe et imite un mentor allié.
+    pub rayon_imitation: f32,
+    /// Vitesse d'imitation des poids de sortie du cerveau vers les actions du
+    /// mentor (par seconde, modulée par `plasticite_hebb`).
+    pub taux_imitation: f32,
+    /// Fraction de la mémoire associative `DeltaNet` du mentor transmise par
+    /// seconde d'observation culturelle (`[0 ; 1]`).
+    pub taux_transmission_delta: f32,
+    /// Bonus multiplicatif de vitesse d'imitation pour les juvéniles (`en_croissance`),
+    /// modélisant la période sensible d'apprentissage parental.
+    pub bonus_imitation_juvenile: f32,
+}
+
+impl Default for ConfigCulture {
+    fn default() -> Self {
+        Self {
+            actif: false,
+            portee_signal: 45.0,
+            cout_signal: 0.08,
+            rayon_imitation: 14.0,
+            taux_imitation: 0.025,
+            taux_transmission_delta: 0.25,
+            bonus_imitation_juvenile: 2.0,
+        }
+    }
+}
+
+impl ConfigCulture {
+    /// Vérifie la cohérence des paramètres de `[culture]`.
+    pub fn valider(&self) -> Result<(), String> {
+        for (nom, val) in [
+            ("culture.portee_signal", self.portee_signal),
+            ("culture.cout_signal", self.cout_signal),
+            ("culture.rayon_imitation", self.rayon_imitation),
+            ("culture.taux_imitation", self.taux_imitation),
+            (
+                "culture.bonus_imitation_juvenile",
+                self.bonus_imitation_juvenile,
+            ),
+        ] {
+            if !val.is_finite() || val < 0.0 {
+                return Err(format!("{nom} doit être ≥ 0 ({val})"));
+            }
+        }
+        if !self.taux_transmission_delta.is_finite()
+            || !(0.0..=1.0).contains(&self.taux_transmission_delta)
+        {
+            return Err("culture.taux_transmission_delta doit être dans [0 ; 1]".to_string());
+        }
+        Ok(())
+    }
+
+    /// Entrées internes supplémentaires ajoutées au cerveau (`3` si actif :
+    /// `EcouteA`, `EcouteB`, `CapSignal` ; `0` sinon).
+    #[inline]
+    pub fn entrees_supplementaires(&self) -> usize {
+        if self.actif { 3 } else { 0 }
+    }
+
+    /// Sorties supplémentaires ajoutées au cerveau (`2` si actif : `SignalA`,
+    /// `SignalB` ; `0` sinon).
+    #[inline]
+    pub fn sorties_supplementaires(&self) -> usize {
+        if self.actif { 2 } else { 0 }
+    }
+}
+
+/// Instantané léger d'un émetteur vocal actif au pas courant (construit une fois
+/// par pas, lu en parallèle par toutes les créatures).
+#[derive(Debug, Clone, Copy)]
+pub struct EmetteurSignal {
+    pub id: Identifiant,
+    pub position: Vec2,
+    pub signal_a: f32,
+    pub signal_b: f32,
+    pub espece_id: u32,
+    pub classe: Classe,
+}
+
+/// Perçoit les signaux multi-canaux alliés les plus forts dans `cfg.portee_signal`.
+///
+/// Renvoie `(ecoute_a, ecoute_b, cap_signal)` :
+/// - `ecoute_a`, `ecoute_b ∈ [0 ; 1]` : intensité atténuée par la distance ;
+/// - `cap_signal ∈ [−1 ; +1]` : sinus de l'angle relatif vers l'émetteur allié
+///   dominant (`> 0` à gauche, `< 0` à droite).
+pub fn percevoir_signaux_allies(
+    emetteurs: &[EmetteurSignal],
+    mon_id: Identifiant,
+    pos: Vec2,
+    orientation: f32,
+    espece_id: u32,
+    classe: Classe,
+    cfg: &ConfigCulture,
+) -> (f32, f32, f32) {
+    if !cfg.actif || cfg.portee_signal <= 0.0 || emetteurs.is_empty() {
+        return (0.0, 0.0, 0.0);
+    }
+    let portee = cfg.portee_signal;
+    let portee_carre = portee * portee;
+
+    let mut max_a = 0.0f32;
+    let mut max_b = 0.0f32;
+    let mut max_dom = 0.0f32;
+    let mut pos_dom = Vec2::ZERO;
+
+    for em in emetteurs {
+        if em.id == mon_id {
+            continue;
+        }
+        // Un signal est compris prioritairement par la même espèce (ou même classe si spéciation inactive).
+        let allie = if espece_id > 0 && em.espece_id > 0 {
+            espece_id == em.espece_id
+        } else {
+            classe == em.classe
+        };
+        if !allie {
+            continue;
+        }
+        let d = em.position - pos;
+        let d2 = d.norme_carre();
+        if d2 >= portee_carre || d2 < 1e-6 {
+            continue;
+        }
+        let atten = 1.0 - d2.sqrt() / portee;
+        let va = em.signal_a * atten;
+        let vb = em.signal_b * atten;
+        if va > max_a {
+            max_a = va;
+        }
+        if vb > max_b {
+            max_b = vb;
+        }
+        let dom = va.max(vb);
+        if dom > max_dom {
+            max_dom = dom;
+            pos_dom = em.position;
+        }
+    }
+
+    let cap = if max_dom > 1e-4 {
+        let dx = pos_dom.x - pos.x;
+        let dy = pos_dom.y - pos.y;
+        let angle_rel = (dy.atan2(dx) - orientation).sin();
+        (angle_rel * max_dom.clamp(0.25, 1.0)).clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+
+    (max_a.clamp(0.0, 1.0), max_b.clamp(0.0, 1.0), cap)
+}
+
+/// Code discret d'un couple `(signal_a, signal_b)` dans `0..4` :
+/// `0` = silence, `1` = A seul, `2` = B seul, `3` = A+B combinés.
+#[inline]
+pub fn code_signal(signal_a: f32, signal_b: f32) -> usize {
+    let a = usize::from(signal_a >= SEUIL_SIGNAL_VOCAL);
+    let b = usize::from(signal_b >= SEUIL_SIGNAL_VOCAL);
+    a | (b << 1)
+}
+
+/// Télémétrie passive d'information mutuelle du proto-langage (hors empreinte,
+/// 100 % lecture seule vis-à-vis des règles du monde).
+///
+/// - `emission_contexte` (`4 × 5`) : signal émis `{silence, A, B, A+B}` ×
+///   contexte écologique `{calme, danger, faim, niche/cache, chasse}` ;
+/// - `reception_action` (`4 × 4`) : signal allié reçu `{rien, A, B, A+B}` ×
+///   comportement du receveur `{calme, sprint, virage, action_niche}`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StatsProtoLangage {
+    pub emission_contexte: [[u64; 5]; 4],
+    pub reception_action: [[u64; 4]; 4],
+    pub imitations_cumulees: u64,
+}
+
+impl StatsProtoLangage {
+    /// Enregistre une observation d'émission `(code_signal ∈ 0..4, code_contexte ∈ 0..5)`.
+    #[inline]
+    pub fn noter_emission(&mut self, sig: usize, ctx: usize) {
+        if sig < 4 && ctx < 5 {
+            self.emission_contexte[sig][ctx] += 1;
+        }
+    }
+
+    /// Enregistre une observation de réception `(code_ecoute ∈ 0..4, code_action ∈ 0..4)`.
+    #[inline]
+    pub fn noter_reception(&mut self, recu: usize, action: usize) {
+        if recu < 4 && action < 4 {
+            self.reception_action[recu][action] += 1;
+        }
+    }
+
+    /// Information mutuelle de Shannon `I(Signal ; Contexte)` en bits (`≥ 0`).
+    pub fn information_mutuelle_emission_bits(&self) -> f32 {
+        information_mutuelle_table(&self.emission_contexte)
+    }
+
+    /// Information mutuelle de Shannon `I(Écoute ; Action)` en bits (`≥ 0`).
+    pub fn information_mutuelle_reception_bits(&self) -> f32 {
+        information_mutuelle_table(&self.reception_action)
+    }
+
+    /// Calcule l'information mutuelle sur le delta entre `self` et un relevé
+    /// précédent `avant` (fenêtre glissante propre sans biais d'accumulation).
+    pub fn im_emission_delta_bits(&self, avant: &Self) -> f32 {
+        let mut diff = [[0u64; 5]; 4];
+        for s in 0..4 {
+            for c in 0..5 {
+                diff[s][c] =
+                    self.emission_contexte[s][c].saturating_sub(avant.emission_contexte[s][c]);
+            }
+        }
+        information_mutuelle_table(&diff)
+    }
+
+    /// Calcule l'information mutuelle de réception sur le delta `self - avant`.
+    pub fn im_reception_delta_bits(&self, avant: &Self) -> f32 {
+        let mut diff = [[0u64; 4]; 4];
+        for r in 0..4 {
+            for a in 0..4 {
+                diff[r][a] =
+                    self.reception_action[r][a].saturating_sub(avant.reception_action[r][a]);
+            }
+        }
+        information_mutuelle_table(&diff)
+    }
+}
+
+fn information_mutuelle_table<const R: usize, const C: usize>(table: &[[u64; C]; R]) -> f32 {
+    let mut total = 0u64;
+    let mut som_r = [0u64; R];
+    let mut som_c = [0u64; C];
+    for r in 0..R {
+        for c in 0..C {
+            let v = table[r][c];
+            total += v;
+            som_r[r] += v;
+            som_c[c] += v;
+        }
+    }
+    if total == 0 {
+        return 0.0;
+    }
+    let inv_tot = 1.0 / total as f64;
+    let mut im = 0.0f64;
+    for r in 0..R {
+        if som_r[r] == 0 {
+            continue;
+        }
+        let pr = som_r[r] as f64 * inv_tot;
+        for c in 0..C {
+            let v = table[r][c];
+            if v == 0 || som_c[c] == 0 {
+                continue;
+            }
+            let prc = v as f64 * inv_tot;
+            let pc = som_c[c] as f64 * inv_tot;
+            im += prc * (prc / (pr * pc)).log2();
+        }
+    }
+    im.max(0.0) as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaut_inactif_et_valide() {
+        let cfg = ConfigCulture::default();
+        assert!(!cfg.actif);
+        assert_eq!(cfg.entrees_supplementaires(), 0);
+        assert_eq!(cfg.sorties_supplementaires(), 0);
+        assert!(cfg.valider().is_ok());
+    }
+
+    #[test]
+    fn information_mutuelle_nulle_sur_bruit_et_elevee_sur_proto_langage() {
+        // 1. Signaux indépendants du contexte → I(S; C) = 0 bit.
+        let mut bruit = StatsProtoLangage::default();
+        for ligne in &mut bruit.emission_contexte {
+            ligne.fill(100);
+        }
+        assert!(
+            bruit.information_mutuelle_emission_bits() < 1e-5,
+            "un signal aléatoire indépendant doit donner 0 bit"
+        );
+
+        // 2. Proto-langage clair : A en danger (ctx=1), B en niche (ctx=3), silence au calme (ctx=0).
+        let mut proto = StatsProtoLangage::default();
+        proto.emission_contexte[0][0] = 500;
+        proto.emission_contexte[1][1] = 500;
+        proto.emission_contexte[2][3] = 500;
+        let im = proto.information_mutuelle_emission_bits();
+        assert!(
+            im > 1.5,
+            "3 signaux parfaitement corrélés à 3 contextes équiprobables doivent donner log2(3) ≈ 1.585 bits (eu {im})"
+        );
+    }
+
+    #[test]
+    fn perception_signaux_allies_donne_intensite_et_cap() {
+        let cfg = ConfigCulture {
+            actif: true,
+            ..ConfigCulture::default()
+        };
+        let em = EmetteurSignal {
+            id: 2,
+            position: Vec2::new(10.0, 20.0),
+            signal_a: 0.9,
+            signal_b: 0.1,
+            espece_id: 5,
+            classe: Classe::Herbivore,
+        };
+        // Auditeur au sud (10, 5), orienté est (0 rad) → émetteur au nord = à gauche (cap > 0).
+        let (ea, eb, cap) = percevoir_signaux_allies(
+            &[em],
+            1,
+            Vec2::new(10.0, 5.0),
+            0.0,
+            5,
+            Classe::Herbivore,
+            &cfg,
+        );
+        assert!(ea > 0.5 && eb < 0.2);
+        assert!(cap > 0.4, "émetteur à gauche doit donner cap > 0, eu {cap}");
+
+        // Autre espèce : signal ignoré.
+        let (ea_autre, _, _) = percevoir_signaux_allies(
+            &[em],
+            1,
+            Vec2::new(10.0, 5.0),
+            0.0,
+            9,
+            Classe::Herbivore,
+            &cfg,
+        );
+        assert_eq!(ea_autre, 0.0);
+    }
+}

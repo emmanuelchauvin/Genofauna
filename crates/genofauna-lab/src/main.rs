@@ -44,6 +44,7 @@ use rayon::prelude::*;
 mod archipel;
 mod evolution;
 mod meta;
+mod playback;
 mod predation;
 
 #[derive(Parser)]
@@ -288,6 +289,24 @@ enum Commande {
         /// Exécute les mondes en séquentiel au lieu d'utiliser rayon en parallèle.
         #[arg(long)]
         sequentiel: bool,
+    },
+    /// Test causal de playback vocal et extraction du dictionnaire des dialectes (étape 13).
+    Playback {
+        /// Configuration de l'archipel (TOML).
+        #[arg(long, default_value = "config/grand-run-nuit-carnivores-10c.toml")]
+        config: PathBuf,
+        /// Dossier d'un run d'archipel contenant les sous-dossiers d'îlots.
+        #[arg(long)]
+        dossier: Option<PathBuf>,
+        /// Mode contrôle négatif : liste de génomes (ex. champions 12b sans culture).
+        #[arg(long = "controle-genomes", num_args = 1..)]
+        controle_genomes: Vec<PathBuf>,
+        /// Durée d'observation contextuelle en secondes simulées (défaut : 120 s).
+        #[arg(long, default_value_t = 120.0)]
+        duree: f64,
+        /// Fichier JSON de sortie contenant les matrices et mesures causales CIC.
+        #[arg(long)]
+        sortie: PathBuf,
     },
 }
 
@@ -1329,6 +1348,20 @@ fn main() -> ExitCode {
             population_depart,
             sortie,
             sequentiel,
+        })
+        .map(|()| true),
+        Commande::Playback {
+            config,
+            dossier,
+            controle_genomes,
+            duree,
+            sortie,
+        } => playback::commande_playback(&playback::OptionsPlayback {
+            config,
+            dossier,
+            controle_genomes,
+            duree,
+            sortie,
         })
         .map(|()| true),
     };

@@ -114,6 +114,9 @@ niche_omnivore = true
 [niche]
 actif = true
 
+[culture]
+actif = true
+
 [[ilots]]
 nom = "savane"
 graine = 101

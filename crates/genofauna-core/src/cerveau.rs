@@ -348,6 +348,68 @@ impl Cerveau {
         }
     }
 
+    /// Applique un pas d'**imitation culturelle** (étape 13b : règle delta
+    /// locale sur les liens entrants des neurones de sortie, O(liens), sans
+    /// allocation) : rapproche les sorties sociales/vocales (et motrices
+    /// uniquement lorsque `inclure_moteurs` est vrai, c.-à-d. mentor et
+    /// apprenant alignés) de celles d'un mentor allié performant.
+    pub fn appliquer_imitation_culturelle(
+        &mut self,
+        entrees: &[f32],
+        etats_caches: &[f32],
+        sorties_apprenant: &[f32],
+        sorties_mentor: &[f32],
+        taux: f32,
+        inclure_moteurs: bool,
+    ) -> bool {
+        const POIDS_MAX: f32 = 4.0;
+        if taux <= 0.0 || self.liens.is_empty() {
+            return false;
+        }
+        let premiere_sortie = self.nombre_entrees;
+        let premier_cache = premiere_sortie + self.nombre_sorties;
+        let nb_commun = self
+            .nombre_sorties
+            .min(sorties_apprenant.len())
+            .min(sorties_mentor.len());
+        let mut modifie = false;
+
+        for etape in &self.etapes {
+            let n = etape.neurone;
+            if n < premiere_sortie || n >= premier_cache {
+                continue;
+            }
+            let k_sortie = n - premiere_sortie;
+            if k_sortie >= nb_commun || (!inclure_moteurs && k_sortie < 2) {
+                continue;
+            }
+            let err = sorties_mentor[k_sortie] - sorties_apprenant[k_sortie];
+            if err.abs() < 0.05 {
+                continue;
+            }
+            for &mut (source, ref mut poids) in &mut self.liens[etape.debut..etape.fin] {
+                let pre = if source < premiere_sortie {
+                    entrees.get(source).copied().unwrap_or(0.0)
+                } else if source >= premier_cache {
+                    etats_caches
+                        .get(source - premier_cache)
+                        .copied()
+                        .unwrap_or(0.0)
+                } else {
+                    sorties_apprenant
+                        .get(source - premiere_sortie)
+                        .copied()
+                        .unwrap_or(0.0)
+                };
+                if pre.abs() > 1e-3 {
+                    *poids = (*poids + taux * err * pre).clamp(-POIDS_MAX, POIDS_MAX);
+                    modifie = true;
+                }
+            }
+        }
+        modifie
+    }
+
     /// Écart moyen `|poids_actuel − poids_initial|` sur les liens actifs :
     /// mesure directe de l'apprentissage synaptique accumulé pendant la vie.
     pub fn derive_synaptique_moyenne(&self) -> f32 {
@@ -614,6 +676,45 @@ mod tests {
             c.liens[0].1 < apres_rec,
             "punition doit affaiblir : {}",
             c.liens[0].1
+        );
+    }
+
+    #[test]
+    fn imitation_culturelle_rapproche_sorties_du_mentor() {
+        let mut c = Cerveau::nouveau(
+            2,
+            2,
+            0,
+            vec![
+                Cable {
+                    source: 0,
+                    cible: 2,
+                    poids: 0.1,
+                    actif: true,
+                },
+                Cable {
+                    source: 1,
+                    cible: 3,
+                    poids: 0.1,
+                    actif: true,
+                },
+            ],
+            vec![0.0, 0.0],
+        )
+        .unwrap();
+        let entrees = [1.0, 1.0];
+        let mut sorties = [0.0; 2];
+        c.evaluer(&entrees, &mut sorties);
+        let mentor = [0.95, 0.05];
+        for _ in 0..25 {
+            c.evaluer(&entrees, &mut sorties);
+            c.appliquer_imitation_culturelle(&entrees, &[], &sorties, &mentor, 0.15, true);
+        }
+        c.evaluer(&entrees, &mut sorties);
+        assert!(
+            sorties[0] > 0.8 && sorties[1] < 0.15,
+            "l'imitation culturelle doit rapprocher les sorties du mentor (eu {:?})",
+            sorties
         );
     }
 }

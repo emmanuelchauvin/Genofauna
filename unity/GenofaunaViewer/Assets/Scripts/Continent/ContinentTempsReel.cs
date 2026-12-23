@@ -1106,7 +1106,7 @@ namespace Genofauna.Continent
             }
 
             // Sorties motrices gauche / droite.
-            string[] nomsSorties = { "Mot G", "Mot D" };
+            string[] nomsSorties = { "Mot G", "Mot D", "Cri", "Niche", "SigA", "SigB" };
             for (int k = 0; k < nSorties; k++)
             {
                 int idx = nEntrees + k;
@@ -1165,6 +1165,9 @@ namespace Genofauna.Continent
                     case 3: return "Transp.";
                     case 4: return "Abri";
                     case 5: return "CapNid";
+                    case 6: return "EcA";
+                    case 7: return "EcB";
+                    case 8: return "CapS";
                     default: return $"Int{r}";
                 }
             }
