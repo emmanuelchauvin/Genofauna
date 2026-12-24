@@ -1,19 +1,21 @@
 # Genofauna — Feuille de route
 
-Version : 21 décembre 2026 *(refonte orientée **intelligence évolutive SOTA** sur PC local puis mode grille ; amélioration 3D majeure ensuite ; VR et domestication reportées à l'horizon lointain)*  
+Version : 24 décembre 2026 *(mise à jour stratégique post-Palier 1 : **échelle officielle des 10 Paliers cognitifs `IG 0 → 10 000+`** jusqu'à l'**Horizon Proto-Humain**, **Grande Grille Citoyenne** en Étape 15 avant la grande refonte 3D en Étape 16)*  
 Porteur : Emmanuel (idées, pilotage) — code écrit par des outils de codage IA
 
 ## 1. Cap stratégique
 
-Genofauna a pour objectif prioritaire à court et moyen terme de devenir **la simulation de vie artificielle et d'intelligence évolutive la plus riche possible** sur un PC local, puis en **mode grille (distribué)**, avec l'ambition de **dépasser l'état de l'art (SOTA)** (*The Bibites*, *Species: ALRE*, *JaxLife*, *POET*, *Flow-Lenia/ASAL*) sur :
-- la **montée mesurable de l'intelligence** au fil des grands runs (apprentissage en vie, planification, mémoire spatiale, coopération, proto-langage, culture) ;
-- la **complexification réelle des génomes et des cerveaux** sans plateau ni *bloat* ;
-- une **écologie co-évolutive ouverte** (faune ↔ flore ↔ sol vivant ↔ niches construites ↔ méta-évolution PBT/POET).
+Genofauna a pour ambition de devenir **la simulation de vie artificielle et d'intelligence évolutive la plus riche possible**, animée par une **Grande Grille Citoyenne collaborative (*Genofauna@Home*)** où des milliers de passionnés unissent leur puissance de calcul pour faire gravir collectivement aux créatures 100 % évoluées une **échelle objective de 10 Paliers cognitifs** (de l'organisme réactif jusqu'à l'étoile polaire du **Palier 9 — Horizon Proto-Humain**) :
+- une **montée mesurable, causale et vérifiable de l'intelligence** sans aucun comportement scripté (**Indice Genofauna `IG 0 → 10 000+`**, échelle logarithmique en difficulté de type Richter/Elo) ;
+- une **complexification réelle des génomes et des cerveaux** sans plateau ni *bloat* ;
+- une **écologie co-évolutive ouverte** (faune ↔ flore ↔ sol vivant ↔ niches construites ↔ méta-évolution PBT/POET distribuée).
 
 Séquence actée :
-1. **Atteindre et dépasser le SOTA en simulation** (Étapes 11 à 14, sur PC local puis en mode grille).
-2. **Une fois cet objectif atteint, mener une grande refonte de la simulation 3D** et du jeu distribuable (Étape 15).
-3. **À bien plus long terme**, ouvrir la rencontre VR solo, la domestication et les mondes virtuels (Étape 16).
+1. **Atteindre et dépasser le SOTA + franchir le Palier 1 par pure évolution** (Étapes 1 à 14 — **✅ Accompli**).
+2. **Poser le socle de la Grande Grille Citoyenne & l'échelle `IG`** (Étape 15 : relais HTTPS persistant, anti-triche déterministe, `genofauna-lab score`, worker léger multi-OS, tableau de bord web live).
+3. **Mener la grande refonte 3D, le client grand public 1-clic et le site vitrine** branchés directement sur la Grille vivante (Étape 16, pour réunir des milliers de contributeurs).
+4. **Conquérir collectivement les Paliers 2 → 8** en ajoutant à chaque palier ses briques physiques neutres et l'accélération SIMD/GPU (Étapes 17–18).
+5. **À l'horizon lointain** : poursuivre la quête de l'étoile polaire **Palier 9 (Proto-Humain)**, ouvrir le sanctuaire VR solo, la domestication et les mondes virtuels (Étape 19).
 
 Architecture retenue :
 - **Cœur partagé (`crates/genofauna-core`)** : génome, cerveau, physique, écologie, flore co-évolutive, îlots et migrations — écrit une seule fois en Rust pur (sans entrées-sorties), déterministe, compilé en bibliothèque native appelée par Unity.
@@ -47,12 +49,44 @@ Architecture retenue :
 | 12. Construction de niche physique : stockage, nids & objets | ✅ | Module `niche.rs` (saisie/dépôt `Energie(i64)`, nids/abris thermiques, protection caches, soin parental juvénile, hivers sévères 12b) + saut qualitatif 3D Unity (`1024×1024`, vent, forêt dense, glace polaire, hautes herbes, animations & nids 3D) ; validée sur **24 h** (`4/4` îlots en `progression` MODES, `40/40` nids, `3 636` dépôts, `19,8 %` porteurs, profondeur record `5,49`, `337/337` Rust, `37/37` Unity, [`Etape-12.md`](Etape-12.md), [`PREUVES-ETAPE-12.md`](PREUVES-ETAPE-12.md)) |
 | 13. Communication multi-canaux, proto-langage & culture | ✅ | Module `culture.rs` (`SignalA/B`, `EcouteA/B`, `CapSignal`, imitation culturelle alignée & transfert `DeltaNet` anti-amnésie 13b, `StatsProtoLangage`) + test causal `genofauna-lab playback` & dictionnaires SVG ; validée sur **24 h** (`4/4` `progression`, `I(S;C) = 0,189 b` / pic `0,724 b`), **100 h continu** (complexité record `94,1`, `τ = 61,9 s`, `96 %` dialogue), **ablation 3 graines** et **playback causal** (`0,0 %` contrôle 12b vs **`54 %` / `CIC = 0,246 b`** en 13b, [`Etape-13.md`](Etape-13.md), [`PREUVES-ETAPE-13.md`](PREUVES-ETAPE-13.md)) |
 | 14. Évolution ouverte SOTA, objectif **Palier 1** & mode Grille (distribué / cloud) | ✅ | **14a–14e ✅ & PALIER 1 ATTEINT par 100 % pure évolution** : mutations modulaires/symétriques, Bedau (`20/20`, `p < 10⁻⁵`), ablation `N = 5` (`19/20` MODES, `p = 2×10⁻⁵`), tournois `100 h` (`0 %` tuées), Mode Grille HTTP+JSON & dossier partagé, POET ouvert, audition stéréo bilatérale 14e (`CIC ×3,25`), **Méga-Run GCP `640,7 h` simulées** (`24` vCPUs, `11 760` échanges, `622 257` innovations Bedau, complexité pic `753,7`, `5/5` énergie exacte) et champion 100 % évolué [`genomes/champion-palier1-14e.json`](../genomes/champion-palier1-14e.json) (**`×5,92` survie**, **`CIC = 1,006 bit`**, `diff A/B = 98,8 pts`, `dir B = −0,093`, `359/359` Rust, [`Etape-14.md`](Etape-14.md), [`PREUVES-ETAPE-14.md`](PREUVES-ETAPE-14.md)) |
-| 15. Grande refonte 3D, jeu distribuable & site Web | ⏳ | Une fois le cap SOTA atteint : refonte visuelle et comportementale 3D majeure (nids, caches, parades, chasse coordonnée, anatomies avancées), interface complète hors debug, exécutables multi-plateformes et portail Web *(premières briques 11a déjà posées : accueil, sauvegarde, `Genofauna.exe`)* |
-| 16. Horizon lointain — Rencontre VR, Domestication & mondes virtuels | ⏳ | Sanctuaire VR solo à échelle humaine, domestication sur plusieurs générations, lignées sauvages vs adoptées, runtime gratuit et catalogue d'espèces pour jeux et mondes virtuels |
+| 15. Socle « Grande Grille Citoyenne » & Score `IG` (`0 → 10 000`) | ⏳ | Relais public sécurisé (HTTPS/TLS, persistance SQLite/Postgres, jetons, anti-spam), commande `genofauna-lab score` (`IG`) + vérification anti-triche déterministe des records, worker léger multi-OS (Windows/Linux/macOS, budget CPU réglable) et tableau de bord web live de la jauge `IG` |
+| 16. Grande refonte 3D, client grand public 1-clic & site Web | ⏳ | Refonte visuelle et comportementale 3D majeure branchée en direct sur la Grille vivante et la jauge `IG` (nids, caches, parades, chasse coordonnée, communication stéréo, interface moderne hors IMGUI), installeur 1-clic multi-plateformes et portail Web communautaire *(premières briques 11a déjà posées : accueil, sauvegarde, `Genofauna.exe`)* |
+| 17. Course aux Paliers 2 → 4 (Mémoire sociale, Outils simples, Coopération) & SIMD/GPU | ⏳ | Briques physiques neutres des Paliers 2 (reconnaissance individuelle & réputation), 3 (objets manipulables & outil simple) et 4 (rôles coopératifs), épreuves `palier2`/`palier3`/`palier4`, accélération SIMD/GPU des noyaux chauds |
+| 18. Course aux Paliers 5 → 8 (Culture cumulative, Langage compositionnel, Outils en chaîne & ToM) | ⏳ | Cliquet culturel (*cross-fostering*), langage compositionnel & référence à l'absent, outils composites en chaîne & planification différée, théorie de l'esprit / enseignement actif, alimentés par la Grande Grille Citoyenne |
+| 19. Horizon lointain — Étoile Polaire « Proto-Humain » (Palier 9), VR & mondes virtuels | ⏳ | Poursuite planétaire du **Palier 9 (`≥ 9 000 IG`)**, sanctuaire VR solo à échelle humaine, domestication sur plusieurs générations, runtime gratuit et catalogue d'espèces pour jeux et mondes virtuels |
 
 ---
 
-## 4. Détail des prochaines étapes (11 à 16)
+## 4. Échelle officielle des 10 Paliers cognitifs — Indice Genofauna (`IG 0 → 10 000+`)
+
+Pour piloter scientifiquement l'évolution et mobiliser la **Grande Grille Citoyenne**, la progression est mesurée sur une **échelle logarithmique en difficulté de type Richter / Elo** allant de **`0` à `10 000+ IG`** (`1 000` points par palier : le chiffre des milliers indique directement le Palier franchi).
+
+### Principes de mesure (strictement agnostiques et anti-triche)
+- **Zéro point pour le *bloat*** : l'`IG` ne récompense pas le nombre brut de neurones mais uniquement des **épreuves comportementales causales reproductibles** (`genofauna-lab score` / `palierN`).
+- **Progression continue sans triche dans chaque tranche (`1 000 × k → 1 000 × k + 999`)** :
+  - **`+0` à `+500 pts`** : maîtrise et robustesse du **Palier `k`** (ex. `champion-palier1-14e.json` ≈ **`1 430 IG`**) ;
+  - **`+500` à `+999 pts`** : pré-émergence mesurable des critères causaux du **Palier `k+1`** ;
+  - **Passage à `1 000 × (k+1)`** : débloqué uniquement par validation déterministe de l'épreuve officielle `genofauna-lab palier(k+1)` (impossible de franchir un palier en saturant les métriques d'un palier inférieur).
+- **Calibrage réel des coûts Cloud GCP Spot** : fondé sur la mesure empirique du Méga-Run du 24/12/2026 (`24` vCPUs Spot `c2d-highcpu-8` → `640,7 h` simulées pour `~3–4 €`, soit `~0,005 € / h simulée` sur le moteur CPU actuel), corrigé de l'alourdissement des cerveaux/objets aux paliers supérieurs et des cycles d'essais (`×3–5`). *Au-delà du Palier 5, ces coûts sont des ordres de grandeur indicatifs à ±1 facteur 10.*
+
+| Palier | Tranche `IG` *(log)* | Verrou cognitif unique *(100 % causal)* | Archétype biologique | Effort calcul estimé *(h simulées)* | Coût estimé **Cloud GCP Spot** *(CPU actuel)* | Équivalent **Grille Citoyenne** *(PC volontaires, 8 h/nuit)* | Statut |
+|---|---:|---|---|---:|---:|---:|:---:|
+| **0** | **`0 – 999`** | Survie écologique, mémoire individuelle (`CTRNN`), apprentissage en vie (`DeltaNet`/`Hebb`), nids | Insecte / Poisson | `10¹ – 10² h` | **`< 1 €`** | `1` PC × `1–2 h` | **✅ Atteint** |
+| **1** | **`1 000 – 1 999`** | **Communication causale** multi-canaux (`CIC ≥ 0,30 b`, `SigA ≠ SigB`, directionnalité stéréo) | Oiseau grégaire | `~10³ h` | **`~5 – 20 €`** *(mesuré : `~4 €` le run)* | `1` PC × `2–3` nuits | **✅ Atteint** *(`~1 430 IG`)* |
+| **2** | **`2 000 – 2 999`** | **Mémoire sociale & reconnaissance individuelle** *(distinguer allié fiable vs tricheur / parentèle)* | Rongeur social / Oiseau territorial | `~10⁴ h` | **`~80 – 300 €`** | `15` PC × `2` sem. | 🎯 Prochain cap |
+| **3** | **`3 000 – 3 999`** | **Manipulation d'objets & outil simple** *(utiliser 1 objet neutre : casser, bloquer, consolider)* | Loutre / Pieuvre / Corvidé | `~5×10⁴ – 10⁵ h` | **`~500 – 2 500 €`** | `80` PC × `1` mois | 🔭 |
+| **4** | **`4 000 – 4 999`** | **Coopération à rôles différenciés** *(rabatteur/intercepteur, guetteur — prouvé par ablation)* | Loup / Orque / Chimpanzé | `~2×10⁵ – 10⁶ h` | **`~3 000 – 20 000 €`** | `300` PC × `2` mois | 🔭 |
+| **5** | **`5 000 – 5 999`** | **Culture cumulative (« cliquet culturel »)** *(amélioration sur ≥ 5 générations prouvée par cross-fostering)* | Cétacé / Corbeau calédonien | `~10⁶ – 5×10⁶ h` | **`~20 000 – 150 000 €`** | `1 000` PC × `3` mois | 🔭 |
+| **6** | **`6 000 – 6 999`** | **Langage compositionnel & référence déplacée** *(combiner 2 signaux = sens nouveau ; évoquer l'absent)* | Primate avancé / Perroquet gris | `~5×10⁶ – 3×10⁷ h` | **`~150 000 € – 1 M€`** | `3 000` PC × `6` mois | 🔭 |
+| **7** | **`7 000 – 7 999`** | **Outils composites en chaîne & planification différée** *(fabriquer A pour obtenir B ; anticiper un besoin)* | Homininé archaïque | `~3×10⁷ – 2×10⁸ h` | **`~1 M€ – 10 M€`** | `10 000` PC × `1` an | 🔭 |
+| **8** | **`8 000 – 8 999`** | **Théorie de l'esprit, enseignement actif & normes** *(tromperie selon champ de vision d'autrui, démonstration aux jeunes)* | Hominidé tardif | `~2×10⁸ – 10⁹ h` | **`~10 M€ – 80 M€`** | `30 000` PC × `1–2` ans *(avec GPU)* | 🔭 |
+| **9** | **`9 000 – 10 000+`** | **★ Horizon Proto-Humain** *(division stable du travail, échange, culture technique & symbolique cumulative, aménagement territorial)* | **Proto-Humain** *(étoile polaire)* | `> 10⁹ h` | **`> 80 M€`** *(irréaliste en cloud solo)* | **Grille mondiale + GPU + percées algo** | ★ Horizon ultime |
+
+*(Constat clé : au-delà du Palier 3–4, la combinaison **Grande Grille Citoyenne + accélération SIMD/GPU + percées algorithmiques** devient la seule voie réaliste pour gravir les derniers paliers.)*
+
+---
+
+## 5. Détail des étapes (11 à 19)
 
 ### Étape 11 — Plasticité synaptique générale (Hebb neuromodulé sur CTRNN)
 
@@ -90,16 +124,42 @@ Architecture retenue :
   2. **Preuve d'open-endedness académique** : **activité évolutive de Bedau** positive, **tournois inter-époques** (`t_fin` bat `t_début` sur `≥ 100 h`) et **étude d'ablation multi-graines (`N ≥ 5`)** statistiquement significative.
 - **Horizon recherche ultérieur (« Palier 2 » — corvidé / petit mammifère social) :** *après* validation du Palier 1 en mode Grille, extension optionnelle vers une physique combinatoire (objets/matériaux manipulables), une mémoire sociale individuelle et un proto-langage compositionnel.
 
-### Étape 15 — Grande refonte 3D, jeu distribuable & site Web *(après le cap SOTA)*
+### Étape 15 — Socle « Grande Grille Citoyenne » (*Genofauna@Home*) & Score `IG`
 
-**Objectif :** une fois la simulation devenue la référence sur l'intelligence évolutive, **sublimer le rendu 3D et l'expérience utilisateur** pour donner vie à toute cette richesse comportementale.
+**Objectif :** transformer le mode Grille privé de l'Étape 14 en une **infrastructure collaborative publique, sécurisée et anti-triche**, capable de fédérer des contributeurs autour de la jauge mondiale `IG` avant même la sortie du grand client 3D.
 
-- **Refonte 3D majeure :** rendu haute fidélité des nouveaux comportements (transport de nourriture, caches, nids, communication multi-canaux, flore évolutive, sol vivant, chasse coordonnée en meute, embuscades), anatomies et animations procédurales nettement enrichies.
-- **Jeu complet & distribution :** interface moderne hors IMGUI debug, tutoriel doux, réglages graphiques, builds Windows/macOS/Linux *(socle Windows `Genofauna.exe` + sauvegarde/accueil déjà posé)*, site Web vitrine et bestiaire communautaire connecté à la grille.
+- **Relais public sécurisé & persistant :** HTTPS/TLS, authentification légère par jeton de contributeur, stockage persistant (SQLite/PostgreSQL) des files de migrants, parcelles planétaires et records, *rate-limiting* et quarantaine anti-spam.
+- **Échelle officielle `genofauna-lab score` (`IG 0 → 10 000`) & anti-triche déterministe :** calcul reproductible du score `IG`, rejeu/vérification serveur des lignées candidates à un record (`proof-of-evolution` s'appuyant sur `ChaCha8Rng`) pour empêcher tout génome bricolé à la main.
+- **Client worker léger multi-OS :** binaire autonome Windows/Linux/macOS (sans Unity requis), versionnage strict du protocole, réglage simple du budget CPU et des plages horaires (« tourner la nuit »).
+- **Tableau de bord web live (v1) :** jauge mondiale de l'Indice Genofauna `IG`, progression vers le Palier suivant, carte des nœuds actifs et Hall of Fame des découvreurs.
 
-### Étape 16 — Horizon lointain : Rencontre VR solo, Domestication & mondes virtuels
+### Étape 16 — Grande refonte 3D, client grand public 1-clic & site Web
 
-*(Volontairement reportée après le cap SOTA et la grande refonte 3D.)*
+**Objectif :** sublimer le rendu 3D et l'expérience utilisateur en **branchant Unity en direct sur la Grande Grille Citoyenne et la jauge `IG`**, afin d'attirer des milliers de passionnés.
 
-- **Sanctuaire VR solo :** rencontre à échelle humaine en réalité virtuelle (OpenXR) avec des champions issus des grands runs.
-- **Domestication & mondes virtuels :** sélection de lignées par l'humain, mémoire individuelle des humains, runtime Unity/Unreal et catalogue d'espèces pour jeux vidéo et mondes virtuels.
+- **Refonte 3D & UI majeure :** rendu haute fidélité des comportements (transport de nourriture, caches, nids, communication stéréo multi-canaux, flore évolutive, sol vivant, chasse en meute, embuscades), anatomies/animations enrichies, interface moderne hors IMGUI avec inspecteur cérébral zoomable et jauge `IG` temps réel.
+- **Jeu complet & distribution 1-clic :** tutoriel doux, réglages graphiques, mode *« Contribuer à la Grille »* intégré, installeurs Windows/macOS/Linux *(socle Windows `Genofauna.exe` + sauvegarde/accueil déjà posé)* et site Web vitrine communautaire.
+
+### Étape 17 — Course aux Paliers 2 → 4 (Mémoire sociale, Outils simples, Coopération) & SIMD/GPU
+
+**Objectif :** débloquer les briques physiques neutres des **Paliers 2, 3 et 4** sans jamais scripter de comportement, et multiplier le débit de calcul des volontaires.
+
+- **Palier 2 (`2 000 – 2 999 IG`) :** identité individuelle perceptible à courte portée et mémoire sociale (réputation / partenaire fiable vs profiteur), épreuve `genofauna-lab palier2`.
+- **Palier 3 (`3 000 – 3 999 IG`) :** objets neutres manipulables et physique combinatoire simple (saisir, déplacer, bloquer, casser, consolider), épreuve `genofauna-lab palier3`.
+- **Palier 4 (`4 000 – 4 999 IG`) :** épreuves de coopération à rôles différenciés (validation causale par ablation de rôle), épreuve `genofauna-lab palier4`.
+- **Accélération SIMD / GPU :** vectorisation et/ou portage GPU des noyaux chauds (perception spatiale, évaluation CTRNN) pour multiplier par `×5` à `×30` la puissance de chaque PC de la Grille.
+
+### Étape 18 — Course aux Paliers 5 → 8 (Culture cumulative, Langage compositionnel, Outils en chaîne & ToM)
+
+**Objectif :** franchir collectivement les grands paliers de cognition supérieure grâce à la **Grande Grille Citoyenne** et à la co-évolution POET à l'échelle planétaire.
+
+- **Palier 5 (`5 000 – 5 999 IG`) :** culture cumulative (« cliquet culturel ») prouvée par protocole causal de *cross-fostering* sur `≥ 5` générations.
+- **Palier 6 (`6 000 – 6 999 IG`) :** langage compositionnel (généralisation *zero-shot* de combinaisons de signaux) et référence spatiale/temporelle à l'absent.
+- **Palier 7 (`7 000 – 7 999 IG`) :** physique d'assemblage d'outils composites en chaîne (fabriquer A pour obtenir B) et planification multi-étapes différée.
+- **Palier 8 (`8 000 – 8 999 IG`) :** théorie de l'esprit élémentaire (tromperie selon le champ de vision d'autrui), enseignement actif coûteux aux juvéniles et normes sociales.
+
+### Étape 19 — Horizon lointain : Étoile Polaire « Proto-Humain » (Palier 9), Sanctuaire VR & mondes virtuels
+
+- **Étoile Polaire — Palier 9 (`9 000 – 10 000+ IG`) :** quête ouverte d'une proto-civilisation émergente minimale (division stable du travail, échange/partage, savoir-faire technique et langage symbolique cumulatifs, aménagement coordonné d'un territoire).
+- **Sanctuaire VR solo :** rencontre à échelle humaine en réalité virtuelle (OpenXR) avec des champions issus de la Grande Grille.
+- **Domestication & mondes virtuels :** sélection de lignées par l'humain, mémoire individuelle des humains, runtime Unity/Unreal et catalogue ouvert d'espèces pour jeux vidéo et mondes virtuels.
