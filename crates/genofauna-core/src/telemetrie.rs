@@ -23,6 +23,100 @@ use crate::perception::Canal;
 /// Seuil par défaut du filtre de persistance MODES (en générations).
 pub const SEUIL_PERSISTANCE_GEN: u32 = 5;
 
+/// Seuil par défaut de persistance (en nombre de relevés périodiques) pour
+/// comptabiliser une composante dans la « nouvelle activité » de Bedau.
+pub const SEUIL_ACTIVITE_BEDAU: u64 = 3;
+
+/// Instantané des métriques d'activité évolutive de Bedau (*Bedau et al.,
+/// 1998*), calculé en 100 % lecture seule (hors empreinte, zéro impact).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct MetriquesBedau {
+    /// Diversité `D(t)` : nombre de composantes évolutives (espèces actives, ou
+    /// lignées fondatrices si la spéciation est inactive) vivantes à l'instant `t`.
+    pub diversite: u32,
+    /// Activité évolutive totale `A_tot(t) = Σ a_i(t)` cumulée sur les
+    /// composantes vivantes à l'instant `t`.
+    pub activite_totale: u64,
+    /// Activité moyenne par composante vivante `A_moy(t) = A_tot(t) / D(t)`.
+    pub activite_moyenne: f32,
+    /// Nouvelle activité adaptative `A_nouv(t)` : nombre de composantes qui
+    /// atteignent exactement le seuil de persistance (`seuil_nouveaute`) à ce
+    /// relevé.
+    pub nouvelle_activite: u32,
+}
+
+/// Suivi incrémental (en lecture seule) de l'activité évolutive de Bedau sur
+/// une série de relevés périodiques.
+#[derive(Debug, Clone)]
+pub struct SuiviBedau {
+    seuil_nouveaute: u64,
+    activites: BTreeMap<u64, u64>,
+}
+
+impl Default for SuiviBedau {
+    fn default() -> Self {
+        Self::nouveau(SEUIL_ACTIVITE_BEDAU)
+    }
+}
+
+impl SuiviBedau {
+    /// Crée un suivi d'activité de Bedau avec le seuil de persistance donné
+    /// (borné à `≥ 1`).
+    pub fn nouveau(seuil_nouveaute: u64) -> Self {
+        Self {
+            seuil_nouveaute: seuil_nouveaute.max(1),
+            activites: BTreeMap::new(),
+        }
+    }
+
+    /// Enregistre un relevé de population vivante et renvoie les métriques de
+    /// Bedau correspondantes (`D`, `A_tot`, `A_moy`, `A_nouv`).
+    pub fn enregistrer(&mut self, creatures: &[Creature]) -> MetriquesBedau {
+        let a_especes = creatures.iter().any(|c| !c.morte && c.espece_id > 0);
+        let mut actives: BTreeSet<u64> = BTreeSet::new();
+        for c in creatures {
+            if c.morte {
+                continue;
+            }
+            if a_especes {
+                if c.espece_id > 0 {
+                    actives.insert(u64::from(c.espece_id));
+                }
+            } else {
+                actives.insert(c.fondateur);
+            }
+        }
+
+        // Purge les composantes éteintes pour garder une mémoire O(D(t)).
+        self.activites.retain(|id, _| actives.contains(id));
+
+        let mut activite_totale = 0u64;
+        let mut nouvelle_activite = 0u32;
+        for id in &actives {
+            let age = self.activites.entry(*id).or_insert(0);
+            *age += 1;
+            activite_totale += *age;
+            if *age == self.seuil_nouveaute {
+                nouvelle_activite += 1;
+            }
+        }
+
+        let diversite = actives.len() as u32;
+        let activite_moyenne = if diversite > 0 {
+            (activite_totale as f64 / f64::from(diversite)) as f32
+        } else {
+            0.0
+        };
+
+        MetriquesBedau {
+            diversite,
+            activite_totale,
+            activite_moyenne,
+            nouvelle_activite,
+        }
+    }
+}
+
 /// Instantané des métriques MODES calculé en lecture seule sur une population.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct MetriquesModes {
@@ -161,6 +255,10 @@ fn metriques_cerveau_genome(g: &Genome) -> (u32, u32, u32) {
                         crate::genome::EtatInterne::EcouteA
                             | crate::genome::EtatInterne::EcouteB
                             | crate::genome::EtatInterne::CapSignal
+                            | crate::genome::EtatInterne::EcouteAGauche
+                            | crate::genome::EtatInterne::EcouteADroite
+                            | crate::genome::EtatInterne::EcouteBGauche
+                            | crate::genome::EtatInterne::EcouteBDroite
                     )
             )
         {
@@ -413,5 +511,41 @@ mod tests {
         assert_eq!(caches, 2);
         assert_eq!(prof, 3);
         assert_eq!(fac, 6);
+    }
+
+    #[test]
+    fn suivi_bedau_mesure_activite_totale_moyenne_et_nouvelle_activite() {
+        let mut c = ConfigMonde::default();
+        c.predation.actif = true;
+        c.reproduction.actif = true;
+
+        let g_herb = Genome::immobile(&c.creatures);
+        let mut g_carn = g_herb.clone();
+        g_carn.regime = 1.0;
+        g_carn.machoire = Some(crate::genome::Machoire { taille: 1.0 });
+
+        let (m, _) = Monde::nouveau_avec_population(c, vec![(g_herb, 2), (g_carn, 2)]).unwrap();
+        let mut suivi = SuiviBedau::nouveau(3);
+
+        let b1 = suivi.enregistrer(m.creatures());
+        assert_eq!(b1.diversite, 2);
+        assert_eq!(b1.activite_totale, 2);
+        assert!((b1.activite_moyenne - 1.0).abs() < 1e-5);
+        assert_eq!(b1.nouvelle_activite, 0);
+
+        let b2 = suivi.enregistrer(m.creatures());
+        assert_eq!(b2.activite_totale, 4);
+        assert_eq!(b2.nouvelle_activite, 0);
+
+        // Au 3e relevé, les 2 espèces franchissent le seuil adaptatif (3).
+        let b3 = suivi.enregistrer(m.creatures());
+        assert_eq!(b3.activite_totale, 6);
+        assert!((b3.activite_moyenne - 3.0).abs() < 1e-5);
+        assert_eq!(b3.nouvelle_activite, 2);
+
+        // Au 4e relevé, elles continuent de cumuler mais ne sont plus « nouvelles ».
+        let b4 = suivi.enregistrer(m.creatures());
+        assert_eq!(b4.activite_totale, 8);
+        assert_eq!(b4.nouvelle_activite, 0);
     }
 }

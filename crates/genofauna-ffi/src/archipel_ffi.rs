@@ -323,6 +323,10 @@ struct ConfigArchipelToml {
     #[serde(default)]
     duree_carcasse: Option<f32>,
     #[serde(default)]
+    proba_symetriser_circuit: Option<f32>,
+    #[serde(default)]
+    proba_dupliquer_module: Option<f32>,
+    #[serde(default)]
     config_base: Option<PathBuf>,
     ilots: Vec<ConfigIlotToml>,
 }
@@ -555,6 +559,12 @@ fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, String> {
         }
         if let Some(v) = brut.duree_carcasse {
             cfg.predation.duree_carcasse = v;
+        }
+        if let Some(v) = brut.proba_symetriser_circuit {
+            cfg.evolution.proba_symetriser_circuit = v;
+        }
+        if let Some(v) = brut.proba_dupliquer_module {
+            cfg.evolution.proba_dupliquer_module = v;
         }
         cfg.valider()
             .map_err(|e| format!("îlot '{}' invalide : {e}", item.nom))?;
@@ -2225,5 +2235,63 @@ mod tests {
             gf_archipel_detruire(b);
         }
         let _ = fs::remove_dir_all(&dossier);
+    }
+
+    #[test]
+    fn archipel_ffi_charge_champion_palier1_14e_stereo() {
+        let racine = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let cfg = CString::new(
+            racine
+                .join("config")
+                .join("etape14e-stereo.toml")
+                .to_str()
+                .unwrap(),
+        )
+        .unwrap();
+        let spec = CString::new(
+            "genomes/champion-palier1-14e.json:12;genomes/requin-10.json:4;genomes/carnivore-meute-10.json:4",
+        )
+        .unwrap();
+
+        unsafe {
+            let a = gf_archipel_creer(cfg.as_ptr(), std::ptr::null(), spec.as_ptr());
+            assert!(
+                !a.is_null(),
+                "chargement 14e stéréo échoué : {:?}",
+                CStr::from_ptr(gf_archipel_derniere_erreur())
+            );
+            let budget = gf_archipel_budget_global(a);
+            gf_archipel_avancer(a, 30);
+            assert!((gf_archipel_energie_globale(a) - budget).abs() < 1e-2);
+
+            let nb = gf_archipel_creatures_ilot(a, 0, std::ptr::null_mut(), 0);
+            assert!(nb >= 12);
+            let mut crea = vec![GfCreature::default(); nb as usize];
+            let n = gf_archipel_creatures_ilot(a, 0, crea.as_mut_ptr(), nb as u32);
+            assert_eq!(n, nb);
+            let mut buf = vec![0u8; 65536];
+            let len = gf_archipel_detail_creature_json(
+                a,
+                0,
+                crea[0].id,
+                buf.as_mut_ptr(),
+                buf.len() as u32,
+            );
+            assert!(
+                len > 0,
+                "taille JSON inattendue : {len} pour #{}",
+                crea[0].id
+            );
+            let json = std::str::from_utf8(&buf[..len as usize]).unwrap();
+            assert!(
+                json.contains("\"nb_internes\":13"),
+                "les 13 entrées internes (dont 4 oreilles stéréo 14e) doivent être exposées"
+            );
+            gf_archipel_detruire(a);
+        }
     }
 }

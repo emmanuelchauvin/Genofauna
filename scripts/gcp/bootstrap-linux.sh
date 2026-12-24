@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# Script de démarrage des VMs GCP pour le Mode Grille Genofauna (Étape 14b/14c/14e).
+# Supporte 3 rôles via métadonnées d'instance GCP :
+#   - ROLE=relais      : e2-micro Always Free (genofauna-lab grille-relais)
+#   - ROLE=worker-dual : 8 vCPUs Spot -> 2 processus grille-noeud (4 threads chacun = 8/8 vCPUs)
+#   - ROLE=worker-poet : 8 vCPUs Spot -> 1 processus poet --niches 8 (8/8 vCPUs)
+
+set -euo pipefail
+
+META="http://metadata.google.internal/computeMetadata/v1/instance/attributes"
+meta() {
+  curl -fsS -H "Metadata-Flavor: Google" "${META}/$1" 2>/dev/null || echo "${2:-}"
+}
+
+ROLE="$(meta gf_role worker-dual)"
+BUCKET="$(meta gf_bucket)"
+RELAIS_IP="$(meta gf_relais_ip 127.0.0.1)"
+DUREE_SEC="$(meta gf_duree_sec 86400)"
+CONFIG_A="$(meta gf_config_a config/etape14a-modulaire.toml)"
+CONFIG_B="$(meta gf_config_b config/etape14e-stereo.toml)"
+GRAINE_A="$(meta gf_graine_a 0)"
+GRAINE_B="$(meta gf_graine_b 500)"
+NOEUD_BASE="$(meta gf_noeud_base gcp-worker)"
+POET_ITERS="$(meta gf_poet_iters 80)"
+POET_HORIZON="$(meta gf_poet_horizon 600)"
+
+BUILDER="$(meta gf_builder false)"
+
+WORKDIR="/opt/genofauna"
+mkdir -p "${WORKDIR}/runs"
+cd "${WORKDIR}"
+
+exec > >(tee -a /var/log/genofauna-bootstrap.log) 2>&1
+echo "=== [Genofauna GCP] Démarrage rôle=${ROLE} builder=${BUILDER} bucket=gs://${BUCKET} relais=${RELAIS_IP} ==="
+
+# 1. Récupération des sources & du binaire Linux précompilé (compilation unique sur le builder 8 vCPUs).
+gcloud storage cp "gs://${BUCKET}/src/genofauna-src.tar.gz" "${WORKDIR}/src.tar.gz"
+tar -xzf "${WORKDIR}/src.tar.gz" -C "${WORKDIR}"
+
+BIN="${WORKDIR}/genofauna-lab"
+if gcloud storage cp "gs://${BUCKET}/bin/genofauna-lab" "${BIN}" 2>/dev/null; then
+  chmod +x "${BIN}"
+  echo "[OK] Binaire précompilé téléchargé depuis gs://${BUCKET}/bin/genofauna-lab"
+elif [ "${BUILDER}" = "true" ]; then
+  echo "[BUILD] Compilation unique en --release sur ce worker (8 vCPUs / 16 Go RAM)..."
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -y -qq build-essential pkg-config curl ca-certificates
+  export HOME=/root
+  export RUSTUP_HOME=/root/.rustup
+  export CARGO_HOME=/root/.cargo
+  if [ ! -x /root/.cargo/bin/cargo ]; then
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.100.1
+  fi
+  export PATH="/root/.cargo/bin:${PATH}"
+  cargo build --release -p genofauna-lab
+  cp "${WORKDIR}/target/release/genofauna-lab" "${BIN}"
+  chmod +x "${BIN}"
+  gcloud storage cp "${BIN}" "gs://${BUCKET}/bin/genofauna-lab"
+  echo "[OK] Binaire compilé et publié dans gs://${BUCKET}/bin/genofauna-lab"
+else
+  echo "[WAIT] En attente du binaire précompilé dans gs://${BUCKET}/bin/genofauna-lab..."
+  until gcloud storage cp "gs://${BUCKET}/bin/genofauna-lab" "${BIN}" 2>/dev/null; do
+    sleep 10
+  done
+  chmod +x "${BIN}"
+  echo "[OK] Binaire reçu depuis GCS."
+fi
+
+POP_ARGS=(
+  --population-depart "genomes/herbivore-terrestre-10.json:70"
+  --population-depart "genomes/oiseau-10.json:30"
+  --population-depart "genomes/poisson-10.json:45"
+  --population-depart "genomes/camoufle-10.json:25"
+  --population-depart "genomes/venimeux-10.json:25"
+  --population-depart "genomes/omnivore-10.json:25"
+  --population-depart "genomes/carnivore-meute-10.json:30"
+  --population-depart "genomes/requin-10.json:20"
+)
+
+# 2. Rôle Relais HTTP+JSON (e2-micro Always Free).
+if [ "${ROLE}" = "relais" ]; then
+  echo "=== Lancement Relais HTTP+JSON sur 0.0.0.0:7878 ==="
+  while true; do
+    "${BIN}" grille-relais --ecoute 0.0.0.0:7878 --capacite-file 512 || true
+    sleep 2
+  done
+  exit 0
+fi
+
+# 3. Synchronisation périodique GCS + capture du signal de préemption Spot GCP (30 s).
+sync_vers_gcs() {
+  echo "[SYNC] Synchronisation ${WORKDIR}/runs -> gs://${BUCKET}/runs/$(hostname)/"
+  gcloud storage rsync -r "${WORKDIR}/runs" "gs://${BUCKET}/runs/$(hostname)" || true
+}
+
+trap 'echo "[PREEMPTION] Signal reçu, sauvegarde GCS immédiate..."; sync_vers_gcs; exit 0' SIGTERM SIGINT
+
+# Récupère d'éventuels checkpoints antérieurs (reprise automatique après préemption Spot).
+gcloud storage rsync -r "gs://${BUCKET}/runs/$(hostname)" "${WORKDIR}/runs" 2>/dev/null || true
+
+# Boucle de synchronisation toutes les 30 minutes en arrière-plan.
+(
+  while true; do
+    sleep 1800
+    sync_vers_gcs
+  done
+) &
+SYNC_PID=$!
+
+export GENOFAUNA_CHECKPOINT_S=21600
+
+# 4. Exécution du worker selon le rôle.
+if [ "${ROLE}" = "worker-dual" ]; then
+  OUT_A="${WORKDIR}/runs/${NOEUD_BASE}-1"
+  OUT_B="${WORKDIR}/runs/${NOEUD_BASE}-2"
+  mkdir -p "${OUT_A}" "${OUT_B}"
+
+  echo "=== Lancement 2 nœuds grille-noeud en parallèle (4 + 4 = 8 vCPUs) ==="
+  RAYON_NUM_THREADS=4 "${BIN}" grille-noeud \
+    --id "${NOEUD_BASE}-1" \
+    --config "${CONFIG_A}" \
+    --duree "${DUREE_SEC}" \
+    --relais "http://${RELAIS_IP}:7878" \
+    --periode-echange 600 \
+    --migrants-par-echange 4 \
+    --graine-decalage "${GRAINE_A}" \
+    --reprendre "${OUT_A}" \
+    --sortie "${OUT_A}" \
+    "${POP_ARGS[@]}" > "${OUT_A}/noeud.log" 2>&1 &
+  PID_A=$!
+
+  RAYON_NUM_THREADS=4 "${BIN}" grille-noeud \
+    --id "${NOEUD_BASE}-2" \
+    --config "${CONFIG_B}" \
+    --duree "${DUREE_SEC}" \
+    --relais "http://${RELAIS_IP}:7878" \
+    --periode-echange 600 \
+    --migrants-par-echange 4 \
+    --graine-decalage "${GRAINE_B}" \
+    --reprendre "${OUT_B}" \
+    --sortie "${OUT_B}" \
+    "${POP_ARGS[@]}" > "${OUT_B}/noeud.log" 2>&1 &
+  PID_B=$!
+
+  wait "${PID_A}" || true
+  wait "${PID_B}" || true
+
+elif [ "${ROLE}" = "worker-poet" ]; then
+  OUT_P="${WORKDIR}/runs/${NOEUD_BASE}"
+  mkdir -p "${OUT_P}"
+
+  echo "=== Lancement POET 8 niches (8/8 vCPUs) connecté au relais ${RELAIS_IP}:7878 ==="
+  RAYON_NUM_THREADS=8 "${BIN}" poet \
+    --config "${CONFIG_A}" \
+    --niches 8 \
+    --iterations "${POET_ITERS}" \
+    --horizon "${POET_HORIZON}" \
+    --amorcage 300 \
+    --periode-transfert 2 \
+    --periode-env 3 \
+    --migrants-transfert 4 \
+    --taille 180 \
+    --graine "${GRAINE_A}" \
+    --relais "http://${RELAIS_IP}:7878" \
+    --noeud-id "${NOEUD_BASE}" \
+    --sortie "${OUT_P}" \
+    --population-depart "genomes/herbivore-terrestre-10.json:45" \
+    --population-depart "genomes/oiseau-10.json:20" \
+    --population-depart "genomes/poisson-10.json:25" \
+    --population-depart "genomes/camoufle-10.json:15" \
+    --population-depart "genomes/venimeux-10.json:15" \
+    --population-depart "genomes/omnivore-10.json:15" \
+    --population-depart "genomes/carnivore-meute-10.json:25" \
+    --population-depart "genomes/requin-10.json:15" \
+    > "${OUT_P}/poet.log" 2>&1 || true
+fi
+
+kill "${SYNC_PID}" 2>/dev/null || true
+sync_vers_gcs
+echo "=== [Genofauna GCP] Run terminé et sauvegardé dans GCS -> extinction propre de la VM ==="
+shutdown -h now

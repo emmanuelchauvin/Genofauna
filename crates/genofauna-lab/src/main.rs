@@ -43,8 +43,11 @@ use rayon::prelude::*;
 
 mod archipel;
 mod evolution;
+mod grille;
 mod meta;
+mod palier1;
 mod playback;
+mod poet;
 mod predation;
 
 #[derive(Parser)]
@@ -307,6 +310,151 @@ enum Commande {
         /// Fichier JSON de sortie contenant les matrices et mesures causales CIC.
         #[arg(long)]
         sortie: PathBuf,
+    },
+    /// Épreuve automatisée « Palier 1 » (étape 14a) : compare une population
+    /// évoluée (ou des génomes) à l'étalon sur la survie et le playback causal.
+    Palier1 {
+        /// Configuration de l'archipel (TOML).
+        #[arg(long, default_value = "config/grand-run-nuit-carnivores-10c.toml")]
+        config: PathBuf,
+        /// Dossier d'un run d'archipel contenant les sous-dossiers d'îlots.
+        #[arg(long)]
+        dossier: Option<PathBuf>,
+        /// Mode direct : un ou plusieurs génomes candidats (JSON).
+        #[arg(long = "genome", num_args = 1..)]
+        genomes: Vec<PathBuf>,
+        /// Génome étalon de référence du Palier 1.
+        #[arg(long, default_value = "genomes/etalon-palier1.json")]
+        etalon: PathBuf,
+        /// Prédateur de référence pour l'épreuve de survie (`fuite`).
+        #[arg(long, default_value = "genomes/carnivore-meute-10.json")]
+        predateur: PathBuf,
+        /// Durée d'observation avant le test causal de playback (secondes).
+        #[arg(long, default_value_t = 30.0)]
+        duree_playback: f64,
+        /// Durée de chaque duel de survie (`fuite`, secondes).
+        #[arg(long, default_value_t = 600.0)]
+        duree_fuite: f64,
+        /// Nombre de graines pour l'épreuve de survie (`fuite`).
+        #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u64).range(1..))]
+        graines_fuite: u64,
+        /// Fichier JSON optionnel où écrire le rapport complet.
+        #[arg(long)]
+        sortie: Option<PathBuf>,
+    },
+    /// Démarre le relais HTTP+JSON léger du Mode Grille distribué (étape 14b).
+    GrilleRelais {
+        /// Adresse d'écoute TCP (ex. `0.0.0.0:7878` en LAN ou `127.0.0.1:7878` en local).
+        #[arg(long, default_value = "0.0.0.0:7878")]
+        ecoute: String,
+        /// Capacité maximale de la file circulaire de migrants en transit.
+        #[arg(long, default_value_t = 512, value_parser = clap::value_parser!(u64).range(16..))]
+        capacite_file: u64,
+        /// Arrêt automatique après N secondes réelles (optionnel).
+        #[arg(long)]
+        duree_max: Option<u64>,
+    },
+    /// Exécute un nœud worker du Mode Grille distribué (étape 14b), connecté
+    /// soit à un relais HTTP+JSON (`--relais`) soit à un dossier partagé (`--dossier-partage`).
+    GrilleNoeud {
+        /// Identifiant unique de ce nœud (`[a-zA-Z0-9_-]`, ex. `pc-salon`).
+        #[arg(long)]
+        id: String,
+        /// Configuration de l'archipel exécuté par ce nœud (TOML).
+        #[arg(long, default_value = "config/etape14a-modulaire.toml")]
+        config: PathBuf,
+        /// Durée simulée, en secondes.
+        #[arg(long)]
+        duree: f64,
+        /// Dossier de sortie local (stats.csv, populations, migrations-grille.csv).
+        #[arg(long)]
+        sortie: PathBuf,
+        /// Adresse du relais HTTP+JSON (ex. `http://192.168.1.10:7878`).
+        #[arg(long, conflicts_with = "dossier_partage")]
+        relais: Option<String>,
+        /// Transport de repli sans serveur : dossier partagé (NAS / SMB / Syncthing).
+        #[arg(long, conflicts_with = "relais")]
+        dossier_partage: Option<PathBuf>,
+        /// Période d'échange asynchrone avec la grille, en secondes simulées.
+        #[arg(long, default_value_t = 300.0)]
+        periode_echange: f64,
+        /// Nombre de migrants exportés (et plafond importé) à chaque échange.
+        #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u64).range(1..=64))]
+        migrants_par_echange: u64,
+        /// Décalage ajouté à la graine de chaque îlot (pratique pour lancer
+        /// plusieurs nœuds distincts depuis la même config TOML).
+        #[arg(long, default_value_t = 0)]
+        graine_decalage: u64,
+        /// Population de départ appliquée à chaque îlot (`fichier.json:N`, répétable).
+        #[arg(long = "population-depart", value_name = "FICHIER:N", value_parser = lire_population_depart)]
+        population_depart: Vec<(PathBuf, u32)>,
+        /// Reprise automatique depuis un dossier de run précédent (recharge les
+        /// `population-checkpoint.json` / `population-final.json` de chaque îlot
+        /// s'ils existent ; sinon utilise `--population-depart`). Utile après
+        /// préemption d'une VM Spot.
+        #[arg(long)]
+        reprendre: Option<PathBuf>,
+        /// Exécute les îlots en séquentiel au lieu d'utiliser rayon en parallèle.
+        #[arg(long)]
+        sequentiel: bool,
+    },
+    /// Méta-évolution ouverte POET multi-îlots (étape 14c) : co-évolution de
+    /// niches écologiques variées (Critère Minimal + transfert inter-niches).
+    Poet {
+        /// Configuration de référence (TOML d'archipel ou de monde).
+        #[arg(long, default_value = "config/etape14a-modulaire.toml")]
+        config: PathBuf,
+        /// Nom de l'îlot à utiliser si la config est un archipel (sinon tous les biomes).
+        #[arg(long)]
+        ilot: Option<String>,
+        /// Nombre de niches co-évolutives maintenues en parallèle.
+        #[arg(long, default_value_t = 8, value_parser = clap::value_parser!(u64).range(2..=64))]
+        niches: u64,
+        /// Nombre de méta-itérations POET.
+        #[arg(long, default_value_t = 12, value_parser = clap::value_parser!(u64).range(1..))]
+        iterations: u64,
+        /// Horizon simulé par niche et par itération (secondes).
+        #[arg(long, default_value_t = 600.0)]
+        horizon: f64,
+        /// Phase d'amorçage initiale avant coupure des béquilles (secondes).
+        #[arg(long, default_value_t = 300.0)]
+        amorcage: f64,
+        /// Fréquence (en itérations) des transferts inter-niches (0 = désactivé).
+        #[arg(long, default_value_t = 2)]
+        periode_transfert: u64,
+        /// Fréquence (en itérations) de génération de nouveaux environnements (0 = désactivé).
+        #[arg(long, default_value_t = 3)]
+        periode_env: u64,
+        /// Nombre de migrants par transfert doux inter-niches.
+        #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u64).range(0..=32))]
+        migrants_transfert: u64,
+        /// Redimensionnement carré optionnel à densité constante (ex. 160).
+        #[arg(long)]
+        taille: Option<u32>,
+        /// Graine maîtresse déterministe de la campagne POET.
+        #[arg(long, default_value_t = 1401)]
+        graine: u64,
+        /// Coupe les béquilles prédateurs après l'amorçage.
+        #[arg(long)]
+        sans_bequilles: bool,
+        /// Population de départ (`fichier.json:N`, répétable).
+        #[arg(long = "population-depart", value_name = "FICHIER:N", value_parser = lire_population_depart)]
+        population_depart: Vec<(PathBuf, u32)>,
+        /// Dossier de sortie (historique-poet.csv, transferts-poet.csv, niches/, champions/).
+        #[arg(long)]
+        sortie: PathBuf,
+        /// Exécute en séquentiel au lieu d'utiliser rayon en parallèle.
+        #[arg(long)]
+        sequentiel: bool,
+        /// Pont optionnel vers un relais Grille HTTP (14b).
+        #[arg(long, conflicts_with = "dossier_partage")]
+        relais: Option<String>,
+        /// Pont optionnel vers une boîte aux lettres Grille par dossier partagé (14b).
+        #[arg(long, conflicts_with = "relais")]
+        dossier_partage: Option<PathBuf>,
+        /// Identifiant de nœud publié sur la Grille si `--relais` ou `--dossier-partage` est actif.
+        #[arg(long, default_value = "poet-noeud")]
+        noeud_id: String,
     },
 }
 
@@ -1364,6 +1512,106 @@ fn main() -> ExitCode {
             sortie,
         })
         .map(|()| true),
+        Commande::Palier1 {
+            config,
+            dossier,
+            genomes,
+            etalon,
+            predateur,
+            duree_playback,
+            duree_fuite,
+            graines_fuite,
+            sortie,
+        } => palier1::commande_palier1(&palier1::OptionsPalier1 {
+            config,
+            dossier,
+            genomes,
+            etalon,
+            predateur,
+            duree_playback,
+            duree_fuite,
+            graines_fuite,
+            sortie,
+        })
+        .map(|()| true),
+        Commande::GrilleRelais {
+            ecoute,
+            capacite_file,
+            duree_max,
+        } => grille::commande_grille_relais(&grille::OptionsGrilleRelais {
+            ecoute,
+            capacite_file: capacite_file as usize,
+            duree_max_s: duree_max,
+        })
+        .map(|()| true),
+        Commande::GrilleNoeud {
+            id,
+            config,
+            duree,
+            sortie,
+            relais,
+            dossier_partage,
+            periode_echange,
+            migrants_par_echange,
+            graine_decalage,
+            population_depart,
+            reprendre,
+            sequentiel,
+        } => grille::commande_grille_noeud(&grille::OptionsGrilleNoeud {
+            id,
+            config,
+            duree,
+            sortie,
+            relais,
+            dossier_partage,
+            periode_echange,
+            migrants_par_echange: migrants_par_echange as usize,
+            graine_decalage,
+            population_depart,
+            reprendre,
+            sequentiel,
+        })
+        .map(|_| true),
+        Commande::Poet {
+            config,
+            ilot,
+            niches,
+            iterations,
+            horizon,
+            amorcage,
+            periode_transfert,
+            periode_env,
+            migrants_transfert,
+            taille,
+            graine,
+            sans_bequilles,
+            population_depart,
+            sortie,
+            sequentiel,
+            relais,
+            dossier_partage,
+            noeud_id,
+        } => poet::commande_poet(&poet::OptionsPoet {
+            config,
+            ilot,
+            niches: niches as usize,
+            iterations: iterations as usize,
+            horizon,
+            amorcage,
+            periode_transfert: periode_transfert as usize,
+            periode_env: periode_env as usize,
+            migrants_transfert: migrants_transfert as usize,
+            taille,
+            graine,
+            sans_bequilles,
+            population_depart,
+            sortie,
+            sequentiel,
+            relais,
+            dossier_partage,
+            noeud_id,
+        })
+        .map(|_| true),
     };
     match resultat {
         Ok(true) => ExitCode::SUCCESS,

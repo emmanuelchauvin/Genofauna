@@ -1,0 +1,372 @@
+# Run Carnivores Naturels 10c â€” Continent 2 Ã— 2 en 400 Ã— 400
+#
+# Variante de grand-run-10c-emergence.toml calibrÃ©e pour permettre une
+# persistance et une Ã©volution NATURELLES des carnivores sur 400 Ã— 400
+# (sans bÃ©quille permanente aprÃ¨s la phase d'amorÃ§age) :
+# - DensitÃ© de proies restaurÃ©e sur 400 Ã— 400 : energie_totale_max = 500 000,
+#   debit_nourriture 160â€“210, granules_initiales 2200â€“2800 ;
+# - Reproduction sexuÃ©e viable Ã  faible densitÃ© de prÃ©dateurs :
+#   rayon_accouplement = 40.0, repli_asexue_seuil_pop = 25, proba_repli_asexue = 0.20 ;
+# - Saisons modÃ©rÃ©es (amplitude_saison_debit = 0.29) pour ne pas casser
+#   la pyramide trophique dÃ¨s les premiers hivers.
+
+pas_synchronisation = 30
+cooldown_migration = 45.0
+taux_reequilibrage_reservoir = 0.005
+energie_max_creature = 240.0
+duree_carcasse = 150.0
+proba_symetriser_circuit = 0.06
+proba_dupliquer_module = 0.03
+config_base = "config/climat-grand-equilibre-filet-nuit.toml"
+
+[vie_interieure]
+actif = true
+duree_peur = 6.0
+seuil_effort_fatigue = 0.5
+duree_sprint = 12.0
+duree_repos = 8.0
+penalite_fatigue = 0.30
+memoire_recurrente = true
+tau_min = 0.05
+tau_max = 120.0
+proba_perturber_tau = 0.10
+ecart_type_log_tau = 0.50
+proba_cable_recurrent = 0.20
+poids_initial_recurrent_max = 0.25
+
+[climat]
+duree_jour = 180.0
+lumiere_nuit_min = 0.25
+eblouissement_jour = 0.60
+froid_nuit = 0.42
+cout_vision_nocturne = 0.35
+proba_perturber_vision_nocturne = 0.12
+ecart_type_vision_nocturne = 0.08
+amplitude_saison_debit = 0.65
+
+[social]
+actif = true
+reduction_degats_carapace = 0.75
+surcout_masse_carapace = 1.0
+cout_carapace = 0.42
+proba_perturber_carapace = 0.12
+ecart_type_carapace = 0.10
+poids_presence_allie = 0.35
+portee_cri = 40.0
+cout_cri = 0.15
+rayon_meute = 14.0
+bonus_meute = 1.65
+
+[vol]
+actif = true
+seuil_vol = 0.30
+altitude_croisiere_max = 16.0
+bonus_portee_vue = 0.45
+bonus_vitesse_vol = 0.25
+cout_vol = 2.75
+cout_ailes_sol = 0.24
+surcout_carapace_vol = 2.0
+proba_perturber_vol = 0.14
+ecart_type_vol = 0.12
+
+[reproduction]
+actif = true
+rayon_accouplement = 40.0
+seuil_speciation = 1.05
+seuil_energie_partenaire = 45.0
+part_cout_parent_b = 0.5
+repli_asexue_seuil_pop = 25
+proba_repli_asexue = 0.20
+poids_corps = 0.8
+poids_ecologie = 2.8
+poids_topologie = 1.0
+poids_poids = 0.35
+
+[cognition]
+actif = true
+gain_peur = 0.45
+gain_faim = 0.25
+attenuation_fatigue = 0.35
+reduction_visibilite_max = 0.75
+vitesse_rupture_camouflage = 2.2
+cout_camouflage = 0.21
+penalite_force_camouflage = 0.12
+bonus_embuscade = 0.45
+proba_perturber_camouflage = 0.12
+ecart_type_camouflage = 0.10
+rayon_apprentissage_social = 16.0
+taux_apprentissage_social = 0.40
+plasticite_hebb_active = true
+taux_hebb_max = 0.10
+rappel_homeostatique = 0.004
+cout_plasticite_hebb = 0.05
+
+[ecologie]
+actif = true
+cout_venin = 0.24
+dose_venin_morsure = 0.55
+facteur_defense_venin = 0.65
+degats_poison_par_s = 3.5
+penalite_force_poison = 0.45
+duree_poison = 8.0
+proba_perturber_venin = 0.12
+ecart_type_venin = 0.10
+olfaction_active = true
+duree_odeur = 45.0
+poids_olfaction = 0.55
+nombre_essaims = 16
+rayon_essaim = 7.0
+energie_essaim_par_s = 2.4
+niche_omnivore = true
+
+[niche]
+actif = true
+
+[culture]
+actif = true
+audition_stereo = true
+portee_signal = 65.0
+cout_signal = 0.03
+
+[[ilots]]
+nom = "savane"
+graine = 401
+largeur = 250.0
+hauteur = 250.0
+taille_cellule_grille = 8.0
+energie_totale_max = 500000.0
+debit_nourriture = 245.0
+granules_initiales = 2800
+gradient_nord_sud = 0.88
+periode_saison_nourriture = 360.0
+cout_froid_nord = 0.0
+population_initiale = 270
+population_min = 60
+population_max = 3000
+carnivores_min = 18
+omnivores_min = 6
+
+[ilots.terrain]
+actif = true
+profil = "savane_lac"
+resolution = 64
+hauteur_max = 24.0
+niveau_eau = 0.0
+seuil_pente_bloquant = 0.50
+cout_pente = 1.25
+patchs_nourriture = 0.90
+vie_aquatique = true
+fertilite_aquatique = 0.85
+seuil_terrestre = 0.25
+seuil_aquatique = 0.75
+proba_perturber_aquatique = 0.12
+ecart_type_aquatique = 0.12
+
+[ilots.flore]
+actif = true
+part_fruits = 0.04
+part_toxiques = 0.12
+sol_vivant = true
+defense_adaptative = true
+flore_evolutive = true
+facteur_energie_fruit = 2.0
+cout_toxine = 20.0
+espece_fruit = 1
+espece_toxique = 2
+cout_plasticite_delta = 0.25
+proba_perturber_delta = 0.12
+ecart_type_delta = 0.10
+declin_memoire = 0.995
+
+[[ilots.liens]]
+bord_depart = "est"
+vers = "foret"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots.liens]]
+bord_depart = "nord"
+vers = "polaire"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.18, periode = 600.0, duree_ouverture = 200.0, phase = 0.0, debit_max = 8 }
+
+[[ilots]]
+nom = "foret"
+graine = 402
+largeur = 250.0
+hauteur = 250.0
+taille_cellule_grille = 8.0
+energie_totale_max = 500000.0
+debit_nourriture = 255.0
+granules_initiales = 2800
+gradient_nord_sud = 0.88
+periode_saison_nourriture = 360.0
+cout_froid_nord = 0.0
+population_initiale = 270
+population_min = 60
+population_max = 3000
+carnivores_min = 18
+omnivores_min = 6
+
+[ilots.terrain]
+actif = true
+profil = "foret_riviere"
+resolution = 64
+hauteur_max = 24.0
+niveau_eau = 0.0
+seuil_pente_bloquant = 0.50
+cout_pente = 1.25
+patchs_nourriture = 0.90
+vie_aquatique = true
+fertilite_aquatique = 0.85
+seuil_terrestre = 0.25
+seuil_aquatique = 0.75
+proba_perturber_aquatique = 0.12
+ecart_type_aquatique = 0.12
+
+[ilots.flore]
+actif = true
+part_fruits = 0.04
+part_toxiques = 0.12
+sol_vivant = true
+defense_adaptative = true
+flore_evolutive = true
+facteur_energie_fruit = 2.0
+cout_toxine = 20.0
+espece_fruit = 2
+espece_toxique = 3
+cout_plasticite_delta = 0.25
+proba_perturber_delta = 0.12
+ecart_type_delta = 0.10
+declin_memoire = 0.995
+
+[[ilots.liens]]
+bord_depart = "ouest"
+vers = "savane"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots.liens]]
+bord_depart = "nord"
+vers = "aride"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots]]
+nom = "polaire"
+graine = 403
+largeur = 250.0
+hauteur = 250.0
+taille_cellule_grille = 8.0
+energie_totale_max = 500000.0
+debit_nourriture = 230.0
+granules_initiales = 2600
+gradient_nord_sud = 0.88
+periode_saison_nourriture = 360.0
+cout_froid_nord = 1.25
+population_initiale = 270
+population_min = 60
+population_max = 3000
+carnivores_min = 18
+omnivores_min = 6
+
+[ilots.terrain]
+actif = true
+profil = "polaire_montagnes"
+resolution = 64
+hauteur_max = 30.0
+niveau_eau = 0.0
+seuil_pente_bloquant = 0.48
+cout_pente = 1.25
+patchs_nourriture = 0.90
+vie_aquatique = true
+fertilite_aquatique = 0.85
+seuil_terrestre = 0.25
+seuil_aquatique = 0.75
+proba_perturber_aquatique = 0.12
+ecart_type_aquatique = 0.12
+
+[ilots.flore]
+actif = true
+part_fruits = 0.04
+part_toxiques = 0.12
+sol_vivant = true
+defense_adaptative = true
+flore_evolutive = true
+facteur_energie_fruit = 2.0
+cout_toxine = 20.0
+espece_fruit = 3
+espece_toxique = 1
+cout_plasticite_delta = 0.25
+proba_perturber_delta = 0.12
+ecart_type_delta = 0.10
+declin_memoire = 0.995
+
+[[ilots.liens]]
+bord_depart = "sud"
+vers = "savane"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.18, periode = 600.0, duree_ouverture = 200.0, phase = 0.0, debit_max = 8 }
+
+[[ilots.liens]]
+bord_depart = "est"
+vers = "aride"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.18, periode = 600.0, duree_ouverture = 200.0, phase = 300.0, debit_max = 8 }
+
+[[ilots]]
+nom = "aride"
+graine = 404
+largeur = 250.0
+hauteur = 250.0
+taille_cellule_grille = 8.0
+energie_totale_max = 500000.0
+debit_nourriture = 195.0
+granules_initiales = 2200
+gradient_nord_sud = 0.88
+periode_saison_nourriture = 360.0
+cout_froid_nord = 0.0
+population_initiale = 270
+population_min = 60
+population_max = 3000
+carnivores_min = 18
+omnivores_min = 6
+
+[ilots.terrain]
+actif = true
+profil = "aride_oasis"
+resolution = 64
+hauteur_max = 28.0
+niveau_eau = 0.0
+seuil_pente_bloquant = 0.50
+cout_pente = 1.25
+patchs_nourriture = 0.90
+vie_aquatique = true
+fertilite_aquatique = 0.85
+seuil_terrestre = 0.25
+seuil_aquatique = 0.75
+proba_perturber_aquatique = 0.12
+ecart_type_aquatique = 0.12
+
+[ilots.flore]
+actif = true
+part_fruits = 0.04
+part_toxiques = 0.12
+sol_vivant = true
+defense_adaptative = true
+flore_evolutive = true
+facteur_energie_fruit = 2.0
+cout_toxine = 20.0
+espece_fruit = 1
+espece_toxique = 3
+cout_plasticite_delta = 0.25
+proba_perturber_delta = 0.12
+ecart_type_delta = 0.10
+declin_memoire = 0.995
+
+[[ilots.liens]]
+bord_depart = "sud"
+vers = "foret"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots.liens]]
+bord_depart = "ouest"
+vers = "polaire"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.18, periode = 600.0, duree_ouverture = 200.0, phase = 300.0, debit_max = 8 }
+
+
+

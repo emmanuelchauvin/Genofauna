@@ -53,13 +53,16 @@ pub use flore::{ConfigFlore, EtatFloreDynamique, MemoireDelta, SolVivant};
 pub use genome::{EtatInterne, Genome};
 pub use geometrie::Vec2;
 pub use monde::{
-    BilanCreatures, EntreeArchive, Monde, RapportDemarrage, ReglesMeta, Statistiques,
+    BilanCreatures, EntreeArchive, Monde, RapportDemarrage, ReglesMeta, ReglesPoet, Statistiques,
     StatistiquesCognition, StatistiquesEvolution,
 };
 pub use niche::{ConfigNiche, Nid};
 pub use reproduction::ConfigReproduction;
 pub use social::ConfigSocial;
-pub use telemetrie::{MetriquesModes, SEUIL_PERSISTANCE_GEN, calculer_modes};
+pub use telemetrie::{
+    MetriquesBedau, MetriquesModes, SEUIL_ACTIVITE_BEDAU, SEUIL_PERSISTANCE_GEN, SuiviBedau,
+    calculer_modes,
+};
 pub use terrain::{ConfigTerrain, ProfilTerrain, Terrain};
 pub use version::version;
 pub use vol::ConfigVol;

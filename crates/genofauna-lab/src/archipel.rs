@@ -28,11 +28,11 @@ use serde::Deserialize;
 use crate::charger_config;
 use crate::evolution::{ecrire_json, entrees_de_la_population, lire_entrees, lire_genome};
 
-const SECONDES_PAR_RELEVE: f64 = 60.0;
-const SECONDES_PAR_BILAN: f64 = 3600.0;
-const SECONDES_PAR_CHECKPOINT: f64 = 21_600.0; // 6 h simulées
+pub(crate) const SECONDES_PAR_RELEVE: f64 = 60.0;
+pub(crate) const SECONDES_PAR_BILAN: f64 = 3600.0;
+pub(crate) const SECONDES_PAR_CHECKPOINT: f64 = 21_600.0; // 6 h simulées
 
-const ENTETE_STATS_ILOT: &str = "temps_s,pas,population,herbivores,omnivores,carnivores,\
+pub(crate) const ENTETE_STATS_ILOT: &str = "temps_s,pas,population,herbivores,omnivores,carnivores,\
 rayon_moyen,rayon_herbivores,rayon_carnivores,cables_actifs_moyens,generation_moyenne,\
 migrations_sortantes,migrations_entrantes,natifs,migrants_presents,energie_ilot,reservoir,\
 pct_faim,pct_peur,pct_fatigue,faim_moy,peur_moy,fatigue_moy,effort_moy,\
@@ -44,9 +44,10 @@ morsures_periode,repas_fruits_periode,repas_toxiques_periode,\
 morsures_embuscade_periode,morsures_meute_periode,apprentissages_sociaux_periode,\
 plasticite_hebb_moy,derive_synaptique_moy,\
 nb_nids,energie_nids,depots_caches,pct_porteurs,\
-im_emission_bits,im_reception_bits,pct_signal_a,pct_signal_b,imitations_periode";
+im_emission_bits,im_reception_bits,pct_signal_a,pct_signal_b,imitations_periode,\
+bedau_activite_tot,bedau_activite_moy,bedau_nouvelle_activite";
 
-const ENTETE_MIGRATIONS: &str =
+pub(crate) const ENTETE_MIGRATIONS: &str =
     "temps_s,depuis_ilot,vers_ilot,classe,rayon,generation,code_ilot_origine";
 
 #[derive(Debug, Deserialize)]
@@ -81,6 +82,10 @@ struct ConfigArchipelToml {
     energie_max_creature: Option<f32>,
     #[serde(default)]
     duree_carcasse: Option<f32>,
+    #[serde(default)]
+    proba_symetriser_circuit: Option<f32>,
+    #[serde(default)]
+    proba_dupliquer_module: Option<f32>,
     #[serde(default)]
     config_base: Option<PathBuf>,
     ilots: Vec<ConfigIlotToml>,
@@ -313,6 +318,12 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
         if let Some(v) = brut.duree_carcasse {
             cfg.predation.duree_carcasse = v;
         }
+        if let Some(v) = brut.proba_symetriser_circuit {
+            cfg.evolution.proba_symetriser_circuit = v;
+        }
+        if let Some(v) = brut.proba_dupliquer_module {
+            cfg.evolution.proba_dupliquer_module = v;
+        }
         cfg.valider()
             .map_err(|e| format!("îlot « {} » invalide : {e}", entree.nom))?;
         ilots.push(ConfigIlot {
@@ -333,13 +344,14 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
 /// Derniers compteurs cumulés relevés sur un îlot pour calculer les deltas
 /// comportementaux sur chaque période de `stats.csv`.
 #[derive(Debug, Clone, Default)]
-struct SuiviCognitionIlot {
-    morsures: u64,
-    cognition: genofauna_core::StatistiquesCognition,
-    proto_langage: StatsProtoLangage,
+pub(crate) struct SuiviCognitionIlot {
+    pub(crate) morsures: u64,
+    pub(crate) cognition: genofauna_core::StatistiquesCognition,
+    pub(crate) proto_langage: StatsProtoLangage,
+    pub(crate) bedau: genofauna_core::SuiviBedau,
 }
 
-fn ligne_stats_ilot(ilot: &Ilot, suivi: &mut SuiviCognitionIlot) -> String {
+pub(crate) fn ligne_stats_ilot(ilot: &Ilot, suivi: &mut SuiviCognitionIlot) -> String {
     let creatures = ilot.monde.creatures();
     let n = creatures.len() as u64;
     let mut nb_classe = [0u64; 3];
@@ -458,8 +470,9 @@ fn ligne_stats_ilot(ilot: &Ilot, suivi: &mut SuiviCognitionIlot) -> String {
         .imitations_cumulees
         .saturating_sub(suivi.proto_langage.imitations_cumulees);
     suivi.proto_langage = proto_now.clone();
+    let bedau = suivi.bedau.enregistrer(creatures);
     format!(
-        "{:.2},{},{},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{:.3},{:.3},{:.1},{:.1},{:.1},{:.3},{:.3},{:.3},{:.3},{:.1},{:.2},{:.3},{},{:.3},{},{:.3},{},{:.2},{},{:.2},{:.2},{:.2},{},{},{},{},{},{},{:.3},{:.4},{},{:.1},{},{:.1},{:.4},{:.4},{:.1},{:.1},{}",
+        "{:.2},{},{},{},{},{},{:.4},{:.4},{:.4},{:.2},{:.2},{},{},{},{},{:.3},{:.3},{:.1},{:.1},{:.1},{:.3},{:.3},{:.3},{:.3},{:.1},{:.2},{:.3},{},{:.3},{},{:.3},{},{:.2},{},{:.2},{:.2},{:.2},{},{},{},{},{},{},{:.3},{:.4},{},{:.1},{},{:.1},{:.4},{:.4},{:.1},{:.1},{},{},{:.2},{}",
         ilot.monde.temps_simule(),
         ilot.monde.nombre_de_pas(),
         n,
@@ -520,10 +533,16 @@ fn ligne_stats_ilot(ilot: &Ilot, suivi: &mut SuiviCognitionIlot) -> String {
         modes.pct_signal_a,
         modes.pct_signal_b,
         d_imitations,
+        bedau.activite_totale,
+        bedau.activite_moyenne,
+        bedau.nouvelle_activite,
     )
 }
 
-fn ecrire_migration(sortie: &mut impl Write, ev: &EvenementMigration) -> std::io::Result<()> {
+pub(crate) fn ecrire_migration(
+    sortie: &mut impl Write,
+    ev: &EvenementMigration,
+) -> std::io::Result<()> {
     writeln!(
         sortie,
         "{:.2},{},{},{},{:.4},{},{}",
@@ -537,7 +556,7 @@ fn ecrire_migration(sortie: &mut impl Write, ev: &EvenementMigration) -> std::io
     )
 }
 
-fn afficher_resume_archipel(archipel: &Archipel, total_migrations: u64) {
+pub(crate) fn afficher_resume_archipel(archipel: &Archipel, total_migrations: u64) {
     let t_s = archipel
         .ilots
         .first()
@@ -590,7 +609,7 @@ fn afficher_resume_archipel(archipel: &Archipel, total_migrations: u64) {
     }
 }
 
-fn ecrire_json_atomique<T: serde::Serialize + ?Sized>(
+pub(crate) fn ecrire_json_atomique<T: serde::Serialize + ?Sized>(
     chemin: &Path,
     valeur: &T,
 ) -> Result<(), String> {
@@ -606,7 +625,7 @@ fn ecrire_json_atomique<T: serde::Serialize + ?Sized>(
     })
 }
 
-fn sauvegarder_checkpoint_archipel(
+pub(crate) fn sauvegarder_checkpoint_archipel(
     archipel: &Archipel,
     sortie: &Path,
     heure_epoque: Option<u64>,

@@ -40,6 +40,13 @@ pub struct ConfigCulture {
     /// entrées (`EcouteA`, `EcouteB`, `CapSignal`), l'imitation culturelle et
     /// la mesure d'information mutuelle du proto-langage.
     pub actif: bool,
+    /// Active l'audition stéréo bilatérale (étape 14e, 100 % physique et
+    /// agnostique) : ajoute 4 entrées d'oreilles gauche/droite par canal
+    /// (`EcouteAGauche`, `EcouteADroite`, `EcouteBGauche`, `EcouteBDroite`)
+    /// en plus de `EcouteA`/`EcouteB`/`CapSignal`. `false` par défaut
+    /// (empreintes historiques `1–14d` inchangées).
+    #[serde(default)]
+    pub audition_stereo: bool,
 
     // --- 1. Communication multi-canaux ---
     /// Portée de réception des signaux `SignalA` et `SignalB` (unités de monde).
@@ -65,6 +72,7 @@ impl Default for ConfigCulture {
     fn default() -> Self {
         Self {
             actif: false,
+            audition_stereo: false,
             portee_signal: 45.0,
             cout_signal: 0.08,
             rayon_imitation: 14.0,
@@ -100,11 +108,20 @@ impl ConfigCulture {
         Ok(())
     }
 
-    /// Entrées internes supplémentaires ajoutées au cerveau (`3` si actif :
-    /// `EcouteA`, `EcouteB`, `CapSignal` ; `0` sinon).
+    /// Entrées internes supplémentaires ajoutées au cerveau :
+    /// - `0` si inactif ;
+    /// - `3` si actif (`EcouteA`, `EcouteB`, `CapSignal`) ;
+    /// - `7` si actif avec `audition_stereo = true` (+ 4 oreilles stéréo
+    ///   `EcouteAGauche`, `EcouteADroite`, `EcouteBGauche`, `EcouteBDroite`).
     #[inline]
     pub fn entrees_supplementaires(&self) -> usize {
-        if self.actif { 3 } else { 0 }
+        if !self.actif {
+            0
+        } else if self.audition_stereo {
+            7
+        } else {
+            3
+        }
     }
 
     /// Sorties supplémentaires ajoutées au cerveau (`2` si actif : `SignalA`,
@@ -197,6 +214,114 @@ pub fn percevoir_signaux_allies(
     };
 
     (max_a.clamp(0.0, 1.0), max_b.clamp(0.0, 1.0), cap)
+}
+
+/// Comme [`percevoir_signaux_allies`], avec en plus l'audition stéréo bilatérale
+/// par canal (étape 14e, différence de niveau interaurale physique) :
+/// renvoie `(ea, eb, cap, ea_gauche, ea_droite, eb_gauche, eb_droite)` dans
+/// `[0 ; 1]` (et `cap ∈ [−1 ; +1]`).
+///
+/// Pour un émetteur à l'angle relatif `Δθ` (`sin(Δθ) > 0` à gauche, `< 0` à
+/// droite), l'oreille gauche reçoit `0,5 × (1 + sin(Δθ))` et l'oreille droite
+/// `0,5 × (1 − sin(Δθ))`, exactement comme deux oreilles physiques.
+pub fn percevoir_signaux_stereo(
+    emetteurs: &[EmetteurSignal],
+    mon_id: Identifiant,
+    pos: Vec2,
+    orientation: f32,
+    espece_id: u32,
+    classe: Classe,
+    cfg: &ConfigCulture,
+) -> (f32, f32, f32, f32, f32, f32, f32) {
+    if !cfg.actif || cfg.portee_signal <= 0.0 || emetteurs.is_empty() {
+        return (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    }
+    let portee = cfg.portee_signal;
+    let portee_carre = portee * portee;
+    let (sin_o, cos_o) = orientation.sin_cos();
+
+    let mut max_a = 0.0f32;
+    let mut max_b = 0.0f32;
+    let mut max_a_g = 0.0f32;
+    let mut max_a_d = 0.0f32;
+    let mut max_b_g = 0.0f32;
+    let mut max_b_d = 0.0f32;
+    let mut max_dom = 0.0f32;
+    let mut pos_dom = Vec2::ZERO;
+
+    for em in emetteurs {
+        if em.id == mon_id {
+            continue;
+        }
+        let allie = if espece_id > 0 && em.espece_id > 0 {
+            espece_id == em.espece_id
+        } else {
+            classe == em.classe
+        };
+        if !allie {
+            continue;
+        }
+        let d = em.position - pos;
+        let d2 = d.norme_carre();
+        if d2 >= portee_carre || d2 < 1e-6 {
+            continue;
+        }
+        let dist = d2.sqrt();
+        let atten = 1.0 - dist / portee;
+        let va = em.signal_a * atten;
+        let vb = em.signal_b * atten;
+        // Identité trigonométrique exacte : sin(atan2(dy, dx) - orientation).
+        let sin_rel = ((d.y * cos_o - d.x * sin_o) / dist).clamp(-1.0, 1.0);
+        let gain_g = 0.5 * (1.0 + sin_rel);
+        let gain_d = 0.5 * (1.0 - sin_rel);
+
+        if va > max_a {
+            max_a = va;
+        }
+        if vb > max_b {
+            max_b = vb;
+        }
+        let vag = va * gain_g;
+        let vad = va * gain_d;
+        let vbg = vb * gain_g;
+        let vbd = vb * gain_d;
+        if vag > max_a_g {
+            max_a_g = vag;
+        }
+        if vad > max_a_d {
+            max_a_d = vad;
+        }
+        if vbg > max_b_g {
+            max_b_g = vbg;
+        }
+        if vbd > max_b_d {
+            max_b_d = vbd;
+        }
+        let dom = va.max(vb);
+        if dom > max_dom {
+            max_dom = dom;
+            pos_dom = em.position;
+        }
+    }
+
+    let cap = if max_dom > 1e-4 {
+        let dx = pos_dom.x - pos.x;
+        let dy = pos_dom.y - pos.y;
+        let angle_rel = (dy.atan2(dx) - orientation).sin();
+        (angle_rel * max_dom.clamp(0.25, 1.0)).clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+
+    (
+        max_a.clamp(0.0, 1.0),
+        max_b.clamp(0.0, 1.0),
+        cap,
+        max_a_g.clamp(0.0, 1.0),
+        max_a_d.clamp(0.0, 1.0),
+        max_b_g.clamp(0.0, 1.0),
+        max_b_d.clamp(0.0, 1.0),
+    )
 }
 
 /// Code discret d'un couple `(signal_a, signal_b)` dans `0..4` :
@@ -385,5 +510,52 @@ mod tests {
             &cfg,
         );
         assert_eq!(ea_autre, 0.0);
+    }
+
+    #[test]
+    fn perception_signaux_stereo_differencie_oreille_gauche_et_droite_par_canal() {
+        let cfg = ConfigCulture {
+            actif: true,
+            audition_stereo: true,
+            portee_signal: 40.0,
+            ..ConfigCulture::default()
+        };
+        assert_eq!(cfg.entrees_supplementaires(), 7);
+        // Émetteur A exactement à gauche (+y) et émetteur B exactement à droite (-y)
+        // d'un auditeur en (10, 10) orienté est (0 rad).
+        let em_gauche = EmetteurSignal {
+            id: 2,
+            position: Vec2::new(10.0, 20.0),
+            signal_a: 0.8,
+            signal_b: 0.0,
+            espece_id: 5,
+            classe: Classe::Herbivore,
+        };
+        let em_droite = EmetteurSignal {
+            id: 3,
+            position: Vec2::new(10.0, 0.0),
+            signal_a: 0.0,
+            signal_b: 0.8,
+            espece_id: 5,
+            classe: Classe::Herbivore,
+        };
+        let (ea, eb, _, ea_g, ea_d, eb_g, eb_d) = percevoir_signaux_stereo(
+            &[em_gauche, em_droite],
+            1,
+            Vec2::new(10.0, 10.0),
+            0.0,
+            5,
+            Classe::Herbivore,
+            &cfg,
+        );
+        assert!(ea > 0.5 && eb > 0.5);
+        assert!(
+            ea_g > 0.55 && ea_d < 1e-4,
+            "A à gauche → oreille gauche active ({ea_g}), droite quasi nulle ({ea_d})"
+        );
+        assert!(
+            eb_d > 0.55 && eb_g < 1e-4,
+            "B à droite → oreille droite active ({eb_d}), gauche quasi nulle ({eb_g})"
+        );
     }
 }

@@ -1168,6 +1168,10 @@ namespace Genofauna.Continent
                     case 6: return "EcA";
                     case 7: return "EcB";
                     case 8: return "CapS";
+                    case 9: return "EcAG";
+                    case 10: return "EcAD";
+                    case 11: return "EcBG";
+                    case 12: return "EcBD";
                     default: return $"Int{r}";
                 }
             }

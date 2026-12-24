@@ -571,7 +571,10 @@ pub fn calculer_score_meta(
 /// Charge une configuration de monde de référence : accepte aussi bien un
 /// fichier `ConfigMonde` autonome qu'un fichier d'archipel TOML (en prenant
 /// l'îlot nommé `ilot`, ou le premier par défaut).
-fn charger_config_reference(chemin: &Path, ilot: Option<&str>) -> Result<ConfigMonde, String> {
+pub(crate) fn charger_config_reference(
+    chemin: &Path,
+    ilot: Option<&str>,
+) -> Result<ConfigMonde, String> {
     if let Ok(archipel) = charger_config_archipel(chemin) {
         if archipel.ilots.is_empty() {
             return Err(format!(

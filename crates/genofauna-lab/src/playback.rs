@@ -95,6 +95,15 @@ fn simuler_cerveau_playback(
         entrees[base_culture + 1] = eb;
         entrees[base_culture + 2] = cap;
     }
+    if cfg.culture.audition_stereo && base_culture + 6 < entrees.len() {
+        let sin_rel = cap.clamp(-1.0, 1.0);
+        let gain_g = 0.5 * (1.0 + sin_rel);
+        let gain_d = 0.5 * (1.0 - sin_rel);
+        entrees[base_culture + 3] = ea * gain_g;
+        entrees[base_culture + 4] = ea * gain_d;
+        entrees[base_culture + 5] = eb * gain_g;
+        entrees[base_culture + 6] = eb * gain_d;
+    }
     let mut sorties = vec![0.0f32; creature.commandes.len()];
     let mut caches = creature.etats_caches.clone();
     let mut tampon = Vec::new();
@@ -236,7 +245,13 @@ pub fn analyser_biome_playback(
                 && matches!(
                     cb.source,
                     RefNeurone::Interne {
-                        etat: EtatInterne::EcouteA | EtatInterne::EcouteB | EtatInterne::CapSignal
+                        etat: EtatInterne::EcouteA
+                            | EtatInterne::EcouteB
+                            | EtatInterne::CapSignal
+                            | EtatInterne::EcouteAGauche
+                            | EtatInterne::EcouteADroite
+                            | EtatInterne::EcouteBGauche
+                            | EtatInterne::EcouteBDroite,
                     }
                 )
         });
@@ -280,11 +295,12 @@ pub fn analyser_biome_playback(
     let mut sum_eb = [0.0f64; 5];
     let mut sum_l1 = [0.0f64; 5];
 
+    let nb_culture_in = cfg.culture.entrees_supplementaires();
     for c in creatures {
         if c.morte {
             continue;
         }
-        let base_culture = c.entrees.len().saturating_sub(3);
+        let base_culture = c.entrees.len().saturating_sub(nb_culture_in);
         let base_out = simuler_cerveau_playback(c, &cfg, base_culture, 0.0, 0.0, 0.0);
         // Condition 0 = Silence : par définition delta nul → classe 0 (Neutre).
         table_cic[0][0] += 1;
@@ -389,7 +405,9 @@ pub fn analyser_biome_playback(
     })
 }
 
-fn charger_population_dossier_ilot(dir_ilot: &Path) -> Result<Vec<(Genome, u32)>, String> {
+pub(crate) fn charger_population_dossier_ilot(
+    dir_ilot: &Path,
+) -> Result<Vec<(Genome, u32)>, String> {
     for nom in ["population-final.json", "population-checkpoint.json"] {
         let p = dir_ilot.join(nom);
         if p.exists() {
@@ -562,5 +580,63 @@ mod tests {
             stim_b.pct_repondants_total, 0.0,
             "SignalB ne doit pas activer un circuit câblé uniquement sur EcouteA"
         );
+    }
+
+    #[test]
+    fn playback_stereo_permet_fuite_a_et_ralliement_b_sans_neurone_cache() {
+        use crate::palier1::evaluer_communication_biome;
+        use genofauna_core::genome::{CableGene, Cote};
+
+        let mut cfg = ConfigMonde::default();
+        cfg.culture.actif = true;
+        cfg.culture.audition_stereo = true;
+        cfg.vie_interieure.actif = true;
+        cfg.vie_interieure.memoire_recurrente = true;
+
+        // 4 câbles directs (2 paires bilatérales) sans aucun neurone caché :
+        // SigA = fuite (oreille -> moteur du même côté) ; SigB = ralliement (croisé).
+        let mut g = Genome::immobile(&cfg.creatures);
+        g.biais_sorties = [0.2, 0.2];
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::EcouteAGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 1.0,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::EcouteADroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 1.0,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::EcouteBGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 1.0,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::EcouteBDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 1.0,
+            actif: true,
+        });
+
+        let res = analyser_biome_playback("stereo", cfg, vec![(g, 8)], 1.0).unwrap();
+        let ev = evaluer_communication_biome(&res);
+        assert!(
+            ev.palier1_comm_valide,
+            "un câblage stéréo direct A=fuite / B=ralliement doit valider les 3 critères comm Palier 1 ({ev:?})"
+        );
+        assert!(ev.directionnel_a < -0.10, "A doit repousser ({ev:?})");
+        assert!(ev.directionnel_b > 0.10, "B doit attirer ({ev:?})");
     }
 }

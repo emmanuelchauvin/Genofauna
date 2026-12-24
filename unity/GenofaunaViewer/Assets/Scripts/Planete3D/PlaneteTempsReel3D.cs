@@ -53,6 +53,7 @@ namespace Genofauna.Planete3D
         private bool modeOiseaux;
         private bool modeGlobe;
         private bool modePlanete96;
+        private bool modePalier1;
         private int parcelleSelectionnee96 = -1;
 
         // Navigation & sélection.
@@ -362,6 +363,7 @@ namespace Genofauna.Planete3D
             accumulateurPas = 0.0;
             migrationsSession = 0;
             modeGrandsEspaces = grandsEspaces3D;
+            modePalier1 = false;
             modePlanete96 = grandsEspaces3D && planete96;
             modeGlobe = grandsEspaces3D && globe && !planete96;
             modeOiseaux = grandsEspaces3D && (oiseaux || globe || planete96);
@@ -447,6 +449,76 @@ namespace Genofauna.Planete3D
                 ? "champions 9b"
                 : ((modeGlobe || modePlanete96) ? "écosystème complet (Terre+Eau+Air)" : "départ neuf");
             AfficherMessage($"{etiquette} · {popLbl} chargé.", false);
+        }
+
+        private void ChargerChampionPalier1()
+        {
+            archipel?.Dispose();
+            archipel = null;
+            Deselectionner();
+            parcelleSelectionnee96 = -1;
+            accumulateurPas = 0.0;
+            migrationsSession = 0;
+            modeGrandsEspaces = true;
+            modePlanete96 = false;
+            modeGlobe = false;
+            modePalier1 = true;
+            modeOiseaux = true;
+            modeAquatique = true;
+            modeSocialMeutes = true;
+            modeFloreDelta = true;
+
+            string configToml = Path.Combine(racineDepot, "config", "etape14e-stereo.toml");
+            const string specPalier1 =
+                "genomes/champion-palier1-14e.json:60;"
+                + "genomes/requin-10.json:10;"
+                + "genomes/carnivore-meute-10.json:12;"
+                + "genomes/herbivore-terrestre-10.json:25;"
+                + "genomes/oiseau-10.json:15";
+
+            archipel = ArchipelNatif.Creer(configToml, null, specPalier1, out string erreur);
+            if (archipel == null)
+            {
+                modePalier1 = false;
+                AfficherMessage("Erreur chargement Champion Palier 1 : " + erreur, true);
+                ilots = null;
+                if (terrain3D != null) terrain3D.Effacer();
+                if (monde3D != null) monde3D.Effacer();
+                return;
+            }
+
+            int n = archipel.NombreIlots;
+            ilots = new EtatIlot3D[n];
+            liensTampon = new GfLienFrontiere[n][];
+            nbLiensTampon = new int[n];
+            var statsInit = new GfStatIlot[n];
+
+            for (int i = 0; i < n; i++)
+            {
+                ilots[i] = new EtatIlot3D
+                {
+                    Rang = i,
+                    Nom = archipel.NomsIlots[i],
+                    Terrain = archipel.TerrainsParIlot[i],
+                };
+                archipel.StatsIlot(i, out statsInit[i]);
+            }
+
+            if (terrain3D != null)
+            {
+                terrain3D.ConstruireContinent(archipel, statsInit, false);
+            }
+
+            LireEtatComplet();
+            CadrerContinent(true);
+
+            // Sélectionne et cadre directement le premier Champion Palier 1 (aquatique 14e stéréo).
+            if (ilots.Length > 0 && ilots[0].NbCreatures > 0)
+            {
+                Selectionner(0, ilots[0].Creatures[0].Id, true);
+            }
+
+            AfficherMessage("★ Champion Palier 1 (14e Stéréo) chargé · CIC 1,006 bit · Survie ×5,92 · Oreilles EcAG/EcBG/EcBD.", false);
         }
 
         private void LireEtatComplet(bool forcerGranules = true)
@@ -1050,19 +1122,22 @@ namespace Genofauna.Planete3D
             if (GUI.Button(new Rect(x, y, 22f, 24f), "+")) indiceVitesse = Mathf.Min(Vitesses.Length - 1, indiceVitesse + 1);
             x += 26f;
 
-            bool estContinent2x2 = modeGrandsEspaces && !modeGlobe && !modePlanete96;
-            if (GUI.Button(new Rect(x, y, 102f, 24f), estContinent2x2 ? "▶ Continent" : "Continent"))
+            bool estContinent2x2 = modeGrandsEspaces && !modeGlobe && !modePlanete96 && !modePalier1;
+            if (GUI.Button(new Rect(x, y, 88f, 24f), estContinent2x2 ? "▶ Continent" : "Continent"))
                 ChargerMonde(true, TrouverDossierChampions(true, true, true, true, true, false) != null, true, true, true, true, false, false);
-            x += 106f;
-            if (GUI.Button(new Rect(x, y, 76f, 24f), modeGlobe ? "▶ Globe 6" : "Globe 6"))
-                ChargerMonde(true, true, true, true, true, true, true, false);
-            x += 80f;
-            if (GUI.Button(new Rect(x, y, 88f, 24f), modePlanete96 ? "▶ Planète 96" : "Planète 96"))
-                ChargerMonde(true, true, true, true, true, true, false, true);
             x += 92f;
-            if (GUI.Button(new Rect(x, y, 66f, 24f), "Départ 0"))
+            if (GUI.Button(new Rect(x, y, 70f, 24f), modeGlobe ? "▶ Globe 6" : "Globe 6"))
+                ChargerMonde(true, true, true, true, true, true, true, false);
+            x += 74f;
+            if (GUI.Button(new Rect(x, y, 82f, 24f), modePlanete96 ? "▶ Planète 96" : "Planète 96"))
+                ChargerMonde(true, true, true, true, true, true, false, true);
+            x += 86f;
+            if (GUI.Button(new Rect(x, y, 82f, 24f), modePalier1 ? "▶ Palier 1" : "★ Palier 1"))
+                ChargerChampionPalier1();
+            x += 86f;
+            if (GUI.Button(new Rect(x, y, 64f, 24f), "Départ 0"))
                 ChargerMonde(modeGrandsEspaces, false, modeFloreDelta, modeSocialMeutes, modeAquatique, modeOiseaux, modeGlobe, modePlanete96);
-            x += 70f;
+            x += 68f;
             if (GUI.Button(new Rect(x, y, 56f, 24f), "Sauver"))
                 SauvegarderPartie();
             x += 60f;
@@ -1717,8 +1792,23 @@ namespace Genofauna.Planete3D
 
             var pos = new Vector2[total];
             PlacerColonne(colEntrees, zone.x + 56f, zone.y + 14f, zone.yMax - 14f, pos);
-            PlacerColonne(colCaches, zone.x + zone.width * 0.54f, zone.y + 16f, zone.yMax - 16f, pos);
-            PlacerColonne(colSorties, zone.xMax - 42f, zone.y + 34f, zone.yMax - 34f, pos);
+            if (colCaches.Count > 10)
+            {
+                var cachesG = new List<int>((colCaches.Count + 1) / 2);
+                var cachesD = new List<int>(colCaches.Count / 2);
+                for (int i = 0; i < colCaches.Count; i++)
+                {
+                    if ((i & 1) == 0) cachesG.Add(colCaches[i]);
+                    else cachesD.Add(colCaches[i]);
+                }
+                PlacerColonne(cachesG, zone.x + zone.width * 0.44f, zone.y + 14f, zone.yMax - 14f, pos);
+                PlacerColonne(cachesD, zone.x + zone.width * 0.65f, zone.y + 14f, zone.yMax - 14f, pos);
+            }
+            else
+            {
+                PlacerColonne(colCaches, zone.x + zone.width * 0.54f, zone.y + 16f, zone.yMax - 16f, pos);
+            }
+            PlacerColonne(colSorties, zone.xMax - 42f, zone.y + 24f, zone.yMax - 24f, pos);
 
             if (d.cables != null)
             {
@@ -1863,6 +1953,10 @@ namespace Genofauna.Planete3D
                     case 6: return "EcA";
                     case 7: return "EcB";
                     case 8: return "CapS";
+                    case 9: return "EcAG";
+                    case 10: return "EcAD";
+                    case 11: return "EcBG";
+                    case 12: return "EcBD";
                     default: return $"Int{r}";
                 }
             }
@@ -2025,7 +2119,7 @@ namespace Genofauna.Planete3D
             DessinInterface.Rectangle(tout, new Color(0.03f, 0.05f, 0.09f, 0.56f));
 
             float cw = 430f;
-            float ch = metaSauvegarde != null ? 430f : 386f;
+            float ch = metaSauvegarde != null ? 470f : 426f;
             if (partieDejaDemarree) ch += 38f;
             Rect carte = new Rect((W - cw) * 0.5f, (H - ch) * 0.5f, cw, ch);
             DessinInterface.Rectangle(carte, new Color(0.06f, 0.09f, 0.14f, 0.93f));
@@ -2054,6 +2148,14 @@ namespace Genofauna.Planete3D
                     ChargerSauvegarde();
                 y += 44f;
             }
+
+            if (GUI.Button(new Rect(x, y, iw, 34f), "★ Champion Palier 1 (14e Stéréo — CIC 1,01 b · Survie ×5,9)"))
+            {
+                ChargerChampionPalier1();
+                afficherEcranAccueil = false;
+                partieDejaDemarree = true;
+            }
+            y += 40f;
 
             if (GUI.Button(new Rect(x, y, iw, 34f), "Planète 96 îlots (Recommandé — 4 actifs + 92 parcelles)"))
             {

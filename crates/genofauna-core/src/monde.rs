@@ -37,6 +37,7 @@ use crate::config::{ConfigMonde, ErreurConfig, TypeCerveau};
 use crate::creature::{Creature, OrigineCreature, Pilote};
 use crate::culture::{
     EmetteurSignal, SEUIL_SIGNAL_VOCAL, StatsProtoLangage, code_signal, percevoir_signaux_allies,
+    percevoir_signaux_stereo,
 };
 use crate::ecologie::{Essaim, GrilleOdeurs};
 use crate::empreinte::Empreinte;
@@ -130,6 +131,49 @@ impl ReglesMeta {
         config.climat.amplitude_saison_debit = self.amplitude_saison_debit;
         config.flore.part_toxiques = self.part_toxiques;
         config.reproduction.seuil_speciation = self.seuil_speciation;
+    }
+}
+
+/// Paramètres d'environnement co-évolués par POET (étape 14c) : étend
+/// [`ReglesMeta`] avec les curseurs de pression écologique, spatiale et
+/// sociale (thermique, gradient de ressources, chasse en meute, portée vocale,
+/// fertilité), tout en gardant figés le budget d'énergie total, la physique et
+/// les coûts du cerveau.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ReglesPoet {
+    pub meta: ReglesMeta,
+    pub froid_nuit: f32,
+    pub cout_froid_nord: f32,
+    pub gradient_nord_sud: f32,
+    pub bonus_meute: f32,
+    pub portee_signal: f32,
+    pub debit_nourriture: f32,
+}
+
+impl ReglesPoet {
+    /// Lit le profil environnemental POET depuis une configuration de monde.
+    pub fn depuis_config(config: &ConfigMonde) -> Self {
+        Self {
+            meta: ReglesMeta::depuis_config(config),
+            froid_nuit: config.climat.froid_nuit,
+            cout_froid_nord: config.cout_froid_nord,
+            gradient_nord_sud: config.gradient_nord_sud,
+            bonus_meute: config.social.bonus_meute,
+            portee_signal: config.culture.portee_signal,
+            debit_nourriture: config.debit_nourriture,
+        }
+    }
+
+    /// Applique ce profil POET à une configuration de monde sans altérer la
+    /// physique, le budget d'énergie total ni les coûts cérébraux.
+    pub fn appliquer_a(&self, config: &mut ConfigMonde) {
+        self.meta.appliquer_a(config);
+        config.climat.froid_nuit = self.froid_nuit;
+        config.cout_froid_nord = self.cout_froid_nord;
+        config.gradient_nord_sud = self.gradient_nord_sud;
+        config.social.bonus_meute = self.bonus_meute;
+        config.culture.portee_signal = self.portee_signal;
+        config.debit_nourriture = self.debit_nourriture;
     }
 }
 
@@ -464,12 +508,13 @@ impl Monde {
         }
         if let Err(erreur) = genome.valider() {
             problemes.push(format!("génome refusé : {erreur}"));
-        } else if let Err(erreur) = genome.cerveau_complet_culture(
+        } else if let Err(erreur) = genome.cerveau_complet_culture_stereo(
             config.nombre_canaux(),
             config.vie_interieure.nombre_entrees(),
             config.social.actif,
             config.niche.actif,
             config.culture.actif,
+            config.culture.audition_stereo,
             config.vie_interieure.memoire_recurrente,
         ) {
             let detail = if !config.predation.actif {
@@ -521,12 +566,13 @@ impl Monde {
         for (rang, (genome, _)) in population.iter().enumerate() {
             if let Err(erreur) = genome.valider() {
                 problemes.push(format!("génome {} refusé : {erreur}", rang + 1));
-            } else if let Err(erreur) = genome.cerveau_complet_culture(
+            } else if let Err(erreur) = genome.cerveau_complet_culture_stereo(
                 config.nombre_canaux(),
                 config.vie_interieure.nombre_entrees(),
                 config.social.actif,
                 config.niche.actif,
                 config.culture.actif,
+                config.culture.audition_stereo,
                 config.vie_interieure.memoire_recurrente,
             ) {
                 let detail = if !config.predation.actif {
@@ -906,6 +952,16 @@ impl Monde {
     /// grille spatiale ni les paramètres du cerveau, ce qui préserve
     /// strictement l'invariant exact de conservation de l'énergie.
     pub fn appliquer_regles_meta(&mut self, regles: ReglesMeta) -> Result<(), ErreurConfig> {
+        let mut candidate = self.config.clone();
+        regles.appliquer_a(&mut candidate);
+        candidate.valider()?;
+        self.config = candidate;
+        Ok(())
+    }
+
+    /// Applique un profil d'environnement POET (étape 14c) validé au monde
+    /// courant, sans modifier le budget d'énergie ni les lois physiques.
+    pub fn appliquer_regles_poet(&mut self, regles: ReglesPoet) -> Result<(), ErreurConfig> {
         let mut candidate = self.config.clone();
         regles.appliquer_a(&mut candidate);
         candidate.valider()?;
@@ -2029,21 +2085,42 @@ impl Monde {
                 creature.entrees[base_niche + 2] = cap;
             }
             if culture_actif {
-                let (ea, eb, cap_s) = percevoir_signaux_allies(
-                    emetteurs_ref,
-                    creature.id,
-                    creature.corps.position,
-                    creature.corps.orientation,
-                    creature.espece_id,
-                    creature.genome.classe(),
-                    culture,
-                );
-                creature.ecoute_a = ea;
-                creature.ecoute_b = eb;
                 let base_culture = base_niche + usize::from(niche_actif) * 3;
-                creature.entrees[base_culture] = ea;
-                creature.entrees[base_culture + 1] = eb;
-                creature.entrees[base_culture + 2] = cap_s;
+                if culture.audition_stereo {
+                    let (ea, eb, cap_s, ea_g, ea_d, eb_g, eb_d) = percevoir_signaux_stereo(
+                        emetteurs_ref,
+                        creature.id,
+                        creature.corps.position,
+                        creature.corps.orientation,
+                        creature.espece_id,
+                        creature.genome.classe(),
+                        culture,
+                    );
+                    creature.ecoute_a = ea;
+                    creature.ecoute_b = eb;
+                    creature.entrees[base_culture] = ea;
+                    creature.entrees[base_culture + 1] = eb;
+                    creature.entrees[base_culture + 2] = cap_s;
+                    creature.entrees[base_culture + 3] = ea_g;
+                    creature.entrees[base_culture + 4] = ea_d;
+                    creature.entrees[base_culture + 5] = eb_g;
+                    creature.entrees[base_culture + 6] = eb_d;
+                } else {
+                    let (ea, eb, cap_s) = percevoir_signaux_allies(
+                        emetteurs_ref,
+                        creature.id,
+                        creature.corps.position,
+                        creature.corps.orientation,
+                        creature.espece_id,
+                        creature.genome.classe(),
+                        culture,
+                    );
+                    creature.ecoute_a = ea;
+                    creature.ecoute_b = eb;
+                    creature.entrees[base_culture] = ea;
+                    creature.entrees[base_culture + 1] = eb;
+                    creature.entrees[base_culture + 2] = cap_s;
+                }
             }
 
             // --- Phase 3 : décision cérébrale (entrees encore chaud en cache L1) ---

@@ -326,6 +326,17 @@ pub struct ConfigEvolution {
     /// défaut `25.0` pour préserver strictement les empreintes historiques.
     #[serde(default = "defaut_portee_oeil_max")]
     pub portee_oeil_max: f32,
+    /// Probabilité (étape 14a) de créer le jumeau bilatéral miroir d'un câble
+    /// ou d'un neurone caché directionnel (`Gauche ↔ Droite`, inversion de
+    /// signe sur `CapSignal`/`CapNid`). `0.0` par défaut (inactif, zéro tirage
+    /// aléatoire consommé).
+    #[serde(default)]
+    pub proba_symetriser_circuit: f32,
+    /// Probabilité (étape 14a) de dupliquer un neurone caché actif et ses
+    /// câbles incidents avec un léger bruit gaussien pour spécialisation
+    /// progressive. `0.0` par défaut (inactif, zéro tirage aléatoire consommé).
+    #[serde(default)]
+    pub proba_dupliquer_module: f32,
 }
 
 fn defaut_portee_oeil_max() -> f32 {
@@ -365,6 +376,8 @@ impl Default for ConfigEvolution {
             lignee_partagee_depart: false,
             elaguer_neurones_orphelins: false,
             portee_oeil_max: 25.0,
+            proba_symetriser_circuit: 0.0,
+            proba_dupliquer_module: 0.0,
         }
     }
 }
@@ -1416,6 +1429,11 @@ fn valider_evolution(problemes: &mut Vec<String>, e: &ConfigEvolution, c: &Confi
         ("evolution.proba_perturber_corps", e.proba_perturber_corps),
         ("evolution.proba_ajouter_yeux", e.proba_ajouter_yeux),
         ("evolution.proba_retirer_yeux", e.proba_retirer_yeux),
+        (
+            "evolution.proba_symetriser_circuit",
+            e.proba_symetriser_circuit,
+        ),
+        ("evolution.proba_dupliquer_module", e.proba_dupliquer_module),
     ] {
         if !(0.0..=1.0).contains(&valeur) {
             problemes.push(format!(

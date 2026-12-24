@@ -38,9 +38,9 @@ use crate::config::{ConfigClimat, ConfigEvolution, ConfigPredation, ConfigVieInt
 use crate::culture::ConfigCulture;
 use crate::flore::ConfigFlore;
 use crate::genome::{
-    ANGLE_OEIL_MAX, ANGLE_OEIL_MIN, CableGene, DEMI_ANGLE_MAX, DEMI_ANGLE_MIN, FORCE_MAX,
-    FORCE_MIN, Genome, Machoire, NeuroneCache, PAIRES_YEUX_MAX, PORTEE_MAX, PORTEE_MIN, PaireYeux,
-    RAYON_MAX, RAYON_MIN, REGIME_MAX, REGIME_MIN, RefNeurone, TAILLE_MACHOIRE_MAX,
+    ANGLE_OEIL_MAX, ANGLE_OEIL_MIN, CableGene, DEMI_ANGLE_MAX, DEMI_ANGLE_MIN, EtatInterne,
+    FORCE_MAX, FORCE_MIN, Genome, Machoire, NeuroneCache, PAIRES_YEUX_MAX, PORTEE_MAX, PORTEE_MIN,
+    PaireYeux, RAYON_MAX, RAYON_MIN, REGIME_MAX, REGIME_MIN, RefNeurone, TAILLE_MACHOIRE_MAX,
     TAILLE_MACHOIRE_MIN,
 };
 use crate::niche::ConfigNiche;
@@ -50,6 +50,10 @@ use crate::social::ConfigSocial;
 /// Nombre d'essais pour trouver deux neurones à relier (mutation « ajouter
 /// un câble ») : au-delà, la mutation est abandonnée.
 pub const ESSAIS_AJOUT_CABLE: u32 = 20;
+
+/// Plafond de neurones cachés pour les mutations modulaires et symétriques
+/// (étape 14a), empêchant tout gonflement explosif en l'absence de sélection.
+pub const MAX_NEURONES_CACHES_MODULAIRE: usize = 64;
 
 /// Applique les mutations au génome, dans l'ordre fixe décrit en tête du
 /// module (sans vie intérieure).
@@ -130,6 +134,7 @@ fn muter_noyau(
                 social.actif,
                 niche.actif,
                 culture.actif,
+                culture.audition_stereo,
                 g,
             );
         } else {
@@ -141,6 +146,7 @@ fn muter_noyau(
                 social.actif,
                 niche.actif,
                 culture.actif,
+                culture.audition_stereo,
                 false,
                 g,
             );
@@ -162,6 +168,12 @@ fn muter_noyau(
     }
     if e.elaguer_neurones_orphelins {
         elaguer_neurones_orphelins(genome);
+    }
+    if e.proba_symetriser_circuit > 0.0 && tirer(g, e.proba_symetriser_circuit) {
+        symetriser_circuit(genome, v.memoire_recurrente, g);
+    }
+    if e.proba_dupliquer_module > 0.0 && tirer(g, e.proba_dupliquer_module) {
+        dupliquer_module(genome, v.memoire_recurrente, g);
     }
     if p.actif {
         muter_predation(genome, p, g);
@@ -543,6 +555,7 @@ pub fn ajouter_cable_ctrnn(
         false,
         false,
         false,
+        false,
         g,
     )
 }
@@ -558,6 +571,7 @@ fn ajouter_cable_ctrnn_culture(
     avec_cri: bool,
     avec_niche: bool,
     avec_culture: bool,
+    avec_stereo: bool,
     g: &mut Generateur,
 ) -> bool {
     let caches = genome.caches();
@@ -582,8 +596,13 @@ fn ajouter_cable_ctrnn_culture(
         }
         return false;
     }
-    let mut sources =
-        genome.entrees_avec_internes_culture(nombre_canaux, nb_internes, avec_niche, avec_culture);
+    let mut sources = genome.entrees_avec_internes_culture_stereo(
+        nombre_canaux,
+        nb_internes,
+        avec_niche,
+        avec_culture,
+        avec_stereo,
+    );
     sources.extend(&caches);
     let mut cibles = caches;
     cibles.extend(Genome::sorties());
@@ -636,6 +655,7 @@ pub fn ajouter_cable_complet(
         false,
         false,
         false,
+        false,
         recurrent,
         g,
     )
@@ -650,12 +670,18 @@ fn ajouter_cable_complet_culture(
     avec_cri: bool,
     avec_niche: bool,
     avec_culture: bool,
+    avec_stereo: bool,
     recurrent: bool,
     g: &mut Generateur,
 ) -> bool {
     let caches = genome.caches();
-    let mut sources =
-        genome.entrees_avec_internes_culture(nombre_canaux, nb_internes, avec_niche, avec_culture);
+    let mut sources = genome.entrees_avec_internes_culture_stereo(
+        nombre_canaux,
+        nb_internes,
+        avec_niche,
+        avec_culture,
+        avec_stereo,
+    );
     sources.extend(&caches);
     let mut cibles = caches;
     cibles.extend(Genome::sorties());
@@ -818,6 +844,315 @@ pub fn elaguer_neurones_orphelins(genome: &mut Genome) {
         };
         src_ok && dst_ok
     });
+}
+
+/// Renvoie l'image miroir bilatérale d'une référence neuronale ainsi que le
+/// facteur de signe (`+1.0` ou `-1.0`) associé :
+/// - un œil ou un déplaceur échange `Gauche ↔ Droite` (`+1.0`) ;
+/// - une entrée d'angle relatif (`CapNid`, `CapSignal`) conserve son entrée
+///   mais inverse son signe (`-1.0`) car gauche/droite y sont opposés ;
+/// - toute autre référence scalaire ou cachée reste inchangée (`+1.0`).
+fn miroir_neurone(r: RefNeurone) -> (RefNeurone, f32) {
+    match r {
+        RefNeurone::Entree { paire, cote, canal } => (
+            RefNeurone::Entree {
+                paire,
+                cote: cote.oppose(),
+                canal,
+            },
+            1.0,
+        ),
+        RefNeurone::Sortie { cote } => (
+            RefNeurone::Sortie {
+                cote: cote.oppose(),
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::CapNid | EtatInterne::CapSignal,
+        } => (r, -1.0),
+        RefNeurone::Interne {
+            etat: EtatInterne::EcouteAGauche,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::EcouteADroite,
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::EcouteADroite,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::EcouteAGauche,
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::EcouteBGauche,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::EcouteBDroite,
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::EcouteBDroite,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::EcouteBGauche,
+            },
+            1.0,
+        ),
+        _ => (r, 1.0),
+    }
+}
+
+/// Vrai si cette référence neuronale porte une latéralité (œil, déplaceur,
+/// oreille stéréo) ou un signe directionnel gauche/droite (`CapNid`, `CapSignal`).
+fn est_neurone_lateral_ou_directionnel(r: RefNeurone) -> bool {
+    matches!(
+        r,
+        RefNeurone::Entree { .. }
+            | RefNeurone::Sortie { .. }
+            | RefNeurone::Interne {
+                etat: EtatInterne::CapNid
+                    | EtatInterne::CapSignal
+                    | EtatInterne::EcouteAGauche
+                    | EtatInterne::EcouteADroite
+                    | EtatInterne::EcouteBGauche
+                    | EtatInterne::EcouteBDroite
+            }
+    )
+}
+
+/// Mutation structurelle agnostique de **symétrie bilatérale** (étape 14a).
+///
+/// Exploite la symétrie gauche/droite du corps pour créer :
+/// - soit le **neurone caché jumeau** d'un neurone caché connecté à des
+///   entrées/sorties latérales ou directionnelles (en inversant `Gauche ↔ Droite`
+///   et le signe de `CapSignal`/`CapNid`) ;
+/// - soit le **câble miroir** manquant d'un câble actif asymétrique.
+///
+/// Respecte strictement le déterminisme et l'absence de cycle hors CTRNN.
+pub fn symetriser_circuit(genome: &mut Genome, recurrent: bool, g: &mut Generateur) -> bool {
+    let mut existants: BTreeSet<(RefNeurone, RefNeurone)> = BTreeSet::new();
+    let mut suivants: BTreeMap<RefNeurone, Vec<RefNeurone>> = BTreeMap::new();
+    for c in &genome.cables {
+        existants.insert((c.source, c.cible));
+        if !recurrent {
+            suivants.entry(c.source).or_default().push(c.cible);
+        }
+    }
+
+    // Candidats A : neurones cachés actifs reliés à au moins un neurone latéral/directionnel.
+    let mut candidats_caches: Vec<usize> = Vec::new();
+    if genome.neurones_caches.len() < MAX_NEURONES_CACHES_MODULAIRE {
+        for (idx, nc) in genome.neurones_caches.iter().enumerate() {
+            let ref_h = RefNeurone::Cache { id: nc.id };
+            let mut a_entrant = false;
+            let mut a_sortant = false;
+            let mut a_lateral = false;
+            for c in &genome.cables {
+                if !c.actif {
+                    continue;
+                }
+                if c.cible == ref_h {
+                    a_entrant = true;
+                    if est_neurone_lateral_ou_directionnel(c.source) {
+                        a_lateral = true;
+                    }
+                }
+                if c.source == ref_h {
+                    a_sortant = true;
+                    if est_neurone_lateral_ou_directionnel(c.cible) {
+                        a_lateral = true;
+                    }
+                }
+            }
+            if a_entrant && a_sortant && a_lateral {
+                candidats_caches.push(idx);
+            }
+        }
+    }
+
+    // Candidats B : câbles actifs directs (sans neurone caché) dont le miroir
+    // bilatéral n'existe pas encore (ex. réflexe `Oeil G → Moteur D`).
+    let mut candidats_cables: Vec<(RefNeurone, RefNeurone, f32)> = Vec::new();
+    for c in &genome.cables {
+        if !c.actif
+            || matches!(c.source, RefNeurone::Cache { .. })
+            || matches!(c.cible, RefNeurone::Cache { .. })
+        {
+            continue;
+        }
+        let (src_m, s1) = miroir_neurone(c.source);
+        let (dst_m, s2) = miroir_neurone(c.cible);
+        if (src_m, dst_m) == (c.source, c.cible) || existants.contains(&(src_m, dst_m)) {
+            continue;
+        }
+        if !recurrent && (src_m == dst_m || chemin_existe(&suivants, dst_m, src_m)) {
+            continue;
+        }
+        candidats_cables.push((src_m, dst_m, c.poids * s1 * s2));
+    }
+
+    let choisir_cache = match (candidats_caches.is_empty(), candidats_cables.is_empty()) {
+        (true, true) => return false,
+        (false, true) => true,
+        (true, false) => false,
+        (false, false) => tirer(g, 0.5),
+    };
+
+    if choisir_cache {
+        let idx = candidats_caches[choisir(g, candidats_caches.len())];
+        let orig = genome.neurones_caches[idx];
+        let ref_orig = RefNeurone::Cache { id: orig.id };
+        let id_miroir = genome.nouvel_identifiant();
+        let ref_miroir = RefNeurone::Cache { id: id_miroir };
+
+        let mut nouveaux_cables: Vec<CableGene> = Vec::new();
+        let mut ajoutes: BTreeSet<(RefNeurone, RefNeurone)> = BTreeSet::new();
+
+        for c in &genome.cables {
+            if !c.actif {
+                continue;
+            }
+            let candidat = if c.source == ref_orig && c.cible == ref_orig {
+                if recurrent {
+                    Some((ref_miroir, ref_miroir, c.poids))
+                } else {
+                    None
+                }
+            } else if c.cible == ref_orig {
+                let (src_m, s) = miroir_neurone(c.source);
+                Some((src_m, ref_miroir, c.poids * s))
+            } else if c.source == ref_orig {
+                let (dst_m, s) = miroir_neurone(c.cible);
+                Some((ref_miroir, dst_m, c.poids * s))
+            } else {
+                None
+            };
+            if let Some((src, dst, poids)) = candidat {
+                if !ajoutes.insert((src, dst)) || existants.contains(&(src, dst)) {
+                    continue;
+                }
+                if !recurrent && (src == dst || chemin_existe(&suivants, dst, src)) {
+                    continue;
+                }
+                if !recurrent {
+                    suivants.entry(src).or_default().push(dst);
+                }
+                nouveaux_cables.push(CableGene {
+                    source: src,
+                    cible: dst,
+                    poids,
+                    actif: true,
+                });
+            }
+        }
+
+        if nouveaux_cables.is_empty() {
+            return false;
+        }
+        genome.neurones_caches.push(NeuroneCache {
+            id: id_miroir,
+            biais: orig.biais,
+            tau: orig.tau,
+        });
+        genome.cables.extend(nouveaux_cables);
+        true
+    } else {
+        let (src_m, dst_m, poids) = candidats_cables[choisir(g, candidats_cables.len())];
+        genome.cables.push(CableGene {
+            source: src_m,
+            cible: dst_m,
+            poids,
+            actif: true,
+        });
+        true
+    }
+}
+
+/// Mutation structurelle agnostique de **duplication de module neuronal**
+/// (étape 14a, *gene duplication & divergence*).
+///
+/// Sélectionne un neurone caché actif possédant au moins un câble entrant et un
+/// câble sortant, crée un clone `h'` (même `tau`, biais légèrement perturbé) et
+/// recopie ses câbles incidents avec un faible bruit gaussien (`σ = 0,15`) pour
+/// permettre une spécialisation progressive (ex. différencier deux signaux ou
+/// deux sous-comportements).
+pub fn dupliquer_module(genome: &mut Genome, recurrent: bool, g: &mut Generateur) -> bool {
+    if genome.neurones_caches.len() >= MAX_NEURONES_CACHES_MODULAIRE {
+        return false;
+    }
+    let mut candidats: Vec<usize> = Vec::new();
+    for (idx, nc) in genome.neurones_caches.iter().enumerate() {
+        let ref_h = RefNeurone::Cache { id: nc.id };
+        let mut a_entrant = false;
+        let mut a_sortant = false;
+        for c in &genome.cables {
+            if !c.actif {
+                continue;
+            }
+            if c.cible == ref_h && c.source != ref_h {
+                a_entrant = true;
+            }
+            if c.source == ref_h && c.cible != ref_h {
+                a_sortant = true;
+            }
+        }
+        if a_entrant && a_sortant {
+            candidats.push(idx);
+        }
+    }
+    if candidats.is_empty() {
+        return false;
+    }
+
+    let idx = candidats[choisir(g, candidats.len())];
+    let orig = genome.neurones_caches[idx];
+    let ref_orig = RefNeurone::Cache { id: orig.id };
+    let id_dup = genome.nouvel_identifiant();
+    let ref_dup = RefNeurone::Cache { id: id_dup };
+
+    let biais_dup = orig.biais + gaussienne(g, 0.05);
+    let mut nouveaux_cables: Vec<CableGene> = Vec::new();
+    for c in &genome.cables {
+        if !c.actif {
+            continue;
+        }
+        let (src, dst) = if c.source == ref_orig && c.cible == ref_orig {
+            if recurrent {
+                (ref_dup, ref_dup)
+            } else {
+                continue;
+            }
+        } else if c.cible == ref_orig {
+            (c.source, ref_dup)
+        } else if c.source == ref_orig {
+            (ref_dup, c.cible)
+        } else {
+            continue;
+        };
+        let poids_dup = c.poids + gaussienne(g, 0.15);
+        nouveaux_cables.push(CableGene {
+            source: src,
+            cible: dst,
+            poids: poids_dup,
+            actif: true,
+        });
+    }
+
+    if nouveaux_cables.is_empty() {
+        return false;
+    }
+    genome.neurones_caches.push(NeuroneCache {
+        id: id_dup,
+        biais: biais_dup,
+        tau: orig.tau,
+    });
+    genome.cables.extend(nouveaux_cables);
+    true
 }
 
 #[cfg(test)]
@@ -1345,5 +1680,164 @@ mod tests {
             max_tau_vu > 1.0,
             "la marche log-normale doit pouvoir atteindre des τ > 1 s (max vu : {max_tau_vu})"
         );
+    }
+
+    #[test]
+    fn symetriser_circuit_cree_jumeau_miroir_directionnel_et_valide() {
+        use crate::genome::Cote;
+
+        let c = ConfigCreatures::default();
+        let mut genome = Genome::immobile(&c);
+        // Module asymétrique : EcouteA (+1,0) et CapSignal (+1,5) -> caché h -> Sortie::Gauche (+2,0).
+        let hid = genome.nouvel_identifiant();
+        genome.neurones_caches.push(NeuroneCache {
+            id: hid,
+            biais: -0.5,
+            tau: 0.4,
+        });
+        let h = RefNeurone::Cache { id: hid };
+        genome.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::EcouteA,
+            },
+            cible: h,
+            poids: 1.0,
+            actif: true,
+        });
+        genome.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::CapSignal,
+            },
+            cible: h,
+            poids: 1.5,
+            actif: true,
+        });
+        genome.cables.push(CableGene {
+            source: h,
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 2.0,
+            actif: true,
+        });
+
+        let mut g = rng::creer(14);
+        assert!(symetriser_circuit(&mut genome, true, &mut g));
+        genome
+            .valider()
+            .expect("le génome symétrisé doit rester valide");
+        assert_eq!(genome.neurones_caches.len(), 2);
+        let h_m = RefNeurone::Cache {
+            id: genome.neurones_caches[1].id,
+        };
+        assert_eq!(genome.neurones_caches[1].biais, -0.5);
+        assert_eq!(genome.neurones_caches[1].tau, 0.4);
+        // CapSignal inversé en signe (-1.5) et sortie miroir vers Droite (+2.0).
+        assert!(genome.cables.iter().any(|cb| cb.actif
+            && cb.source
+                == RefNeurone::Interne {
+                    etat: EtatInterne::EcouteA
+                }
+            && cb.cible == h_m
+            && (cb.poids - 1.0).abs() < 1e-6));
+        assert!(genome.cables.iter().any(|cb| cb.actif
+            && cb.source
+                == RefNeurone::Interne {
+                    etat: EtatInterne::CapSignal
+                }
+            && cb.cible == h_m
+            && (cb.poids + 1.5).abs() < 1e-6));
+        assert!(genome.cables.iter().any(|cb| cb.actif
+            && cb.source == h_m
+            && cb.cible == RefNeurone::Sortie { cote: Cote::Droite }
+            && (cb.poids - 2.0).abs() < 1e-6));
+    }
+
+    #[test]
+    fn dupliquer_module_copie_et_diverge_sans_cycle() {
+        use crate::genome::Cote;
+
+        let c = ConfigCreatures::default();
+        let mut genome = Genome::immobile(&c);
+        let hid = genome.nouvel_identifiant();
+        genome.neurones_caches.push(NeuroneCache {
+            id: hid,
+            biais: 0.2,
+            tau: 0.5,
+        });
+        let h = RefNeurone::Cache { id: hid };
+        genome.cables.push(CableGene {
+            source: RefNeurone::Entree {
+                paire: genome.paires_yeux[0].id,
+                cote: Cote::Gauche,
+                canal: 0,
+            },
+            cible: h,
+            poids: 1.0,
+            actif: true,
+        });
+        genome.cables.push(CableGene {
+            source: h,
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 1.0,
+            actif: true,
+        });
+
+        let mut g = rng::creer(42);
+        assert!(dupliquer_module(&mut genome, false, &mut g));
+        genome
+            .valider()
+            .expect("le génome dupliqué doit rester acyclique et valide");
+        assert_eq!(genome.neurones_caches.len(), 2);
+        assert_eq!(genome.cables.len(), 4);
+        assert!(
+            (genome.cables[2].poids - 1.0).abs() > 1e-6
+                || (genome.cables[3].poids - 1.0).abs() > 1e-6,
+            "les poids du module dupliqué doivent diverger légèrement"
+        );
+    }
+
+    #[test]
+    fn mutations_modulaires_inactives_ne_consomment_aucun_tirage() {
+        let c = ConfigCreatures::default();
+        let e = ConfigEvolution::default();
+        let p = ConfigPredation::default();
+        let v = ConfigVieInterieure::default();
+        assert_eq!(e.proba_symetriser_circuit, 0.0);
+        assert_eq!(e.proba_dupliquer_module, 0.0);
+
+        let mut g1 = rng::creer(99);
+        let mut g2 = rng::creer(99);
+        let mut gen1 = Genome::braitenberg(&c);
+        let mut gen2 = Genome::braitenberg(&c);
+        muter_avec_internes(&mut gen1, &e, &p, &v, &mut g1);
+        muter_avec_internes(&mut gen2, &e, &p, &v, &mut g2);
+        assert_eq!(gen1, gen2);
+        assert_eq!(g1.get_word_pos(), g2.get_word_pos());
+    }
+
+    #[test]
+    fn symetriser_circuit_cree_miroir_direct_oreille_stereo() {
+        use crate::genome::Cote;
+
+        let c = ConfigCreatures::default();
+        let mut genome = Genome::immobile(&c);
+        // Câble direct asymétrique : EcouteAGauche -> Sortie::Gauche (évitement côté gauche).
+        genome.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::EcouteAGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 1.8,
+            actif: true,
+        });
+        let mut g = rng::creer(14);
+        assert!(symetriser_circuit(&mut genome, true, &mut g));
+        genome.valider().expect("génome stéréo symétrisé valide");
+        assert!(genome.cables.iter().any(|cb| cb.actif
+            && cb.source
+                == RefNeurone::Interne {
+                    etat: EtatInterne::EcouteADroite
+                }
+            && cb.cible == RefNeurone::Sortie { cote: Cote::Droite }
+            && (cb.poids - 1.8).abs() < 1e-6));
     }
 }
