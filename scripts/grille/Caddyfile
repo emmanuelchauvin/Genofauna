@@ -1,0 +1,21 @@
+# Reverse proxy HTTPS automatique (Let's Encrypt) pour le relais public Genofauna.
+# Remplacez {$GENOFAUNA_DOMAIN} par votre nom de domaine (ex. grille.genofauna.org).
+# Caddy gère automatiquement les certificats TLS et la redirection HTTP -> HTTPS.
+
+{$GENOFAUNA_DOMAIN:localhost} {
+    encode gzip zstd
+
+    request_body {
+        max_size 4MB
+    }
+
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    reverse_proxy 127.0.0.1:7878 {
+        header_up X-Real-IP {remote_host}
+    }
+}

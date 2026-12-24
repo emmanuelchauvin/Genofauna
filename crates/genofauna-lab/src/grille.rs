@@ -21,12 +21,12 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{self, File};
 use std::io::{BufWriter, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use genofauna_core::archipel::Archipel;
 use genofauna_core::export::CreatureExportee;
@@ -41,9 +41,17 @@ use crate::archipel::{
     ecrire_json_atomique, ecrire_migration, ligne_stats_ilot, sauvegarder_checkpoint_archipel,
 };
 use crate::evolution::{ecrire_json, entrees_de_la_population, lire_entrees, lire_genome};
+use crate::grille_securite::{
+    CertificatRecord, EntreeHallOfFame, EtatParcelle, HallOfFame, InstantanePersistanceRelais,
+    LimiteurDebit, NB_PARCELLES_PLANETE, PlaneteParcelles, RegistreJetons, TableauDeBordPublic,
+    charger_json_optionnel, chemin_genome_record, page_html_tableau_de_bord, prevalider_certificat,
+    quota_migrants_par_reputation, sauver_persistance, unix_secs_maintenant,
+    valider_migrant_public,
+};
+use crate::score::{RadarSixAxes, evaluer_score_genome, nom_palier};
 
-/// Version du protocole d'échange de la Grille distribuée.
-pub const VERSION_PROTOCOLE_GRILLE: u32 = 1;
+/// Version du protocole d'échange de la Grille distribuée (v2 : Étape 15).
+pub const VERSION_PROTOCOLE_GRILLE: u32 = 2;
 
 /// Taille maximale acceptée pour un corps HTTP (4 Mio), contre tout débordement.
 const MAX_TAILLE_CORPS_HTTP: usize = 4 * 1024 * 1024;
@@ -97,10 +105,44 @@ pub struct PaquetMigrants {
 /// Requête de tirage envoyée par un nœud au relais HTTP.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RequeteTirage {
+    #[serde(default = "version_protocole_defaut")]
+    pub version: u32,
     pub noeud_id: String,
     pub max_migrants: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bilan: Option<BilanNoeud>,
+}
+
+/// Requête d'inscription d'un nouveau contributeur (`POST /inscrire`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RequeteInscription {
+    pub pseudo: String,
+}
+
+/// Réponse d'inscription (`POST /inscrire`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReponseInscription {
+    pub pseudo: String,
+    pub jeton: String,
+}
+
+/// Requête d'assignation d'une parcelle planétaire (`POST /parcelle`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RequeteParcelle {
+    #[serde(default = "version_protocole_defaut")]
+    pub version: u32,
+    pub noeud_id: String,
+    pub pseudo: String,
+}
+
+/// Réponse à une soumission de record `IG` (`POST /soumettre-record`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReponseSoumissionRecord {
+    pub statut: String,
+    pub ig_verifie: u32,
+    pub palier_atteint: u8,
+    pub nom_palier: String,
+    pub entree: EntreeHallOfFame,
 }
 
 /// Réponse du relais à `POST /migrants`.
@@ -131,13 +173,7 @@ fn version_protocole_defaut() -> u32 {
     VERSION_PROTOCOLE_GRILLE
 }
 
-fn unix_secs_maintenant() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
-
-fn nettoyer_identifiant_noeud(brut: &str) -> Result<String, String> {
+pub(crate) fn nettoyer_identifiant_noeud(brut: &str) -> Result<String, String> {
     let propre = brut.trim();
     if propre.is_empty() {
         return Err("l'identifiant de nœud (--id) ne peut pas être vide".to_string());
@@ -154,36 +190,164 @@ fn nettoyer_identifiant_noeud(brut: &str) -> Result<String, String> {
 }
 
 // ============================================================================
-// 1. Relais HTTP+JSON léger (serveur sans dépendance externe)
+// 1. Relais HTTP+JSON sécurisé & persistant (v2 — Étape 15b)
 // ============================================================================
 
+/// Configuration complète du serveur relais v2.
+#[derive(Debug, Clone)]
+pub struct ConfigServeurRelais {
+    pub capacite_file: usize,
+    pub mode_public: bool,
+    pub etat_dir: Option<PathBuf>,
+    pub max_req_par_min: usize,
+    pub jeton_admin: Option<String>,
+    pub config_verif: PathBuf,
+    pub etalon_verif: PathBuf,
+    pub predateur_verif: PathBuf,
+    pub duree_playback_verif: f64,
+    pub duree_fuite_verif: f64,
+    pub graines_fuite_verif: u64,
+}
+
+impl Default for ConfigServeurRelais {
+    fn default() -> Self {
+        Self {
+            capacite_file: 512,
+            mode_public: false,
+            etat_dir: None,
+            max_req_par_min: 120,
+            jeton_admin: None,
+            config_verif: PathBuf::from("config/etape14e-stereo.toml"),
+            etalon_verif: PathBuf::from("genomes/etalon-palier1.json"),
+            predateur_verif: PathBuf::from("genomes/carnivore-meute-10.json"),
+            duree_playback_verif: 30.0,
+            duree_fuite_verif: 300.0,
+            graines_fuite_verif: 3,
+        }
+    }
+}
+
 struct EtatInterneRelais {
-    capacite_file: usize,
+    cfg: ConfigServeurRelais,
     file: VecDeque<MigrantGrille>,
     noeuds: BTreeMap<String, BilanNoeud>,
     echanges_totaux: u64,
+    heures_simulees_cumul: f64,
+    bedau_nouv_total: u64,
+    parcelles: PlaneteParcelles,
+    hof: HallOfFame,
+    jetons: RegistreJetons,
+    limiteur: LimiteurDebit,
+    modifie_depuis_sauvegarde: bool,
 }
 
 impl EtatInterneRelais {
-    fn nouveau(capacite_file: usize) -> Self {
-        Self {
-            capacite_file: capacite_file.max(16),
+    fn nouveau(cfg: ConfigServeurRelais) -> Self {
+        let mut etat = Self {
+            limiteur: LimiteurDebit::nouveau(cfg.max_req_par_min),
+            cfg,
             file: VecDeque::new(),
             noeuds: BTreeMap::new(),
             echanges_totaux: 0,
+            heures_simulees_cumul: 0.0,
+            bedau_nouv_total: 0,
+            parcelles: PlaneteParcelles::default(),
+            hof: HallOfFame::default(),
+            jetons: RegistreJetons::default(),
+            modifie_depuis_sauvegarde: false,
+        };
+        if let Some(ref dir) = etat.cfg.etat_dir {
+            if let Some(inst) =
+                charger_json_optionnel::<InstantanePersistanceRelais>(&dir.join("etat-relais.json"))
+            {
+                etat.echanges_totaux = inst.echanges_totaux;
+                etat.heures_simulees_cumul = inst.heures_simulees_cumul;
+                etat.bedau_nouv_total = inst.bedau_nouv_total;
+                etat.file = inst.file.into_iter().collect();
+                etat.noeuds = inst.noeuds;
+            }
+            if let Some(p) =
+                charger_json_optionnel::<PlaneteParcelles>(&dir.join("parcelles-96.json"))
+            {
+                etat.parcelles = p;
+            }
+            if let Some(h) = charger_json_optionnel::<HallOfFame>(&dir.join("hall-of-fame.json")) {
+                etat.hof = h;
+            }
+            if let Some(j) = charger_json_optionnel::<RegistreJetons>(&dir.join("jetons.json")) {
+                etat.jetons = j;
+            }
+        }
+        if let Some(ref jeton_admin) = etat.cfg.jeton_admin {
+            let _ = etat.jetons.enregistrer_jeton_fixe("admin", jeton_admin);
+        }
+        etat
+    }
+
+    fn persister_si_besoin(&mut self, forcer: bool) {
+        if !forcer && !self.modifie_depuis_sauvegarde {
+            return;
+        }
+        let Some(ref dir) = self.cfg.etat_dir else {
+            return;
+        };
+        let inst = InstantanePersistanceRelais {
+            version_protocole: VERSION_PROTOCOLE_GRILLE,
+            echanges_totaux: self.echanges_totaux,
+            heures_simulees_cumul: self.heures_simulees_cumul,
+            bedau_nouv_total: self.bedau_nouv_total,
+            file: self.file.iter().cloned().collect(),
+            noeuds: self.noeuds.clone(),
+        };
+        if sauver_persistance(dir, &inst, &self.parcelles, &self.hof, &self.jetons).is_ok() {
+            self.modifie_depuis_sauvegarde = false;
         }
     }
 
-    fn enregistrer_poussee(&mut self, paquet: PaquetMigrants) -> ReponsePoussee {
-        if let Some(mut bilan) = paquet.bilan {
-            bilan.horodatage_unix_s = unix_secs_maintenant();
-            self.noeuds.insert(bilan.noeud_id.clone(), bilan);
+    fn maj_bilan(&mut self, mut bilan: BilanNoeud) {
+        let maintenant = unix_secs_maintenant();
+        bilan.horodatage_unix_s = maintenant;
+        let prev = self.noeuds.get(&bilan.noeud_id);
+        let delta_h = match prev {
+            Some(p) if bilan.temps_s > p.temps_s => (bilan.temps_s - p.temps_s) / 3600.0,
+            None => bilan.temps_s / 3600.0,
+            _ => 0.0,
+        };
+        let delta_bedau = match prev {
+            Some(p) if bilan.bedau_nouv_cumul > p.bedau_nouv_cumul => {
+                bilan.bedau_nouv_cumul - p.bedau_nouv_cumul
+            }
+            None => bilan.bedau_nouv_cumul,
+            _ => 0,
+        };
+        self.heures_simulees_cumul += delta_h.max(0.0);
+        self.bedau_nouv_total += delta_bedau;
+        self.parcelles.rafraichir_noeud(&bilan.noeud_id, maintenant);
+        self.noeuds.insert(bilan.noeud_id.clone(), bilan);
+        self.modifie_depuis_sauvegarde = true;
+    }
+
+    fn enregistrer_poussee(
+        &mut self,
+        paquet: PaquetMigrants,
+        jeton: Option<&str>,
+    ) -> ReponsePoussee {
+        let energie_ok = paquet.bilan.as_ref().is_none_or(|b| b.energie_exacte);
+        if let Some(bilan) = paquet.bilan {
+            self.maj_bilan(bilan);
         }
+        let quota = if self.cfg.mode_public {
+            jeton
+                .and_then(|j| self.jetons.verifier_jeton(j))
+                .map_or(2, |info| quota_migrants_par_reputation(info.reputation))
+        } else {
+            usize::MAX
+        };
         let mut acceptes = 0usize;
         let mut refuses = 0usize;
         for m in paquet.migrants {
-            if m.creature.valider().is_ok() {
-                if self.file.len() >= self.capacite_file {
+            if acceptes < quota && valider_migrant_public(&m).is_ok() {
+                if self.file.len() >= self.cfg.capacite_file.max(16) {
                     self.file.pop_front();
                 }
                 self.file.push_back(m);
@@ -192,7 +356,11 @@ impl EtatInterneRelais {
                 refuses += 1;
             }
         }
+        if let Some(j) = jeton {
+            self.jetons.crediter_cycle(j, energie_ok, acceptes as u64);
+        }
         self.echanges_totaux += acceptes as u64;
+        self.modifie_depuis_sauvegarde = true;
         ReponsePoussee {
             acceptes,
             refuses,
@@ -201,9 +369,8 @@ impl EtatInterneRelais {
     }
 
     fn traiter_tirage(&mut self, req: RequeteTirage) -> ReponseTirage {
-        if let Some(mut bilan) = req.bilan {
-            bilan.horodatage_unix_s = unix_secs_maintenant();
-            self.noeuds.insert(bilan.noeud_id.clone(), bilan);
+        if let Some(bilan) = req.bilan {
+            self.maj_bilan(bilan);
         }
         let mut tires = Vec::with_capacity(req.max_migrants);
         let mut conserves = VecDeque::with_capacity(self.file.len());
@@ -215,6 +382,9 @@ impl EtatInterneRelais {
             }
         }
         self.file = conserves;
+        if !tires.is_empty() {
+            self.modifie_depuis_sauvegarde = true;
+        }
         ReponseTirage {
             migrants: tires,
             noeuds_actifs: self.noeuds.len(),
@@ -229,6 +399,36 @@ impl EtatInterneRelais {
             noeuds: self.noeuds.values().cloned().collect(),
         }
     }
+
+    fn tableau_de_bord(&mut self) -> TableauDeBordPublic {
+        let maintenant = unix_secs_maintenant();
+        self.parcelles.purger_expirees(maintenant);
+        let (record_ig, palier, nom_pal, radar) = match self.hof.champion_mondial() {
+            Some(c) => (c.ig_total, c.palier_atteint, c.nom_palier.clone(), c.radar),
+            None => (0, 0, nom_palier(0).to_string(), RadarSixAxes::default()),
+        };
+        TableauDeBordPublic {
+            version_protocole: VERSION_PROTOCOLE_GRILLE,
+            version_moteur: env!("CARGO_PKG_VERSION").to_string(),
+            mode_public: self.cfg.mode_public,
+            record_ig_mondial: record_ig,
+            palier_mondial: palier,
+            nom_palier_mondial: nom_pal,
+            radar_champion: radar,
+            noeuds_actifs: self.noeuds.len(),
+            parcelles_actives: self.parcelles.nombre_actives(maintenant),
+            parcelles_totales: NB_PARCELLES_PLANETE,
+            migrants_en_file: self.file.len(),
+            echanges_totaux: self.echanges_totaux,
+            heures_simulees_totales: self.heures_simulees_cumul,
+            bedau_innovations_totales: self.bedau_nouv_total,
+            records_verifies: self.hof.records_verifies,
+            records_rejetes: self.hof.records_rejetes,
+            hall_of_fame: self.hof.entrees.clone(),
+            parcelles: self.parcelles.parcelles.clone(),
+            noeuds: self.noeuds.values().cloned().collect(),
+        }
+    }
 }
 
 /// Poignée d'un serveur relais HTTP+JSON lancé en arrière-plan (tests ou CLI).
@@ -239,7 +439,7 @@ pub struct ServeurRelaisHandle {
 }
 
 impl ServeurRelaisHandle {
-    /// Demande l'arrêt propre du serveur relais et attend la fin de son fil.
+    /// Demande l'arrêt propre du serveur relais (avec sauvegarde atomique finale).
     pub fn arreter(&mut self) {
         self.arret.store(true, Ordering::SeqCst);
         if let Some(h) = self.thread.take() {
@@ -254,11 +454,24 @@ impl Drop for ServeurRelaisHandle {
     }
 }
 
-/// Démarre le serveur relais HTTP+JSON sur l'adresse `ecoute` (ex. `0.0.0.0:7878`
-/// ou `127.0.0.1:0` pour un port éphémère en test).
+/// Démarre le serveur relais en mode standard (utilisé par les tests).
+#[cfg(test)]
 pub fn demarrer_serveur_relais(
     ecoute: &str,
     capacite_file: usize,
+    arret: Arc<AtomicBool>,
+) -> Result<ServeurRelaisHandle, String> {
+    let cfg = ConfigServeurRelais {
+        capacite_file,
+        ..ConfigServeurRelais::default()
+    };
+    demarrer_serveur_relais_avec_config(ecoute, cfg, arret)
+}
+
+/// Démarre le serveur relais v2 avec toutes les options de sécurité et persistance.
+pub fn demarrer_serveur_relais_avec_config(
+    ecoute: &str,
+    cfg: ConfigServeurRelais,
     arret: Arc<AtomicBool>,
 ) -> Result<ServeurRelaisHandle, String> {
     let listener = TcpListener::bind(ecoute)
@@ -270,17 +483,18 @@ pub fn demarrer_serveur_relais(
         .set_nonblocking(true)
         .map_err(|e| format!("impossible de passer en mode non-bloquant : {e}"))?;
 
-    let etat = Arc::new(Mutex::new(EtatInterneRelais::nouveau(capacite_file)));
+    let etat = Arc::new(Mutex::new(EtatInterneRelais::nouveau(cfg)));
     let arret_fil = Arc::clone(&arret);
 
     let thread = thread::spawn(move || {
+        let mut derniere_sauvegarde = Instant::now();
         while !arret_fil.load(Ordering::Relaxed) {
             match listener.accept() {
-                Ok((mut flux, _)) => {
+                Ok((mut flux, peer)) => {
                     let _ = flux.set_nonblocking(false);
-                    let _ = flux.set_read_timeout(Some(Duration::from_secs(5)));
-                    let _ = flux.set_write_timeout(Some(Duration::from_secs(5)));
-                    let _ = gerer_connexion_http(&mut flux, &etat);
+                    let _ = flux.set_read_timeout(Some(Duration::from_secs(10)));
+                    let _ = flux.set_write_timeout(Some(Duration::from_secs(10)));
+                    let _ = gerer_connexion_http(&mut flux, &peer.ip().to_string(), &etat);
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                     thread::sleep(Duration::from_millis(10));
@@ -289,7 +503,12 @@ pub fn demarrer_serveur_relais(
                     thread::sleep(Duration::from_millis(25));
                 }
             }
+            if derniere_sauvegarde.elapsed() >= Duration::from_secs(15) {
+                etat.lock().unwrap().persister_si_besoin(false);
+                derniere_sauvegarde = Instant::now();
+            }
         }
+        etat.lock().unwrap().persister_si_besoin(true);
     });
 
     Ok(ServeurRelaisHandle {
@@ -299,7 +518,14 @@ pub fn demarrer_serveur_relais(
     })
 }
 
-fn lire_requete_http(flux: &mut TcpStream) -> Result<(String, String, Vec<u8>), String> {
+struct RequeteHttp {
+    methode: String,
+    chemin: String,
+    bearer: Option<String>,
+    corps: Vec<u8>,
+}
+
+fn lire_requete_http(flux: &mut TcpStream) -> Result<RequeteHttp, String> {
     let mut tampon = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
     let mut fin_entetes = None;
@@ -336,14 +562,20 @@ fn lire_requete_http(flux: &mut TcpStream) -> Result<(String, String, Vec<u8>), 
         .to_string();
 
     let mut content_length = 0usize;
+    let mut bearer = None;
     for ligne in lignes {
-        if let Some((cle, val)) = ligne.split_once(':')
-            && cle.trim().eq_ignore_ascii_case("content-length")
-        {
-            content_length = val
-                .trim()
-                .parse::<usize>()
-                .map_err(|_| "Content-Length invalide".to_string())?;
+        if let Some((cle, val)) = ligne.split_once(':') {
+            let cle_t = cle.trim();
+            let val_t = val.trim();
+            if cle_t.eq_ignore_ascii_case("content-length") {
+                content_length = val_t
+                    .parse::<usize>()
+                    .map_err(|_| "Content-Length invalide".to_string())?;
+            } else if cle_t.eq_ignore_ascii_case("authorization")
+                && let Some(tok) = val_t.strip_prefix("Bearer ")
+            {
+                bearer = Some(tok.trim().to_string());
+            }
         }
     }
     if content_length > MAX_TAILLE_CORPS_HTTP {
@@ -365,7 +597,12 @@ fn lire_requete_http(flux: &mut TcpStream) -> Result<(String, String, Vec<u8>), 
         corps.extend_from_slice(&chunk[..n]);
     }
     corps.truncate(content_length);
-    Ok((methode, chemin, corps))
+    Ok(RequeteHttp {
+        methode,
+        chemin,
+        bearer,
+        corps,
+    })
 }
 
 fn ecrire_reponse_http(
@@ -375,7 +612,7 @@ fn ecrire_reponse_http(
     corps: &[u8],
 ) -> std::io::Result<()> {
     let entete = format!(
-        "HTTP/1.1 {statut}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {statut}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
         corps.len()
     );
     flux.write_all(entete.as_bytes())?;
@@ -383,54 +620,29 @@ fn ecrire_reponse_http(
     flux.flush()
 }
 
-fn page_html_etat(etat: &EtatRelais) -> String {
-    let mut lignes = String::new();
-    for n in &etat.noeuds {
-        let ok = if n.energie_exacte { "OK" } else { "ALERTE" };
-        lignes.push_str(&format!(
-            "<tr><td><b>{}</b></td><td>{:.2} h</td><td>{}</td><td>{:.1}</td><td>{:.1}</td><td>{} (+{})</td><td>+{} / -{}</td><td>{}</td></tr>",
-            n.noeud_id,
-            n.temps_s / 3600.0,
-            n.population,
-            n.especes_moy,
-            n.complexite_moy,
-            n.bedau_tot,
-            n.bedau_nouv_cumul,
-            n.migrants_recus,
-            n.migrants_envoyes,
-            ok
-        ));
+fn verifier_auth_si_public(
+    etat: &EtatInterneRelais,
+    bearer: Option<&str>,
+) -> Result<Option<String>, &'static str> {
+    if !etat.cfg.mode_public {
+        return Ok(bearer.map(str::to_string));
     }
-    if lignes.is_empty() {
-        lignes.push_str(
-            "<tr><td colspan='8' style='text-align:center;color:#94a3b8'>En attente de nœuds…</td></tr>",
-        );
+    let Some(tok) = bearer else {
+        return Err("jeton d'authentification Bearer requis (POST /inscrire)");
+    };
+    if etat.jetons.verifier_jeton(tok).is_some() {
+        Ok(Some(tok.to_string()))
+    } else {
+        Err("jeton Bearer invalide ou révoqué")
     }
-    format!(
-        "<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'><meta http-equiv='refresh' content='5'>\
-<title>Genofauna — Relais Grille</title><style>\
-body{{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:2rem;}}\
-h1{{color:#38bdf8;margin-bottom:.25rem;}} .meta{{color:#94a3b8;margin-bottom:1.5rem;}}\
-table{{border-collapse:collapse;width:100%;background:#1e293b;border-radius:8px;overflow:hidden;}}\
-th,td{{padding:.65rem .9rem;text-align:left;border-bottom:1px solid #334155;}}\
-th{{background:#0b1220;color:#7dd3fc;font-weight:600;}}\
-</style></head><body><h1>Genofauna — Mode Grille (Étape 14b)</h1>\
-<p class='meta'>Protocole v{} · Nœuds actifs : <b>{}</b> · Migrants en file : <b>{}</b> · Échanges cumulés : <b>{}</b> · Rafraîchissement 5 s (<a href='/etat' style='color:#38bdf8'>JSON</a>)</p>\
-<table><thead><tr><th>Nœud</th><th>Temps simulé</th><th>Population</th><th>Espèces moy.</th><th>Complexité MODES</th><th>Bedau (tot / +nouv)</th><th>Migrants (+reçus / -envoyés)</th><th>Énergie</th></tr></thead>\
-<tbody>{}</tbody></table></body></html>",
-        etat.version,
-        etat.noeuds.len(),
-        etat.migrants_en_file,
-        etat.echanges_totaux,
-        lignes
-    )
 }
 
 fn gerer_connexion_http(
     flux: &mut TcpStream,
+    ip_client: &str,
     etat: &Arc<Mutex<EtatInterneRelais>>,
 ) -> Result<(), String> {
-    let (methode, chemin, corps) = match lire_requete_http(flux) {
+    let req = match lire_requete_http(flux) {
         Ok(v) => v,
         Err(e) => {
             let _ = ecrire_reponse_http(
@@ -443,21 +655,66 @@ fn gerer_connexion_http(
         }
     };
 
-    match (methode.as_str(), chemin.as_str()) {
+    // Rate-limiting par jeton (ou IP à défaut).
+    {
+        let mut g = etat.lock().unwrap();
+        let cle = req.bearer.as_deref().unwrap_or(ip_client).to_string();
+        if !g.limiteur.autoriser(&cle, unix_secs_maintenant()) {
+            let _ = ecrire_reponse_http(
+                flux,
+                "429 Too Many Requests",
+                "application/json",
+                br#"{"erreur":"quota de requetes depasse, reessayer dans quelques secondes"}"#,
+            );
+            return Ok(());
+        }
+    }
+
+    let chemin = req.chemin.split('?').next().unwrap_or(&req.chemin);
+
+    if req.methode == "GET"
+        && chemin.starts_with("/api/records/")
+        && chemin.ends_with("/genome.json")
+    {
+        let milieu = &chemin["/api/records/".len()..chemin.len() - "/genome.json".len()];
+        if let Ok(id) = milieu.parse::<u64>() {
+            let dir_opt = etat.lock().unwrap().cfg.etat_dir.clone();
+            if let Some(dir) = dir_opt {
+                let p = chemin_genome_record(&dir, id);
+                if let Ok(bytes) = fs::read(&p) {
+                    let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &bytes);
+                    return Ok(());
+                }
+            }
+        }
+        let _ = ecrire_reponse_http(
+            flux,
+            "404 Not Found",
+            "application/json",
+            br#"{"erreur":"genome de record introuvable"}"#,
+        );
+        return Ok(());
+    }
+
+    match (req.methode.as_str(), chemin) {
         ("GET", "/") => {
-            let snap = etat.lock().unwrap().etat_public();
-            let html = page_html_etat(&snap);
+            let tb = etat.lock().unwrap().tableau_de_bord();
+            let html = page_html_tableau_de_bord(&tb);
             let _ =
                 ecrire_reponse_http(flux, "200 OK", "text/html; charset=utf-8", html.as_bytes());
         }
         ("GET", "/sante") => {
-            let snap = etat.lock().unwrap().etat_public();
+            let tb = etat.lock().unwrap().tableau_de_bord();
             let corps = format!(
-                "{{\"ok\":true,\"version\":{},\"noeuds\":{},\"migrants_en_file\":{},\"echanges_totaux\":{}}}",
-                snap.version,
-                snap.noeuds.len(),
-                snap.migrants_en_file,
-                snap.echanges_totaux
+                "{{\"ok\":true,\"version\":{},\"moteur\":\"{}\",\"public\":{},\"noeuds\":{},\"parcelles_actives\":{},\"migrants_en_file\":{},\"echanges_totaux\":{},\"record_ig\":{}}}",
+                tb.version_protocole,
+                tb.version_moteur,
+                tb.mode_public,
+                tb.noeuds_actifs,
+                tb.parcelles_actives,
+                tb.migrants_en_file,
+                tb.echanges_totaux,
+                tb.record_ig_mondial
             );
             let _ = ecrire_reponse_http(flux, "200 OK", "application/json", corps.as_bytes());
         }
@@ -466,9 +723,122 @@ fn gerer_connexion_http(
             let json = serde_json::to_vec_pretty(&snap).unwrap_or_default();
             let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
         }
-        ("POST", "/migrants") => match serde_json::from_slice::<PaquetMigrants>(&corps) {
+        ("GET", "/api/tableau-de-bord") => {
+            let tb = etat.lock().unwrap().tableau_de_bord();
+            let json = serde_json::to_vec_pretty(&tb).unwrap_or_default();
+            let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
+        }
+        ("GET", "/api/hall-of-fame") => {
+            let hof = etat.lock().unwrap().hof.clone();
+            let json = serde_json::to_vec_pretty(&hof).unwrap_or_default();
+            let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
+        }
+        ("POST", "/inscrire") => match serde_json::from_slice::<RequeteInscription>(&req.corps) {
+            Ok(dem) => {
+                let mut g = etat.lock().unwrap();
+                match g.jetons.inscrire(&dem.pseudo) {
+                    Ok((pseudo, jeton)) => {
+                        g.modifie_depuis_sauvegarde = true;
+                        g.persister_si_besoin(true);
+                        let rep = ReponseInscription { pseudo, jeton };
+                        let json = serde_json::to_vec(&rep).unwrap_or_default();
+                        let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
+                    }
+                    Err(e) => {
+                        let msg = format!("{{\"erreur\":\"{e}\"}}");
+                        let _ = ecrire_reponse_http(
+                            flux,
+                            "400 Bad Request",
+                            "application/json",
+                            msg.as_bytes(),
+                        );
+                    }
+                }
+            }
+            Err(e) => {
+                let msg = format!("{{\"erreur\":\"JSON RequeteInscription invalide : {e}\"}}");
+                let _ = ecrire_reponse_http(
+                    flux,
+                    "400 Bad Request",
+                    "application/json",
+                    msg.as_bytes(),
+                );
+            }
+        },
+        ("POST", "/parcelle") => match serde_json::from_slice::<RequeteParcelle>(&req.corps) {
+            Ok(dem) => {
+                if dem.version != VERSION_PROTOCOLE_GRILLE {
+                    let msg = format!(
+                        "{{\"erreur\":\"protocole v{} obsolete, version requise : v{VERSION_PROTOCOLE_GRILLE}\"}}",
+                        dem.version
+                    );
+                    let _ = ecrire_reponse_http(
+                        flux,
+                        "426 Upgrade Required",
+                        "application/json",
+                        msg.as_bytes(),
+                    );
+                    return Ok(());
+                }
+                let mut g = etat.lock().unwrap();
+                if let Err(err_auth) = verifier_auth_si_public(&g, req.bearer.as_deref()) {
+                    let msg = format!("{{\"erreur\":\"{err_auth}\"}}");
+                    let _ = ecrire_reponse_http(
+                        flux,
+                        "401 Unauthorized",
+                        "application/json",
+                        msg.as_bytes(),
+                    );
+                    return Ok(());
+                }
+                let parc = g
+                    .parcelles
+                    .assigner(&dem.noeud_id, &dem.pseudo, unix_secs_maintenant());
+                g.modifie_depuis_sauvegarde = true;
+                g.persister_si_besoin(true);
+                let json = serde_json::to_vec(&parc).unwrap_or_default();
+                let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
+            }
+            Err(e) => {
+                let msg = format!("{{\"erreur\":\"JSON RequeteParcelle invalide : {e}\"}}");
+                let _ = ecrire_reponse_http(
+                    flux,
+                    "400 Bad Request",
+                    "application/json",
+                    msg.as_bytes(),
+                );
+            }
+        },
+        ("POST", "/migrants") => match serde_json::from_slice::<PaquetMigrants>(&req.corps) {
             Ok(paquet) => {
-                let rep = etat.lock().unwrap().enregistrer_poussee(paquet);
+                if paquet.version != VERSION_PROTOCOLE_GRILLE {
+                    let msg = format!(
+                        "{{\"erreur\":\"protocole v{} obsolete, version requise : v{VERSION_PROTOCOLE_GRILLE}\"}}",
+                        paquet.version
+                    );
+                    let _ = ecrire_reponse_http(
+                        flux,
+                        "426 Upgrade Required",
+                        "application/json",
+                        msg.as_bytes(),
+                    );
+                    return Ok(());
+                }
+                let mut g = etat.lock().unwrap();
+                let tok = match verifier_auth_si_public(&g, req.bearer.as_deref()) {
+                    Ok(t) => t,
+                    Err(err_auth) => {
+                        let msg = format!("{{\"erreur\":\"{err_auth}\"}}");
+                        let _ = ecrire_reponse_http(
+                            flux,
+                            "401 Unauthorized",
+                            "application/json",
+                            msg.as_bytes(),
+                        );
+                        return Ok(());
+                    }
+                };
+                let rep = g.enregistrer_poussee(paquet, tok.as_deref());
                 let json = serde_json::to_vec(&rep).unwrap_or_default();
                 let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
             }
@@ -482,9 +852,33 @@ fn gerer_connexion_http(
                 );
             }
         },
-        ("POST", "/tirer") => match serde_json::from_slice::<RequeteTirage>(&corps) {
-            Ok(req) => {
-                let rep = etat.lock().unwrap().traiter_tirage(req);
+        ("POST", "/tirer") => match serde_json::from_slice::<RequeteTirage>(&req.corps) {
+            Ok(dem) => {
+                if dem.version != VERSION_PROTOCOLE_GRILLE {
+                    let msg = format!(
+                        "{{\"erreur\":\"protocole v{} obsolete, version requise : v{VERSION_PROTOCOLE_GRILLE}\"}}",
+                        dem.version
+                    );
+                    let _ = ecrire_reponse_http(
+                        flux,
+                        "426 Upgrade Required",
+                        "application/json",
+                        msg.as_bytes(),
+                    );
+                    return Ok(());
+                }
+                let mut g = etat.lock().unwrap();
+                if let Err(err_auth) = verifier_auth_si_public(&g, req.bearer.as_deref()) {
+                    let msg = format!("{{\"erreur\":\"{err_auth}\"}}");
+                    let _ = ecrire_reponse_http(
+                        flux,
+                        "401 Unauthorized",
+                        "application/json",
+                        msg.as_bytes(),
+                    );
+                    return Ok(());
+                }
+                let rep = g.traiter_tirage(dem);
                 let json = serde_json::to_vec(&rep).unwrap_or_default();
                 let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
             }
@@ -498,6 +892,97 @@ fn gerer_connexion_http(
                 );
             }
         },
+        ("POST", "/soumettre-record") => {
+            match serde_json::from_slice::<CertificatRecord>(&req.corps) {
+                Ok(cert) => {
+                    let cfg_verif = {
+                        let mut g = etat.lock().unwrap();
+                        if let Err(err_auth) = verifier_auth_si_public(&g, req.bearer.as_deref()) {
+                            let msg = format!("{{\"erreur\":\"{err_auth}\"}}");
+                            let _ = ecrire_reponse_http(
+                                flux,
+                                "401 Unauthorized",
+                                "application/json",
+                                msg.as_bytes(),
+                            );
+                            return Ok(());
+                        }
+                        if let Err(err_cert) = prevalider_certificat(&cert) {
+                            g.hof.records_rejetes += 1;
+                            g.modifie_depuis_sauvegarde = true;
+                            let msg = format!("{{\"erreur\":\"{err_cert}\"}}");
+                            let _ = ecrire_reponse_http(
+                                flux,
+                                "400 Bad Request",
+                                "application/json",
+                                msg.as_bytes(),
+                            );
+                            return Ok(());
+                        }
+                        g.cfg.clone()
+                    };
+
+                    // Re-vérification indépendante et déterministe hors verrou.
+                    let verif = (|| -> Result<_, String> {
+                        let arch = charger_config_archipel(&cfg_verif.config_verif)?;
+                        let etalon = lire_genome(&cfg_verif.etalon_verif)?;
+                        let pred = lire_genome(&cfg_verif.predateur_verif)?;
+                        evaluer_score_genome(
+                            &cert.genome,
+                            &arch,
+                            &cfg_verif.config_verif,
+                            &etalon,
+                            &pred,
+                            cfg_verif.duree_playback_verif,
+                            cfg_verif.duree_fuite_verif,
+                            cfg_verif.graines_fuite_verif,
+                            &format!("{}:{}", cert.pseudo, cert.noeud_id),
+                        )
+                    })();
+
+                    match verif {
+                        Ok(rapport) => {
+                            let mut g = etat.lock().unwrap();
+                            let dir_rec = g.cfg.etat_dir.as_ref().map(|d| d.join("records"));
+                            let entree =
+                                g.hof
+                                    .enregistrer_verifie(&cert, &rapport, dir_rec.as_deref());
+                            g.modifie_depuis_sauvegarde = true;
+                            g.persister_si_besoin(true);
+                            let rep = ReponseSoumissionRecord {
+                                statut: "verifie".to_string(),
+                                ig_verifie: rapport.ig_total,
+                                palier_atteint: rapport.palier_atteint,
+                                nom_palier: rapport.nom_palier,
+                                entree,
+                            };
+                            let json = serde_json::to_vec(&rep).unwrap_or_default();
+                            let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
+                        }
+                        Err(e) => {
+                            let mut g = etat.lock().unwrap();
+                            g.hof.records_rejetes += 1;
+                            let msg = format!("{{\"erreur\":\"verification echouee : {e}\"}}");
+                            let _ = ecrire_reponse_http(
+                                flux,
+                                "400 Bad Request",
+                                "application/json",
+                                msg.as_bytes(),
+                            );
+                        }
+                    }
+                }
+                Err(e) => {
+                    let msg = format!("{{\"erreur\":\"JSON CertificatRecord invalide : {e}\"}}");
+                    let _ = ecrire_reponse_http(
+                        flux,
+                        "400 Bad Request",
+                        "application/json",
+                        msg.as_bytes(),
+                    );
+                }
+            }
+        }
         _ => {
             let _ = ecrire_reponse_http(
                 flux,
@@ -511,7 +996,7 @@ fn gerer_connexion_http(
 }
 
 // ============================================================================
-// 2. Transports abstraits : Client HTTP+JSON & Dossier partagé (repli)
+// 2. Transports abstraits : Client HTTP/HTTPS (`ureq`) & Dossier partagé
 // ============================================================================
 
 /// Abstraction de transport entre un nœud worker et la Grille.
@@ -527,76 +1012,119 @@ pub trait TransportGrille {
     ) -> Result<Vec<MigrantGrille>, String>;
 }
 
-/// Client HTTP/1.1 + JSON minimaliste vers `genofauna-lab grille-relais`.
+/// Client HTTP/HTTPS + JSON natif (via `ureq` + `rustls`, zéro dépendance OpenSSL).
 pub struct TransportHttp {
-    hote_port: String,
-    timeout: Duration,
+    base_url: String,
+    jeton: Option<String>,
+    agent: ureq::Agent,
 }
 
 impl TransportHttp {
     pub fn nouveau(url: &str) -> Result<Self, String> {
-        let sans_proto = url
-            .trim()
-            .strip_prefix("http://")
-            .unwrap_or(url.trim())
-            .trim_end_matches('/');
-        if sans_proto.is_empty() || !sans_proto.contains(':') {
-            return Err(format!(
-                "adresse relais « {url} » invalide (attendu : http://hote:port ou hote:port)"
-            ));
+        Self::avec_jeton(url, None)
+    }
+
+    pub fn avec_jeton(url: &str, jeton: Option<String>) -> Result<Self, String> {
+        let propre = url.trim().trim_end_matches('/');
+        if propre.is_empty() {
+            return Err("l'URL du relais ne peut pas être vide".to_string());
         }
+        let base_url = if propre.starts_with("http://") || propre.starts_with("https://") {
+            propre.to_string()
+        } else {
+            format!("http://{propre}")
+        };
+        let cfg = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(30)))
+            .http_status_as_error(false)
+            .build();
         Ok(Self {
-            hote_port: sans_proto.to_string(),
-            timeout: Duration::from_secs(5),
+            base_url,
+            jeton: jeton.filter(|s| !s.trim().is_empty()),
+            agent: cfg.into(),
         })
     }
 
-    fn post_json<Req: Serialize, Resp: for<'de> Deserialize<'de>>(
+    pub fn definir_jeton(&mut self, jeton: String) {
+        self.jeton = Some(jeton);
+    }
+
+    pub fn post_json<Req: Serialize, Resp: for<'de> Deserialize<'de>>(
         &self,
         chemin: &str,
         charge: &Req,
     ) -> Result<Resp, String> {
-        let addrs: Vec<SocketAddr> = self
-            .hote_port
-            .to_socket_addrs()
-            .map_err(|e| format!("résolution de « {} » : {e}", self.hote_port))?
-            .collect();
-        let addr = *addrs
-            .first()
-            .ok_or_else(|| format!("aucune adresse trouvée pour « {} »", self.hote_port))?;
-
-        let mut flux = TcpStream::connect_timeout(&addr, self.timeout)
-            .map_err(|e| format!("connexion au relais « {} » : {e}", self.hote_port))?;
-        let _ = flux.set_read_timeout(Some(Duration::from_secs(10)));
-        let _ = flux.set_write_timeout(Some(Duration::from_secs(10)));
-
+        let url = format!("{}{chemin}", self.base_url);
         let corps = serde_json::to_vec(charge).map_err(|e| format!("sérialisation JSON : {e}"))?;
-        let requete = format!(
-            "POST {chemin} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            self.hote_port,
-            corps.len()
-        );
-        flux.write_all(requete.as_bytes())
-            .and_then(|()| flux.write_all(&corps))
-            .and_then(|()| flux.flush())
-            .map_err(|e| format!("envoi HTTP vers {chemin} : {e}"))?;
-
-        let mut reponse = Vec::new();
-        flux.read_to_end(&mut reponse)
-            .map_err(|e| format!("lecture réponse HTTP depuis {chemin} : {e}"))?;
-
-        let sep = reponse
-            .windows(4)
-            .position(|w| w == b"\r\n\r\n")
-            .ok_or_else(|| "réponse HTTP mal formée (séparateur absent)".to_string())?;
-        let entete = std::str::from_utf8(&reponse[..sep])
-            .map_err(|_| "en-tête réponse HTTP non UTF-8".to_string())?;
-        let premiere = entete.lines().next().unwrap_or("");
-        if !premiere.contains(" 200 ") {
-            return Err(format!("le relais a répondu « {premiere} » sur {chemin}"));
+        let mut req = self
+            .agent
+            .post(&url)
+            .header("Content-Type", "application/json");
+        if let Some(ref tok) = self.jeton {
+            req = req.header("Authorization", &format!("Bearer {tok}"));
         }
-        serde_json::from_slice(&reponse[sep + 4..])
+        let mut resp = req
+            .send(&corps[..])
+            .map_err(|e| format!("envoi HTTP vers {url} : {e}"))?;
+        let statut = resp.status().as_u16();
+        let texte = resp
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| format!("lecture réponse depuis {url} : {e}"))?;
+        if statut != 200 {
+            return Err(format!("HTTP {statut} sur {chemin} : {texte}"));
+        }
+        serde_json::from_str(&texte)
             .map_err(|e| format!("réponse JSON invalide sur {chemin} : {e}"))
+    }
+
+    pub fn get_json<Resp: for<'de> Deserialize<'de>>(&self, chemin: &str) -> Result<Resp, String> {
+        let url = format!("{}{chemin}", self.base_url);
+        let mut resp = self
+            .agent
+            .get(&url)
+            .call()
+            .map_err(|e| format!("requête GET {url} : {e}"))?;
+        let statut = resp.status().as_u16();
+        let texte = resp
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| format!("lecture GET {url} : {e}"))?;
+        if statut != 200 {
+            return Err(format!("HTTP {statut} sur {chemin} : {texte}"));
+        }
+        serde_json::from_str(&texte).map_err(|e| format!("JSON invalide sur {chemin} : {e}"))
+    }
+
+    pub fn inscrire(&self, pseudo: &str) -> Result<ReponseInscription, String> {
+        self.post_json(
+            "/inscrire",
+            &RequeteInscription {
+                pseudo: pseudo.to_string(),
+            },
+        )
+    }
+
+    pub fn demander_parcelle(&self, noeud_id: &str, pseudo: &str) -> Result<EtatParcelle, String> {
+        self.post_json(
+            "/parcelle",
+            &RequeteParcelle {
+                version: VERSION_PROTOCOLE_GRILLE,
+                noeud_id: noeud_id.to_string(),
+                pseudo: pseudo.to_string(),
+            },
+        )
+    }
+
+    pub fn soumettre_record(
+        &self,
+        cert: &CertificatRecord,
+    ) -> Result<ReponseSoumissionRecord, String> {
+        self.post_json("/soumettre-record", cert)
+    }
+
+    pub fn lire_tableau_de_bord(&self) -> Result<TableauDeBordPublic, String> {
+        self.get_json("/api/tableau-de-bord")
     }
 }
 
@@ -613,6 +1141,7 @@ impl TransportGrille for TransportHttp {
         bilan: Option<&BilanNoeud>,
     ) -> Result<Vec<MigrantGrille>, String> {
         let req = RequeteTirage {
+            version: VERSION_PROTOCOLE_GRILLE,
             noeud_id: noeud_id.to_string(),
             max_migrants,
             bilan: bilan.cloned(),
@@ -898,20 +1427,42 @@ pub struct OptionsGrilleRelais {
     pub ecoute: String,
     pub capacite_file: usize,
     pub duree_max_s: Option<u64>,
+    pub mode_public: bool,
+    pub etat_dir: Option<PathBuf>,
+    pub max_req_par_min: usize,
+    pub jeton_admin: Option<String>,
+    pub config_verif: PathBuf,
+    pub etalon_verif: PathBuf,
+    pub predateur_verif: PathBuf,
 }
 
 /// Exécute la commande `genofauna-lab grille-relais`.
 pub fn commande_grille_relais(opt: &OptionsGrilleRelais) -> Result<(), String> {
     let arret = Arc::new(AtomicBool::new(false));
-    let mut serveur = demarrer_serveur_relais(&opt.ecoute, opt.capacite_file, Arc::clone(&arret))?;
+    let cfg = ConfigServeurRelais {
+        capacite_file: opt.capacite_file,
+        mode_public: opt.mode_public,
+        etat_dir: opt.etat_dir.clone(),
+        max_req_par_min: opt.max_req_par_min,
+        jeton_admin: opt.jeton_admin.clone(),
+        config_verif: opt.config_verif.clone(),
+        etalon_verif: opt.etalon_verif.clone(),
+        predateur_verif: opt.predateur_verif.clone(),
+        ..ConfigServeurRelais::default()
+    };
+    let mut serveur = demarrer_serveur_relais_avec_config(&opt.ecoute, cfg, Arc::clone(&arret))?;
     println!(
-        "Relais Grille Genofauna (v{VERSION_PROTOCOLE_GRILLE}) en écoute sur http://{}/",
+        "Relais Grande Grille Genofauna (v{VERSION_PROTOCOLE_GRILLE}, mode {}) en écoute sur http://{}/",
+        if opt.mode_public { "PUBLIC" } else { "LAN" },
         serveur.adresse
     );
     println!(
-        "  Tableau de bord : http://{}/  |  JSON : http://{}/etat  |  Santé : http://{}/sante",
+        "  Tableau de bord : http://{}/  |  API : http://{}/api/tableau-de-bord  |  Hall of Fame : http://{}/api/hall-of-fame",
         serveur.adresse, serveur.adresse, serveur.adresse
     );
+    if let Some(ref dir) = opt.etat_dir {
+        println!("  Persistance atomique active : {}", dir.display());
+    }
     if let Some(d) = opt.duree_max_s {
         println!("  Arrêt automatique après {d} s réelles.");
     } else {
@@ -939,6 +1490,7 @@ pub struct OptionsGrilleNoeud {
     pub duree: f64,
     pub sortie: PathBuf,
     pub relais: Option<String>,
+    pub jeton: Option<String>,
     pub dossier_partage: Option<PathBuf>,
     pub periode_echange: f64,
     pub migrants_par_echange: usize,
@@ -959,7 +1511,7 @@ pub fn commande_grille_noeud(opt: &OptionsGrilleNoeud) -> Result<BilanNoeud, Str
     }
 
     let mut transport: Box<dyn TransportGrille> = match (&opt.relais, &opt.dossier_partage) {
-        (Some(url), None) => Box::new(TransportHttp::nouveau(url)?),
+        (Some(url), None) => Box::new(TransportHttp::avec_jeton(url, opt.jeton.clone())?),
         (None, Some(dir)) => Box::new(TransportDossierPartage::nouveau(dir, &noeud_id)?),
         (Some(_), Some(_)) => {
             return Err(
@@ -1363,6 +1915,7 @@ mod tests {
                 duree: 90.0,
                 sortie: out_a,
                 relais: Some(url_a),
+                jeton: None,
                 dossier_partage: None,
                 periode_echange: 30.0,
                 migrants_par_echange: 2,
@@ -1383,6 +1936,7 @@ mod tests {
                 duree: 90.0,
                 sortie: out_b,
                 relais: Some(url_b),
+                jeton: None,
                 dossier_partage: None,
                 periode_echange: 30.0,
                 migrants_par_echange: 2,
@@ -1432,6 +1986,7 @@ mod tests {
             duree: 60.0,
             sortie: dir_a.clone(),
             relais: None,
+            jeton: None,
             dossier_partage: Some(partage.clone()),
             periode_echange: 30.0,
             migrants_par_echange: 2,
@@ -1449,6 +2004,7 @@ mod tests {
             duree: 60.0,
             sortie: dir_b.clone(),
             relais: None,
+            jeton: None,
             dossier_partage: Some(partage.clone()),
             periode_echange: 30.0,
             migrants_par_echange: 2,
@@ -1496,9 +2052,134 @@ mod tests {
         assert!(etat.contains("200 OK") && etat.contains("\"migrants_en_file\": 0"));
 
         let html = get("/");
-        assert!(html.contains("200 OK") && html.contains("Genofauna — Mode Grille"));
+        assert!(html.contains("200 OK") && html.contains("Grande Grille Citoyenne"));
+
+        let api = get("/api/tableau-de-bord");
+        assert!(api.contains("200 OK") && api.contains("\"parcelles_totales\": 96"));
 
         serveur.arreter();
+    }
+
+    #[test]
+    fn relais_public_securite_persistance_et_anti_triche() {
+        let etat_dir = dossier_test("relais-v2-sec");
+        let racine = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let cfg = ConfigServeurRelais {
+            capacite_file: 32,
+            mode_public: true,
+            etat_dir: Some(etat_dir.clone()),
+            max_req_par_min: 100,
+            jeton_admin: None,
+            config_verif: racine.join("config/etape14e-stereo.toml"),
+            etalon_verif: racine.join("genomes/etalon-palier1.json"),
+            predateur_verif: racine.join("genomes/carnivore-meute-10.json"),
+            duree_playback_verif: 5.0,
+            duree_fuite_verif: 60.0,
+            graines_fuite_verif: 1,
+        };
+
+        let arret = Arc::new(AtomicBool::new(false));
+        let mut srv =
+            demarrer_serveur_relais_avec_config("127.0.0.1:0", cfg.clone(), Arc::clone(&arret))
+                .unwrap();
+        let url = format!("http://{}", srv.adresse);
+
+        // 1. Sans jeton, POST /parcelle doit être refusé (401).
+        let client_anonyme = TransportHttp::nouveau(&url).unwrap();
+        let err_401 = client_anonyme.demander_parcelle("n1", "alice").unwrap_err();
+        assert!(err_401.contains("401"), "attendu 401, obtenu : {err_401}");
+
+        // 2. Protocole obsolète (v1) -> 426 Upgrade Required.
+        let err_426: String = client_anonyme
+            .post_json::<_, ReponseTirage>(
+                "/tirer",
+                &RequeteTirage {
+                    version: 1,
+                    noeud_id: "n1".to_string(),
+                    max_migrants: 2,
+                    bilan: None,
+                },
+            )
+            .unwrap_err();
+        assert!(err_426.contains("426"), "attendu 426, obtenu : {err_426}");
+
+        // 3. Inscription + assignation de parcelle avec jeton valide.
+        let ins = client_anonyme.inscrire("Alice_15").unwrap();
+        assert_eq!(ins.pseudo, "Alice_15");
+        let mut client = TransportHttp::avec_jeton(&url, Some(ins.jeton.clone())).unwrap();
+        let parc = client.demander_parcelle("alice-pc", "Alice_15").unwrap();
+        assert_eq!(parc.id, 0);
+
+        // 4. Soumission d'un génome fait main (génération 0) -> rejet 400 anti-triche.
+        let etalon = lire_genome(&racine.join("genomes/etalon-palier1.json")).unwrap();
+        let faux_cert = CertificatRecord {
+            pseudo: "Alice_15".to_string(),
+            noeud_id: "alice-pc".to_string(),
+            parcelle_id: Some(parc.id),
+            genome: etalon.clone(),
+            generation: 0,
+            fondateur: 1,
+            temps_simule_s: 3600.0,
+            config_nom: "etape14e-stereo.toml".to_string(),
+            empreinte_monde: "test".to_string(),
+            ig_estime_client: 1999,
+        };
+        let err_triche = client.soumettre_record(&faux_cert).unwrap_err();
+        assert!(
+            err_triche.contains("400") && err_triche.contains("anti-triche"),
+            "attendu 400 anti-triche, obtenu : {err_triche}"
+        );
+
+        // 5. Soumission d'un génome évolué (génération >= 5) -> re-vérifié par le serveur !
+        let vrai_cert = CertificatRecord {
+            generation: 42,
+            ..faux_cert
+        };
+        let rep_rec = client.soumettre_record(&vrai_cert).unwrap();
+        assert_eq!(rep_rec.statut, "verifie");
+        assert!(rep_rec.ig_verifie > 0);
+        let id_rec = rep_rec.entree.id;
+
+        // 6. Arrêt complet + redémarrage depuis --etat-dir -> persistance intacte !
+        srv.arreter();
+        let arret2 = Arc::new(AtomicBool::new(false));
+        let mut srv2 =
+            demarrer_serveur_relais_avec_config("127.0.0.1:0", cfg, Arc::clone(&arret2)).unwrap();
+        let url2 = format!("http://{}", srv2.adresse);
+        client = TransportHttp::avec_jeton(&url2, Some(ins.jeton)).unwrap();
+
+        let tb = client.lire_tableau_de_bord().unwrap();
+        assert_eq!(tb.records_verifies, 1);
+        assert_eq!(tb.records_rejetes, 1);
+        assert_eq!(tb.record_ig_mondial, rep_rec.ig_verifie);
+        assert_eq!(tb.parcelles_actives, 1);
+        assert!(chemin_genome_record(&etat_dir, id_rec).exists());
+
+        // Le jeton persisté reste valide après redémarrage.
+        let parc2 = client.demander_parcelle("alice-pc", "Alice_15").unwrap();
+        assert_eq!(parc2.id, 0);
+
+        srv2.arreter();
+        let _ = fs::remove_dir_all(&etat_dir);
+    }
+
+    #[test]
+    fn relais_rate_limiter_renvoie_429() {
+        let cfg = ConfigServeurRelais {
+            max_req_par_min: 4,
+            ..ConfigServeurRelais::default()
+        };
+        let arret = Arc::new(AtomicBool::new(false));
+        let mut srv =
+            demarrer_serveur_relais_avec_config("127.0.0.1:0", cfg, Arc::clone(&arret)).unwrap();
+        let url = format!("http://{}", srv.adresse);
+        let client = TransportHttp::nouveau(&url).unwrap();
+        for _ in 0..4 {
+            assert!(client.lire_tableau_de_bord().is_ok());
+        }
+        let err = client.lire_tableau_de_bord().unwrap_err();
+        assert!(err.contains("429"), "attendu 429, obtenu : {err}");
+        srv.arreter();
     }
 
     #[test]
@@ -1515,6 +2196,7 @@ mod tests {
             duree: 30.0,
             sortie: dir_1.clone(),
             relais: None,
+            jeton: None,
             dossier_partage: Some(partage.clone()),
             periode_echange: 30.0,
             migrants_par_echange: 1,
@@ -1533,6 +2215,7 @@ mod tests {
             duree: 30.0,
             sortie: dir_2.clone(),
             relais: None,
+            jeton: None,
             dossier_partage: Some(partage.clone()),
             periode_echange: 30.0,
             migrants_par_echange: 1,

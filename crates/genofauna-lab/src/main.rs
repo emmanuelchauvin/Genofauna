@@ -42,13 +42,16 @@ use genofauna_core::{
 use rayon::prelude::*;
 
 mod archipel;
+mod contribuer;
 mod evolution;
 mod grille;
+mod grille_securite;
 mod meta;
 mod palier1;
 mod playback;
 mod poet;
 mod predation;
+mod score;
 
 #[derive(Parser)]
 #[command(name = "genofauna-lab", about = "Atelier d'évolution de Genofauna")]
@@ -342,9 +345,39 @@ enum Commande {
         #[arg(long)]
         sortie: Option<PathBuf>,
     },
-    /// Démarre le relais HTTP+JSON léger du Mode Grille distribué (étape 14b).
+    /// Calcule l'Indice Genofauna officiel `IG (0 → 10 000+)` et le radar 6 axes (étape 15a).
+    Score {
+        /// Configuration de l'archipel (TOML).
+        #[arg(long, default_value = "config/etape14e-stereo.toml")]
+        config: PathBuf,
+        /// Dossier d'un run d'archipel contenant les sous-dossiers d'îlots.
+        #[arg(long)]
+        dossier: Option<PathBuf>,
+        /// Mode direct : un ou plusieurs génomes candidats (JSON).
+        #[arg(long = "genome", num_args = 1..)]
+        genomes: Vec<PathBuf>,
+        /// Génome étalon de référence du Palier 1.
+        #[arg(long, default_value = "genomes/etalon-palier1.json")]
+        etalon: PathBuf,
+        /// Prédateur de référence pour l'épreuve de survie (`fuite`).
+        #[arg(long, default_value = "genomes/carnivore-meute-10.json")]
+        predateur: PathBuf,
+        /// Durée d'observation avant le test causal de playback (secondes).
+        #[arg(long, default_value_t = 45.0)]
+        duree_playback: f64,
+        /// Durée de chaque duel de survie (`fuite`, secondes).
+        #[arg(long, default_value_t = 600.0)]
+        duree_fuite: f64,
+        /// Nombre de graines pour l'épreuve de survie (`fuite`).
+        #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u64).range(1..))]
+        graines_fuite: u64,
+        /// Fichier JSON optionnel où écrire le rapport complet `RapportScoreIg`.
+        #[arg(long)]
+        sortie: Option<PathBuf>,
+    },
+    /// Démarre le relais HTTP+JSON sécurisé et persistant de la Grande Grille (étape 14b/15b).
     GrilleRelais {
-        /// Adresse d'écoute TCP (ex. `0.0.0.0:7878` en LAN ou `127.0.0.1:7878` en local).
+        /// Adresse d'écoute TCP (ex. `0.0.0.0:7878` en LAN ou `127.0.0.1:7878` derrière Caddy HTTPS).
         #[arg(long, default_value = "0.0.0.0:7878")]
         ecoute: String,
         /// Capacité maximale de la file circulaire de migrants en transit.
@@ -353,9 +386,30 @@ enum Commande {
         /// Arrêt automatique après N secondes réelles (optionnel).
         #[arg(long)]
         duree_max: Option<u64>,
+        /// Active le mode public sécurisé (authentification Bearer + quarantaine).
+        #[arg(long)]
+        public: bool,
+        /// Dossier de persistance atomique (files, parcelles 96, Hall of Fame, jetons).
+        #[arg(long)]
+        etat_dir: Option<PathBuf>,
+        /// Plafond de requêtes par minute et par IP/jeton (anti-spam, défaut : 120).
+        #[arg(long, default_value_t = 120, value_parser = clap::value_parser!(u64).range(4..))]
+        max_req_par_min: u64,
+        /// Jeton administrateur pré-enregistré optionnel.
+        #[arg(long)]
+        jeton_admin: Option<String>,
+        /// Config d'archipel utilisée pour re-vérifier les records soumis.
+        #[arg(long, default_value = "config/etape14e-stereo.toml")]
+        config_verif: PathBuf,
+        /// Génome étalon utilisé pour re-vérifier les records soumis.
+        #[arg(long, default_value = "genomes/etalon-palier1.json")]
+        etalon_verif: PathBuf,
+        /// Génome prédateur utilisé pour re-vérifier les records soumis.
+        #[arg(long, default_value = "genomes/carnivore-meute-10.json")]
+        predateur_verif: PathBuf,
     },
-    /// Exécute un nœud worker du Mode Grille distribué (étape 14b), connecté
-    /// soit à un relais HTTP+JSON (`--relais`) soit à un dossier partagé (`--dossier-partage`).
+    /// Exécute un nœud worker du Mode Grille distribué (étape 14b/15b), connecté
+    /// soit à un relais HTTP/HTTPS (`--relais`) soit à un dossier partagé (`--dossier-partage`).
     GrilleNoeud {
         /// Identifiant unique de ce nœud (`[a-zA-Z0-9_-]`, ex. `pc-salon`).
         #[arg(long)]
@@ -369,9 +423,12 @@ enum Commande {
         /// Dossier de sortie local (stats.csv, populations, migrations-grille.csv).
         #[arg(long)]
         sortie: PathBuf,
-        /// Adresse du relais HTTP+JSON (ex. `http://192.168.1.10:7878`).
+        /// Adresse du relais HTTP/HTTPS (ex. `https://grille.genofauna.org` ou `http://192.168.1.10:7878`).
         #[arg(long, conflicts_with = "dossier_partage")]
         relais: Option<String>,
+        /// Jeton Bearer optionnel pour un relais `--public`.
+        #[arg(long)]
+        jeton: Option<String>,
         /// Transport de repli sans serveur : dossier partagé (NAS / SMB / Syncthing).
         #[arg(long, conflicts_with = "relais")]
         dossier_partage: Option<PathBuf>,
@@ -397,6 +454,53 @@ enum Commande {
         /// Exécute les îlots en séquentiel au lieu d'utiliser rayon en parallèle.
         #[arg(long)]
         sequentiel: bool,
+    },
+    /// Client volontaire 1-commande « Genofauna@Home » (étape 15c) : s'inscrit,
+    /// reçoit une parcelle planétaire, calcule en respectant `--cpu` / `--horaires`
+    /// et soumet automatiquement les candidats records au Hall of Fame.
+    Contribuer {
+        /// URL du relais public ou LAN (ex. `https://grille.genofauna.org` ou `http://127.0.0.1:7878`).
+        #[arg(long)]
+        relais: String,
+        /// Pseudo public affiché dans le Hall of Fame et sur la carte des 96 parcelles.
+        #[arg(long, default_value = "volontaire")]
+        pseudo: String,
+        /// Identifiant de nœud personnalisé (sinon généré automatiquement).
+        #[arg(long)]
+        id: Option<String>,
+        /// Jeton Bearer existant (sinon inscription automatique persistée).
+        #[arg(long)]
+        jeton: Option<String>,
+        /// Dossier local persistant du worker (`identite.json`, checkpoints).
+        #[arg(long, default_value = "genofauna-worker")]
+        dossier: PathBuf,
+        /// Configuration d'archipel de référence (TOML).
+        #[arg(long, default_value = "config/etape14e-stereo.toml")]
+        config: PathBuf,
+        /// Budget CPU maximal utilisé en pourcentage (`10..=100`, défaut : 50 %).
+        #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u8).range(10..=100))]
+        cpu: u8,
+        /// Plage horaire optionnelle d'exécution (ex. `23:00-07:00`).
+        #[arg(long)]
+        horaires: Option<String>,
+        /// Décalage horaire par rapport à UTC pour `--horaires` (défaut : +1 Europe/Paris).
+        #[arg(long, default_value_t = 1)]
+        fuseau: i32,
+        /// Durée simulée par session de calcul, en secondes (défaut : 3600 = 1 h).
+        #[arg(long, default_value_t = 3600.0)]
+        duree: f64,
+        /// Nombre de sessions successives à exécuter (défaut : 1).
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u64).range(1..))]
+        sessions: u64,
+        /// Période d'échange avec la Grille, en secondes simulées (défaut : 300 s).
+        #[arg(long, default_value_t = 300.0)]
+        periode_echange: f64,
+        /// Nombre de migrants par cycle d'échange.
+        #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u64).range(1..=64))]
+        migrants_par_echange: u64,
+        /// Désactive la soumission automatique de candidats records au Hall of Fame.
+        #[arg(long)]
+        sans_records: bool,
     },
     /// Méta-évolution ouverte POET multi-îlots (étape 14c) : co-évolution de
     /// niches écologiques variées (Critère Minimal + transfert inter-niches).
@@ -1534,14 +1638,50 @@ fn main() -> ExitCode {
             sortie,
         })
         .map(|()| true),
+        Commande::Score {
+            config,
+            dossier,
+            genomes,
+            etalon,
+            predateur,
+            duree_playback,
+            duree_fuite,
+            graines_fuite,
+            sortie,
+        } => score::commande_score(&score::OptionsScore {
+            config,
+            dossier,
+            genomes,
+            etalon,
+            predateur,
+            duree_playback,
+            duree_fuite,
+            graines_fuite,
+            sortie,
+        })
+        .map(|()| true),
         Commande::GrilleRelais {
             ecoute,
             capacite_file,
             duree_max,
+            public,
+            etat_dir,
+            max_req_par_min,
+            jeton_admin,
+            config_verif,
+            etalon_verif,
+            predateur_verif,
         } => grille::commande_grille_relais(&grille::OptionsGrilleRelais {
             ecoute,
             capacite_file: capacite_file as usize,
             duree_max_s: duree_max,
+            mode_public: public,
+            etat_dir,
+            max_req_par_min: max_req_par_min as usize,
+            jeton_admin,
+            config_verif,
+            etalon_verif,
+            predateur_verif,
         })
         .map(|()| true),
         Commande::GrilleNoeud {
@@ -1550,6 +1690,7 @@ fn main() -> ExitCode {
             duree,
             sortie,
             relais,
+            jeton,
             dossier_partage,
             periode_echange,
             migrants_par_echange,
@@ -1563,6 +1704,7 @@ fn main() -> ExitCode {
             duree,
             sortie,
             relais,
+            jeton,
             dossier_partage,
             periode_echange,
             migrants_par_echange: migrants_par_echange as usize,
@@ -1570,6 +1712,38 @@ fn main() -> ExitCode {
             population_depart,
             reprendre,
             sequentiel,
+        })
+        .map(|_| true),
+        Commande::Contribuer {
+            relais,
+            pseudo,
+            id,
+            jeton,
+            dossier,
+            config,
+            cpu,
+            horaires,
+            fuseau,
+            duree,
+            sessions,
+            periode_echange,
+            migrants_par_echange,
+            sans_records,
+        } => contribuer::commande_contribuer(&contribuer::OptionsContribuer {
+            relais,
+            pseudo,
+            noeud_id: id,
+            jeton,
+            dossier,
+            config,
+            cpu_pct: cpu,
+            horaires,
+            fuseau_heures: fuseau,
+            duree_session_s: duree,
+            sessions,
+            periode_echange_s: periode_echange,
+            migrants_par_echange: migrants_par_echange as usize,
+            soumettre_records: !sans_records,
         })
         .map(|_| true),
         Commande::Poet {
