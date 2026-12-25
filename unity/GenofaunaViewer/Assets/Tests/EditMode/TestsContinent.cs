@@ -628,17 +628,12 @@ namespace Genofauna.Tests
             Assert.IsNotNull(ps.textSettings, "PanelTextSettings SDF manquant sur GenofaunaPanelSettings");
             var fa = ps.textSettings.defaultFontAsset;
             Assert.IsNotNull(fa, "FontAsset SDF par défaut manquant");
-            Assert.AreEqual(UnityEngine.TextCore.Text.AtlasPopulationMode.Static, fa.atlasPopulationMode);
-            Assert.IsNotNull(fa.atlasTexture, "Texture d'atlas SDF manquante");
-            Assert.AreEqual(2048, fa.atlasTexture.width);
-            fa.ReadFontAssetDefinition();
-            foreach (char ch in "GENOFAUNA Écosystème Réglages Quitter 0123456789 ★✓○●→←×·")
-            {
-                if (ch == ' ') continue;
-                Assert.IsTrue(
-                    fa.HasCharacter(ch, false, false),
-                    $"Glyphe SDF pré-cuit manquant pour '{ch}'");
-            }
+            Assert.AreEqual(UnityEngine.TextCore.Text.AtlasPopulationMode.Dynamic, fa.atlasPopulationMode);
+            Assert.IsTrue(fa.isMultiAtlasTexturesEnabled, "Multi-atlas SDF doit être activé");
+            Assert.IsNotNull(fa.sourceFontFile, "Police TTF source manquante sur GenofaunaFontSDF");
+            Assert.IsTrue(
+                fa.TryAddCharacters("GENOFAUNA Écosystème Réglages Quitter 0123456789 ★✓○●→←×·", out string manquants),
+                $"Glyphes SDF manquants : '{manquants}'");
         }
     }
 }

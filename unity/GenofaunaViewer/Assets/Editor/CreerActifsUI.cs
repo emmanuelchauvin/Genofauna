@@ -89,15 +89,14 @@ namespace Genofauna.Editor
 
             fa.name = Path.GetFileNameWithoutExtension(cheminSortie);
             fa.atlasPopulationMode = AtlasPopulationMode.Dynamic;
-            fa.isMultiAtlasTexturesEnabled = false;
+            fa.isMultiAtlasTexturesEnabled = true;
 
-            // Pré-peupler immédiatement tous les glyphes français + chiffres + symboles dans l'atlas.
+            // Vérifier en éditeur que la police couvre bien notre jeu de caractères,
+            // puis laisser le FontAsset en mode Dynamic multi-atlas 2048×2048 SDFAA
+            // (requis par l'Advanced Text Generator de Unity 6.7 LTS).
             fa.TryAddCharacters(JeuCaracteresPreCuits, out string manquants);
-            fa.ReadFontAssetDefinition();
-
-            // Passer en mode STATIQUE pour sérialiser l'atlas SDF 2048×2048 et la table des glyphes
-            // dans l'actif (zéro rasterisation dynamique D3D12 au runtime, zéro glyphe manquant).
-            fa.atlasPopulationMode = AtlasPopulationMode.Static;
+            int nbVerifies = fa.characterTable != null ? fa.characterTable.Count : 0;
+            fa.ClearFontAssetData(true);
 
             AssetDatabase.CreateAsset(fa, cheminSortie);
             if (fa.material != null)
@@ -111,7 +110,6 @@ namespace Genofauna.Editor
                 {
                     if (fa.atlasTextures[i] != null)
                     {
-                        fa.atlasTextures[i].Apply(false, false);
                         fa.atlasTextures[i].name = $"{fa.name} Atlas {i}";
                         AssetDatabase.AddObjectToAsset(fa.atlasTextures[i], fa);
                     }
@@ -119,7 +117,7 @@ namespace Genofauna.Editor
             }
 
             EditorUtility.SetDirty(fa);
-            Debug.Log($"[Genofauna] FontAsset SDF généré : {cheminSortie} ({fa.characterTable.Count} glyphes pré-cuits ; manquants dans cette fonte : '{manquants}')");
+            Debug.Log($"[Genofauna] FontAsset SDF Dynamic 2048×2048 généré : {cheminSortie} ({nbVerifies} glyphes vérifiés ; absents : '{manquants}')");
             return fa;
         }
 
