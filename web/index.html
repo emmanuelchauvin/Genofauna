@@ -233,11 +233,11 @@
             <div class="badge badge-ok" data-i18n="dl1_badge">Recommended · Full 3D Client</div>
             <h3 data-i18n="dl1_title">Genofauna 3D (Windows 64-bit)</h3>
             <p class="muted" data-i18n="dl1_desc">
-              96-parcel Planet &amp; 6-face PBR Globe, Turntable Champion Showcase, stereo SigA/SigB waves, zoomable brain inspector, and built-in Contribute mode.
+              96-parcel Planet connected to the Grid, Tier 1 Champion Demo, Turntable Showcase, stereo SigA/SigB waves, zoomable brain inspector, and built-in Contribute mode.
             </p>
             <ul class="check-list">
               <li data-i18n-html="dl1_li1">Double-click <code>Genofauna.exe</code> (zero dependencies)</li>
-              <li data-i18n="dl1_li2">1-click injection of Hall of Fame champions into 3D</li>
+              <li data-i18n="dl1_li2">Watch your own Grid parcel &amp; inject Hall of Fame champions in 3D</li>
               <li data-i18n-html="dl1_li3">Bundled <code>genofauna-lab.exe</code> Grid worker</li>
             </ul>
             <a class="btn btn-primary full" href="https://github.com/emmanuelchauvin/Genofauna/releases/latest/download/Genofauna-Windows-x64.zip" data-i18n="dl1_btn">⬇ Download Genofauna-Windows-x64.zip (44 MB)</a>
@@ -258,6 +258,7 @@
   --horaires 23:00-07:00</code></pre>
             <div class="btn-row">
               <button class="btn btn-secondary btn-sm" type="button" id="btn-copy-cmd" data-i18n="btn_copy">📋 Copy command</button>
+              <button class="btn btn-secondary btn-sm" type="button" id="btn-open-join-card" data-i18n="btn_customize">⚙ Customize</button>
               <a class="btn btn-secondary btn-sm" href="https://github.com/emmanuelchauvin/Genofauna/blob/main/docs/CITIZEN-GRID-GUIDE.md" target="_blank" rel="noopener" data-i18n="btn_guide">📖 Full guide</a>
             </div>
           </div>
@@ -320,6 +321,107 @@
       <div class="muted">Step 16 · Rust 0.1.0 · Grid Protocol v2 · IG 0 → 10,000+</div>
     </div>
   </footer>
+
+  <!-- INTERACTIVE JOIN GRID MODAL (30s guided onboarding) -->
+  <div id="join-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="join-modal-title" aria-hidden="true">
+    <div class="modal-card card">
+      <div class="modal-head">
+        <div>
+          <div class="eyebrow" data-i18n="jm_eyebrow">30-SECOND GUIDED SETUP · ZERO ACCOUNT NEEDED</div>
+          <h3 id="join-modal-title" data-i18n="jm_title">Join the Citizen Compute Grid</h3>
+        </div>
+        <button id="join-modal-close" class="modal-close" type="button" aria-label="Close">×</button>
+      </div>
+      <p class="muted modal-sub" data-i18n="jm_sub">
+        Your PC registers automatically with grid.genofauna.com, claims a free planetary parcel out of 96, and evolves lineages under exact energy conservation.
+      </p>
+
+      <div class="modal-tabs" role="tablist">
+        <button class="modal-tab active" type="button" role="tab" data-jtab="client" aria-selected="true" data-i18n="jm_tab_client">🌍 3D Client + Grid (Windows)</button>
+        <button class="modal-tab" type="button" role="tab" data-jtab="worker" aria-selected="false" data-i18n="jm_tab_worker">⚡ Background Worker (Win / Linux / Mac)</button>
+      </div>
+
+      <!-- TAB 1: 3D CLIENT -->
+      <div id="jpanel-client" class="modal-panel active">
+        <div class="join-steps">
+          <div class="join-step">
+            <span class="step-num">1</span>
+            <div>
+              <strong data-i18n="jm_c1_t">Download &amp; unzip the 3D client</strong>
+              <p class="muted" data-i18n-html="jm_c1_d">Zero installation: double-click <code>Genofauna.exe</code>. The Grid worker (<code>genofauna-lab.exe</code>) is already bundled inside.</p>
+            </div>
+          </div>
+          <div class="join-step">
+            <span class="step-num">2</span>
+            <div>
+              <strong data-i18n="jm_c2_t">Open the Grid tab &amp; click Start</strong>
+              <p class="muted" data-i18n-html="jm_c2_d">Press <code>G</code> (or click <strong>◇ Grid</strong>), enter your public handle, pick your CPU budget, and click <strong>► Start Contributing</strong>.</p>
+            </div>
+          </div>
+          <div class="join-step">
+            <span class="step-num">3</span>
+            <div>
+              <strong data-i18n="jm_c3_t">Watch your real Grid parcel evolve in 3D</strong>
+              <p class="muted" data-i18n="jm_c3_d">Your parcel lights up live on Planet 96. Click "Watch my Grid parcel" anytime to observe the exact fauna evolved by your PC.</p>
+            </div>
+          </div>
+        </div>
+        <div class="modal-cta-row">
+          <a class="btn btn-primary full" href="https://github.com/emmanuelchauvin/Genofauna/releases/latest/download/Genofauna-Windows-x64.zip" data-i18n="dl1_btn">⬇ Download Genofauna-Windows-x64.zip (44 MB)</a>
+        </div>
+      </div>
+
+      <!-- TAB 2: LIGHTWEIGHT WORKER -->
+      <div id="jpanel-worker" class="modal-panel">
+        <div class="form-grid">
+          <label class="form-field">
+            <span data-i18n="jm_lbl_handle">Public handle (Hall of Fame &amp; map)</span>
+            <input id="join-pseudo" type="text" maxlength="32" placeholder="YourName" autocomplete="off" />
+          </label>
+          <div class="form-field">
+            <span data-i18n="jm_lbl_cpu">CPU budget</span>
+            <div class="seg-group" id="join-cpu-group">
+              <button type="button" class="seg-btn" data-cpu="25">25%</button>
+              <button type="button" class="seg-btn active" data-cpu="50">50%</button>
+              <button type="button" class="seg-btn" data-cpu="75">75%</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-row-inline">
+          <label class="check-inline">
+            <input id="join-night-chk" type="checkbox" checked />
+            <span data-i18n="jm_lbl_night">Overnight schedule only</span>
+          </label>
+          <input id="join-horaires" class="input-sm" type="text" value="23:00-07:00" placeholder="23:00-07:00" maxlength="11" />
+          <div class="seg-group seg-sm" id="join-os-group">
+            <button type="button" class="seg-btn active" data-os="win">Windows</button>
+            <button type="button" class="seg-btn" data-os="unix">Linux / Mac</button>
+          </div>
+        </div>
+
+        <div id="join-win-hint" class="join-hint">
+          <a class="btn btn-primary btn-sm" href="https://github.com/emmanuelchauvin/Genofauna/releases/latest/download/genofauna-worker-windows.zip" data-i18n="dl2_btn">⬇ Download Worker ZIP (Windows · ~3 MB)</a>
+          <span class="muted" data-i18n-html="jm_win_note">Unzip &amp; double-click <code>Contribuer.bat</code>, or run in PowerShell:</span>
+        </div>
+
+        <pre class="code-box modal-code"><code id="join-cmd-preview"></code></pre>
+
+        <div class="btn-row">
+          <button id="join-copy-btn" class="btn btn-primary btn-sm" type="button" data-i18n="btn_copy">📋 Copy command</button>
+          <a class="btn btn-secondary btn-sm" href="https://github.com/emmanuelchauvin/Genofauna/blob/main/docs/CITIZEN-GRID-GUIDE.md" target="_blank" rel="noopener" data-i18n="btn_guide">📖 Full guide</a>
+        </div>
+      </div>
+
+      <div class="modal-foot">
+        <span class="muted" data-i18n="jm_foot_note">Auto-saves your token in identite.json · Stop or resume anytime.</span>
+        <div class="btn-row">
+          <button id="join-goto-map" class="btn btn-secondary btn-sm" type="button" data-i18n="jm_btn_map">View Live Map →</button>
+          <a class="btn btn-secondary btn-sm" href="https://grid.genofauna.com" target="_blank" rel="noopener">grid.genofauna.com ↗</a>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script src="app.js"></script>
 </body>

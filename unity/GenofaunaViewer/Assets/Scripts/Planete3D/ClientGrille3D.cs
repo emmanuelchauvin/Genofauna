@@ -101,6 +101,16 @@ namespace Genofauna.Planete3D
         public BilanNoeudGrille[] noeuds;
     }
 
+    [Serializable]
+    public class IdentiteWorkerLocale
+    {
+        public string pseudo;
+        public string noeud_id;
+        public int parcelle_id;
+        public string biome;
+        public ulong sessions_terminees;
+    }
+
     /// <summary>
     /// Client non bloquant de la Grande Grille Citoyenne + pilote du worker
     /// local `genofauna-lab contribuer`.
@@ -341,6 +351,30 @@ namespace Genofauna.Planete3D
         // Mode intégré « Contribuer à la Grille » (`genofauna-lab contribuer`)
         // -------------------------------------------------------------------
 
+        /// <summary>Dossier persistant où le worker stocke `identite.json` et `simulation/`.</summary>
+        public string DossierWorker => Path.Combine(
+            Application.isEditor ? Path.Combine(racineDepot, "target", "worker-unity") : Path.Combine(Application.persistentDataPath, "worker-grille"));
+
+        /// <summary>Dossier des populations évoluées par le worker local (`<ilot>/population-final.json`).</summary>
+        public string DossierSimulationWorker => Path.Combine(DossierWorker, "simulation");
+
+        /// <summary>Indique si le worker local a déjà produit au moins un instantané observable en 3D.</summary>
+        public bool AvoirPopulationWorker()
+        {
+            string dir = DossierSimulationWorker;
+            return File.Exists(Path.Combine(dir, "savane", "population-final.json"))
+                || File.Exists(Path.Combine(dir, "foret", "population-final.json"));
+        }
+
+        /// <summary>Lit l'identité locale attribuée par le relais (`identite.json`), si présente.</summary>
+        public IdentiteWorkerLocale LireIdentiteWorker()
+        {
+            string chemin = Path.Combine(DossierWorker, "identite.json");
+            if (!File.Exists(chemin)) return null;
+            try { return JsonUtility.FromJson<IdentiteWorkerLocale>(File.ReadAllText(chemin)); }
+            catch { return null; }
+        }
+
         public string TrouverExecutableWorker()
         {
             string nomBin = Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.WindowsEditor
@@ -378,11 +412,12 @@ namespace Genofauna.Planete3D
 
             string pseudoPropre = string.IsNullOrWhiteSpace(pseudo) ? "Explorateur" : pseudo.Trim();
             int cpu = Mathf.Clamp(cpuPct, 10, 100);
-            string dossierData = Path.Combine(
-                Application.isEditor ? Path.Combine(racineDepot, "target", "worker-unity") : Path.Combine(Application.persistentDataPath, "worker-grille"));
+            string dossierData = DossierWorker;
             Directory.CreateDirectory(dossierData);
 
-            string args = $"contribuer --relais \"{UrlRelais}\" --pseudo \"{pseudoPropre}\" --cpu {cpu} --dossier \"{dossierData}\" --sessions 999 --duree 1800";
+            // Sessions de 300 s simulées (~15–30 s réelles) afin d'écrire rapidement un
+            // instantané observable en 3D (« Observer ma parcelle de la Grille ») et d'enchaîner.
+            string args = $"contribuer --relais \"{UrlRelais}\" --pseudo \"{pseudoPropre}\" --cpu {cpu} --dossier \"{dossierData}\" --sessions 9999 --duree 300";
             if (!string.IsNullOrWhiteSpace(horaires))
             {
                 args += $" --horaires \"{horaires.Trim()}\"";

@@ -407,6 +407,55 @@ namespace Genofauna.Planete3D
             });
         }
 
+        private bool En => Reglages == null || Reglages.EstAnglais;
+        private string T(string fr, string en) => En ? en : fr;
+
+        /// <summary>
+        /// Pont « Observer ma parcelle de la Grille » : charge directement dans Planète 96
+        /// la vraie population évoluée par le worker local (`genofauna-lab contribuer`),
+        /// incluant les migrants reçus de `grid.genofauna.com`.
+        /// </summary>
+        public void ChargerMaParcelleGrille()
+        {
+            if (ClientGrille == null || !ClientGrille.AvoirPopulationWorker())
+            {
+                AfficherMessage(
+                    T("Aucune population worker prête : démarrez votre contribution et attendez la fin de la 1re session (~20 s).",
+                      "No worker population ready yet: click Start Contributing and wait for the 1st session (~20s)."),
+                    true);
+                return;
+            }
+
+            string dossierSim = ClientGrille.DossierSimulationWorker;
+            ChargerMonde(true, true, true, true, true, true, false, true, dossierSim, "etape14e-stereo.toml");
+            partieDejaDemarree = true;
+
+            IdentiteWorkerLocale id = ClientGrille.LireIdentiteWorker();
+            uint popTot = 0;
+            if (ilots != null)
+            {
+                for (int i = 0; i < ilots.Length; i++) popTot += ilots[i].Stats.Population;
+            }
+
+            if (id != null && id.parcelle_id >= 0 && id.parcelle_id < CartePlanete96.TotalParcelles)
+            {
+                parcelleSelectionnee96 = id.parcelle_id;
+                if (terrain3D != null && terrain3D.ModePlanete96)
+                    terrain3D.SelectionnerParcelle96(id.parcelle_id);
+                AfficherMessage(
+                    T($"◈ Parcelle Grille #{id.parcelle_id + 1} ({id.biome}) chargée depuis votre worker ({id.pseudo}) — {popTot} créatures vivantes !",
+                      $"◈ Grid Parcel #{id.parcelle_id + 1} ({id.biome}) loaded from your worker ({id.pseudo}) — {popTot} living creatures!"),
+                    false);
+            }
+            else
+            {
+                AfficherMessage(
+                    T($"◈ Population de votre worker Grille chargée dans Planète 96 ({popTot} créatures vivantes) !",
+                      $"◈ Your Grid worker population loaded into Planet 96 ({popTot} living creatures)!"),
+                    false);
+            }
+        }
+
         // -------------------------------------------------------------------
         // Résumés pour l'interface
         // -------------------------------------------------------------------
@@ -418,23 +467,25 @@ namespace Genofauna.Planete3D
             for (int i = 0; i < ilots.Length; i++) popTot += ilots[i].Stats.Population;
             double eTot = archipel.EnergieGlobale();
             GfStatIlot st0 = ilots[0].Stats;
-            string momentJour = LibelleMomentJour(st0.PhaseJour, st0.Lumiere);
-            string saison = st0.SaisonFacteur > 1.05f ? $"Été {st0.SaisonFacteur * 100f:0}%"
-                : (st0.SaisonFacteur < 0.95f ? $"Hiver {st0.SaisonFacteur * 100f:0}%" : "Équinoxe");
+            string momentJour = LibelleMomentJour(st0.PhaseJour, st0.Lumiere, En);
+            string saison = st0.SaisonFacteur > 1.05f ? T($"Été {st0.SaisonFacteur * 100f:0}%", $"Summer {st0.SaisonFacteur * 100f:0}%")
+                : (st0.SaisonFacteur < 0.95f ? T($"Hiver {st0.SaisonFacteur * 100f:0}%", $"Winter {st0.SaisonFacteur * 100f:0}%") : T("Équinoxe", "Equinox"));
             return $"{momentJour} · {saison}  |  {FormaterTemps(st0.TempsS)}  |  Pop {popTot}  |  E {eTot / 1000.0:0}k  |  {fps:0} FPS";
         }
 
         public string ResumeSauvegardeAccueil()
         {
             if (metaSauvegarde == null) return null;
-            return $"Reprendre la sauvegarde ({LibelleModeSauvegarde(metaSauvegarde.mode)} · {metaSauvegarde.date} · {metaSauvegarde.population} créa.)";
+            return T(
+                $"Reprendre la sauvegarde ({LibelleModeSauvegarde(metaSauvegarde.mode)} · {metaSauvegarde.date} · {metaSauvegarde.population} créa.)",
+                $"Load Last Save ({LibelleModeSauvegarde(metaSauvegarde.mode)} · {metaSauvegarde.date} · {metaSauvegarde.population} pop)");
         }
 
         public string ResumeModesTitre()
         {
             return (ilotActif >= 0 && ilots != null && ilotActif < ilots.Length)
-                ? $"Îlot : {ilots[ilotActif].Nom.ToUpperInvariant()}"
-                : "Télémétrie MODES (continent)";
+                ? T($"Îlot : {ilots[ilotActif].Nom.ToUpperInvariant()}", $"Island: {ilots[ilotActif].Nom.ToUpperInvariant()}")
+                : T("Télémétrie MODES (continent)", "MODES Telemetry (planet)");
         }
 
         public string ResumeModesLigne1()
@@ -686,7 +737,7 @@ namespace Genofauna.Planete3D
             return null;
         }
 
-        private void ChargerMonde(bool grandsEspaces3D, bool chargerChampions, bool floreDelta = false, bool socialMeutes = false, bool aquatique = false, bool oiseaux = false, bool globe = false, bool planete96 = false, string dossierForce = null)
+        private void ChargerMonde(bool grandsEspaces3D, bool chargerChampions, bool floreDelta = false, bool socialMeutes = false, bool aquatique = false, bool oiseaux = false, bool globe = false, bool planete96 = false, string dossierForce = null, string configForce = null)
         {
             archipel?.Dispose();
             archipel = null;
@@ -703,7 +754,9 @@ namespace Genofauna.Planete3D
             modeSocialMeutes = grandsEspaces3D && (socialMeutes || aquatique || oiseaux || globe || planete96);
             modeFloreDelta = grandsEspaces3D && (floreDelta || socialMeutes || aquatique || oiseaux || globe || planete96);
 
-            string fichierCfg = modeGlobe ? "planete-6faces-10c-complet.toml" : "archipel-2x2-10c-complet.toml";
+            string fichierCfg = !string.IsNullOrEmpty(configForce)
+                ? configForce
+                : (modeGlobe ? "planete-6faces-10c-complet.toml" : "archipel-2x2-10c-complet.toml");
             string configToml = Path.Combine(racineDepot, "config", fichierCfg);
 
             string dossierPop = !string.IsNullOrEmpty(dossierForce)
@@ -995,7 +1048,7 @@ namespace Genofauna.Planete3D
                 granuleSelection = granule;
                 granuleSelectionActive = true;
                 LireRoleFlore(rangGranule);
-                AfficherMessage($"Plante {NomEspeceFlore(granule.Espece)} sélectionnée dans {ilots[rangGranule].Nom}.", false);
+                AfficherMessage(T($"Plante {NomEspeceFlore(granule.Espece)} sélectionnée dans {ilots[rangGranule].Nom}.", $"Plant {NomEspeceFlore(granule.Espece)} selected in {ilots[rangGranule].Nom}."), false);
             }
             else if (aDecor)
             {
@@ -1004,7 +1057,7 @@ namespace Genofauna.Planete3D
                 if (terrain3D != null && terrain3D.ModePlanete96) terrain3D.SelectionnerParcelle96(-1);
                 decorSelection = decor;
                 decorSelectionActive = true;
-                AfficherMessage($"{decor.Nom} sélectionné dans {ilots[decor.RangIlot].Nom}.", false);
+                AfficherMessage(T($"{decor.Nom} sélectionné dans {ilots[decor.RangIlot].Nom}.", $"{decor.Nom} selected in {ilots[decor.RangIlot].Nom}."), false);
             }
             else if (terrain3D != null && terrain3D.ModePlanete96 && terrain3D.TrouverParcelle96SousRayon(rayon, out int idParc))
             {
@@ -1012,7 +1065,7 @@ namespace Genofauna.Planete3D
                 parcelleSelectionnee96 = idParc;
                 terrain3D.SelectionnerParcelle96(idParc);
                 InfoParcelle96 p = terrain3D.Parcelles96[idParc];
-                AfficherMessage($"Parcelle #{idParc + 1} · {p.NomRegion} — {p.Statut}", false);
+                AfficherMessage(T($"Parcelle #{idParc + 1} · {p.NomRegion} — {p.Statut}", $"Parcel #{idParc + 1} · {p.NomRegion} — {p.Statut}"), false);
             }
             else
             {
@@ -1380,29 +1433,29 @@ namespace Genofauna.Planete3D
 
         public static string NomClassePublic(int c) => c == 2 ? "Carnivore" : (c == 1 ? "Omnivore" : "Herbivore");
 
-        public static string NomModeCouleur(ModeCouleur3D m)
+        public static string NomModeCouleur(ModeCouleur3D m, bool en = false)
         {
             switch (m)
             {
-                case ModeCouleur3D.Energie: return "Énergie";
-                case ModeCouleur3D.Peur: return "Peur";
+                case ModeCouleur3D.Energie: return en ? "Energy" : "Énergie";
+                case ModeCouleur3D.Peur: return en ? "Fear" : "Peur";
                 case ModeCouleur3D.Fatigue: return "Fatigue";
-                case ModeCouleur3D.Nocturne: return "Nocturne";
-                case ModeCouleur3D.Origine: return "Origine";
-                case ModeCouleur3D.Espece: return "Espèce";
-                case ModeCouleur3D.SignauxAB: return "Signaux A/B";
+                case ModeCouleur3D.Nocturne: return en ? "Nocturnal" : "Nocturne";
+                case ModeCouleur3D.Origine: return en ? "Origin" : "Origine";
+                case ModeCouleur3D.Espece: return en ? "Species" : "Espèce";
+                case ModeCouleur3D.SignauxAB: return en ? "Signals A/B" : "Signaux A/B";
                 case ModeCouleur3D.NicheHebb: return "Niche / Hebb";
-                default: return "Régime";
+                default: return en ? "Diet" : "Régime";
             }
         }
 
-        private static string LibelleMomentJour(float phase, float lumiere)
+        private static string LibelleMomentJour(float phase, float lumiere, bool en)
         {
             int pct = Mathf.RoundToInt(lumiere * 100f);
-            if (phase < 0.12f || phase >= 0.88f) return $"◐ Aube ({pct}%)";
-            if (phase < 0.38f) return $"☀ Jour ({pct}%)";
-            if (phase < 0.62f) return $"◑ Crépusc. ({pct}%)";
-            return $"☆ Nuit ({pct}%)";
+            if (phase < 0.12f || phase >= 0.88f) return en ? $"◐ Dawn ({pct}%)" : $"◐ Aube ({pct}%)";
+            if (phase < 0.38f) return en ? $"☀ Day ({pct}%)" : $"☀ Jour ({pct}%)";
+            if (phase < 0.62f) return en ? $"◑ Dusk ({pct}%)" : $"◑ Crépusc. ({pct}%)";
+            return en ? $"☆ Night ({pct}%)" : $"☆ Nuit ({pct}%)";
         }
 
         private static string FormaterTemps(double s)

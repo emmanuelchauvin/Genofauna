@@ -45,9 +45,9 @@
       dl_title: "Observer la planète 3D ou prêter son CPU la nuit",
       dl1_badge: "Recommandé · Client Complet 3D",
       dl1_title: "Genofauna 3D (Windows 64-bit)",
-      dl1_desc: "Planète 96 îlots & Globe 6 faces PBR, Fiche Personnage 3D sur socle tournant, ondes stéréo SigA/SigB, inspecteur cérébral zoomable et mode « Contribuer » intégré.",
+      dl1_desc: "Planète 96 îlots connectée à la Grille, Vitrine Palier 1, Fiche Personnage 3D sur socle tournant, ondes stéréo SigA/SigB, inspecteur cérébral zoomable et mode « Contribuer » intégré.",
       dl1_li1: "Double-clic sur <code>Genofauna.exe</code> (zéro dépendance)",
-      dl1_li2: "Injection en 1 clic des champions du Hall of Fame",
+      dl1_li2: "Observez votre propre parcelle Grille & injectez les champions en 3D",
       dl1_li3: "<code>genofauna-lab.exe</code> embarqué pour la Grille",
       dl1_btn: "⬇ Télécharger Genofauna-Windows-x64.zip (44 Mo)",
       dl2_badge: "Worker Léger · ~3 Mo",
@@ -56,7 +56,25 @@
       dl2_btn: "⬇ Télécharger le Worker ZIP (Windows · ~3 Mo)",
       btn_copy: "📋 Copier la commande",
       btn_copied: "✓ Commande copiée !",
+      btn_customize: "⚙ Personnaliser",
       btn_guide: "📖 Guide complet",
+      jm_eyebrow: "DÉMARRAGE GUIDÉ EN 30 S · ZÉRO COMPTE REQUIS",
+      jm_title: "Rejoindre la Grande Grille Citoyenne",
+      jm_sub: "Votre PC s'inscrit automatiquement auprès de grid.genofauna.com, reçoit une parcelle libre parmi 96 et fait évoluer des lignées sous conservation exacte de l'énergie.",
+      jm_tab_client: "🌍 Client 3D + Grille (Windows)",
+      jm_tab_worker: "⚡ Worker léger / Nuit (Win / Linux / Mac)",
+      jm_c1_t: "Téléchargez et dézippez le client 3D",
+      jm_c1_d: "Aucune installation : double-cliquez sur <code>Genofauna.exe</code>. Le worker Grille (<code>genofauna-lab.exe</code>) est déjà inclus.",
+      jm_c2_t: "Ouvrez l'onglet Grille et cliquez sur Démarrer",
+      jm_c2_d: "Appuyez sur <code>G</code> (ou cliquez <strong>◇ Grille</strong>), saisissez votre pseudo, votre budget CPU et cliquez <strong>► Démarrer ma contribution</strong>.",
+      jm_c3_t: "Observez votre vraie parcelle Grille en 3D",
+      jm_c3_d: "Votre parcelle s'allume en direct sur Planète 96. Cliquez sur « Observer ma parcelle Grille » à tout moment pour voir la faune réelle évoluée par votre PC.",
+      jm_lbl_handle: "Pseudo public (Hall of Fame & carte)",
+      jm_lbl_cpu: "Plafond CPU",
+      jm_lbl_night: "Plage nocturne uniquement",
+      jm_win_note: "Dézippez & double-cliquez <code>Contribuer.bat</code>, ou lancez dans PowerShell :",
+      jm_foot_note: "Jeton sauvegardé dans identite.json · Pause et reprise à tout moment.",
+      jm_btn_map: "Voir la carte live →",
       dl3_badge: "Communauté & Open Science",
       dl3_title: "Linux, macOS & Communauté",
       dl3_desc: "Moteur 100 % déterministe (ChaCha8Rng), reproductible bit à bit. Hébergez un relais communautaire à 0 €/mois ou rejoignez la communauté des explorateurs.",
@@ -132,9 +150,9 @@
       dl_title: "Explore the 3D Planet or lend idle CPU overnight",
       dl1_badge: "Recommended · Full 3D Client",
       dl1_title: "Genofauna 3D (Windows 64-bit)",
-      dl1_desc: "96-parcel Planet & 6-face PBR Globe, Turntable Champion Showcase, stereo SigA/SigB waves, zoomable brain inspector, and built-in Contribute mode.",
+      dl1_desc: "96-parcel Planet connected to the Grid, Tier 1 Champion Demo, Turntable Showcase, stereo SigA/SigB waves, zoomable brain inspector, and built-in Contribute mode.",
       dl1_li1: "Double-click <code>Genofauna.exe</code> (zero dependencies)",
-      dl1_li2: "1-click injection of Hall of Fame champions into 3D",
+      dl1_li2: "Watch your own Grid parcel & inject Hall of Fame champions in 3D",
       dl1_li3: "Bundled <code>genofauna-lab.exe</code> Grid worker",
       dl1_btn: "⬇ Download Genofauna-Windows-x64.zip (44 MB)",
       dl2_badge: "Lightweight Worker · ~3 MB",
@@ -143,7 +161,25 @@
       dl2_btn: "⬇ Download Worker ZIP (Windows · ~3 MB)",
       btn_copy: "📋 Copy command",
       btn_copied: "✓ Command copied!",
+      btn_customize: "⚙ Customize",
       btn_guide: "📖 Full guide",
+      jm_eyebrow: "30-SECOND GUIDED SETUP · ZERO ACCOUNT NEEDED",
+      jm_title: "Join the Citizen Compute Grid",
+      jm_sub: "Your PC registers automatically with grid.genofauna.com, claims a free planetary parcel out of 96, and evolves lineages under exact energy conservation.",
+      jm_tab_client: "🌍 3D Client + Grid (Windows)",
+      jm_tab_worker: "⚡ Background Worker (Win / Linux / Mac)",
+      jm_c1_t: "Download & unzip the 3D client",
+      jm_c1_d: "Zero installation: double-click <code>Genofauna.exe</code>. The Grid worker (<code>genofauna-lab.exe</code>) is already bundled inside.",
+      jm_c2_t: "Open the Grid tab & click Start",
+      jm_c2_d: "Press <code>G</code> (or click <strong>◇ Grid</strong>), enter your public handle, pick your CPU budget, and click <strong>► Start Contributing</strong>.",
+      jm_c3_t: "Watch your real Grid parcel evolve in 3D",
+      jm_c3_d: "Your parcel lights up live on Planet 96. Click \"Watch my Grid parcel\" anytime to observe the exact fauna evolved by your PC.",
+      jm_lbl_handle: "Public handle (Hall of Fame & map)",
+      jm_lbl_cpu: "CPU budget",
+      jm_lbl_night: "Overnight schedule only",
+      jm_win_note: "Unzip & double-click <code>Contribuer.bat</code>, or run in PowerShell:",
+      jm_foot_note: "Auto-saves your token in identite.json · Stop or resume anytime.",
+      jm_btn_map: "View Live Map →",
       dl3_badge: "Community & Open Science",
       dl3_title: "Linux, macOS & Community",
       dl3_desc: "100% deterministic Rust core (ChaCha8Rng), bit-for-bit reproducible. Host a community relay at €0/mo or join fellow explorers.",
@@ -242,8 +278,10 @@
       if (t[k]) el.innerHTML = t[k];
     });
     localStorage.setItem("genofauna_lang", lang);
+    if ($("join-pseudo")) $("join-pseudo").placeholder = lang === "en" ? "YourName" : "MonPseudo";
     renderGallery();
     renderDashboard(lastData, lastOnline);
+    updateJoinPreview();
   }
 
   function renderGallery() {
@@ -425,21 +463,112 @@
     if (!val) return;
     relaisUrl = /^https?:\/\//i.test(val) ? val : `https://${val}`;
     localStorage.setItem("genofauna_relais_url", relaisUrl);
+    updateJoinPreview();
     chargerGrille();
   });
 
   $("btn-refresh-grille")?.addEventListener("click", chargerGrille);
 
-  ["btn-nav-join", "btn-hero-worker"].forEach((id) => {
-    $(id)?.addEventListener("click", (e) => {
-      const target = $("contribuer");
-      if (!target) return;
-      e.preventDefault();
-      target.scrollIntoView({ behavior: "smooth", block: "center" });
-      target.style.transition = "box-shadow 0.35s ease, border-color 0.35s ease";
-      target.style.boxShadow = "0 0 0 3px rgba(56, 189, 248, 0.75)";
-      setTimeout(() => { target.style.boxShadow = ""; }, 1800);
+  // --- Interactive Join Grid Modal ---
+  const joinModal = $("join-modal");
+  let joinTab = "client";
+  let joinCpu = 50;
+  let joinOs = "win";
+
+  function sanitizeHandle(raw) {
+    const clean = String(raw || "").trim().replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 32);
+    return clean || (lang === "en" ? "YourName" : "MonPseudo");
+  }
+
+  function buildJoinCommand() {
+    const pseudo = sanitizeHandle($("join-pseudo")?.value);
+    const bin = joinOs === "win" ? ".\\genofauna-lab.exe" : "./genofauna-lab";
+    const useNight = $("join-night-chk")?.checked;
+    const horaires = ($("join-horaires")?.value || "23:00-07:00").trim();
+    let cmd = `${bin} contribuer --relais ${relaisUrl} --pseudo ${pseudo} --cpu ${joinCpu}`;
+    if (useNight && /^\d{2}:\d{2}-\d{2}:\d{2}$/.test(horaires)) {
+      cmd += ` --horaires ${horaires}`;
+    }
+    return cmd;
+  }
+
+  function updateJoinPreview() {
+    const preview = $("join-cmd-preview");
+    if (preview) preview.textContent = buildJoinCommand();
+    const hInput = $("join-horaires");
+    if (hInput) hInput.disabled = !($("join-night-chk")?.checked);
+    const winHint = $("join-win-hint");
+    if (winHint) winHint.style.display = joinOs === "win" ? "flex" : "none";
+  }
+
+  function setJoinTab(tab) {
+    joinTab = tab === "worker" ? "worker" : "client";
+    document.querySelectorAll(".modal-tab").forEach((btn) => {
+      const active = btn.getAttribute("data-jtab") === joinTab;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
     });
+    $("jpanel-client")?.classList.toggle("active", joinTab === "client");
+    $("jpanel-worker")?.classList.toggle("active", joinTab === "worker");
+    updateJoinPreview();
+  }
+
+  function openJoinModal(initialTab) {
+    if (!joinModal) return;
+    setJoinTab(initialTab || "client");
+    joinModal.classList.add("open");
+    joinModal.setAttribute("aria-hidden", "false");
+  }
+
+  function closeJoinModal() {
+    if (!joinModal) return;
+    joinModal.classList.remove("open");
+    joinModal.setAttribute("aria-hidden", "true");
+  }
+
+  $("btn-nav-join")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    openJoinModal("client");
+  });
+  $("btn-hero-worker")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    openJoinModal("worker");
+  });
+  $("btn-open-join-card")?.addEventListener("click", () => openJoinModal("worker"));
+  $("join-modal-close")?.addEventListener("click", closeJoinModal);
+  joinModal?.addEventListener("click", (e) => { if (e.target === joinModal) closeJoinModal(); });
+  $("join-goto-map")?.addEventListener("click", () => {
+    closeJoinModal();
+    $("grille")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  document.querySelectorAll(".modal-tab").forEach((btn) => {
+    btn.addEventListener("click", () => setJoinTab(btn.getAttribute("data-jtab")));
+  });
+  document.querySelectorAll("#join-cpu-group .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      joinCpu = Number(btn.getAttribute("data-cpu")) || 50;
+      document.querySelectorAll("#join-cpu-group .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      updateJoinPreview();
+    });
+  });
+  document.querySelectorAll("#join-os-group .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      joinOs = btn.getAttribute("data-os") === "unix" ? "unix" : "win";
+      document.querySelectorAll("#join-os-group .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      updateJoinPreview();
+    });
+  });
+  $("join-pseudo")?.addEventListener("input", updateJoinPreview);
+  $("join-night-chk")?.addEventListener("change", updateJoinPreview);
+  $("join-horaires")?.addEventListener("input", updateJoinPreview);
+
+  $("join-copy-btn")?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(buildJoinCommand());
+      $("join-copy-btn").textContent = dict().btn_copied;
+      setTimeout(() => { $("join-copy-btn").textContent = dict().btn_copy; }, 2200);
+    } catch { /* ignore */ }
   });
 
   $("btn-copy-cmd")?.addEventListener("click", async () => {
@@ -472,7 +601,12 @@
   };
   $("lightbox-close")?.addEventListener("click", closeLightbox);
   lightbox?.addEventListener("click", (e) => { if (e.target === lightbox) closeLightbox(); });
-  window.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLightbox(); });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeLightbox();
+      closeJoinModal();
+    }
+  });
 
   // Animation de fond légère
   const canvas = $("bg-ecosys");

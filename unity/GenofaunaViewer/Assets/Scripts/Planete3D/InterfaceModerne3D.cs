@@ -79,8 +79,6 @@ namespace Genofauna.Planete3D
         private VisualElement barreHaut;
         private Button btnLecture;
         private Label lblVitesse;
-        private Button btnContinent;
-        private Button btnGlobe;
         private Button btnPlanete96;
         private Button btnPalier1;
         private Button btnCouleur;
@@ -114,6 +112,8 @@ namespace Genofauna.Planete3D
         private TextField champHoraires;
         private BarreStatUi barreCpuGrille;
         private Button btnToggleWorker;
+        private Button btnObserverParcelleWorker;
+        private Label lblMaParcelleWorker;
         private Label lblStatutWorker;
         private Label lblJournalWorker;
 
@@ -487,12 +487,8 @@ namespace Genofauna.Planete3D
 
             barreHaut.Add(CreerSeparateurVertical());
 
-            btnContinent = CreerBouton("Continent", () => ctrl.ChargerModeContinent(), 72f);
-            btnGlobe = CreerBouton("Globe 6", () => ctrl.ChargerModeGlobe(), 60f);
-            btnPlanete96 = CreerBouton(T("Planète 96", "Planet 96"), () => ctrl.ChargerModePlanete96(), 74f);
-            btnPalier1 = CreerBouton(T("★ Palier 1", "★ Tier 1"), () => ctrl.ChargerModePalier1(), 72f);
-            barreHaut.Add(btnContinent);
-            barreHaut.Add(btnGlobe);
+            btnPlanete96 = CreerBouton(T("Planète 96", "Planet 96"), () => ctrl.ChargerModePlanete96(), 78f);
+            btnPalier1 = CreerBouton(T("★ Palier 1", "★ Tier 1"), () => ctrl.ChargerModePalier1(), 74f);
             barreHaut.Add(btnPlanete96);
             barreHaut.Add(btnPalier1);
             barreHaut.Add(CreerBouton(T("Départ 0", "Reset 0"), () => ctrl.ChargerModeDepartNeuf(), 62f));
@@ -932,32 +928,22 @@ namespace Genofauna.Planete3D
             btnAccueilSauvegarde.style.display = DisplayStyle.None;
             carte.Add(btnAccueilSauvegarde);
 
-            var bP1 = CreerBoutonAccueil(T("★ Observer le Champion Palier 1 (14e Stéréo · 1 439 IG)", "★ Watch Tier 1 Champion (14e Stereo · 1,439 IG)"), new Color(0.16f, 0.34f, 0.24f, 0.96f), () =>
+            var bP96 = CreerBoutonAccueil(T("◆ Planète 96 — Monde Grille Citoyenne (Recommandé)", "◆ Planet 96 — Citizen Grid World (Recommended)"), ColBoutonActif, () =>
+            {
+                if (!ctrl.ModePlanete96 || ctrl.PartieDejaDemarree)
+                    ctrl.ChargerModePlanete96();
+                ctrl.BasculerEcranAccueil(false);
+            });
+            AppliquerBordure(bP96, ColAccentCyan);
+            carte.Add(bP96);
+
+            var bP1 = CreerBoutonAccueil(T("★ Vitrine Palier 1 — Champions 14e Stéréo (1 439 IG)", "★ Tier 1 Showcase — 14e Stereo Champions (1,439 IG)"), new Color(0.16f, 0.34f, 0.24f, 0.96f), () =>
             {
                 ctrl.ChargerModePalier1();
                 ctrl.BasculerEcranAccueil(false);
             });
             AppliquerBordure(bP1, ColAccentVert);
             carte.Add(bP1);
-
-            carte.Add(CreerBoutonAccueil(T("Planète 96 îlots (Recommandé · 4 actifs + 92 parcelles Grille)", "96-Parcel Planet (Recommended · 4 local + 92 Grid parcels)"), ColBoutonActif, () =>
-            {
-                if (!ctrl.ModePlanete96 || ctrl.PartieDejaDemarree)
-                    ctrl.ChargerModePlanete96();
-                ctrl.BasculerEcranAccueil(false);
-            }));
-
-            carte.Add(CreerBoutonAccueil(T("Globe 6 faces (Cubed Sphere complet Terre + Eau + Air)", "6-Face Globe (Full Cubed Sphere Land + Water + Air)"), ColBouton, () =>
-            {
-                ctrl.ChargerModeGlobe();
-                ctrl.BasculerEcranAccueil(false);
-            }));
-
-            carte.Add(CreerBoutonAccueil(T("Continent 2×2 (Diorama plat 4 biomes)", "2×2 Continent (4-Biome Flat Diorama)"), ColBouton, () =>
-            {
-                ctrl.ChargerModeContinent();
-                ctrl.BasculerEcranAccueil(false);
-            }));
 
             var ligneOutils = new VisualElement { style = { flexDirection = FlexDirection.Row, marginTop = 6f, marginBottom = 12f } };
             var bGrille = CreerBouton(T("◇ Grande Grille & Contribuer", "◇ Citizen Grid & Contribute"), () =>
@@ -1009,14 +995,12 @@ namespace Genofauna.Planete3D
             btnLecture.style.backgroundColor = ctrl.Lecture ? ColBouton : ColBoutonActif;
             lblVitesse.text = $"×{ctrl.VitesseCourante:0.#}";
 
-            btnContinent.style.backgroundColor = ctrl.EstContinent2x2 ? ColBoutonActif : ColBouton;
-            btnGlobe.style.backgroundColor = ctrl.ModeGlobe ? ColBoutonActif : ColBouton;
             btnPlanete96.style.backgroundColor = ctrl.ModePlanete96 ? ColBoutonActif : ColBouton;
             btnPalier1.style.backgroundColor = ctrl.ModePalier1 ? new Color(0.18f, 0.48f, 0.30f, 0.98f) : ColBouton;
 
             if (ctrl.monde3D != null)
             {
-                btnCouleur.text = T("Coul: ", "Color: ") + PlaneteTempsReel3D.NomModeCouleur(ctrl.monde3D.modeCouleur);
+                btnCouleur.text = T("Coul: ", "Color: ") + PlaneteTempsReel3D.NomModeCouleur(ctrl.monde3D.modeCouleur, En);
                 if (swSaisons.Valeur != ctrl.monde3D.afficherSaisons) swSaisons.Definir(ctrl.monde3D.afficherSaisons);
             }
             if (ctrl.terrain3D != null && swDecors.Valeur != ctrl.terrain3D.AfficherDecors)
@@ -1271,7 +1255,11 @@ namespace Genofauna.Planete3D
 
             string[] fichiers = ctrl.FichiersBestiaire;
             if (fichiers == null || fichiers.Length == 0)
-                carteBest.Add(CreerLabel(T("Aucun fichier dans bestiaire/. Sélectionnez une créature puis « Exporter ».", "No file in bestiaire/. Select a creature and click Export."), 10, false, ColTexteDoux));
+            {
+                var lblVide = CreerLabel(T("Aucun fichier dans bestiaire/. Sélectionnez une créature puis « Exporter ».", "No file in bestiaire/. Select a creature and click Export."), 10, false, ColTexteDoux);
+                lblVide.style.whiteSpace = WhiteSpace.Normal;
+                carteBest.Add(lblVide);
+            }
             else
             {
                 for (int i = 0; i < fichiers.Length; i++)
@@ -1502,6 +1490,18 @@ namespace Genofauna.Planete3D
             btnToggleWorker.style.height = 28f;
             carteContrib.Add(btnToggleWorker);
 
+            btnObserverParcelleWorker = CreerBouton(T("◈ Observer ma parcelle Grille en 3D", "◈ Watch My Grid Parcel in 3D"), () => ctrl.ChargerMaParcelleGrille(), 0f);
+            btnObserverParcelleWorker.style.marginTop = 5f;
+            btnObserverParcelleWorker.style.height = 26f;
+            btnObserverParcelleWorker.style.backgroundColor = new Color(0.10f, 0.30f, 0.44f, 0.96f);
+            AppliquerBordure(btnObserverParcelleWorker, ColAccentCyan);
+            carteContrib.Add(btnObserverParcelleWorker);
+
+            lblMaParcelleWorker = CreerLabel("", 10, false, ColAccentCyan);
+            lblMaParcelleWorker.style.whiteSpace = WhiteSpace.Normal;
+            lblMaParcelleWorker.style.marginTop = 4f;
+            carteContrib.Add(lblMaParcelleWorker);
+
             lblStatutWorker = CreerLabel(T("Statut : Inactif", "Status: Idle"), 10, false, ColTexteDoux);
             lblStatutWorker.style.marginTop = 4f;
             carteContrib.Add(lblStatutWorker);
@@ -1584,6 +1584,24 @@ namespace Genofauna.Planete3D
             bool actif = ctrl.ClientGrille.WorkerActif;
             btnToggleWorker.text = actif ? T("× Arrêter ma contribution", "× Stop Contributing") : T("► Démarrer ma contribution", "► Start Contributing");
             btnToggleWorker.style.backgroundColor = actif ? new Color(0.56f, 0.16f, 0.18f, 0.96f) : new Color(0.14f, 0.44f, 0.28f, 0.96f);
+
+            bool popPrete = ctrl.ClientGrille.AvoirPopulationWorker();
+            IdentiteWorkerLocale idW = ctrl.ClientGrille.LireIdentiteWorker();
+            btnObserverParcelleWorker.SetEnabled(popPrete);
+            btnObserverParcelleWorker.style.opacity = popPrete ? 1f : 0.48f;
+            if (idW != null)
+            {
+                lblMaParcelleWorker.text = popPrete
+                    ? T($"Ma parcelle : #{idW.parcelle_id + 1}/96 ({idW.biome}) · {idW.sessions_terminees} session(s) · prêt pour 3D",
+                        $"My parcel: #{idW.parcelle_id + 1}/96 ({idW.biome}) · {idW.sessions_terminees} session(s) · ready for 3D")
+                    : T($"Ma parcelle : #{idW.parcelle_id + 1}/96 ({idW.biome}) · calcul 1re session…",
+                        $"My parcel: #{idW.parcelle_id + 1}/96 ({idW.biome}) · computing 1st session…");
+            }
+            else
+            {
+                lblMaParcelleWorker.text = T("Aucune parcelle assignée (cliquez Démarrer ci-dessus).", "No parcel assigned yet (click Start above).");
+            }
+
             lblStatutWorker.text = T($"Statut : {ctrl.ClientGrille.StatutWorker}", $"Status: {ctrl.ClientGrille.StatutWorker}");
             lblJournalWorker.text = ctrl.ClientGrille.LireJournalWorker();
         }
@@ -1801,23 +1819,37 @@ namespace Genofauna.Planete3D
             if (ctrl.terrain3D == null || ctrl.terrain3D.Parcelles96 == null || id < 0 || id >= ctrl.terrain3D.Parcelles96.Length)
                 return;
             InfoParcelle96 p = ctrl.terrain3D.Parcelles96[id];
-            lblTitreInspecteur.text = $"Parcelle #{p.Id + 1} / 96";
+            lblTitreInspecteur.text = T($"Parcelle #{p.Id + 1} / 96", $"Parcel #{p.Id + 1} / 96");
             cleContenuDroit = cle;
             if (inspecteurCerveau.parent != null) inspecteurCerveau.RemoveFromHierarchy();
             zoneContenuDroit.Clear();
 
             var carte = CreerCarteSection();
-            carte.Add(CreerLabel($"Région : {p.NomRegion}", 11, true, ColTexte));
-            carte.Add(CreerLabel($"Biome : {CartePlanete96.NomBiome(p.Biome)}", 11, false, ColTexteDoux));
-            carte.Add(CreerLabel($"Statut local : {p.Statut}", 10, false, ColTexte));
+            carte.Add(CreerLabel(T($"Région : {p.NomRegion}", $"Region: {p.NomRegion}"), 11, true, ColTexte));
+            carte.Add(CreerLabel(T($"Biome : {CartePlanete96.NomBiome(p.Biome)}", $"Biome: {CartePlanete96.NomBiome(p.Biome)}"), 11, false, ColTexteDoux));
+            carte.Add(CreerLabel(T($"Statut local : {p.Statut}", $"Local status: {p.Statut}"), 10, false, ColTexte));
 
             EtatParcelleGrille live = ctrl.ClientGrille?.TrouverParcelleLive(p.Id);
             if (live != null && !string.IsNullOrEmpty(live.noeud_id))
-                carte.Add(CreerLabel($"Grande Grille : occupée par {live.pseudo} ({live.noeud_id})", 11, true, ColAccentVert));
+                carte.Add(CreerLabel(T($"Grande Grille : occupée par {live.pseudo} ({live.noeud_id})", $"Citizen Grid: claimed by {live.pseudo} ({live.noeud_id})"), 11, true, ColAccentVert));
             else
-                carte.Add(CreerLabel("Grande Grille : libre (prête à être attribuée à un volontaire)", 10, false, ColAccentCyan));
+                carte.Add(CreerLabel(T("Grande Grille : libre (prête à être attribuée à un volontaire)", "Citizen Grid: open (ready to be claimed by a contributor)"), 10, false, ColAccentCyan));
 
-            var bCentrer = CreerBouton("Centrer la caméra sur cette parcelle", () => ctrl.CentrerSurParcelle96(p.Id), 0f);
+            IdentiteWorkerLocale idLocal = ctrl.ClientGrille?.LireIdentiteWorker();
+            if (idLocal != null && idLocal.parcelle_id == p.Id)
+            {
+                carte.Add(CreerLabel(T("★ C'est votre parcelle assignée !", "★ This is your assigned Grid parcel!"), 11, true, ColAccentOr));
+                if (ctrl.ClientGrille.AvoirPopulationWorker())
+                {
+                    var bObs = CreerBouton(T("◈ Observer ma faune Grille en 3D", "◈ Watch my Grid fauna in 3D"), () => ctrl.ChargerMaParcelleGrille(), 0f);
+                    bObs.style.marginTop = 6f;
+                    bObs.style.backgroundColor = new Color(0.10f, 0.30f, 0.44f, 0.96f);
+                    AppliquerBordure(bObs, ColAccentCyan);
+                    carte.Add(bObs);
+                }
+            }
+
+            var bCentrer = CreerBouton(T("Centrer la caméra sur cette parcelle", "Center camera on this parcel"), () => ctrl.CentrerSurParcelle96(p.Id), 0f);
             bCentrer.style.marginTop = 8f;
             carte.Add(bCentrer);
             zoneContenuDroit.Add(carte);
