@@ -1,10 +1,10 @@
-# Déploie le relais public permanent « Grande Grille Citoyenne » sur GCP Always Free
+﻿# Déploie le relais public permanent « Grande Grille Citoyenne » sur GCP Always Free
 # (0 EUR/mois : 1 VM e2-micro en us-central1-a + disque standard 20 Go [<= 30 Go gratuits]
 #  + upload des sources Rust locales [compatible dépôt privé] + systemd + HTTPS automatique Caddy).
 #
 # Usage :
 #   powershell -ExecutionPolicy Bypass -File scripts\grille\deployer-relais-public-gcp.ps1 `
-#       -ProjectId genofauna -Domaine grille.genofauna.com
+#       -ProjectId genofauna -Domaine grid.genofauna.com
 
 param(
     [Parameter(Mandatory = $true)]

@@ -84,7 +84,7 @@ cargo run -p genofauna-lab --release -- score --genome genomes/champion-palier1-
 No GPU or Unity install required — lend idle CPU overnight with strict CPU cap and schedule:
 ```bash
 genofauna-lab contribuer \
-  --relais https://grille.genofauna.com \
+  --relais https://grid.genofauna.com \
   --pseudo YourName \
   --cpu 50 \
   --horaires 23:00-07:00

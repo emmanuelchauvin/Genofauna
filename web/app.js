@@ -201,8 +201,13 @@
   const params = new URLSearchParams(window.location.search);
   const defaultRelais = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
     ? "http://127.0.0.1:7878"
-    : "https://grille.genofauna.com";
-  let relaisUrl = (params.get("relais") || localStorage.getItem("genofauna_relais_url") || defaultRelais).replace(/\/+$/, "");
+    : "https://grid.genofauna.com";
+  let savedRelais = localStorage.getItem("genofauna_relais_url");
+  if (savedRelais && /grille\.genofauna\.com/i.test(savedRelais)) {
+    savedRelais = "https://grid.genofauna.com";
+    localStorage.setItem("genofauna_relais_url", savedRelais);
+  }
+  let relaisUrl = (params.get("relais") || savedRelais || defaultRelais).replace(/\/+$/, "");
   let lang = localStorage.getItem("genofauna_lang") || "en";
   let theme = localStorage.getItem("genofauna_theme") || "dark";
   let selectedPalier = 1;

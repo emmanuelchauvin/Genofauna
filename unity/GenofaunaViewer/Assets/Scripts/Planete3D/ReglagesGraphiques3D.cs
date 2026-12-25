@@ -31,8 +31,8 @@ namespace Genofauna.Planete3D
         private const string CleLiensMeute = PrefPrefix + "LiensMeute";
         private const string CleSolVivant = PrefPrefix + "SolVivant";
         private const string CleTutorielFait = PrefPrefix + "TutorielFait";
-        public const string UrlRelaisParDefaut = "https://grille.genofauna.com";
-        private const string CleUrlRelais = PrefPrefix + "UrlRelaisV2";
+        public const string UrlRelaisParDefaut = "https://grid.genofauna.com";
+        private const string CleUrlRelais = PrefPrefix + "UrlRelaisV3";
         private const string ClePseudoGrille = PrefPrefix + "PseudoGrille";
         private const string CleCpuGrille = PrefPrefix + "CpuGrille";
         private const string CleHorairesGrille = PrefPrefix + "HorairesGrille";

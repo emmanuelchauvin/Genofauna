@@ -15,13 +15,13 @@ This guide explains how to **contribute idle compute** toward climbing the 10 Co
    ```
    This generates `target\dist\genofauna-worker-windows.zip` (~3–5 MB).
 2. Unzip and double-click **`Contribuer.bat`**:
-   - Enter the relay URL (`https://grille.genofauna.com`), your public handle, and your CPU budget (`50%` default).
+   - Enter the relay URL (`https://grid.genofauna.com`), your public handle, and your CPU budget (`50%` default).
    - Optional: set an overnight schedule (e.g. `23:00-07:00`) so it only computes while you sleep.
 
 ### Option B — Command Line (`genofauna-lab`)
 ```bash
 genofauna-lab contribuer \
-  --relais https://grille.genofauna.com \
+  --relais https://grid.genofauna.com \
   --pseudo YourName \
   --cpu 50 \
   --horaires 23:00-07:00 \
@@ -66,9 +66,9 @@ Open **`http://127.0.0.1:7878/`** in your browser to view the live **IG Gauge**,
 1. Run the deployment script:
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\grille\deployer-relais-public-gcp.ps1 `
-     -ProjectId genofauna -Domaine grille.genofauna.com
+     -ProjectId genofauna -Domaine grid.genofauna.com
    ```
-2. Point a DNS `A` record (`grille.genofauna.com` → VM external IP, Proxy OFF / grey cloud in Cloudflare) so Caddy automatically provisions the Let's Encrypt TLS certificate.
+2. Point a DNS `A` record (`grid.genofauna.com` → VM external IP, Proxy OFF / grey cloud in Cloudflare) so Caddy automatically provisions the Let's Encrypt TLS certificate.
 
 ---
 
