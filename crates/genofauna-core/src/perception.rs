@@ -299,6 +299,26 @@ impl OeilRapide {
         }
     }
 
+    /// Test géométrique ultra-rapide (sans `sqrt` ni `atan2`) indiquant si
+    /// `cible` est dans la portée et le cône de l'œil. Utilisé avant tout
+    /// accès mémoire secondaire (`apercus_ref`) pour éviter les cache-misses.
+    #[inline]
+    pub fn dans_cone_rapide(&self, cible: Vec2) -> bool {
+        let dx = cible.x - self.oeil.position.x;
+        let dy = cible.y - self.oeil.position.y;
+        let d2 = dx * dx + dy * dy;
+        if d2 > self.portee_carre {
+            return false;
+        }
+        if d2 > 0.0 && self.cos_demi_angle > 1e-4 {
+            let proj = dx * self.dir_x + dy * self.dir_y;
+            if proj <= 0.0 || proj * proj < d2 * self.seuil_cos_carre {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Renvoie `meilleur.max(self.oeil.visibilite(cible))`, en sautant `sqrt`
     /// et `atan2` quand la cible est mathématiquement hors cône ou trop loin
     /// pour dépasser `meilleur`.
@@ -353,6 +373,479 @@ impl OeilRapide {
             }
         }
         self.oeil.visibilite(cible)
+    }
+
+    /// Évalue une tranche contiguë SoA `(xs, ys)` de granules (mode sans flore)
+    /// avec filtrage vectoriel SIMD (`AVX2` par 8 ou `SSE2` par 4 sur x86_64,
+    /// repli scalaire ailleurs). Résultat **strictement identique au bit près**
+    /// à des appels successifs à [`Self::visibilite_si_mieux`].
+    #[inline]
+    pub fn meilleure_visibilite_tranche(&self, xs: &[f32], ys: &[f32], mut meilleur: f32) -> f32 {
+        debug_assert_eq!(xs.len(), ys.len());
+        let n = xs.len();
+        if n == 0 {
+            return meilleur;
+        }
+        #[cfg(target_arch = "x86_64")]
+        {
+            if n >= 8 && std::is_x86_feature_detected!("avx2") {
+                // SAFETY: AVX2 vérifié dynamiquement ; les bornes de tranches sont garanties.
+                return unsafe { self.meilleure_visibilite_tranche_avx2(xs, ys, meilleur) };
+            }
+            if n >= 4 && std::is_x86_feature_detected!("sse2") {
+                // SAFETY: SSE2 vérifié dynamiquement ; les bornes de tranches sont garanties.
+                return unsafe { self.meilleure_visibilite_tranche_sse2(xs, ys, meilleur) };
+            }
+        }
+        for i in 0..n {
+            meilleur = self.visibilite_si_mieux(Vec2::new(xs[i], ys[i]), meilleur);
+        }
+        meilleur
+    }
+
+    /// Évalue une tranche contiguë SoA `(xs, ys, especes)` de granules en mode
+    /// flore (valences `DeltaNet` positives ou toxiques) avec pré-filtrage
+    /// vectoriel SIMD (`AVX2` / `SSE2`). Résultat **strictement identique au bit
+    /// près** à la boucle scalaire.
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    pub fn meilleure_visibilite_flore_tranche(
+        &self,
+        xs: &[f32],
+        ys: &[f32],
+        especes: &[u8],
+        valences: &[f32; 4],
+        lire_nour: bool,
+        lire_danger: bool,
+        intensite_nourriture: &mut f32,
+        intensite_toxine: &mut f32,
+    ) {
+        debug_assert_eq!(xs.len(), ys.len());
+        debug_assert_eq!(xs.len(), especes.len());
+        let n = xs.len();
+        if n == 0 {
+            return;
+        }
+        // Raccourci exact : quand toutes les valences sont nulles (cas fréquent
+        // sur les nouvelles générations ou herbivores sans aversion active), la
+        // boucle flore est mathématiquement identique au noyau sans flore.
+        if valences[0] == 0.0 && valences[1] == 0.0 && valences[2] == 0.0 && valences[3] == 0.0 {
+            if lire_nour {
+                *intensite_nourriture =
+                    self.meilleure_visibilite_tranche(xs, ys, *intensite_nourriture);
+            }
+            return;
+        }
+        #[cfg(target_arch = "x86_64")]
+        {
+            if n >= 8 && std::is_x86_feature_detected!("avx2") {
+                // SAFETY: AVX2 vérifié dynamiquement ; les bornes de tranches sont garanties.
+                unsafe {
+                    self.meilleure_visibilite_flore_tranche_avx2(
+                        xs,
+                        ys,
+                        especes,
+                        valences,
+                        lire_nour,
+                        lire_danger,
+                        intensite_nourriture,
+                        intensite_toxine,
+                    );
+                }
+                return;
+            }
+            if n >= 4 && std::is_x86_feature_detected!("sse2") {
+                // SAFETY: SSE2 vérifié dynamiquement ; les bornes de tranches sont garanties.
+                unsafe {
+                    self.meilleure_visibilite_flore_tranche_sse2(
+                        xs,
+                        ys,
+                        especes,
+                        valences,
+                        lire_nour,
+                        lire_danger,
+                        intensite_nourriture,
+                        intensite_toxine,
+                    );
+                }
+                return;
+            }
+        }
+        for i in 0..n {
+            self.accumuler_granule_flore(
+                Vec2::new(xs[i], ys[i]),
+                especes[i],
+                valences,
+                lire_nour,
+                lire_danger,
+                intensite_nourriture,
+                intensite_toxine,
+            );
+        }
+    }
+
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    fn accumuler_granule_flore(
+        &self,
+        pos: Vec2,
+        espece: u8,
+        valences: &[f32; 4],
+        lire_nour: bool,
+        lire_danger: bool,
+        intensite_nourriture: &mut f32,
+        intensite_toxine: &mut f32,
+    ) {
+        let v = valences[espece as usize];
+        if v >= 0.0 {
+            if lire_nour {
+                let bonus = 1.0 + 0.5 * v;
+                let vis = self.visibilite_si_mieux(pos, *intensite_nourriture / bonus);
+                let eff = (vis * bonus).min(1.0);
+                if eff > *intensite_nourriture {
+                    *intensite_nourriture = eff;
+                }
+            }
+        } else {
+            let seuil_n = if lire_nour && (1.0 + v) > 0.0 {
+                *intensite_nourriture / (1.0 + v)
+            } else {
+                1.0
+            };
+            let seuil_d = if lire_danger && (-v) > 0.0 {
+                *intensite_toxine / (-v)
+            } else {
+                1.0
+            };
+            let seuil = seuil_n.min(seuil_d);
+            let vis = self.visibilite_si_au_dessus(pos, seuil);
+            if vis > 0.0 {
+                if lire_nour {
+                    let eff_n = vis * (1.0 + v).max(0.0);
+                    if eff_n > *intensite_nourriture {
+                        *intensite_nourriture = eff_n;
+                    }
+                }
+                if lire_danger {
+                    let eff_d = vis * (-v);
+                    if eff_d > *intensite_toxine {
+                        *intensite_toxine = eff_d;
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    unsafe fn meilleure_visibilite_tranche_avx2(
+        &self,
+        xs: &[f32],
+        ys: &[f32],
+        mut meilleur: f32,
+    ) -> f32 {
+        use std::arch::x86_64::*;
+
+        let n = xs.len();
+        let ox = _mm256_set1_ps(self.oeil.position.x);
+        let oy = _mm256_set1_ps(self.oeil.position.y);
+        let dx_dir = _mm256_set1_ps(self.dir_x);
+        let dy_dir = _mm256_set1_ps(self.dir_y);
+        let zero = _mm256_setzero_ps();
+        let filtrer_cone = self.cos_demi_angle > 1e-4;
+        // Légère marge conservatrice (0.999) pour ne jamais rejeter un candidat limite par arrondi.
+        let seuil_cos2 = _mm256_set1_ps(self.seuil_cos_carre * 0.999);
+        let mut r2_lim = {
+            let r_u = if meilleur > 0.0 {
+                (self.oeil.portee * (1.0 - meilleur) + 1e-3).min(self.oeil.portee)
+            } else {
+                self.oeil.portee
+            };
+            _mm256_set1_ps(r_u * r_u + 1e-3)
+        };
+
+        let mut i = 0usize;
+        while i + 8 <= n {
+            let vx = unsafe { _mm256_loadu_ps(xs.as_ptr().add(i)) };
+            let vy = unsafe { _mm256_loadu_ps(ys.as_ptr().add(i)) };
+            let dx = _mm256_sub_ps(vx, ox);
+            let dy = _mm256_sub_ps(vy, oy);
+            let d2 = _mm256_add_ps(_mm256_mul_ps(dx, dx), _mm256_mul_ps(dy, dy));
+            let mut ok = _mm256_cmp_ps::<_CMP_LE_OQ>(d2, r2_lim);
+            if filtrer_cone {
+                let proj = _mm256_add_ps(_mm256_mul_ps(dx, dx_dir), _mm256_mul_ps(dy, dy_dir));
+                let dev = _mm256_cmp_ps::<_CMP_GT_OQ>(proj, zero);
+                let cone = _mm256_cmp_ps::<_CMP_GE_OQ>(
+                    _mm256_mul_ps(proj, proj),
+                    _mm256_mul_ps(d2, seuil_cos2),
+                );
+                let exact_zero = _mm256_cmp_ps::<_CMP_EQ_OQ>(d2, zero);
+                ok = _mm256_and_ps(ok, _mm256_or_ps(exact_zero, _mm256_and_ps(dev, cone)));
+            }
+            let mut mask = _mm256_movemask_ps(ok) as u32;
+            while mask != 0 {
+                let lane = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                let idx = i + lane;
+                let avant = meilleur;
+                meilleur = self.visibilite_si_mieux(Vec2::new(xs[idx], ys[idx]), meilleur);
+                if meilleur > avant {
+                    let r_u = (self.oeil.portee * (1.0 - meilleur) + 1e-3).min(self.oeil.portee);
+                    r2_lim = _mm256_set1_ps(r_u * r_u + 1e-3);
+                }
+            }
+            i += 8;
+        }
+        while i < n {
+            meilleur = self.visibilite_si_mieux(Vec2::new(xs[i], ys[i]), meilleur);
+            i += 1;
+        }
+        meilleur
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "sse2")]
+    unsafe fn meilleure_visibilite_tranche_sse2(
+        &self,
+        xs: &[f32],
+        ys: &[f32],
+        mut meilleur: f32,
+    ) -> f32 {
+        use std::arch::x86_64::*;
+
+        let n = xs.len();
+        let ox = _mm_set1_ps(self.oeil.position.x);
+        let oy = _mm_set1_ps(self.oeil.position.y);
+        let dx_dir = _mm_set1_ps(self.dir_x);
+        let dy_dir = _mm_set1_ps(self.dir_y);
+        let zero = _mm_setzero_ps();
+        let filtrer_cone = self.cos_demi_angle > 1e-4;
+        let seuil_cos2 = _mm_set1_ps(self.seuil_cos_carre * 0.999);
+        let mut r2_lim = {
+            let r_u = if meilleur > 0.0 {
+                (self.oeil.portee * (1.0 - meilleur) + 1e-3).min(self.oeil.portee)
+            } else {
+                self.oeil.portee
+            };
+            _mm_set1_ps(r_u * r_u + 1e-3)
+        };
+
+        let mut i = 0usize;
+        while i + 4 <= n {
+            let vx = unsafe { _mm_loadu_ps(xs.as_ptr().add(i)) };
+            let vy = unsafe { _mm_loadu_ps(ys.as_ptr().add(i)) };
+            let dx = _mm_sub_ps(vx, ox);
+            let dy = _mm_sub_ps(vy, oy);
+            let d2 = _mm_add_ps(_mm_mul_ps(dx, dx), _mm_mul_ps(dy, dy));
+            let mut ok = _mm_cmple_ps(d2, r2_lim);
+            if filtrer_cone {
+                let proj = _mm_add_ps(_mm_mul_ps(dx, dx_dir), _mm_mul_ps(dy, dy_dir));
+                let dev = _mm_cmpgt_ps(proj, zero);
+                let cone = _mm_cmpge_ps(_mm_mul_ps(proj, proj), _mm_mul_ps(d2, seuil_cos2));
+                let exact_zero = _mm_cmpeq_ps(d2, zero);
+                ok = _mm_and_ps(ok, _mm_or_ps(exact_zero, _mm_and_ps(dev, cone)));
+            }
+            let mut mask = _mm_movemask_ps(ok) as u32;
+            while mask != 0 {
+                let lane = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                let idx = i + lane;
+                let avant = meilleur;
+                meilleur = self.visibilite_si_mieux(Vec2::new(xs[idx], ys[idx]), meilleur);
+                if meilleur > avant {
+                    let r_u = (self.oeil.portee * (1.0 - meilleur) + 1e-3).min(self.oeil.portee);
+                    r2_lim = _mm_set1_ps(r_u * r_u + 1e-3);
+                }
+            }
+            i += 4;
+        }
+        while i < n {
+            meilleur = self.visibilite_si_mieux(Vec2::new(xs[i], ys[i]), meilleur);
+            i += 1;
+        }
+        meilleur
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn meilleure_visibilite_flore_tranche_avx2(
+        &self,
+        xs: &[f32],
+        ys: &[f32],
+        especes: &[u8],
+        valences: &[f32; 4],
+        lire_nour: bool,
+        lire_danger: bool,
+        intensite_nourriture: &mut f32,
+        intensite_toxine: &mut f32,
+    ) {
+        use std::arch::x86_64::*;
+
+        let n = xs.len();
+        let ox = _mm256_set1_ps(self.oeil.position.x);
+        let oy = _mm256_set1_ps(self.oeil.position.y);
+        let dx_dir = _mm256_set1_ps(self.dir_x);
+        let dy_dir = _mm256_set1_ps(self.dir_y);
+        let zero = _mm256_setzero_ps();
+        let filtrer_cone = self.cos_demi_angle > 1e-4;
+        let seuil_cos2 = _mm256_set1_ps(self.seuil_cos_carre * 0.999);
+
+        // Borne maximale dynamique de distance utile : se rétrécit à chaque
+        // amélioration de `intensite_nourriture` / `intensite_toxine`.
+        let mut max_bonus_pos = 1.0f32;
+        let mut max_neg = 0.0f32;
+        for &v in valences {
+            if v > 0.0 {
+                let b = 1.0 + 0.5 * v;
+                if b > max_bonus_pos {
+                    max_bonus_pos = b;
+                }
+            } else if -v > max_neg {
+                max_neg = -v;
+            }
+        }
+        let calcul_r2 = |in_n: f32, in_t: f32| -> f32 {
+            let s_n = if lire_nour { in_n / max_bonus_pos } else { 1.0 };
+            let s_t = if lire_danger && max_neg > 0.0 {
+                in_t / max_neg
+            } else {
+                1.0
+            };
+            let s = s_n.min(s_t);
+            let r_u = if s > 0.0 {
+                (self.oeil.portee * (1.0 - s) + 1e-3).clamp(0.0, self.oeil.portee)
+            } else {
+                self.oeil.portee
+            };
+            r_u * r_u + 1e-3
+        };
+        let mut r2_lim = _mm256_set1_ps(calcul_r2(*intensite_nourriture, *intensite_toxine));
+
+        let mut i = 0usize;
+        while i + 8 <= n {
+            let vx = unsafe { _mm256_loadu_ps(xs.as_ptr().add(i)) };
+            let vy = unsafe { _mm256_loadu_ps(ys.as_ptr().add(i)) };
+            let dx = _mm256_sub_ps(vx, ox);
+            let dy = _mm256_sub_ps(vy, oy);
+            let d2 = _mm256_add_ps(_mm256_mul_ps(dx, dx), _mm256_mul_ps(dy, dy));
+            let mut ok = _mm256_cmp_ps::<_CMP_LE_OQ>(d2, r2_lim);
+            if filtrer_cone {
+                let proj = _mm256_add_ps(_mm256_mul_ps(dx, dx_dir), _mm256_mul_ps(dy, dy_dir));
+                let dev = _mm256_cmp_ps::<_CMP_GT_OQ>(proj, zero);
+                let cone = _mm256_cmp_ps::<_CMP_GE_OQ>(
+                    _mm256_mul_ps(proj, proj),
+                    _mm256_mul_ps(d2, seuil_cos2),
+                );
+                let exact_zero = _mm256_cmp_ps::<_CMP_EQ_OQ>(d2, zero);
+                ok = _mm256_and_ps(ok, _mm256_or_ps(exact_zero, _mm256_and_ps(dev, cone)));
+            }
+            let mut mask = _mm256_movemask_ps(ok) as u32;
+            while mask != 0 {
+                let lane = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                let idx = i + lane;
+                let av_n = *intensite_nourriture;
+                let av_t = *intensite_toxine;
+                self.accumuler_granule_flore(
+                    Vec2::new(xs[idx], ys[idx]),
+                    especes[idx],
+                    valences,
+                    lire_nour,
+                    lire_danger,
+                    intensite_nourriture,
+                    intensite_toxine,
+                );
+                if *intensite_nourriture > av_n || *intensite_toxine > av_t {
+                    r2_lim = _mm256_set1_ps(calcul_r2(*intensite_nourriture, *intensite_toxine));
+                }
+            }
+            i += 8;
+        }
+        while i < n {
+            self.accumuler_granule_flore(
+                Vec2::new(xs[i], ys[i]),
+                especes[i],
+                valences,
+                lire_nour,
+                lire_danger,
+                intensite_nourriture,
+                intensite_toxine,
+            );
+            i += 1;
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "sse2")]
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn meilleure_visibilite_flore_tranche_sse2(
+        &self,
+        xs: &[f32],
+        ys: &[f32],
+        especes: &[u8],
+        valences: &[f32; 4],
+        lire_nour: bool,
+        lire_danger: bool,
+        intensite_nourriture: &mut f32,
+        intensite_toxine: &mut f32,
+    ) {
+        use std::arch::x86_64::*;
+
+        let n = xs.len();
+        let ox = _mm_set1_ps(self.oeil.position.x);
+        let oy = _mm_set1_ps(self.oeil.position.y);
+        let dx_dir = _mm_set1_ps(self.dir_x);
+        let dy_dir = _mm_set1_ps(self.dir_y);
+        let zero = _mm_setzero_ps();
+        let filtrer_cone = self.cos_demi_angle > 1e-4;
+        let seuil_cos2 = _mm_set1_ps(self.seuil_cos_carre * 0.999);
+        let r2_lim = _mm_set1_ps(self.portee_carre + 1e-3);
+
+        let mut i = 0usize;
+        while i + 4 <= n {
+            let vx = unsafe { _mm_loadu_ps(xs.as_ptr().add(i)) };
+            let vy = unsafe { _mm_loadu_ps(ys.as_ptr().add(i)) };
+            let dx = _mm_sub_ps(vx, ox);
+            let dy = _mm_sub_ps(vy, oy);
+            let d2 = _mm_add_ps(_mm_mul_ps(dx, dx), _mm_mul_ps(dy, dy));
+            let mut ok = _mm_cmple_ps(d2, r2_lim);
+            if filtrer_cone {
+                let proj = _mm_add_ps(_mm_mul_ps(dx, dx_dir), _mm_mul_ps(dy, dy_dir));
+                let dev = _mm_cmpgt_ps(proj, zero);
+                let cone = _mm_cmpge_ps(_mm_mul_ps(proj, proj), _mm_mul_ps(d2, seuil_cos2));
+                let exact_zero = _mm_cmpeq_ps(d2, zero);
+                ok = _mm_and_ps(ok, _mm_or_ps(exact_zero, _mm_and_ps(dev, cone)));
+            }
+            let mut mask = _mm_movemask_ps(ok) as u32;
+            while mask != 0 {
+                let lane = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                let idx = i + lane;
+                self.accumuler_granule_flore(
+                    Vec2::new(xs[idx], ys[idx]),
+                    especes[idx],
+                    valences,
+                    lire_nour,
+                    lire_danger,
+                    intensite_nourriture,
+                    intensite_toxine,
+                );
+            }
+            i += 4;
+        }
+        while i < n {
+            self.accumuler_granule_flore(
+                Vec2::new(xs[i], ys[i]),
+                especes[i],
+                valences,
+                lire_nour,
+                lire_danger,
+                intensite_nourriture,
+                intensite_toxine,
+            );
+            i += 1;
+        }
     }
 }
 
@@ -444,5 +937,68 @@ mod tests {
         assert_eq!(numero_entree(0, 2, 3), 2);
         assert_eq!(numero_entree(1, 0, 3), 3);
         assert_eq!(numero_entree(1, 2, 3), 5);
+    }
+
+    #[test]
+    fn simd_tranche_et_flore_identiques_bit_a_bit_au_scalaire() {
+        use crate::rng;
+        use rand::RngExt;
+
+        let mut generateur = rng::creer(17_001);
+        let n = 137;
+        let mut xs = Vec::with_capacity(n);
+        let mut ys = Vec::with_capacity(n);
+        let mut especes = Vec::with_capacity(n);
+        for _ in 0..n {
+            xs.push(generateur.random_range(-25.0..25.0));
+            ys.push(generateur.random_range(-25.0..25.0));
+            especes.push(generateur.random_range(0..4));
+        }
+        // Injecte un point exactement sur l'œil pour couvrir d2 == 0.
+        xs[13] = 2.0;
+        ys[13] = -3.0;
+
+        let valences = [0.0, 0.75, -0.85, 0.25];
+        for dir_i in 0..16 {
+            let direction = dir_i as f32 * 0.41;
+            let oeil_r = OeilRapide::new(Oeil {
+                position: Vec2::new(2.0, -3.0),
+                direction,
+                portee: 18.0,
+                demi_angle: 0.75,
+            });
+            let mut ref_simple = 0.0f32;
+            for i in 0..n {
+                ref_simple = oeil_r.visibilite_si_mieux(Vec2::new(xs[i], ys[i]), ref_simple);
+            }
+            let simd_simple = oeil_r.meilleure_visibilite_tranche(&xs, &ys, 0.0);
+            assert_eq!(simd_simple.to_bits(), ref_simple.to_bits());
+
+            let (mut ref_n, mut ref_t) = (0.0f32, 0.0f32);
+            for i in 0..n {
+                oeil_r.accumuler_granule_flore(
+                    Vec2::new(xs[i], ys[i]),
+                    especes[i],
+                    &valences,
+                    true,
+                    true,
+                    &mut ref_n,
+                    &mut ref_t,
+                );
+            }
+            let (mut simd_n, mut simd_t) = (0.0f32, 0.0f32);
+            oeil_r.meilleure_visibilite_flore_tranche(
+                &xs,
+                &ys,
+                &especes,
+                &valences,
+                true,
+                true,
+                &mut simd_n,
+                &mut simd_t,
+            );
+            assert_eq!(simd_n.to_bits(), ref_n.to_bits());
+            assert_eq!(simd_t.to_bits(), ref_t.to_bits());
+        }
     }
 }

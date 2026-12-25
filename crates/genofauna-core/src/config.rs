@@ -113,6 +113,9 @@ pub struct ConfigMonde {
     /// Communication multi-canaux, proto-langage & transmission culturelle
     /// (section `[culture]`, étape 13). Inactif par défaut (`actif = false`).
     pub culture: crate::culture::ConfigCulture,
+    /// Mémoire sociale associative & reconnaissance individuelle (section
+    /// `[memoire_sociale]`, étape 17b — Palier 2). Inactif par défaut.
+    pub memoire_sociale: crate::memoire_sociale::ConfigMemoireSociale,
 }
 
 /// Cerveau des créatures créées au démarrage.
@@ -934,6 +937,7 @@ impl Default for ConfigMonde {
             ecologie: crate::ecologie::ConfigEcologie::default(),
             niche: crate::niche::ConfigNiche::default(),
             culture: crate::culture::ConfigCulture::default(),
+            memoire_sociale: crate::memoire_sociale::ConfigMemoireSociale::default(),
         }
     }
 }
@@ -1125,6 +1129,9 @@ impl ConfigMonde {
             problemes.push(msg);
         }
         if let Err(msg) = self.culture.valider() {
+            problemes.push(msg);
+        }
+        if let Err(msg) = self.memoire_sociale.valider() {
             problemes.push(msg);
         }
 

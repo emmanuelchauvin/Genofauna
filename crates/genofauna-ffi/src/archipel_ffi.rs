@@ -342,6 +342,8 @@ struct ConfigArchipelToml {
     #[serde(default)]
     culture: Option<ConfigCulture>,
     #[serde(default)]
+    memoire_sociale: Option<genofauna_core::ConfigMemoireSociale>,
+    #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
     duree_carcasse: Option<f32>,
@@ -419,6 +421,8 @@ struct ConfigIlotToml {
     niche: Option<ConfigNiche>,
     #[serde(default)]
     culture: Option<ConfigCulture>,
+    #[serde(default)]
+    memoire_sociale: Option<genofauna_core::ConfigMemoireSociale>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -576,6 +580,12 @@ fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, String> {
         }
         if let Some(cu) = item.culture {
             cfg.culture = cu;
+        }
+        if let Some(ref ms) = brut.memoire_sociale {
+            cfg.memoire_sociale = ms.clone();
+        }
+        if let Some(ms) = item.memoire_sociale {
+            cfg.memoire_sociale = ms;
         }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;
@@ -799,7 +809,8 @@ fn construire_detail_creature(
     let nb_canaux = cfg.nombre_canaux();
     let nb_internes = cfg.vie_interieure.nombre_entrees()
         + cfg.niche.entrees_supplementaires()
-        + cfg.culture.entrees_supplementaires();
+        + cfg.culture.entrees_supplementaires()
+        + cfg.memoire_sociale.entrees_supplementaires();
     let nb_yeux = creature.plan.nombre(TypeOrgane::Oeil);
     let nb_entrees_yeux = nb_yeux * nb_canaux;
     let nb_entrees = nb_entrees_yeux + nb_internes;

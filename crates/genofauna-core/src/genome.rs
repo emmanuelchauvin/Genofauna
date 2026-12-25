@@ -24,6 +24,7 @@ use crate::config::{ConfigCreatures, ConfigPredation, ConfigVieInterieure, TypeC
 use crate::culture::ConfigCulture;
 use crate::energie::Energie;
 use crate::geometrie::Vec2;
+use crate::memoire_sociale::ConfigMemoireSociale;
 use crate::niche::ConfigNiche;
 use crate::organes::{Organe, PlanCorps};
 use crate::perception::{CANAUX_SOCIAUX, numero_entree};
@@ -197,6 +198,10 @@ pub enum EtatInterne {
     EcouteBGauche,
     /// Audition stéréo oreille droite du canal `SignalB` dans `[0 ; 1]` (étape 14e).
     EcouteBDroite,
+    /// Réputation mémorisée du voisin identifié le plus proche dans `[−1 ; +1]` (étape 17b).
+    ReputationProche,
+    /// Familiarité mémorisée du voisin identifié le plus proche dans `[0 ; 1]` (étape 17b).
+    FamiliariteProche,
 }
 
 impl EtatInterne {
@@ -225,6 +230,12 @@ impl EtatInterne {
         EtatInterne::EcouteBDroite,
     ];
 
+    /// Les deux entrées internes de mémoire sociale individuelle (étape 17b — Palier 2).
+    pub const TOUS_MEMOIRE_SOCIALE: [EtatInterne; 2] = [
+        EtatInterne::ReputationProche,
+        EtatInterne::FamiliariteProche,
+    ];
+
     pub fn rang(self) -> usize {
         match self {
             EtatInterne::Faim => 0,
@@ -240,6 +251,8 @@ impl EtatInterne {
             EtatInterne::EcouteADroite => 10,
             EtatInterne::EcouteBGauche => 11,
             EtatInterne::EcouteBDroite => 12,
+            EtatInterne::ReputationProche => 13,
+            EtatInterne::FamiliariteProche => 14,
         }
     }
 }
@@ -526,6 +539,11 @@ pub struct Genome {
     /// `0` = poids CTRNN figés à la naissance, `1` = apprentissage maximal en vie.
     #[serde(default)]
     pub plasticite_hebb: f32,
+    /// Capacité d'encodage de la mémoire sociale individuelle (étape 17b —
+    /// Palier 2) dans `[0 ; 1]` : `0` = pas de mémoire sociale, `1` = encodage
+    /// complet (soumis à `cout_memoire_sociale`).
+    #[serde(default)]
+    pub memoire_sociale: f32,
     /// Traits morphologiques héritables (aspect 3D, pattes/bipédie/rampant,
     /// cou, queue, bouche, peau et motifs). Sans effet sur la physique.
     #[serde(default)]
@@ -598,6 +616,7 @@ impl Genome {
             camouflage: 0.0,
             venin: 0.0,
             plasticite_hebb: 0.0,
+            memoire_sociale: 0.0,
             morphologie: Morphologie::default(),
         }
     }
@@ -689,7 +708,7 @@ impl Genome {
     /// Comme [`Genome::numero`], avec toutes les couches d'entrées/sorties
     /// (`vie_interieure`, `[social]`, `[niche]`, `[culture]`).
     #[allow(clippy::too_many_arguments)]
-    fn numero_avec_culture_stereo(
+    fn numero_avec_social_mem(
         &self,
         r: RefNeurone,
         nombre_canaux: usize,
@@ -698,6 +717,7 @@ impl Genome {
         avec_niche: bool,
         avec_culture: bool,
         avec_stereo: bool,
+        avec_memoire_sociale: bool,
         rang_cache: impl Fn(u32) -> Option<usize>,
     ) -> Option<usize> {
         let stereo = avec_culture && avec_stereo;
@@ -710,11 +730,13 @@ impl Genome {
         } else {
             0
         };
-        let nb_internes = nb_internes_vie + nb_niche + nb_culture;
+        let nb_mem_soc = if avec_memoire_sociale { 2 } else { 0 };
+        let nb_internes = nb_internes_vie + nb_niche + nb_culture + nb_mem_soc;
         let entrees = entrees_yeux + nb_internes;
         let nb_sorties =
             2 + usize::from(avec_cri) + usize::from(avec_niche) + if avec_culture { 2 } else { 0 };
         let base_culture_in = entrees_yeux + nb_internes_vie + nb_niche;
+        let base_mem_soc_in = base_culture_in + nb_culture;
         let base_culture_out = entrees + 2 + usize::from(avec_cri) + usize::from(avec_niche);
         match r {
             RefNeurone::Entree { paire, cote, canal } => {
@@ -736,6 +758,10 @@ impl Genome {
                 EtatInterne::EcouteADroite => stereo.then_some(base_culture_in + 4),
                 EtatInterne::EcouteBGauche => stereo.then_some(base_culture_in + 5),
                 EtatInterne::EcouteBDroite => stereo.then_some(base_culture_in + 6),
+                EtatInterne::ReputationProche => avec_memoire_sociale.then_some(base_mem_soc_in),
+                EtatInterne::FamiliariteProche => {
+                    avec_memoire_sociale.then_some(base_mem_soc_in + 1)
+                }
             },
             RefNeurone::Sortie { cote } => Some(entrees + cote.rang()),
             RefNeurone::Cri => avec_cri.then_some(entrees + 2),
@@ -744,6 +770,31 @@ impl Genome {
             RefNeurone::SignalB => avec_culture.then_some(base_culture_out + 1),
             RefNeurone::Cache { id } => Some(entrees + nb_sorties + rang_cache(id)?),
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn numero_avec_culture_stereo(
+        &self,
+        r: RefNeurone,
+        nombre_canaux: usize,
+        nb_internes_vie: usize,
+        avec_cri: bool,
+        avec_niche: bool,
+        avec_culture: bool,
+        avec_stereo: bool,
+        rang_cache: impl Fn(u32) -> Option<usize>,
+    ) -> Option<usize> {
+        self.numero_avec_social_mem(
+            r,
+            nombre_canaux,
+            nb_internes_vie,
+            avec_cri,
+            avec_niche,
+            avec_culture,
+            avec_stereo,
+            false,
+            rang_cache,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -818,14 +869,16 @@ impl Genome {
     }
 
     /// Toutes les références de neurones d'entrée (yeux + vie intérieure 7a +
-    /// niche 12 + communication multi-canaux 13 + audition stéréo 14e).
-    pub fn entrees_avec_internes_culture_stereo(
+    /// niche 12 + communication multi-canaux 13 + audition stéréo 14e +
+    /// mémoire sociale individuelle 17b).
+    pub fn entrees_avec_internes_social_mem(
         &self,
         nombre_canaux: usize,
         nb_internes_vie: usize,
         avec_niche: bool,
         avec_culture: bool,
         avec_stereo: bool,
+        avec_memoire_sociale: bool,
     ) -> Vec<RefNeurone> {
         let stereo = avec_culture && avec_stereo;
         let nb_culture = if stereo {
@@ -835,7 +888,10 @@ impl Genome {
         } else {
             0
         };
-        let nb_internes = nb_internes_vie + if avec_niche { 3 } else { 0 } + nb_culture;
+        let nb_internes = nb_internes_vie
+            + if avec_niche { 3 } else { 0 }
+            + nb_culture
+            + if avec_memoire_sociale { 2 } else { 0 };
         let mut refs =
             Vec::with_capacity(self.nombre_entrees_avec_internes(nombre_canaux, nb_internes));
         for paire in &self.paires_yeux {
@@ -867,7 +923,32 @@ impl Genome {
                 }
             }
         }
+        if avec_memoire_sociale {
+            for etat in EtatInterne::TOUS_MEMOIRE_SOCIALE {
+                refs.push(RefNeurone::Interne { etat });
+            }
+        }
         refs
+    }
+
+    /// Toutes les références de neurones d'entrée (yeux + vie intérieure 7a +
+    /// niche 12 + communication multi-canaux 13 + audition stéréo 14e).
+    pub fn entrees_avec_internes_culture_stereo(
+        &self,
+        nombre_canaux: usize,
+        nb_internes_vie: usize,
+        avec_niche: bool,
+        avec_culture: bool,
+        avec_stereo: bool,
+    ) -> Vec<RefNeurone> {
+        self.entrees_avec_internes_social_mem(
+            nombre_canaux,
+            nb_internes_vie,
+            avec_niche,
+            avec_culture,
+            avec_stereo,
+            false,
+        )
     }
 
     /// Toutes les références de neurones d'entrée (yeux + vie intérieure 7a +
@@ -969,9 +1050,9 @@ impl Genome {
     }
 
     /// Le cerveau complet décrit par le génome, incluant `[social]`, `[niche]`,
-    /// `[culture]` (étape 13) et l'audition stéréo bilatérale (étape 14e).
+    /// `[culture]` (13), audition stéréo (14e) et `[memoire_sociale]` (17b).
     #[allow(clippy::too_many_arguments)]
-    pub fn cerveau_complet_culture_stereo(
+    pub fn cerveau_complet_social_mem(
         &self,
         nombre_canaux: usize,
         nb_internes_vie: usize,
@@ -979,6 +1060,7 @@ impl Genome {
         avec_niche: bool,
         avec_culture: bool,
         avec_stereo: bool,
+        avec_memoire_sociale: bool,
         recurrent: bool,
     ) -> Result<Cerveau, ErreurGenome> {
         let stereo = avec_culture && avec_stereo;
@@ -989,7 +1071,10 @@ impl Genome {
         } else {
             0
         };
-        let nb_internes = nb_internes_vie + if avec_niche { 3 } else { 0 } + nb_culture;
+        let nb_internes = nb_internes_vie
+            + if avec_niche { 3 } else { 0 }
+            + nb_culture
+            + if avec_memoire_sociale { 2 } else { 0 };
         let nb_sorties =
             2 + usize::from(avec_cri) + usize::from(avec_niche) + if avec_culture { 2 } else { 0 };
         let rangs: BTreeMap<u32, usize> = self
@@ -999,7 +1084,7 @@ impl Genome {
             .map(|(rang, n)| (n.id, rang))
             .collect();
         let numero = |r| {
-            self.numero_avec_culture_stereo(
+            self.numero_avec_social_mem(
                 r,
                 nombre_canaux,
                 nb_internes_vie,
@@ -1007,6 +1092,7 @@ impl Genome {
                 avec_niche,
                 avec_culture,
                 avec_stereo,
+                avec_memoire_sociale,
                 |id| rangs.get(&id).copied(),
             )
         };
@@ -1057,6 +1143,31 @@ impl Genome {
             )
         };
         resultat.map_err(|e| ErreurGenome(e.0))
+    }
+
+    /// Le cerveau complet décrit par le génome, incluant `[social]`, `[niche]`,
+    /// `[culture]` (étape 13) et l'audition stéréo bilatérale (étape 14e).
+    #[allow(clippy::too_many_arguments)]
+    pub fn cerveau_complet_culture_stereo(
+        &self,
+        nombre_canaux: usize,
+        nb_internes_vie: usize,
+        avec_cri: bool,
+        avec_niche: bool,
+        avec_culture: bool,
+        avec_stereo: bool,
+        recurrent: bool,
+    ) -> Result<Cerveau, ErreurGenome> {
+        self.cerveau_complet_social_mem(
+            nombre_canaux,
+            nb_internes_vie,
+            avec_cri,
+            avec_niche,
+            avec_culture,
+            avec_stereo,
+            false,
+            recurrent,
+        )
     }
 
     /// Le cerveau complet décrit par le génome, incluant `[social]`, `[niche]`
@@ -1198,15 +1309,39 @@ impl Genome {
         niche: &ConfigNiche,
         culture: &ConfigCulture,
     ) -> Result<Phenotype, ErreurGenome> {
+        self.phenotype_complet_social_mem(
+            c,
+            predation,
+            vie_interieure,
+            social,
+            niche,
+            culture,
+            &ConfigMemoireSociale::default(),
+        )
+    }
+
+    /// Phénotype complet incluant `[memoire_sociale]` (étape 17b — Palier 2).
+    #[allow(clippy::too_many_arguments)]
+    pub fn phenotype_complet_social_mem(
+        &self,
+        c: &ConfigCreatures,
+        predation: &ConfigPredation,
+        vie_interieure: &ConfigVieInterieure,
+        social: &ConfigSocial,
+        niche: &ConfigNiche,
+        culture: &ConfigCulture,
+        memoire_sociale: &ConfigMemoireSociale,
+    ) -> Result<Phenotype, ErreurGenome> {
         let nombre_canaux =
             predation.nombre_canaux() + usize::from(social.actif && predation.actif);
-        let cerveau = self.cerveau_complet_culture_stereo(
+        let cerveau = self.cerveau_complet_social_mem(
             nombre_canaux,
             vie_interieure.nombre_entrees(),
             social.actif,
             niche.actif,
             culture.actif,
             culture.audition_stereo,
+            memoire_sociale.actif,
             vie_interieure.memoire_recurrente,
         )?;
         let facteur = self.facteur_taille(c);
@@ -1399,9 +1534,10 @@ impl Genome {
         // de perception + 3 états internes + 3 sorties + récurrence CTRNN) ;
         // un monde qui n'active pas ces options refusera un câble correspondant
         // à la construction.
-        if let Err(e) = self.cerveau_complet_culture_stereo(
+        if let Err(e) = self.cerveau_complet_social_mem(
             CANAUX_SOCIAUX.len(),
             EtatInterne::TOUS.len(),
+            true,
             true,
             true,
             true,

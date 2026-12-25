@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use crate::entites::Identifiant;
 use crate::genome::Classe;
 use crate::geometrie::Vec2;
+use crate::grille::GrillePlate;
 
 /// Seuil au-dessus duquel un canal vocal (`SignalA` ou `SignalB`) est considéré
 /// actif pour la transmission directionnelle et la télémétrie d'information mutuelle.
@@ -324,6 +325,188 @@ pub fn percevoir_signaux_stereo(
     )
 }
 
+/// Version accélérée par grille spatiale plate (`O(k)` au lieu de `O(N)`) de
+/// [`percevoir_signaux_allies`] (étape 17a). Bris d'égalité déterministe sur
+/// `em.id` croissant : résultat strictement identique au parcours linéaire par
+/// identifiant croissant.
+pub(crate) fn percevoir_signaux_allies_grille(
+    grille: &GrillePlate<EmetteurSignal>,
+    mon_id: Identifiant,
+    pos: Vec2,
+    orientation: f32,
+    espece_id: u32,
+    classe: Classe,
+    cfg: &ConfigCulture,
+) -> (f32, f32, f32) {
+    if !cfg.actif || cfg.portee_signal <= 0.0 || grille.est_vide() {
+        return (0.0, 0.0, 0.0);
+    }
+    let portee = cfg.portee_signal;
+    let portee_carre = portee * portee;
+    let min = Vec2::new(pos.x - portee, pos.y - portee);
+    let max = Vec2::new(pos.x + portee, pos.y + portee);
+
+    let mut max_a = 0.0f32;
+    let mut max_b = 0.0f32;
+    let mut max_dom = 0.0f32;
+    let mut id_dom = u64::MAX;
+    let mut pos_dom = Vec2::ZERO;
+
+    grille.parcourir_boite(min, max, |em| {
+        if em.id == mon_id {
+            return;
+        }
+        let allie = if espece_id > 0 && em.espece_id > 0 {
+            espece_id == em.espece_id
+        } else {
+            classe == em.classe
+        };
+        if !allie {
+            return;
+        }
+        let d = em.position - pos;
+        let d2 = d.norme_carre();
+        if d2 >= portee_carre || d2 < 1e-6 {
+            return;
+        }
+        let atten = 1.0 - d2.sqrt() / portee;
+        let va = em.signal_a * atten;
+        let vb = em.signal_b * atten;
+        if va > max_a {
+            max_a = va;
+        }
+        if vb > max_b {
+            max_b = vb;
+        }
+        let dom = va.max(vb);
+        if dom > max_dom || (dom == max_dom && em.id < id_dom) {
+            max_dom = dom;
+            id_dom = em.id;
+            pos_dom = em.position;
+        }
+    });
+
+    let cap = if max_dom > 1e-4 {
+        let dx = pos_dom.x - pos.x;
+        let dy = pos_dom.y - pos.y;
+        let angle_rel = (dy.atan2(dx) - orientation).sin();
+        (angle_rel * max_dom.clamp(0.25, 1.0)).clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+
+    (max_a.clamp(0.0, 1.0), max_b.clamp(0.0, 1.0), cap)
+}
+
+/// Version accélérée par grille spatiale plate (`O(k)` au lieu de `O(N)`) de
+/// [`percevoir_signaux_stereo`] (étape 17a), réutilisant `(sin_o, cos_o)` déjà
+/// calculés pour le corps. Résultat strictement identique au bit près au
+/// parcours linéaire par identifiant croissant.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn percevoir_signaux_stereo_grille(
+    grille: &GrillePlate<EmetteurSignal>,
+    mon_id: Identifiant,
+    pos: Vec2,
+    orientation: f32,
+    sin_o: f32,
+    cos_o: f32,
+    espece_id: u32,
+    classe: Classe,
+    cfg: &ConfigCulture,
+) -> (f32, f32, f32, f32, f32, f32, f32) {
+    if !cfg.actif || cfg.portee_signal <= 0.0 || grille.est_vide() {
+        return (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    }
+    let portee = cfg.portee_signal;
+    let portee_carre = portee * portee;
+    let min = Vec2::new(pos.x - portee, pos.y - portee);
+    let max = Vec2::new(pos.x + portee, pos.y + portee);
+
+    let mut max_a = 0.0f32;
+    let mut max_b = 0.0f32;
+    let mut max_a_g = 0.0f32;
+    let mut max_a_d = 0.0f32;
+    let mut max_b_g = 0.0f32;
+    let mut max_b_d = 0.0f32;
+    let mut max_dom = 0.0f32;
+    let mut id_dom = u64::MAX;
+    let mut pos_dom = Vec2::ZERO;
+
+    grille.parcourir_boite(min, max, |em| {
+        if em.id == mon_id {
+            return;
+        }
+        let allie = if espece_id > 0 && em.espece_id > 0 {
+            espece_id == em.espece_id
+        } else {
+            classe == em.classe
+        };
+        if !allie {
+            return;
+        }
+        let d = em.position - pos;
+        let d2 = d.norme_carre();
+        if d2 >= portee_carre || d2 < 1e-6 {
+            return;
+        }
+        let dist = d2.sqrt();
+        let atten = 1.0 - dist / portee;
+        let va = em.signal_a * atten;
+        let vb = em.signal_b * atten;
+        let sin_rel = ((d.y * cos_o - d.x * sin_o) / dist).clamp(-1.0, 1.0);
+        let gain_g = 0.5 * (1.0 + sin_rel);
+        let gain_d = 0.5 * (1.0 - sin_rel);
+
+        if va > max_a {
+            max_a = va;
+        }
+        if vb > max_b {
+            max_b = vb;
+        }
+        let vag = va * gain_g;
+        let vad = va * gain_d;
+        let vbg = vb * gain_g;
+        let vbd = vb * gain_d;
+        if vag > max_a_g {
+            max_a_g = vag;
+        }
+        if vad > max_a_d {
+            max_a_d = vad;
+        }
+        if vbg > max_b_g {
+            max_b_g = vbg;
+        }
+        if vbd > max_b_d {
+            max_b_d = vbd;
+        }
+        let dom = va.max(vb);
+        if dom > max_dom || (dom == max_dom && em.id < id_dom) {
+            max_dom = dom;
+            id_dom = em.id;
+            pos_dom = em.position;
+        }
+    });
+
+    let cap = if max_dom > 1e-4 {
+        let dx = pos_dom.x - pos.x;
+        let dy = pos_dom.y - pos.y;
+        let angle_rel = (dy.atan2(dx) - orientation).sin();
+        (angle_rel * max_dom.clamp(0.25, 1.0)).clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+
+    (
+        max_a.clamp(0.0, 1.0),
+        max_b.clamp(0.0, 1.0),
+        cap,
+        max_a_g.clamp(0.0, 1.0),
+        max_a_d.clamp(0.0, 1.0),
+        max_b_g.clamp(0.0, 1.0),
+        max_b_d.clamp(0.0, 1.0),
+    )
+}
+
 /// Code discret d'un couple `(signal_a, signal_b)` dans `0..4` :
 /// `0` = silence, `1` = A seul, `2` = B seul, `3` = A+B combinés.
 #[inline]
@@ -557,5 +740,78 @@ mod tests {
             eb_d > 0.55 && eb_g < 1e-4,
             "B à droite → oreille droite active ({eb_d}), gauche quasi nulle ({eb_g})"
         );
+    }
+
+    #[test]
+    fn perception_signaux_grille_identique_bit_a_bit_au_lineaire() {
+        use crate::rng;
+        use rand::RngExt;
+
+        let mut generateur = rng::creer(17_002);
+        let cfg = ConfigCulture {
+            actif: true,
+            audition_stereo: true,
+            portee_signal: 65.0,
+            ..ConfigCulture::default()
+        };
+        let mut ems = Vec::new();
+        for id in 1..=200u64 {
+            ems.push(EmetteurSignal {
+                id,
+                position: Vec2::new(
+                    generateur.random_range(0.0..250.0),
+                    generateur.random_range(0.0..250.0),
+                ),
+                signal_a: generateur.random_range(0.0..1.0),
+                signal_b: generateur.random_range(0.0..1.0),
+                espece_id: generateur.random_range(1..=4),
+                classe: Classe::Herbivore,
+            });
+        }
+        let mut grille = GrillePlate::new(250.0, 250.0, 32.5);
+        grille.reconstruire(0.0, ems.iter().copied().map(|e| (e.position, e)));
+
+        for i in 0..40 {
+            let pos = Vec2::new(
+                generateur.random_range(0.0..250.0),
+                generateur.random_range(0.0..250.0),
+            );
+            let ori = generateur.random_range(0.0..std::f32::consts::TAU);
+            let (sin_o, cos_o) = ori.sin_cos();
+            let esp = (i % 4 + 1) as u32;
+            let ref_m = percevoir_signaux_allies(&ems, 10, pos, ori, esp, Classe::Herbivore, &cfg);
+            let gr_m = percevoir_signaux_allies_grille(
+                &grille,
+                10,
+                pos,
+                ori,
+                esp,
+                Classe::Herbivore,
+                &cfg,
+            );
+            assert_eq!(ref_m.0.to_bits(), gr_m.0.to_bits());
+            assert_eq!(ref_m.1.to_bits(), gr_m.1.to_bits());
+            assert_eq!(ref_m.2.to_bits(), gr_m.2.to_bits());
+
+            let ref_s = percevoir_signaux_stereo(&ems, 10, pos, ori, esp, Classe::Herbivore, &cfg);
+            let gr_s = percevoir_signaux_stereo_grille(
+                &grille,
+                10,
+                pos,
+                ori,
+                sin_o,
+                cos_o,
+                esp,
+                Classe::Herbivore,
+                &cfg,
+            );
+            assert_eq!(ref_s.0.to_bits(), gr_s.0.to_bits());
+            assert_eq!(ref_s.1.to_bits(), gr_s.1.to_bits());
+            assert_eq!(ref_s.2.to_bits(), gr_s.2.to_bits());
+            assert_eq!(ref_s.3.to_bits(), gr_s.3.to_bits());
+            assert_eq!(ref_s.4.to_bits(), gr_s.4.to_bits());
+            assert_eq!(ref_s.5.to_bits(), gr_s.5.to_bits());
+            assert_eq!(ref_s.6.to_bits(), gr_s.6.to_bits());
+        }
     }
 }

@@ -268,24 +268,27 @@ impl Cerveau {
     pub fn evaluer_avec(&self, entrees: &[f32], sorties: &mut [f32], valeurs: &mut Vec<f32>) {
         debug_assert_eq!(entrees.len(), self.nombre_entrees);
         debug_assert_eq!(sorties.len(), self.nombre_sorties);
-        valeurs.clear();
-        valeurs.resize(self.nombre_neurones(), 0.0);
-        valeurs[..self.nombre_entrees].copy_from_slice(entrees);
+        let total = self.nombre_neurones();
+        if valeurs.len() < total {
+            valeurs.resize(total, 0.0);
+        }
+        let vals = &mut valeurs[..total];
+        vals[..self.nombre_entrees].copy_from_slice(entrees);
         let premiere_sortie = self.nombre_entrees;
         let premier_cache = self.nombre_entrees + self.nombre_sorties;
         for etape in &self.etapes {
             let n = etape.neurone;
             let mut somme = self.biais[n - premiere_sortie];
             for &(source, poids) in &self.liens[etape.debut..etape.fin] {
-                somme += poids * valeurs[source];
+                somme += poids * vals[source];
             }
-            valeurs[n] = if n >= premier_cache {
+            vals[n] = if n >= premier_cache {
                 somme.tanh()
             } else {
                 somme.clamp(0.0, 1.0)
             };
         }
-        sorties.copy_from_slice(&valeurs[premiere_sortie..premier_cache]);
+        sorties.copy_from_slice(&vals[premiere_sortie..premier_cache]);
     }
 
     /// Comme [`Cerveau::evaluer_avec`], avec un tampon temporaire.
@@ -460,17 +463,20 @@ impl Cerveau {
         debug_assert_eq!(alphas_caches.len(), self.nombre_caches);
         let premiere_sortie = self.nombre_entrees;
         let premier_cache = self.nombre_entrees + self.nombre_sorties;
-        valeurs.clear();
-        valeurs.resize(self.nombre_neurones(), 0.0);
-        valeurs[..premiere_sortie].copy_from_slice(entrees);
-        valeurs[premier_cache..].copy_from_slice(etats_caches);
+        let total = self.nombre_neurones();
+        if valeurs.len() < total {
+            valeurs.resize(total, 0.0);
+        }
+        let vals = &mut valeurs[..total];
+        vals[..premiere_sortie].copy_from_slice(entrees);
+        vals[premier_cache..total].copy_from_slice(etats_caches);
 
         for etape in &self.etapes[..self.nombre_caches] {
             let n = etape.neurone;
             let k = n - premier_cache;
             let mut somme = self.biais[n - premiere_sortie];
             for &(source, poids) in &self.liens[etape.debut..etape.fin] {
-                somme += poids * valeurs[source];
+                somme += poids * vals[source];
             }
             let alpha = alphas_caches[k];
             let entree_tanh = if gain_cache == 1.0 {
@@ -481,16 +487,16 @@ impl Cerveau {
             etats_caches[k] = (1.0 - alpha) * etats_caches[k] + alpha * entree_tanh.tanh();
         }
 
-        valeurs[premier_cache..].copy_from_slice(etats_caches);
+        vals[premier_cache..total].copy_from_slice(etats_caches);
         for etape in &self.etapes[self.nombre_caches..] {
             let n = etape.neurone;
             let mut somme = self.biais[n - premiere_sortie];
             for &(source, poids) in &self.liens[etape.debut..etape.fin] {
-                somme += poids * valeurs[source];
+                somme += poids * vals[source];
             }
             let s = somme.clamp(0.0, 1.0);
             sorties[n - premiere_sortie] = s;
-            valeurs[n] = s;
+            vals[n] = s;
         }
     }
 

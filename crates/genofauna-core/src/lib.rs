@@ -23,6 +23,7 @@ pub mod flore;
 pub mod genome;
 pub mod geometrie;
 pub mod grille;
+pub mod memoire_sociale;
 pub mod monde;
 pub mod mutation;
 pub mod niche;
@@ -52,6 +53,7 @@ pub use entites::Identifiant;
 pub use flore::{ConfigFlore, EtatFloreDynamique, MemoireDelta, SolVivant};
 pub use genome::{EtatInterne, Genome};
 pub use geometrie::Vec2;
+pub use memoire_sociale::{ConfigMemoireSociale, EntreeSociale, MemoireSociale};
 pub use monde::{
     BilanCreatures, EntreeArchive, Monde, RapportDemarrage, ReglesMeta, ReglesPoet, Statistiques,
     StatistiquesCognition, StatistiquesEvolution,

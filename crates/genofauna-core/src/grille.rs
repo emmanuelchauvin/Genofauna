@@ -116,6 +116,12 @@ impl<T: Copy> GrillePlate<T> {
         }
     }
 
+    /// Indique si la grille ne contient aucune entrée.
+    #[inline]
+    pub fn est_vide(&self) -> bool {
+        self.entrees.is_empty()
+    }
+
     /// Parcourt toutes les entrées situées dans les cellules touchant la boîte
     /// `[min ; max]`, en lecture séquentielle contiguë.
     #[inline]
@@ -161,6 +167,152 @@ impl GrillePlate<EntreeCorps> {
             }
         });
         resultat.sort_unstable_by_key(|&(id, _)| id);
+    }
+}
+
+/// Grille spatiale plate **Structure-of-Arrays (SoA)** pour les granules
+/// (étape 17a) : stocke les coordonnées `xs`, `ys` et `especes` dans trois
+/// tableaux contigus CSR par cellule afin de permettre le filtrage vectoriel
+/// SIMD (`AVX2` / `SSE2`) par paquets de 8 ou 4 granules sans aucun padding.
+#[derive(Debug, Clone)]
+pub(crate) struct GrilleGranulesSoA {
+    inv_taille_cellule: f32,
+    colonnes: usize,
+    lignes: usize,
+    compteurs: Vec<u32>,
+    debuts: Vec<u32>,
+    tampon: Vec<(u32, f32, f32, u8)>,
+    xs: Vec<f32>,
+    ys: Vec<f32>,
+    especes: Vec<u8>,
+}
+
+impl GrilleGranulesSoA {
+    pub fn new(largeur: f32, hauteur: f32, taille_cellule: f32) -> Self {
+        let colonnes = ((largeur / taille_cellule).ceil() as usize).max(1);
+        let lignes = ((hauteur / taille_cellule).ceil() as usize).max(1);
+        let nb = colonnes * lignes;
+        Self {
+            inv_taille_cellule: 1.0 / taille_cellule,
+            colonnes,
+            lignes,
+            compteurs: vec![0; nb],
+            debuts: vec![0; nb + 1],
+            tampon: Vec::new(),
+            xs: Vec::new(),
+            ys: Vec::new(),
+            especes: Vec::new(),
+        }
+    }
+
+    #[inline]
+    fn coordonnees(&self, position: Vec2) -> (usize, usize) {
+        let borner = |valeur: f32, max: usize| -> usize {
+            let indice = (valeur * self.inv_taille_cellule).floor();
+            if indice.is_nan() || indice < 0.0 {
+                0
+            } else {
+                (indice as usize).min(max - 1)
+            }
+        };
+        (
+            borner(position.x, self.colonnes),
+            borner(position.y, self.lignes),
+        )
+    }
+
+    /// Reconstruit la grille SoA en bloc en O(N) sans allocation après le
+    /// premier pas.
+    pub fn reconstruire(&mut self, elements: impl Iterator<Item = (Vec2, u8)>) {
+        self.compteurs.fill(0);
+        self.tampon.clear();
+
+        let colonnes = self.colonnes;
+        for (pos, espece) in elements {
+            let (col, lig) = self.coordonnees(pos);
+            let cell = lig * colonnes + col;
+            self.compteurs[cell] += 1;
+            self.tampon.push((cell as u32, pos.x, pos.y, espece));
+        }
+
+        let mut cumul = 0u32;
+        for (i, &c) in self.compteurs.iter().enumerate() {
+            self.debuts[i] = cumul;
+            cumul += c;
+        }
+        self.debuts[self.compteurs.len()] = cumul;
+
+        let total = cumul as usize;
+        if total == 0 {
+            self.xs.clear();
+            self.ys.clear();
+            self.especes.clear();
+            return;
+        }
+        self.xs.resize(total, 0.0);
+        self.ys.resize(total, 0.0);
+        self.especes.resize(total, 0);
+
+        let nb_cellules = self.compteurs.len();
+        self.compteurs.copy_from_slice(&self.debuts[..nb_cellules]);
+
+        for &(cell, x, y, esp) in &self.tampon {
+            let c = cell as usize;
+            let pos = self.compteurs[c] as usize;
+            self.xs[pos] = x;
+            self.ys[pos] = y;
+            self.especes[pos] = esp;
+            self.compteurs[c] = (pos + 1) as u32;
+        }
+    }
+
+    /// Parcourt chaque bande horizontale contiguë de cellules touchant la boîte
+    /// `[min ; max]` en exposant directement les tranches `(xs, ys, especes)`.
+    /// Si `inverser_lignes` est vrai, parcourt du nord vers le sud afin de
+    /// visiter en premier les cellules proches d'un œil orienté vers le sud
+    /// (accélère la coupe `r2_lim`, résultat bit à bit identique par
+    /// commutativité de `max`).
+    #[inline]
+    pub fn parcourir_tranches_boite(
+        &self,
+        min: Vec2,
+        max: Vec2,
+        inverser_lignes: bool,
+        mut visiter: impl FnMut(&[f32], &[f32], &[u8]),
+    ) {
+        if self.xs.is_empty() {
+            return;
+        }
+        let (colonne_min, ligne_min) = self.coordonnees(min);
+        let (colonne_max, ligne_max) = self.coordonnees(max);
+        let colonnes = self.colonnes;
+        if inverser_lignes {
+            for ligne in (ligne_min..=ligne_max).rev() {
+                let debut_ligne = ligne * colonnes;
+                let i_debut = self.debuts[debut_ligne + colonne_min] as usize;
+                let i_fin = self.debuts[debut_ligne + colonne_max + 1] as usize;
+                if i_debut < i_fin {
+                    visiter(
+                        &self.xs[i_debut..i_fin],
+                        &self.ys[i_debut..i_fin],
+                        &self.especes[i_debut..i_fin],
+                    );
+                }
+            }
+        } else {
+            for ligne in ligne_min..=ligne_max {
+                let debut_ligne = ligne * colonnes;
+                let i_debut = self.debuts[debut_ligne + colonne_min] as usize;
+                let i_fin = self.debuts[debut_ligne + colonne_max + 1] as usize;
+                if i_debut < i_fin {
+                    visiter(
+                        &self.xs[i_debut..i_fin],
+                        &self.ys[i_debut..i_fin],
+                        &self.especes[i_debut..i_fin],
+                    );
+                }
+            }
+        }
     }
 }
 

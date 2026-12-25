@@ -1,6 +1,6 @@
 # Genofauna — Active TODO List
 
-*Last updated: December 25, 2026 (Join Grid modal, 2-mode Unity simplification, Watch My Grid Parcel bridge & live relay verification completed)*
+*Last updated: December 26, 2026 (v0.16.0 Windows/Worker ZIPs updated on GitHub, Step 17a SIMD/SoA & Step 17b Tier 2 Social Memory shipped, overnight 160h Palier 2 run launched)*
 
 ---
 
@@ -23,7 +23,7 @@
 ### 1. Website & Community Polish (`genofauna.com`)
 - [x] **Interactive `Join Grid` onboarding modal (30s guided flow)** (`web/index.html`, `web/styles.css`, `web/app.js`):
   - Two clear paths (*3D Client + Grid* vs. *Background Worker*), handle + CPU cap (`25% / 50% / 75%`) + overnight schedule (`23:00-07:00`) + OS selector (`Windows` / `Linux & Mac`), instant copy-paste command, bilingual EN/FR, Light/Dark, direct map & `grid.genofauna.com` links.
-- [ ] **Deploy updated `web/` to Cloudflare (`genofauna.com`) & rebuild `Genofauna-Windows-x64.zip` release**.
+- [x] **Deploy updated `web/` to Cloudflare (`genofauna.com`) & rebuild `Genofauna-Windows-x64.zip` release** (`43.94 MB` + `genofauna-worker-windows.zip` `2.77 MB` live on GitHub `v0.16.0`, `39/39` Unity EditMode tests passing).
 - [ ] **Contributor Accounts & Retention Loops** *(later)*:
   - Reserved public handle (GitHub/Discord/Google OAuth), persistent discoverer badges (*Tier 1 Pioneer*, *First Tier 2 Discoverer*, *100h Evolved*), live lineage tracker across other players' parcels, and shareable 3D Champion Showcase cards.
 - [ ] **Discord Community & Webhook** *(deferred)*:
@@ -36,7 +36,8 @@
   - Added **« Watch My Grid Parcel in 3D »** (`ClientGrille3D.cs` + `PlaneteTempsReel3D.cs`), loading the real worker population (`worker-grille/simulation`) with `etape14e-stereo.toml` directly into `Planet 96` (worker sessions shortened to `300 s` simulated so a first 3D snapshot is ready in ~20 s).
 - [ ] **Planetary capacity & Multi-Globe design** *(when active player base grows)*: neighbor-routed migrations on Planet 96, spectator snapshots, auto-spawning Globe #2 above 80% capacity.
 
-### 3. Step 17 — Race to Tiers 2 → 4 & SIMD/GPU Acceleration (`docs/ROADMAP.md`)
-- [ ] **SIMD / Hot-Kernel Optimization**: accelerate spatial perception & CTRNN evaluation (`×5–×30` throughput per volunteer PC) while preserving strict determinism (`ChaCha8Rng`) and exact `Energie(i64)`.
-- [ ] **Tier 2 (`2,000 – 2,999 IG` — Social Memory & Individual Recognition)**: neutral short-range identity signals, social reputation memory, and causal `genofauna-lab palier2` benchmark.
-- [ ] **Tier 3 (`3,000 – 3,999 IG` — Simple Tool Use)** & **Tier 4 (`4,000 – 4,999 IG` — Role Cooperation)**: neutral manipulable objects and causal role-ablation benchmarks.
+### 3. Step 17 — Race to Tiers 2 → 4 & SIMD/GPU Acceleration (`docs/ROADMAP.md`, `docs/Etape-17.md`)
+- [x] **17a — SIMD / Hot-Kernel Optimization**: `GrilleGranulesSoA` + AVX2/SSE2 bit-exact filtering (`perception.rs`), `GrillePlate` for stereo signals & acoustic cries (`culture.rs`, `monde.rs`), zero-clear CTRNN buffer (`cerveau.rs`) — **`−32 %` (`×1.47`)** measured on dense world (`923` creatures, `4,167` granules) with strict bit-for-bit determinism.
+- [x] **17b — Tier 2 (`2,000 – 2,999 IG` — Social Memory & Individual Recognition)**: `memoire_sociale.rs` (opt-in `[memoire_sociale]`, fixed-size associative table, `ReputationProche` & `FamiliariteProche` inputs, `Genome::memoire_sociale`), causal `genofauna-lab palier2` anti-cheat benchmark with ablation, `IG 2,000 – 2,999` tier unlock in `genofauna-lab score`, `config/etape17b-palier2-social.toml`, and **160h overnight evolutionary run** (`scripts/lancer-grand-run-nuit-17b.ps1`).
+- [ ] **17b (next morning)**: analyze overnight run `target/grand-run-nuit-17b-20261226/score-ig-final.json` & iterate toward first 100% evolved Tier 2 champion (`≥ 2,000 IG`).
+- [ ] **17c/17d — Tier 3 (`3,000 – 3,999 IG` — Simple Tool Use)** & **Tier 4 (`4,000 – 4,999 IG` — Role Cooperation)**: neutral manipulable objects and causal role-ablation benchmarks.

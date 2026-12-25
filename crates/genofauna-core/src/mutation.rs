@@ -43,6 +43,7 @@ use crate::genome::{
     PaireYeux, RAYON_MAX, RAYON_MIN, REGIME_MAX, REGIME_MIN, RefNeurone, TAILLE_MACHOIRE_MAX,
     TAILLE_MACHOIRE_MIN,
 };
+use crate::memoire_sociale::ConfigMemoireSociale;
 use crate::niche::ConfigNiche;
 use crate::rng::{Generateur, gaussienne, tirer, uniforme};
 use crate::social::ConfigSocial;
@@ -78,6 +79,7 @@ pub fn muter_avec_internes(
         &ConfigSocial::default(),
         &ConfigNiche::default(),
         &ConfigCulture::default(),
+        false,
         g,
     );
 }
@@ -91,6 +93,7 @@ fn muter_noyau(
     social: &ConfigSocial,
     niche: &ConfigNiche,
     culture: &ConfigCulture,
+    avec_memoire_sociale: bool,
     g: &mut Generateur,
 ) {
     perturber_corps(genome, e, g);
@@ -135,6 +138,7 @@ fn muter_noyau(
                 niche.actif,
                 culture.actif,
                 culture.audition_stereo,
+                avec_memoire_sociale,
                 g,
             );
         } else {
@@ -147,6 +151,7 @@ fn muter_noyau(
                 niche.actif,
                 culture.actif,
                 culture.audition_stereo,
+                avec_memoire_sociale,
                 false,
                 g,
             );
@@ -273,12 +278,57 @@ pub fn muter_tout_culture(
     culture: &ConfigCulture,
     g: &mut Generateur,
 ) {
-    muter_noyau(genome, e, p, v, social, niche, culture, g);
+    muter_tout_social_mem(
+        genome,
+        e,
+        p,
+        v,
+        climat,
+        flore,
+        social,
+        niche,
+        culture,
+        &ConfigMemoireSociale::default(),
+        g,
+    );
+}
+
+/// Mutation complète incluant `[memoire_sociale]` (étape 17b — Palier 2).
+/// Sans mémoire sociale active, aucun tirage aléatoire supplémentaire n'est consommé.
+#[allow(clippy::too_many_arguments)]
+pub fn muter_tout_social_mem(
+    genome: &mut Genome,
+    e: &ConfigEvolution,
+    p: &ConfigPredation,
+    v: &ConfigVieInterieure,
+    climat: &ConfigClimat,
+    flore: &ConfigFlore,
+    social: &ConfigSocial,
+    niche: &ConfigNiche,
+    culture: &ConfigCulture,
+    memoire_sociale: &ConfigMemoireSociale,
+    g: &mut Generateur,
+) {
+    muter_noyau(
+        genome,
+        e,
+        p,
+        v,
+        social,
+        niche,
+        culture,
+        memoire_sociale.actif,
+        g,
+    );
     if climat.duree_jour > 0.0 && tirer(g, climat.proba_perturber_vision_nocturne) {
         let bruit = gaussienne(g, climat.ecart_type_vision_nocturne);
         genome.vision_nocturne = (genome.vision_nocturne + bruit).clamp(0.0, 1.0);
     }
     muter_flore(genome, flore, g);
+    if memoire_sociale.actif && tirer(g, memoire_sociale.proba_perturber_memoire) {
+        let bruit = gaussienne(g, memoire_sociale.ecart_type_memoire);
+        genome.memoire_sociale = (genome.memoire_sociale + bruit).clamp(0.0, 1.0);
+    }
 }
 
 /// Mute le gène de plasticité associative DeltaNet lorsque `[flore]` est actif
@@ -556,6 +606,7 @@ pub fn ajouter_cable_ctrnn(
         false,
         false,
         false,
+        false,
         g,
     )
 }
@@ -572,6 +623,7 @@ fn ajouter_cable_ctrnn_culture(
     avec_niche: bool,
     avec_culture: bool,
     avec_stereo: bool,
+    avec_memoire_sociale: bool,
     g: &mut Generateur,
 ) -> bool {
     let caches = genome.caches();
@@ -596,12 +648,13 @@ fn ajouter_cable_ctrnn_culture(
         }
         return false;
     }
-    let mut sources = genome.entrees_avec_internes_culture_stereo(
+    let mut sources = genome.entrees_avec_internes_social_mem(
         nombre_canaux,
         nb_internes,
         avec_niche,
         avec_culture,
         avec_stereo,
+        avec_memoire_sociale,
     );
     sources.extend(&caches);
     let mut cibles = caches;
@@ -656,6 +709,7 @@ pub fn ajouter_cable_complet(
         false,
         false,
         false,
+        false,
         recurrent,
         g,
     )
@@ -671,16 +725,18 @@ fn ajouter_cable_complet_culture(
     avec_niche: bool,
     avec_culture: bool,
     avec_stereo: bool,
+    avec_memoire_sociale: bool,
     recurrent: bool,
     g: &mut Generateur,
 ) -> bool {
     let caches = genome.caches();
-    let mut sources = genome.entrees_avec_internes_culture_stereo(
+    let mut sources = genome.entrees_avec_internes_social_mem(
         nombre_canaux,
         nb_internes,
         avec_niche,
         avec_culture,
         avec_stereo,
+        avec_memoire_sociale,
     );
     sources.extend(&caches);
     let mut cibles = caches;

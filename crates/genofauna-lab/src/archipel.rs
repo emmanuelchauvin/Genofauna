@@ -79,6 +79,8 @@ struct ConfigArchipelToml {
     #[serde(default)]
     culture: Option<ConfigCulture>,
     #[serde(default)]
+    memoire_sociale: Option<genofauna_core::ConfigMemoireSociale>,
+    #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
     duree_carcasse: Option<f32>,
@@ -158,6 +160,8 @@ struct ConfigIlotToml {
     niche: Option<ConfigNiche>,
     #[serde(default)]
     culture: Option<ConfigCulture>,
+    #[serde(default)]
+    memoire_sociale: Option<genofauna_core::ConfigMemoireSociale>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -311,6 +315,12 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
         }
         if let Some(cu) = entree.culture {
             cfg.culture = cu;
+        }
+        if let Some(ref ms) = brut.memoire_sociale {
+            cfg.memoire_sociale = ms.clone();
+        }
+        if let Some(ms) = entree.memoire_sociale {
+            cfg.memoire_sociale = ms;
         }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;

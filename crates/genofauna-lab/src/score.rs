@@ -24,6 +24,7 @@ use crate::palier1::{
     SEUIL_CIC_PALIER1_BITS, SEUIL_DIFF_PCT_AB, SEUIL_DIFF_VECTEUR_AB, SEUIL_DIRECTIONNEL_CAP,
     evaluer_communication_biome,
 };
+use crate::palier2::evaluer_memoire_sociale_genome;
 use crate::playback::{
     ResultatPlaybackBiome, analyser_biome_playback, charger_population_dossier_ilot,
 };
@@ -103,6 +104,15 @@ pub struct DetailEpreuvesIg {
     pub directionnel_b: f32,
     pub relais_vocal_amplitude: f32,
     pub palier1_valide: bool,
+    /// Score causal normalisé `[0 ; 1]` de l'épreuve Palier 2 (mémoire sociale, étape 17b).
+    #[serde(default)]
+    pub score_social_causal: f32,
+    /// Écart de distance moyen `dist_tricheur − dist_allie` (u) en épreuve Palier 2.
+    #[serde(default)]
+    pub delta_distance_social: f32,
+    /// Vrai si le verrou causal Palier 2 (volet social + Palier 1) est validé.
+    #[serde(default)]
+    pub palier2_valide: bool,
     /// Télémétrie informative uniquement (0 pt dans le calcul de l'`IG`).
     pub cables_actifs: usize,
     /// Télémétrie informative uniquement (0 pt dans le calcul de l'`IG`).
@@ -177,7 +187,7 @@ pub fn calculer_ig_depuis_epreuves(ep: &DetailEpreuvesIg) -> (u32, u8, u32, u32,
             cult: ((ep.cic_bits / SEUIL_CIC_PALIER1_BITS).clamp(0.0, 1.0) * 35.0),
         };
         (ig, 0, maitrise, pre_emergence, radar)
-    } else {
+    } else if !ep.palier2_valide {
         // Tranche Palier 1 : 1 000..=1 999 IG (500 maîtrise P1 + 499 pré-émergence P2).
         let surperf_ratio = ((ep.ratio_survie - 1.0) / 5.0).clamp(0.0, 1.0) as f32;
         let survie_propre = (1.0 - ep.part_tuee_candidat).clamp(0.0, 1.0) as f32;
@@ -189,9 +199,11 @@ pub fn calculer_ig_depuis_epreuves(ep: &DetailEpreuvesIg) -> (u32, u8, u32, u32,
             .round()
             .clamp(0.0, 500.0) as u32;
 
-        // Pré-émergence P2 (mémoire sociale / reconnaissance individuelle) :
-        // 0 pt tant que les briques physiques P2 ne sont pas introduites (Étape 17).
-        let pre_emergence = 0u32;
+        // Pré-émergence P2 (mémoire sociale / reconnaissance individuelle, étape 17b) :
+        // 0 pt si le génome n'a pas de différenciation sociale causale (scores P1 historiques inchangés).
+        let pre_emergence = (ep.score_social_causal.clamp(0.0, 1.0) * 499.0)
+            .round()
+            .clamp(0.0, 499.0) as u32;
         let ig = 1_000 + maitrise + pre_emergence;
 
         let radar = RadarSixAxes {
@@ -199,11 +211,33 @@ pub fn calculer_ig_depuis_epreuves(ep: &DetailEpreuvesIg) -> (u32, u8, u32, u32,
             adapt: ((0.6 * adapt_norm + 0.4 * niche_norm) * 100.0).clamp(0.0, 100.0),
             comm: (((0.6 * (p1_cic / 150.0) + 0.4 * (p1_dir / 100.0)) * 0.7 + 0.3) * 100.0)
                 .clamp(0.0, 100.0),
-            soc: ((0.35 + 0.65 * relais_norm) * 100.0).clamp(0.0, 100.0),
+            soc: ((0.35 + 0.65 * relais_norm.max(ep.score_social_causal.clamp(0.0, 1.0))) * 100.0)
+                .clamp(0.0, 100.0),
             outil: 0.0,
             cult: ((0.25 + 0.50 * relais_norm + 0.25 * (p1_cic / 150.0)) * 100.0).clamp(0.0, 100.0),
         };
         (ig, 1, maitrise, pre_emergence, radar)
+    } else {
+        // Tranche Palier 2 : 2 000..=2 999 IG (500 maîtrise P2 + 499 pré-émergence P3).
+        let surperf_ratio = ((ep.ratio_survie - 1.0) / 5.0).clamp(0.0, 1.0) as f32;
+        let p2_soc = ep.score_social_causal.clamp(0.0, 1.0) * 260.0;
+        let p2_dist = (ep.delta_distance_social.max(0.0) / 5.0).clamp(0.0, 1.0) * 120.0;
+        let p2_socle = ((ep.cic_bits / 1.0).clamp(0.0, 1.0) * 0.5 + surperf_ratio * 0.5) * 120.0;
+        let maitrise = (p2_soc + p2_dist + p2_socle).round().clamp(0.0, 500.0) as u32;
+        let pre_emergence = 0u32; // Pré-émergence P3 (outils simples, étape 17c).
+        let ig = 2_000 + maitrise + pre_emergence;
+
+        let radar = RadarSixAxes {
+            eco: ((0.6 + 0.4 * surperf_ratio) * 100.0).clamp(0.0, 100.0),
+            adapt: ((0.6 * adapt_norm + 0.4 * niche_norm) * 100.0).clamp(0.0, 100.0),
+            comm: ((0.7 + 0.3 * (ep.cic_bits / 1.2).clamp(0.0, 1.0)) * 100.0).clamp(0.0, 100.0),
+            soc: ((0.65 + 0.35 * ep.score_social_causal.clamp(0.0, 1.0)) * 100.0).clamp(0.0, 100.0),
+            outil: 0.0,
+            cult: ((0.45 + 0.35 * relais_norm + 0.20 * ep.score_social_causal.clamp(0.0, 1.0))
+                * 100.0)
+                .clamp(0.0, 100.0),
+        };
+        (ig, 2, maitrise, pre_emergence, radar)
     }
 }
 
@@ -391,6 +425,12 @@ fn evaluer_score_depuis_playbacks(
 
     let relais_amp = amplitude_relais_vocal(meilleur_pb);
     let palier1_valide = survie_validee && meilleur_ev.palier1_comm_valide;
+    let p2 = if proie_candidat.memoire_sociale >= 0.05 {
+        evaluer_memoire_sociale_genome(&premier.config, proie_candidat, source, 4)
+    } else {
+        crate::palier2::RapportPalier2::default()
+    };
+    let palier2_valide = palier1_valide && p2.palier2_social_valide;
 
     let epreuves = DetailEpreuvesIg {
         survie_candidat_s: survie_cand,
@@ -410,6 +450,9 @@ fn evaluer_score_depuis_playbacks(
         directionnel_b: meilleur_ev.directionnel_b,
         relais_vocal_amplitude: relais_amp,
         palier1_valide,
+        score_social_causal: p2.score_social_causal,
+        delta_distance_social: p2.delta_distance,
+        palier2_valide,
         cables_actifs: proie_candidat.nombre_cables_actifs(),
         neurones_caches: proie_candidat.neurones_caches.len(),
     };

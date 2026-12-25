@@ -11,6 +11,7 @@ use crate::entites::Identifiant;
 use crate::flore::MemoireDelta;
 use crate::genome::{ErreurGenome, Genome};
 use crate::geometrie::Vec2;
+use crate::memoire_sociale::{ConfigMemoireSociale, MemoireSociale};
 use crate::niche::ConfigNiche;
 use crate::organes::{PlanCorps, TypeOrgane};
 use crate::perception::OeilPrecalcule;
@@ -160,6 +161,8 @@ pub struct Creature {
     /// Dernières intensités reçues d'alliés sur les canaux A et B dans `[0 ; 1]` (étape 13).
     pub ecoute_a: f32,
     pub ecoute_b: f32,
+    /// Mémoire sociale associative individuelle (étape 17b — Palier 2).
+    pub memoire_sociale: MemoireSociale,
 }
 
 impl Creature {
@@ -304,13 +307,48 @@ impl Creature {
         culture: &ConfigCulture,
         generateur: Generateur,
     ) -> Result<Self, ErreurGenome> {
-        let phenotype = genome.phenotype_complet_culture(
+        Self::depuis_genome_complet_social_mem(
+            id,
+            position,
+            orientation,
+            genome,
+            hasard,
             config,
             predation,
             vie_interieure,
             social,
             niche,
             culture,
+            &ConfigMemoireSociale::default(),
+            generateur,
+        )
+    }
+
+    /// Construction complète d'une créature incluant `[memoire_sociale]` (étape 17b).
+    #[allow(clippy::too_many_arguments)]
+    pub fn depuis_genome_complet_social_mem(
+        id: Identifiant,
+        position: Vec2,
+        orientation: f32,
+        genome: Genome,
+        hasard: bool,
+        config: &ConfigCreatures,
+        predation: &ConfigPredation,
+        vie_interieure: &ConfigVieInterieure,
+        social: &ConfigSocial,
+        niche: &ConfigNiche,
+        culture: &ConfigCulture,
+        memoire_sociale: &ConfigMemoireSociale,
+        generateur: Generateur,
+    ) -> Result<Self, ErreurGenome> {
+        let phenotype = genome.phenotype_complet_social_mem(
+            config,
+            predation,
+            vie_interieure,
+            social,
+            niche,
+            culture,
+            memoire_sociale,
         )?;
         let plan = phenotype.plan;
         let mut corps = CorpsPhysique::new(position, phenotype.masse, phenotype.rayon);
@@ -320,7 +358,8 @@ impl Creature {
         let nb_entrees = plan.nombre(TypeOrgane::Oeil) * nombre_canaux
             + vie_interieure.nombre_entrees()
             + niche.entrees_supplementaires()
-            + culture.entrees_supplementaires();
+            + culture.entrees_supplementaires()
+            + memoire_sociale.entrees_supplementaires();
         let entrees = vec![0.0; nb_entrees];
         let commandes = vec![
             0.0;
@@ -406,6 +445,7 @@ impl Creature {
             signal_b: 0.0,
             ecoute_a: 0.0,
             ecoute_b: 0.0,
+            memoire_sociale: MemoireSociale::nouvelle(),
         })
     }
 
