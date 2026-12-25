@@ -232,10 +232,9 @@ namespace Genofauna.Planete3D
                 var theme = Resources.Load<ThemeStyleSheet>("UI/GenofaunaTheme");
                 if (theme != null) panelSettings.themeStyleSheet = theme;
             }
-            panelSettings.scaleMode = PanelScaleMode.ConstantPixelSize;
-            panelSettings.scale = Mathf.Clamp(ctrl.Reglages.EchelleUi, 0.75f, 1.50f);
             panelSettings.sortingOrder = 10;
             uiDoc.panelSettings = panelSettings;
+            AppliquerEchelleUi(ctrl.Reglages.EchelleUi);
 
             root = uiDoc.rootVisualElement;
             root.Clear();
@@ -275,8 +274,14 @@ namespace Genofauna.Planete3D
 
         public void AppliquerEchelleUi(float echelle)
         {
-            if (panelSettings != null)
-                panelSettings.scale = Mathf.Clamp(echelle, 0.75f, 1.50f);
+            if (panelSettings == null) return;
+            float e = Mathf.Clamp(echelle, 0.75f, 1.50f);
+            panelSettings.scaleMode = PanelScaleMode.ScaleWithScreenSize;
+            panelSettings.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
+            panelSettings.match = 0.5f;
+            panelSettings.referenceResolution = new Vector2Int(
+                Mathf.RoundToInt(1680f / e),
+                Mathf.RoundToInt(945f / e));
         }
 
         public void AfficherEcranAccueil(bool visible)
@@ -749,7 +754,7 @@ namespace Genofauna.Planete3D
             sep.style.marginTop = 10f;
             carte.Add(sep);
             var ligneRelais = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginTop = 4f, marginBottom = 12f } };
-            champUrlRelais = CreerChampTexte("http://127.0.0.1:7878", null);
+            champUrlRelais = CreerChampTexte(ReglagesGraphiques3D.UrlRelaisParDefaut, null);
             champUrlRelais.style.flexGrow = 1f;
             ligneRelais.Add(champUrlRelais);
             ligneRelais.Add(CreerBouton("Connecter", () =>
@@ -811,22 +816,22 @@ namespace Genofauna.Planete3D
             ecranAccueil.style.justifyContent = Justify.Center;
             ecranAccueil.style.alignItems = Align.Center;
 
-            var carte = CreerCarteModale(470f);
-            carte.style.paddingLeft = 26f; carte.style.paddingRight = 26f;
-            carte.style.paddingTop = 22f; carte.style.paddingBottom = 20f;
+            var carte = CreerCarteModale(560f);
+            carte.style.paddingLeft = 30f; carte.style.paddingRight = 30f;
+            carte.style.paddingTop = 26f; carte.style.paddingBottom = 24f;
 
-            var titre = CreerLabel("GENOFAUNA", 32, true, new Color(0.90f, 0.97f, 1f));
+            var titre = CreerLabel("GENOFAUNA", 40, true, new Color(0.90f, 0.97f, 1f));
             titre.style.unityTextAlign = TextAnchor.MiddleCenter;
             carte.Add(titre);
 
-            var sous = CreerLabel("Écosystème évolutif 3D · Grande Grille Citoyenne · IG 0 → 10 000+", 12, false, ColAccentCyan);
+            var sous = CreerLabel("Écosystème évolutif 3D · Grande Grille Citoyenne · IG 0 → 10 000+", 13, false, ColAccentCyan);
             sous.style.unityTextAlign = TextAnchor.MiddleCenter;
             sous.style.marginBottom = 10f;
             carte.Add(sous);
 
-            lblAccueilGrille = CreerLabel("Record mondial vérifié : 1 439 IG · Palier 1 — Communication causale", 11, false, ColAccentOr);
+            lblAccueilGrille = CreerLabel("Record mondial vérifié : 1 439 IG · Palier 1 — Communication causale", 12, false, ColAccentOr);
             lblAccueilGrille.style.unityTextAlign = TextAnchor.MiddleCenter;
-            lblAccueilGrille.style.marginBottom = 14f;
+            lblAccueilGrille.style.marginBottom = 16f;
             carte.Add(lblAccueilGrille);
 
             btnAccueilReprendreSession = CreerBoutonAccueil("▶ Retourner à la simulation en cours", ColBoutonActif, () => ctrl.BasculerEcranAccueil(false));
@@ -868,17 +873,19 @@ namespace Genofauna.Planete3D
                 ctrl.BasculerEcranAccueil(false);
             }));
 
-            var ligneOutils = new VisualElement { style = { flexDirection = FlexDirection.Row, marginTop = 4f, marginBottom = 10f } };
+            var ligneOutils = new VisualElement { style = { flexDirection = FlexDirection.Row, marginTop = 6f, marginBottom = 12f } };
             var bGrille = CreerBouton("◎ Grande Grille & Contribuer", () =>
             {
                 ctrl.BasculerEcranAccueil(false);
                 SelectionnerOngletGauche(3);
             }, 0f);
             bGrille.style.flexGrow = 1f;
-            bGrille.style.height = 30f;
-            bGrille.style.marginRight = 6f;
-            var bReg = CreerBouton("Réglages", () => OuvrirModaleReglages(true), 104f);
-            bReg.style.height = 30f;
+            bGrille.style.height = 36f;
+            bGrille.style.fontSize = 13;
+            bGrille.style.marginRight = 8f;
+            var bReg = CreerBouton("Réglages", () => OuvrirModaleReglages(true), 120f);
+            bReg.style.height = 36f;
+            bReg.style.fontSize = 13;
             ligneOutils.Add(bGrille);
             ligneOutils.Add(bReg);
             carte.Add(ligneOutils);
@@ -886,9 +893,9 @@ namespace Genofauna.Planete3D
             var aide = CreerLabel(
                 "Commandes : Clic gauche = inspecter · Clic droit = pivoter 3D · Molette = zoom\n"
                 + "Espace = pause · Échap = menu · 0–6 = cadrer planète / biomes · T = Top 10 · G = Grille",
-                10, false, ColTexteDoux);
+                11, false, ColTexteDoux);
             aide.style.whiteSpace = WhiteSpace.Normal;
-            aide.style.marginBottom = 10f;
+            aide.style.marginBottom = 12f;
             carte.Add(aide);
 
             carte.Add(CreerBoutonAccueil(Application.isEditor ? "Fermer le menu" : "Quitter Genofauna", new Color(0.24f, 0.13f, 0.15f, 0.94f), () =>
@@ -1815,10 +1822,10 @@ namespace Genofauna.Planete3D
         private static Button CreerBoutonAccueil(string texte, Color fond, Action onClick)
         {
             var b = CreerBouton(texte, onClick, 0f);
-            b.style.height = 34f;
-            b.style.fontSize = 12;
+            b.style.height = 40f;
+            b.style.fontSize = 13;
             b.style.backgroundColor = fond;
-            b.style.marginBottom = 6f;
+            b.style.marginBottom = 7f;
             b.style.unityTextAlign = TextAnchor.MiddleCenter;
             return b;
         }

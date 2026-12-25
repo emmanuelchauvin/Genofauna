@@ -54,8 +54,10 @@ namespace Genofauna.Editor
             }
 
             ps.themeStyleSheet = theme;
-            ps.scaleMode = PanelScaleMode.ConstantPixelSize;
-            ps.scale = 1.0f;
+            ps.scaleMode = PanelScaleMode.ScaleWithScreenSize;
+            ps.referenceResolution = new Vector2Int(1680, 945);
+            ps.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
+            ps.match = 0.5f;
             ps.sortingOrder = 10;
             ps.clearDepthStencil = true;
             ps.clearColor = false;

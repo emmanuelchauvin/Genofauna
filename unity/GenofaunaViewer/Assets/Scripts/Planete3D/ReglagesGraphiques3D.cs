@@ -31,7 +31,8 @@ namespace Genofauna.Planete3D
         private const string CleLiensMeute = PrefPrefix + "LiensMeute";
         private const string CleSolVivant = PrefPrefix + "SolVivant";
         private const string CleTutorielFait = PrefPrefix + "TutorielFait";
-        private const string CleUrlRelais = PrefPrefix + "UrlRelais";
+        public const string UrlRelaisParDefaut = "https://grille.genofauna.com";
+        private const string CleUrlRelais = PrefPrefix + "UrlRelaisV2";
         private const string ClePseudoGrille = PrefPrefix + "PseudoGrille";
         private const string CleCpuGrille = PrefPrefix + "CpuGrille";
         private const string CleHorairesGrille = PrefPrefix + "HorairesGrille";
@@ -44,7 +45,7 @@ namespace Genofauna.Planete3D
         public bool AfficherLiensMeute = true;
         public bool AfficherSolVivant = false;
         public bool TutorielTermine = false;
-        public string UrlRelaisGrille = "http://127.0.0.1:7878";
+        public string UrlRelaisGrille = UrlRelaisParDefaut;
         public string PseudoGrille = "Explorateur";
         public int CpuGrillePct = 50;
         public string HorairesGrille = "";
@@ -141,12 +142,12 @@ namespace Genofauna.Planete3D
                 AfficherLiensMeute = PlayerPrefs.GetInt(CleLiensMeute, 1) != 0,
                 AfficherSolVivant = PlayerPrefs.GetInt(CleSolVivant, 0) != 0,
                 TutorielTermine = PlayerPrefs.GetInt(CleTutorielFait, 0) != 0,
-                UrlRelaisGrille = PlayerPrefs.GetString(CleUrlRelais, "http://127.0.0.1:7878"),
+                UrlRelaisGrille = PlayerPrefs.GetString(CleUrlRelais, UrlRelaisParDefaut),
                 PseudoGrille = PlayerPrefs.GetString(ClePseudoGrille, "Explorateur"),
                 CpuGrillePct = Mathf.Clamp(PlayerPrefs.GetInt(CleCpuGrille, 50), 10, 100),
                 HorairesGrille = PlayerPrefs.GetString(CleHorairesGrille, ""),
             };
-            if (string.IsNullOrWhiteSpace(r.UrlRelaisGrille)) r.UrlRelaisGrille = "http://127.0.0.1:7878";
+            if (string.IsNullOrWhiteSpace(r.UrlRelaisGrille)) r.UrlRelaisGrille = UrlRelaisParDefaut;
             if (string.IsNullOrWhiteSpace(r.PseudoGrille)) r.PseudoGrille = "Explorateur";
             return r;
         }
@@ -161,7 +162,7 @@ namespace Genofauna.Planete3D
             PlayerPrefs.SetInt(CleLiensMeute, AfficherLiensMeute ? 1 : 0);
             PlayerPrefs.SetInt(CleSolVivant, AfficherSolVivant ? 1 : 0);
             PlayerPrefs.SetInt(CleTutorielFait, TutorielTermine ? 1 : 0);
-            PlayerPrefs.SetString(CleUrlRelais, UrlRelaisGrille ?? "http://127.0.0.1:7878");
+            PlayerPrefs.SetString(CleUrlRelais, UrlRelaisGrille ?? UrlRelaisParDefaut);
             PlayerPrefs.SetString(ClePseudoGrille, PseudoGrille ?? "Explorateur");
             PlayerPrefs.SetInt(CleCpuGrille, Mathf.Clamp(CpuGrillePct, 10, 100));
             PlayerPrefs.SetString(CleHorairesGrille, HorairesGrille ?? "");

@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="fr" data-theme="dark">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Genofauna — Grande Grille Citoyenne &amp; Évolution 3D (IG 0 → 10 000+)</title>
-  <meta name="description" content="Simulateur de vie artificielle 3D et Grande Grille Citoyenne collaborative : faites gravir collectivement aux créatures 100 % évoluées les 10 Paliers cognitifs jusqu'à l'Horizon Proto-Humain." />
+  <title>Genofauna — Citizen Compute Grid &amp; 3D Evolutionary Intelligence (IG 0 → 10,000+)</title>
+  <meta name="description" content="Real-time 3D artificial life simulator and collaborative Citizen Compute Grid: let 100% evolved creatures climb 10 cognitive tiers toward the Proto-Human Horizon." />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -17,100 +17,100 @@
         <span>GENOFAUNA</span>
       </a>
       <nav class="nav-links">
-        <a href="#thermometre" data-i18n="nav_thermo">Thermomètre IG</a>
-        <a href="#apercu" data-i18n="nav_gallery">Aperçu 3D</a>
-        <a href="#grille" data-i18n="nav_grid">Planète 96 &amp; Hall of Fame</a>
-        <a href="#telecharger" data-i18n="nav_dl">Télécharger 1-clic</a>
+        <a href="#thermometre" data-i18n="nav_thermo">IG Thermometer</a>
+        <a href="#apercu" data-i18n="nav_gallery">3D Preview</a>
+        <a href="#grille" data-i18n="nav_grid">Planet 96 &amp; Hall of Fame</a>
+        <a href="#telecharger" data-i18n="nav_dl">1-Click Download</a>
         <a href="#science" data-i18n="nav_science">Science</a>
       </nav>
       <div class="nav-controls">
-        <button id="btn-lang" class="btn btn-secondary btn-sm" type="button" title="Switch language">EN</button>
-        <button id="btn-theme" class="btn btn-secondary btn-sm" type="button" title="Mode clair / sombre">☀</button>
-        <a class="btn btn-primary btn-sm" href="#telecharger" data-i18n="nav_join">Rejoindre</a>
+        <button id="btn-lang" class="btn btn-secondary btn-sm" type="button" title="Switch language">FR</button>
+        <button id="btn-theme" class="btn btn-secondary btn-sm" type="button" title="Light / Dark mode">☀</button>
+        <a class="btn btn-primary btn-sm" href="#telecharger" data-i18n="nav_join">Join Grid</a>
       </div>
     </div>
   </header>
 
   <main id="top">
-    <!-- HERO + THERMOMÈTRE VERTICAL IG -->
+    <!-- HERO + VERTICAL IG THERMOMETER -->
     <section id="thermometre" class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
           <div class="pill" id="live-pill">
             <span class="dot" id="live-dot"></span>
-            <span id="live-status-text">Connexion à la Grande Grille…</span>
+            <span id="live-status-text">Connecting to the Citizen Compute Grid…</span>
           </div>
-          <h1 data-i18n-html="hero_title">Faisons émerger l'intelligence,<br /><span class="grad">100 % par évolution.</span></h1>
+          <h1 data-i18n-html="hero_title">Let intelligence emerge,<br /><span class="grad">100% through evolution.</span></h1>
           <p class="lead" data-i18n-html="hero_lead">
-            <strong>Genofauna</strong> est une planète 3D vivante et une <strong>Grande Grille Citoyenne</strong> (<em>Genofauna@Home</em>).
-            Zéro comportement scripté : corps, cerveaux CTRNN récurrents, plasticité synaptique, nids et proto-langages émergent sous sélection naturelle ouverte et énergie strictement conservée.
+            <strong>Genofauna</strong> is a living 3D planet and a <strong>Citizen Compute Grid</strong> (<em>Genofauna@Home</em>).
+            Zero scripted behaviors: bodies, recurrent CTRNN brains, synaptic plasticity, nests, and proto-languages evolve under strict energy conservation.
           </p>
           <div class="hero-actions">
-            <a class="btn btn-primary" href="#telecharger" data-i18n="cta_client">⬇ Télécharger le client 3D (Windows)</a>
-            <a class="btn btn-secondary" href="#contribuer" data-i18n="cta_worker">⚡ Contribuer en 1 clic (Win / Linux / Mac)</a>
+            <a class="btn btn-primary" href="#telecharger" data-i18n="cta_client">⬇ Download 3D Client (Windows)</a>
+            <a class="btn btn-secondary" href="#contribuer" data-i18n="cta_worker">⚡ Contribute in 1 Click (Win / Linux / Mac)</a>
           </div>
           <div class="hero-kpis">
             <div class="kpi">
-              <strong id="kpi-ig">1 439 IG</strong>
-              <span data-i18n="kpi_ig_lbl">Record mondial vérifié</span>
+              <strong id="kpi-ig">1,439 IG</strong>
+              <span data-i18n="kpi_ig_lbl">Verified world record</span>
             </div>
             <div class="kpi">
-              <strong id="kpi-heures">640,7 h</strong>
-              <span data-i18n="kpi_hours_lbl">Heures évoluées cumulées</span>
+              <strong id="kpi-heures">640.7 h</strong>
+              <span data-i18n="kpi_hours_lbl">Cumulative evolved hours</span>
             </div>
             <div class="kpi">
-              <strong id="kpi-bedau">622 257</strong>
-              <span data-i18n="kpi_bedau_lbl">Innovations de Bedau</span>
+              <strong id="kpi-bedau">622,257</strong>
+              <span data-i18n="kpi_bedau_lbl">Bedau innovations</span>
             </div>
             <div class="kpi">
               <strong id="kpi-parcelles">0 / 96</strong>
-              <span data-i18n="kpi_parcels_lbl">Parcelles actives live</span>
+              <span data-i18n="kpi_parcels_lbl">Live active parcels</span>
             </div>
           </div>
 
-          <!-- Radar + Connexion relais -->
+          <!-- Radar + Relay connection -->
           <div class="card compact-card" style="margin-top: 20px;">
             <div class="radar-row">
               <div id="radar-svg-host" class="radar-host"></div>
               <div class="radar-legend">
-                <div class="eyebrow" data-i18n="radar_eyebrow">CHAMPION MONDIAL EN TITRE</div>
-                <h3 id="hero-palier-desc">Palier 1 — Communication causale</h3>
+                <div class="eyebrow" data-i18n="radar_eyebrow">REIGNING WORLD CHAMPION</div>
+                <h3 id="hero-palier-desc">P1 — Causal Communication</h3>
                 <ul id="radar-metrics">
-                  <li><span data-i18n="ax_eco">Écologie</span><strong id="m-eco">98,5</strong></li>
-                  <li><span data-i18n="ax_adapt">Adaptation</span><strong id="m-adapt">72,0</strong></li>
-                  <li><span data-i18n="ax_comm">Communication</span><strong id="m-comm">86,2</strong></li>
-                  <li><span data-i18n="ax_soc">Social</span><strong id="m-soc">18,0</strong></li>
-                  <li><span data-i18n="ax_outil">Outils / Niche</span><strong id="m-outil">24,0</strong></li>
-                  <li><span data-i18n="ax_cult">Culture</span><strong id="m-cult">58,0</strong></li>
+                  <li><span data-i18n="ax_eco">Ecology</span><strong id="m-eco">98.5</strong></li>
+                  <li><span data-i18n="ax_adapt">Adaptation</span><strong id="m-adapt">72.0</strong></li>
+                  <li><span data-i18n="ax_comm">Communication</span><strong id="m-comm">86.2</strong></li>
+                  <li><span data-i18n="ax_soc">Social</span><strong id="m-soc">18.0</strong></li>
+                  <li><span data-i18n="ax_outil">Tools / Niche</span><strong id="m-outil">24.0</strong></li>
+                  <li><span data-i18n="ax_cult">Culture</span><strong id="m-cult">58.0</strong></li>
                 </ul>
               </div>
             </div>
             <div class="relais-bar">
-              <input id="relais-url-input" type="url" placeholder="http://127.0.0.1:7878 ou https://grille.genofauna.com" />
-              <button id="relais-connect-btn" class="btn btn-sm btn-secondary" type="button" data-i18n="btn_connect">Connecter</button>
+              <input id="relais-url-input" type="url" placeholder="https://grille.genofauna.com or http://127.0.0.1:7878" />
+              <button id="relais-connect-btn" class="btn btn-sm btn-secondary" type="button" data-i18n="btn_connect">Connect</button>
             </div>
           </div>
         </div>
 
-        <!-- THERMOMÈTRE VERTICAL DES 10 PALIERS -->
+        <!-- VERTICAL 10-TIER THERMOMETER -->
         <aside class="card thermo-card">
           <div class="card-head">
             <div>
-              <div class="eyebrow" data-i18n="thermo_eyebrow">THERMOMÈTRE COGNITIF OFFICIEL</div>
-              <div class="ig-big"><span id="hero-ig-val">1 439</span> <small>/ 10 000+ IG</small></div>
+              <div class="eyebrow" data-i18n="thermo_eyebrow">OFFICIAL COGNITIVE THERMOMETER</div>
+              <div class="ig-big"><span id="hero-ig-val">1,439</span> <small>/ 10,000+ IG</small></div>
             </div>
-            <span class="badge badge-ok" id="hero-palier-badge">Palier 1</span>
+            <span class="badge badge-ok" id="hero-palier-badge">Tier 1 reached</span>
           </div>
 
           <div class="thermo-layout">
-            <div class="thermo-tube-col" aria-label="Thermomètre vertical IG 0 à 10000">
-              <div class="thermo-cap">★ 10 000+</div>
+            <div class="thermo-tube-col" aria-label="Vertical IG thermometer 0 to 10,000">
+              <div class="thermo-cap">★ 10,000+</div>
               <div class="thermo-tube">
                 <div class="thermo-mercury" id="thermo-mercury" style="height: 14.39%">
                   <div class="thermo-glow-tip"></div>
                 </div>
                 <div class="thermo-marker" id="thermo-marker" style="bottom: 14.39%">
-                  <span id="thermo-marker-lbl">1 439 IG</span>
+                  <span id="thermo-marker-lbl">1,439 IG</span>
                 </div>
               </div>
               <div class="thermo-bulb">
@@ -126,88 +126,88 @@
       </div>
     </section>
 
-    <!-- APERÇU 3D DU CLIENT -->
+    <!-- 3D CLIENT PREVIEW -->
     <section id="apercu" class="section">
       <div class="container">
         <div class="section-head">
           <div>
-            <div class="eyebrow" data-i18n="gal_eyebrow">CLIENT 3D TEMPS RÉEL (UNITY 6.7 LTS + CŒUR RUST)</div>
-            <h2 data-i18n="gal_title">Observer l'évolution en direct : biomes, ondes stéréo &amp; cerveaux CTRNN</h2>
+            <div class="eyebrow" data-i18n="gal_eyebrow">REAL-TIME 3D CLIENT (UNITY 6.7 LTS + RUST CORE)</div>
+            <h2 data-i18n="gal_title">Watch evolution unfold live: biomes, stereo waves &amp; CTRNN brains</h2>
           </div>
-          <span class="muted" data-i18n="gal_hint">Cliquez sur une capture pour agrandir</span>
+          <span class="muted" data-i18n="gal_hint">Click any screenshot to enlarge</span>
         </div>
 
         <div class="gallery-stage card">
-          <img id="gallery-main-img" src="images/palier1-stereo.jpg" alt="Genofauna 3D — Champions Palier 1 Stéréo" loading="lazy" />
+          <img id="gallery-main-img" src="images/palier1-stereo.jpg" alt="Genofauna 3D — Tier 1 Stereo Champions" loading="lazy" />
           <div class="gallery-caption">
-            <strong id="gallery-main-title" data-i18n="gal_c1_t">Champions Palier 1 (14e Stéréo) — Communication causale en direct</strong>
-            <p class="muted" id="gallery-main-desc" data-i18n="gal_c1_d">Créatures 100 % évoluées échangeant des signaux stéréo SigB (anneaux cyan), cerveaux CTRNN à 99 câbles inspectables en direct et jauge mondiale IG connectée.</p>
+            <strong id="gallery-main-title" data-i18n="gal_c1_t">Tier 1 Champions (14e Stereo) — Live Causal Communication</strong>
+            <p class="muted" id="gallery-main-desc" data-i18n="gal_c1_d">100% evolved creatures exchanging stereo SigB signals (cyan rings), live 99-cable CTRNN brain inspection, and connected global IG gauge.</p>
           </div>
         </div>
 
         <div class="gallery-thumbs">
           <button class="thumb-card active" type="button" data-shot="0">
-            <img src="images/palier1-stereo.jpg" alt="Champions Palier 1 Stéréo" loading="lazy" />
-            <span data-i18n="gal_t1">★ Palier 1 · Ondes stéréo &amp; Grille IG</span>
+            <img src="images/palier1-stereo.jpg" alt="Tier 1 Stereo Champions" loading="lazy" />
+            <span data-i18n="gal_t1">★ Tier 1 · Stereo Waves &amp; IG Grid</span>
           </button>
           <button class="thumb-card" type="button" data-shot="1">
-            <img src="images/polaire-3d.jpg" alt="Biome Polaire et Savane 3D" loading="lazy" />
-            <span data-i18n="gal_t2">Biomes Polaire &amp; Savane · Espèces MODES</span>
+            <img src="images/polaire-3d.jpg" alt="Polar and Savanna 3D Biomes" loading="lazy" />
+            <span data-i18n="gal_t2">Polar &amp; Savanna Biomes · MODES Species</span>
           </button>
           <button class="thumb-card" type="button" data-shot="2">
-            <img src="images/ecosysteme-lac.jpg" alt="Écosystème aquatique et Top 10" loading="lazy" />
-            <span data-i18n="gal_t3">Écosystème aquatique · Top 10 &amp; Nids</span>
+            <img src="images/ecosysteme-lac.jpg" alt="Aquatic Ecosystem and Top 10" loading="lazy" />
+            <span data-i18n="gal_t3">Aquatic Ecosystem · Top 10 &amp; Nests</span>
           </button>
         </div>
       </div>
     </section>
 
     <div id="lightbox" class="lightbox" aria-hidden="true">
-      <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Fermer">×</button>
-      <img id="lightbox-img" src="" alt="Genofauna 3D plein écran" />
+      <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Close">×</button>
+      <img id="lightbox-img" src="" alt="Genofauna 3D fullscreen preview" />
     </div>
 
-    <!-- TABLEAU DE BORD LIVE : 96 PARCELLES + HALL OF FAME -->
+    <!-- LIVE DASHBOARD: 96 PARCELS + HALL OF FAME -->
     <section id="grille" class="section section-alt">
       <div class="container">
         <div class="section-head">
           <div>
-            <div class="eyebrow" data-i18n="grid_eyebrow">GRANDE GRILLE CITOYENNE EN DIRECT</div>
-            <h2 data-i18n="grid_title">Planète 96 parcelles &amp; Hall of Fame anti-triche</h2>
+            <div class="eyebrow" data-i18n="grid_eyebrow">LIVE CITIZEN COMPUTE GRID</div>
+            <h2 data-i18n="grid_title">96-Parcel Planet &amp; Anti-Cheat Hall of Fame</h2>
           </div>
-          <button id="btn-refresh-grille" class="btn btn-secondary btn-sm" type="button" data-i18n="btn_refresh">↻ Rafraîchir</button>
+          <button id="btn-refresh-grille" class="btn btn-secondary btn-sm" type="button" data-i18n="btn_refresh">↻ Refresh</button>
         </div>
 
         <div class="two-col">
           <div class="card">
             <div class="card-head">
-              <h3 data-i18n="parcels_title">Carte des 96 parcelles planétaires</h3>
-              <span class="muted" id="parcelles-resume">96 parcelles · 4 biomes</span>
+              <h3 data-i18n="parcels_title">96 Planetary Parcels Map</h3>
+              <span class="muted" id="parcelles-resume">96 parcels · 4 biomes</span>
             </div>
             <div class="parcelles-grid" id="parcelles-grid"></div>
             <div class="legend-inline">
               <span><i class="swatch active"></i> <span data-i18n="leg_active">Active (worker)</span></span>
-              <span><i class="swatch savane"></i> <span data-i18n="leg_savane">Savane</span></span>
-              <span><i class="swatch foret"></i> <span data-i18n="leg_foret">Forêt</span></span>
-              <span><i class="swatch polaire"></i> <span data-i18n="leg_polaire">Polaire</span></span>
-              <span><i class="swatch aride"></i> <span data-i18n="leg_aride">Aride</span></span>
+              <span><i class="swatch savane"></i> <span data-i18n="leg_savane">Savanna</span></span>
+              <span><i class="swatch foret"></i> <span data-i18n="leg_foret">Forest</span></span>
+              <span><i class="swatch polaire"></i> <span data-i18n="leg_polaire">Polar</span></span>
+              <span><i class="swatch aride"></i> <span data-i18n="leg_aride">Arid</span></span>
             </div>
           </div>
 
           <div class="card">
             <div class="card-head">
-              <h3 data-i18n="hof_title">★ Hall of Fame vérifié</h3>
-              <span class="muted" id="hof-resume">Re-vérification serveur déterministe</span>
+              <h3 data-i18n="hof_title">★ Verified Hall of Fame</h3>
+              <span class="muted" id="hof-resume">Deterministic server-side verification</span>
             </div>
             <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
                     <th>#</th>
-                    <th data-i18n="th_discoverer">Découvreur</th>
-                    <th data-i18n="th_score">Score IG</th>
-                    <th data-i18n="th_metrics">CIC / Survie</th>
-                    <th data-i18n="th_genome">Génome</th>
+                    <th data-i18n="th_discoverer">Discoverer</th>
+                    <th data-i18n="th_score">IG Score</th>
+                    <th data-i18n="th_metrics">CIC / Survival</th>
+                    <th data-i18n="th_genome">Genome</th>
                   </tr>
                 </thead>
                 <tbody id="hof-tbody"></tbody>
@@ -218,95 +218,95 @@
       </div>
     </section>
 
-    <!-- TÉLÉCHARGEMENT 1-CLIC & CONTRIBUTION -->
+    <!-- 1-CLICK DOWNLOAD & CONTRIBUTION -->
     <section id="telecharger" class="section">
       <div class="container">
         <div class="section-head">
           <div>
-            <div class="eyebrow" data-i18n="dl_eyebrow">DISTRIBUTION 1-CLIC MULTI-PLATEFORMES</div>
-            <h2 data-i18n="dl_title">Observer la planète 3D ou prêter son CPU la nuit</h2>
+            <div class="eyebrow" data-i18n="dl_eyebrow">1-CLICK MULTI-OS DISTRIBUTION</div>
+            <h2 data-i18n="dl_title">Explore the 3D Planet or lend idle CPU overnight</h2>
           </div>
         </div>
 
         <div class="three-col">
           <div class="card dl-card featured">
-            <div class="badge badge-ok" data-i18n="dl1_badge">Recommandé · Client Complet 3D</div>
+            <div class="badge badge-ok" data-i18n="dl1_badge">Recommended · Full 3D Client</div>
             <h3 data-i18n="dl1_title">Genofauna 3D (Windows 64-bit)</h3>
             <p class="muted" data-i18n="dl1_desc">
-              Planète 96 îlots &amp; Globe 6 faces PBR, Fiche Personnage 3D sur socle tournant, ondes stéréo SigA/SigB, inspecteur cérébral zoomable et mode « Contribuer » intégré.
+              96-parcel Planet &amp; 6-face PBR Globe, Turntable Champion Showcase, stereo SigA/SigB waves, zoomable brain inspector, and built-in Contribute mode.
             </p>
             <ul class="check-list">
-              <li data-i18n-html="dl1_li1">Double-clic sur <code>Genofauna.exe</code> (zéro dépendance)</li>
-              <li data-i18n="dl1_li2">Injection en 1 clic des champions du Hall of Fame</li>
-              <li data-i18n-html="dl1_li3"><code>genofauna-lab.exe</code> embarqué pour la Grille</li>
+              <li data-i18n-html="dl1_li1">Double-click <code>Genofauna.exe</code> (zero dependencies)</li>
+              <li data-i18n="dl1_li2">1-click injection of Hall of Fame champions into 3D</li>
+              <li data-i18n-html="dl1_li3">Bundled <code>genofauna-lab.exe</code> Grid worker</li>
             </ul>
             <a class="btn btn-primary full" href="#contribuer" data-i18n="dl1_btn">⬇ Genofauna-Windows-x64.zip</a>
-            <small class="muted">Build : <code>scripts/build_windows.ps1</code></small>
+            <small class="muted">Build: <code>scripts/build_windows.ps1</code></small>
           </div>
 
           <div class="card dl-card" id="contribuer">
-            <div class="badge badge-cyan" data-i18n="dl2_badge">Worker Léger · ~3 Mo</div>
+            <div class="badge badge-cyan" data-i18n="dl2_badge">Lightweight Worker · ~3 MB</div>
             <h3 data-i18n="dl2_title">Genofauna@Home (Win / Linux / macOS)</h3>
             <p class="muted" data-i18n="dl2_desc">
-              Binaire Rust autonome sans carte graphique requise. Choisissez votre budget CPU (50 %) et une plage nocturne (23:00-07:00) pour faire évoluer votre parcelle.
+              Standalone Rust binary with no GPU required. Set your CPU cap (50%) and overnight window (23:00-07:00) to evolve your planetary parcel.
             </p>
             <pre class="code-box"><code>genofauna-lab contribuer \
   --relais https://grille.genofauna.com \
-  --pseudo VotrePseudo \
+  --pseudo YourName \
   --cpu 50 \
   --horaires 23:00-07:00</code></pre>
             <div class="btn-row">
-              <button class="btn btn-secondary btn-sm" type="button" id="btn-copy-cmd" data-i18n="btn_copy">📋 Copier la commande</button>
-              <a class="btn btn-secondary btn-sm" href="https://github.com/emmanuelchauvin/Genofauna/blob/main/docs/GUIDE-GRILLE-CITOYENNE.md" target="_blank" rel="noopener" data-i18n="btn_guide">📖 Guide complet</a>
+              <button class="btn btn-secondary btn-sm" type="button" id="btn-copy-cmd" data-i18n="btn_copy">📋 Copy command</button>
+              <a class="btn btn-secondary btn-sm" href="https://github.com/emmanuelchauvin/Genofauna/blob/main/docs/CITIZEN-GRID-GUIDE.md" target="_blank" rel="noopener" data-i18n="btn_guide">📖 Full guide</a>
             </div>
           </div>
 
           <div class="card dl-card">
-            <div class="badge badge-gold" data-i18n="dl3_badge">Communauté &amp; Open Science</div>
-            <h3 data-i18n="dl3_title">Linux, macOS &amp; Communauté</h3>
+            <div class="badge badge-gold" data-i18n="dl3_badge">Community &amp; Open Science</div>
+            <h3 data-i18n="dl3_title">Linux, macOS &amp; Community</h3>
             <p class="muted" data-i18n="dl3_desc">
-              Moteur 100 % déterministe (ChaCha8Rng), reproductible bit à bit. Hébergez un relais communautaire à 0 €/mois ou rejoignez la communauté des explorateurs.
+              100% deterministic Rust core (ChaCha8Rng), bit-for-bit reproducible. Host a community relay at €0/mo or join fellow explorers.
             </p>
             <ul class="check-list">
-              <li>Linux : <code>scripts/build_linux.sh</code></li>
-              <li>macOS : <code>scripts/build_macos.sh</code></li>
-              <li data-i18n="dl3_li3">Discord officiel &amp; comptes contributeurs (bientôt)</li>
+              <li>Linux: <code>scripts/build_linux.sh</code></li>
+              <li>macOS: <code>scripts/build_macos.sh</code></li>
+              <li data-i18n="dl3_li3">Official Discord &amp; contributor accounts (coming soon)</li>
             </ul>
-            <a class="btn btn-secondary full" href="https://github.com/emmanuelchauvin/Genofauna/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener" data-i18n="btn_roadmap">🗺 Feuille de route complète</a>
+            <a class="btn btn-secondary full" href="https://github.com/emmanuelchauvin/Genofauna/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener" data-i18n="btn_roadmap">🗺 Full Roadmap</a>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- SCIENCE & PREUVES -->
+    <!-- SCIENCE & PROOFS -->
     <section id="science" class="section section-alt">
       <div class="container">
         <div class="section-head">
           <div>
-            <div class="eyebrow" data-i18n="sci_eyebrow">RIGUEUR SCIENTIFIQUE &amp; ANTI-TRICHE</div>
-            <h2 data-i18n="sci_title">Mesurer avant de conclure : zéro script, zéro bloat</h2>
+            <div class="eyebrow" data-i18n="sci_eyebrow">SCIENTIFIC RIGOR &amp; ANTI-CHEAT</div>
+            <h2 data-i18n="sci_title">Measure before concluding: zero scripts, zero bloat</h2>
           </div>
         </div>
         <div class="four-col">
           <div class="card stat-card">
-            <div class="stat-num">1 439 IG</div>
-            <h4 data-i18n="s1_t">Palier 1 par pure évolution</h4>
-            <p class="muted" data-i18n-html="s1_d">Le champion <code>champion-palier1-14e.json</code> atteint <strong>CIC = 1,006 bit</strong>, différenciation causale A/B de 98,8 pts et <strong>×5,92</strong> de survie.</p>
+            <div class="stat-num">1,439 IG</div>
+            <h4 data-i18n="s1_t">Tier 1 via pure evolution</h4>
+            <p class="muted" data-i18n-html="s1_d">Champion <code>champion-palier1-14e.json</code> reaches <strong>CIC = 1.006 bit</strong>, 98.8 pt causal A/B differentiation, and <strong>×5.92</strong> survival.</p>
           </div>
           <div class="card stat-card">
             <div class="stat-num">Energie(i64)</div>
-            <h4 data-i18n="s2_t">Conservation au millième près</h4>
-            <p class="muted" data-i18n="s2_d">Aucune énergie créée ni perdue sur 640,7 h simulées et 11 760 migrations distribuées, caches et endozoochorie compris.</p>
+            <h4 data-i18n="s2_t">Exact millesimal energy</h4>
+            <p class="muted" data-i18n="s2_d">Zero energy created or lost across 640.7 simulated hours and 11,760 distributed migrations, including caches and seed dispersal.</p>
           </div>
           <div class="card stat-card">
             <div class="stat-num">ChaCha8Rng</div>
-            <h4 data-i18n="s3_t">Déterminisme &amp; anti-triche</h4>
-            <p class="muted" data-i18n="s3_d">Chaque record soumis au Hall of Fame est re-vérifié indépendamment côté serveur (gén. ≥ 5, zéro point pour le bloat neuronal).</p>
+            <h4 data-i18n="s3_t">Determinism &amp; anti-cheat</h4>
+            <p class="muted" data-i18n="s3_d">Every Hall of Fame submission is independently re-verified server-side (gen ≥ 5, zero points awarded for neural bloat).</p>
           </div>
           <div class="card stat-card">
             <div class="stat-num">410+ tests</div>
-            <h4 data-i18n="s4_t">Cœur Rust pur &amp; client 3D</h4>
-            <p class="muted" data-i18n="s4_d">Cœur Rust sans I/O partagé entre la Grille et Unity 6.7 LTS. Tests automatisés Rust (373+) et Unity EditMode (40+).</p>
+            <h4 data-i18n="s4_t">Pure Rust core &amp; 3D client</h4>
+            <p class="muted" data-i18n="s4_d">Zero-I/O Rust core shared between the Grid and Unity 6.7 LTS. Automated Rust (373+) and Unity EditMode (39+) test suites.</p>
           </div>
         </div>
       </div>
@@ -315,8 +315,8 @@
 
   <footer class="footer">
     <div class="container footer-inner">
-      <div><strong>GENOFAUNA</strong> — <span data-i18n="footer_sub">Simulation d'intelligence évolutive ouverte &amp; Grande Grille Citoyenne</span></div>
-      <div class="muted">Étape 16 · Rust 0.1.0 · Protocole Grille v2 · IG 0 → 10 000+</div>
+      <div><strong>GENOFAUNA</strong> — <span data-i18n="footer_sub">Open-ended evolutionary intelligence &amp; Citizen Compute Grid</span></div>
+      <div class="muted">Step 16 · Rust 0.1.0 · Grid Protocol v2 · IG 0 → 10,000+</div>
     </div>
   </footer>
 

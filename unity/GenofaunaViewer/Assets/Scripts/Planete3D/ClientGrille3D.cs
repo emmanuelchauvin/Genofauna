@@ -107,7 +107,7 @@ namespace Genofauna.Planete3D
     /// </summary>
     public sealed class ClientGrille3D : MonoBehaviour
     {
-        public string UrlRelais { get; private set; } = "http://127.0.0.1:7878";
+        public string UrlRelais { get; private set; } = ReglagesGraphiques3D.UrlRelaisParDefaut;
         public bool EnLigne { get; private set; }
         public bool RequeteEnCours { get; private set; }
         public string DernierStatut { get; private set; } = "Mode hors-ligne (référence Palier 1)";

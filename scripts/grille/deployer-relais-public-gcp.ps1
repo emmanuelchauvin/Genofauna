@@ -1,11 +1,10 @@
-# Déploie le relais public permanent « Grande Grille Citoyenne » sur GCP Always Free
-# (0 €/mois : 1 VM e2-micro en us-central1-a + disque standard 10 Go + HTTPS Caddy optionnel).
+﻿# Déploie le relais public permanent « Grande Grille Citoyenne » sur GCP Always Free
+# (0 EUR/mois : 1 VM e2-micro en us-central1-a + disque standard 20 Go [<= 30 Go gratuits]
+#  + upload des sources Rust locales [compatible dépôt privé] + systemd + HTTPS automatique Caddy).
 #
 # Usage :
 #   powershell -ExecutionPolicy Bypass -File scripts\grille\deployer-relais-public-gcp.ps1 `
-#       -ProjectId genofauna -Domaine grille.genofauna.org
-#
-# Sans -Domaine : expose le relais en HTTP direct sur le port 7878 (test / bêta privée).
+#       -ProjectId genofauna -Domaine grille.genofauna.com
 
 param(
     [Parameter(Mandatory = $true)]
@@ -36,37 +35,105 @@ gcloud compute firewall-rules create $fwNom `
     --description="Acces public au relais Grande Grille Citoyenne Genofauna" 2>$null
 $ErrorActionPreference = "Stop"
 
-# 2. Script de démarrage systemd + Caddy (TLS automatique)
+# 2. Script de bootstrap système (swap 2 Go + paquets build + Caddy HTTPS)
 $ecoute = if ($Domaine) { "127.0.0.1:7878" } else { "0.0.0.0:7878" }
 $argAdmin = if ($JetonAdmin) { "--jeton-admin $JetonAdmin" } else { "" }
 
 $startup = @"
 #!/usr/bin/env bash
 set -euo pipefail
+exec > >(tee -a /var/log/genofauna-relais-bootstrap.log) 2>&1
 export DEBIAN_FRONTEND=noninteractive
+
+if [ ! -f /swapfile ]; then
+    fallocate -l 2G /swapfile
+    chmod 600 /swapfile
+    mkswap /swapfile
+    swapon /swapfile
+    echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
 apt-get update -y
-apt-get install -y curl git build-essential ca-certificates
+apt-get install -y curl build-essential pkg-config ca-certificates
 
 if [ -n "$Domaine" ]; then
     apt-get install -y debian-keyring debian-archive-keyring apt-transport-https
     curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
     curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | tee /etc/apt/sources.list.d/caddy-stable.list
     apt-get update -y && apt-get install -y caddy
-    cat > /etc/caddy/Caddyfile <<'EOF'
+    cat > /etc/caddy/Caddyfile <<'CADDYEOF'
 $Domaine {
     encode gzip zstd
-    request_body { max_size 4MB }
+    request_body {
+        max_size 4MB
+    }
     reverse_proxy 127.0.0.1:7878
 }
-EOF
+CADDYEOF
     systemctl enable --now caddy
+    systemctl reload caddy || true
 fi
+"@
 
-mkdir -p /opt/genofauna /var/lib/genofauna-relais
-cat > /etc/systemd/system/genofauna-relais.service <<'EOF'
+$tmpStartup = Join-Path $env:TEMP "genofauna-relais-public-startup.sh"
+[System.IO.File]::WriteAllText($tmpStartup, ($startup -replace "`r`n", "`n"), (New-Object System.Text.UTF8Encoding($false)))
+
+$ErrorActionPreference = "Continue"
+$vmExiste = gcloud compute instances describe $NomVm --project=$ProjectId --zone=$Zone --format="value(name)" 2>$null
+$ErrorActionPreference = "Stop"
+
+if (-not $vmExiste) {
+    gcloud compute instances create $NomVm `
+        --project=$ProjectId `
+        --zone=$Zone `
+        --machine-type=e2-micro `
+        --boot-disk-type=pd-standard `
+        --boot-disk-size=20GB `
+        --image-family=debian-12 `
+        --image-project=debian-cloud `
+        --network-tier=STANDARD `
+        --tags=genofauna-relais-public `
+        --metadata-from-file=startup-script=$tmpStartup
+    Start-Sleep -Seconds 25
+}
+Remove-Item $tmpStartup -Force -ErrorAction SilentlyContinue
+
+# 3. Upload d'une archive légère des sources Rust (< 500 Ko, compatible dépôt privé) + build release
+$tar = Join-Path $env:TEMP "genofauna-relais-src.tar.gz"
+if (Test-Path $tar) { Remove-Item $tar -Force }
+tar -czf $tar Cargo.toml Cargo.lock crates config genomes
+gcloud compute scp $tar "${NomVm}:/tmp/genofauna-relais-src.tar.gz" --project=$ProjectId --zone=$Zone
+Remove-Item $tar -Force -ErrorAction SilentlyContinue
+
+$buildSh = @"
+#!/usr/bin/env bash
+set -euo pipefail
+exec > /var/log/genofauna-relais-build.log 2>&1
+mkdir -p /opt/genofauna /var/lib/genofauna-relais /opt/genofauna-src
+rm -rf /opt/genofauna-src/*
+tar -xzf /tmp/genofauna-relais-src.tar.gz -C /opt/genofauna-src
+rm -f /tmp/genofauna-relais-src.tar.gz
+
+export HOME=/root RUSTUP_HOME=/root/.rustup CARGO_HOME=/root/.cargo
+if [ ! -x /root/.cargo/bin/cargo ]; then
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.100.1 --profile minimal
+fi
+export PATH="/root/.cargo/bin:`$PATH"
+
+cd /opt/genofauna-src
+CARGO_BUILD_JOBS=1 cargo build --release -p genofauna-lab
+cp /opt/genofauna-src/target/release/genofauna-lab /opt/genofauna/genofauna-lab
+chmod +x /opt/genofauna/genofauna-lab
+rm -rf /opt/genofauna/config /opt/genofauna/genomes
+cp -r /opt/genofauna-src/config /opt/genofauna/config
+cp -r /opt/genofauna-src/genomes /opt/genofauna/genomes
+rm -rf /opt/genofauna-src/target
+
+cat > /etc/systemd/system/genofauna-relais.service <<'SVCEOF'
 [Unit]
 Description=Relais Public Grande Grille Citoyenne Genofauna (v2)
 After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
@@ -77,24 +144,21 @@ RestartSec=3
 
 [Install]
 WantedBy=multi-user.target
-EOF
+SVCEOF
 
-echo "Relais prêt : copiez le binaire Linux genofauna-lab + config/ + genomes/ dans /opt/genofauna puis lancez : sudo systemctl enable --now genofauna-relais"
+systemctl daemon-reload
+systemctl enable --now genofauna-relais
+systemctl restart caddy || true
 "@
+$tmpBuild = Join-Path $env:TEMP "genofauna-relais-build.sh"
+[System.IO.File]::WriteAllText($tmpBuild, ($buildSh -replace "`r`n", "`n"), (New-Object System.Text.UTF8Encoding($false)))
+gcloud compute scp $tmpBuild "${NomVm}:/tmp/build-relais.sh" --project=$ProjectId --zone=$Zone
+Remove-Item $tmpBuild -Force -ErrorAction SilentlyContinue
+gcloud compute ssh $NomVm --project=$ProjectId --zone=$Zone --command="sudo chmod +x /tmp/build-relais.sh && sudo systemd-run --unit=genofauna-relais-build /tmp/build-relais.sh"
 
-$tmpStartup = Join-Path $env:TEMP "genofauna-relais-public-startup.sh"
-Set-Content -Path $tmpStartup -Value $startup -Encoding UTF8
-
-gcloud compute instances create $NomVm `
-    --project=$ProjectId `
-    --zone=$Zone `
-    --machine-type=e2-micro `
-    --boot-disk-type=pd-standard `
-    --boot-disk-size=10GB `
-    --image-family=debian-12 `
-    --image-project=debian-cloud `
-    --tags=genofauna-relais-public `
-    --metadata-from-file=startup-script=$tmpStartup
-
-Remove-Item $tmpStartup -Force -ErrorAction SilentlyContinue
-Write-Host "VM Always Free créée. Récupérez son IP externe avec : gcloud compute instances list --project=$ProjectId" -ForegroundColor Green
+$ip = gcloud compute instances describe $NomVm --project=$ProjectId --zone=$Zone --format="get(networkInterfaces[0].accessConfigs[0].natIP)"
+Write-Host ""
+Write-Host "VM Always Free prête ! IP publique : $ip" -ForegroundColor Green
+if ($Domaine) {
+    Write-Host "Ajoutez dans Cloudflare DNS un enregistrement A : $Domaine -> $ip (Proxy OFF / nuage gris)" -ForegroundColor Yellow
+}

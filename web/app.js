@@ -203,7 +203,7 @@
     ? "http://127.0.0.1:7878"
     : "https://grille.genofauna.com";
   let relaisUrl = (params.get("relais") || localStorage.getItem("genofauna_relais_url") || defaultRelais).replace(/\/+$/, "");
-  let lang = localStorage.getItem("genofauna_lang") || ((navigator.language || "fr").startsWith("en") ? "en" : "fr");
+  let lang = localStorage.getItem("genofauna_lang") || "en";
   let theme = localStorage.getItem("genofauna_theme") || "dark";
   let selectedPalier = 1;
   let selectedShot = 0;
@@ -213,7 +213,7 @@
   const $ = (id) => document.getElementById(id);
   if ($("relais-url-input")) $("relais-url-input").value = relaisUrl;
 
-  function dict() { return I18N[lang] || I18N.fr; }
+  function dict() { return I18N[lang] || I18N.en; }
   function formatInt(n) { return Math.round(n || 0).toLocaleString(lang === "en" ? "en-US" : "fr-FR"); }
 
   function applyTheme() {
@@ -375,7 +375,7 @@
         : "https://raw.githubusercontent.com/emmanuelchauvin/Genofauna/main/genomes/champion-palier1-14e.json";
       return `<tr>
         <td><strong>#${i + 1}</strong></td>
-        <td>${escapeHtml(e.pseudo || "Anonyme")}</td>
+        <td>${escapeHtml(e.pseudo || (lang === "en" ? "Anonymous" : "Anonyme"))}</td>
         <td><strong style="color:var(--gold)">${formatInt(e.ig_total)} IG</strong> <small class="muted">(P${e.palier_atteint})</small></td>
         <td>${(e.cic_bits || 0).toFixed(3)} b · ×${(e.ratio_survie || 0).toFixed(2)}</td>
         <td><a class="btn btn-secondary btn-sm" href="${dlHref}" download>JSON</a></td>
@@ -424,7 +424,8 @@
   $("btn-refresh-grille")?.addEventListener("click", chargerGrille);
 
   $("btn-copy-cmd")?.addEventListener("click", async () => {
-    const cmd = `genofauna-lab contribuer --relais ${relaisUrl} --pseudo MonPseudo --cpu 50 --horaires 23:00-07:00`;
+    const pseudo = lang === "en" ? "YourName" : "MonPseudo";
+    const cmd = `genofauna-lab contribuer --relais ${relaisUrl} --pseudo ${pseudo} --cpu 50 --horaires 23:00-07:00`;
     try {
       await navigator.clipboard.writeText(cmd);
       $("btn-copy-cmd").textContent = dict().btn_copied;
