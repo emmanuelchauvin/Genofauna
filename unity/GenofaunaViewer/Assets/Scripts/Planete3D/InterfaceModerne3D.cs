@@ -243,6 +243,9 @@ namespace Genofauna.Planete3D
             root.style.left = 0f; root.style.top = 0f;
             root.style.right = 0f; root.style.bottom = 0f;
             root.style.color = ColTexte;
+            var fontSdf = Resources.Load<UnityEngine.TextCore.Text.FontAsset>("UI/GenofaunaFontSDF");
+            if (fontSdf != null)
+                root.style.unityFontDefinition = FontDefinition.FromSDFFont(fontSdf);
 
             ConstruireCalqueEtiquettes3D();
             ConstruireBarreHaut();
@@ -310,7 +313,7 @@ namespace Genofauna.Planete3D
                 bandeauVitrine.style.display = actif ? DisplayStyle.Flex : DisplayStyle.None;
             if (btnVitrineInspecteur != null)
             {
-                btnVitrineInspecteur.text = actif ? "← Monde" : "✦ Fiche 3D";
+                btnVitrineInspecteur.text = actif ? "← Monde" : "◆ Fiche 3D";
                 btnVitrineInspecteur.style.backgroundColor = actif ? ColBoutonActif : new Color(0.14f, 0.34f, 0.28f, 0.96f);
             }
             MettreAJourBandeauVitrine();
@@ -475,7 +478,7 @@ namespace Genofauna.Planete3D
             var ligneOnglets = new VisualElement();
             ligneOnglets.style.flexDirection = FlexDirection.Row;
             ligneOnglets.style.marginBottom = 8f;
-            string[] noms = { "Biomes", "Espèces", "★ Top 10", "◎ Grille" };
+            string[] noms = { "Biomes", "Espèces", "★ Top 10", "◇ Grille" };
             for (int i = 0; i < 4; i++)
             {
                 int idx = i;
@@ -519,7 +522,7 @@ namespace Genofauna.Planete3D
             lblTitreInspecteur.style.overflow = Overflow.Hidden;
             entete.Add(lblTitreInspecteur);
 
-            btnVitrineInspecteur = CreerBouton("✦ Fiche 3D", () => ctrl.BasculerVitrineSolo(!ctrl.ModeVitrine3D), 76f);
+            btnVitrineInspecteur = CreerBouton("◆ Fiche 3D", () => ctrl.BasculerVitrineSolo(!ctrl.ModeVitrine3D), 76f);
             btnVitrineInspecteur.style.backgroundColor = new Color(0.14f, 0.34f, 0.28f, 0.96f);
             btnVitrineInspecteur.style.color = ColAccentVert;
             entete.Add(btnVitrineInspecteur);
@@ -557,7 +560,7 @@ namespace Genofauna.Planete3D
             AppliquerBordure(bandeauVitrine, ColAccentCyan);
             bandeauVitrine.style.display = DisplayStyle.None;
 
-            bandeauVitrine.Add(CreerLabel("✦ FICHE PERSONNAGE 3D", 12, true, ColAccentCyan));
+            bandeauVitrine.Add(CreerLabel("◆ FICHE PERSONNAGE 3D", 12, true, ColAccentCyan));
             lblVitrineSousTitre = CreerLabel("Socle tournant studio · Clic droit : orbiter · Molette : zoom", 10, false, ColTexteDoux);
             lblVitrineSousTitre.style.whiteSpace = WhiteSpace.Normal;
             lblVitrineSousTitre.style.marginBottom = 8f;
@@ -834,7 +837,7 @@ namespace Genofauna.Planete3D
             lblAccueilGrille.style.marginBottom = 16f;
             carte.Add(lblAccueilGrille);
 
-            btnAccueilReprendreSession = CreerBoutonAccueil("▶ Retourner à la simulation en cours", ColBoutonActif, () => ctrl.BasculerEcranAccueil(false));
+            btnAccueilReprendreSession = CreerBoutonAccueil("► Retourner à la simulation en cours", ColBoutonActif, () => ctrl.BasculerEcranAccueil(false));
             btnAccueilReprendreSession.style.display = DisplayStyle.None;
             carte.Add(btnAccueilReprendreSession);
 
@@ -874,7 +877,7 @@ namespace Genofauna.Planete3D
             }));
 
             var ligneOutils = new VisualElement { style = { flexDirection = FlexDirection.Row, marginTop = 6f, marginBottom = 12f } };
-            var bGrille = CreerBouton("◎ Grande Grille & Contribuer", () =>
+            var bGrille = CreerBouton("◇ Grande Grille & Contribuer", () =>
             {
                 ctrl.BasculerEcranAccueil(false);
                 SelectionnerOngletGauche(3);
@@ -1102,7 +1105,7 @@ namespace Genofauna.Planete3D
 
         private void ConstruireContenuBiomes()
         {
-            var bVue = CreerBouton(ctrl.IlotActif < 0 ? "▶ Vue planète [0]" : "Vue planète [0]", () => ctrl.CadrerContinent(false), 0f);
+            var bVue = CreerBouton(ctrl.IlotActif < 0 ? "► Vue planète [0]" : "Vue planète [0]", () => ctrl.CadrerContinent(false), 0f);
             bVue.style.marginBottom = 6f;
             if (ctrl.IlotActif < 0) bVue.style.backgroundColor = ColBoutonActif;
             conteneurOnglet.Add(bVue);
@@ -1311,7 +1314,7 @@ namespace Genofauna.Planete3D
                     : (e.Creature.Classe == 1 ? new Color(0.94f, 0.66f, 0.22f) : new Color(0.26f, 0.84f, 0.48f));
                 row.Add(new VisualElement { style = { width = 5f, height = 22f, marginRight = 4f, backgroundColor = past } });
                 string rec = e.Creature.EstRecurrent != 0 ? "★" : "";
-                string noct = e.Creature.VisionNocturne >= 0.45f ? "☾" : "";
+                string noct = e.Creature.VisionNocturne >= 0.45f ? "☆" : "";
                 var b = CreerBouton($"{i + 1}. #{e.Creature.Id}{rec}{noct} ({ctrl.AbrevIlot(e.RangIlot)}) — {ctrl.LibelleScoreChampionPublic(in e.Creature)}",
                     () => ctrl.SelectionnerPublic(e.RangIlot, e.Creature.Id, true), 0f);
                 b.style.flexGrow = 1f;
@@ -1328,7 +1331,7 @@ namespace Genofauna.Planete3D
 
             var carteIg = CreerCarteSection();
             var entG = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
-            var tG = CreerLabel("◎ Grande Grille Citoyenne", 12, true, ColAccentCyan);
+            var tG = CreerLabel("◇ Grande Grille Citoyenne", 12, true, ColAccentCyan);
             tG.style.flexGrow = 1f;
             entG.Add(tG);
             entG.Add(CreerBouton("↻", () => ctrl.ClientGrille?.RafraichirMaintenant(), 26f));
@@ -1363,7 +1366,7 @@ namespace Genofauna.Planete3D
             conteneurOnglet.Add(carteHof);
 
             var carteContrib = CreerCarteSection();
-            carteContrib.Add(CreerLabel("▶ Contribuer (Genofauna@Home)", 11, true, ColAccentVert));
+            carteContrib.Add(CreerLabel("► Contribuer (Genofauna@Home)", 11, true, ColAccentVert));
             carteContrib.Add(CreerLabel("Pseudo public :", 10, false, ColTexteDoux));
             champPseudo = CreerChampTexte(ctrl.Reglages.PseudoGrille, v => { ctrl.Reglages.PseudoGrille = v; ctrl.Reglages.Sauvegarder(); });
             carteContrib.Add(champPseudo);
@@ -1394,7 +1397,7 @@ namespace Genofauna.Planete3D
             champHoraires = CreerChampTexte(ctrl.Reglages.HorairesGrille, v => { ctrl.Reglages.HorairesGrille = v; ctrl.Reglages.Sauvegarder(); });
             carteContrib.Add(champHoraires);
 
-            btnToggleWorker = CreerBouton("▶ Démarrer ma contribution", () => BasculerWorkerGrille(), 0f);
+            btnToggleWorker = CreerBouton("► Démarrer ma contribution", () => BasculerWorkerGrille(), 0f);
             btnToggleWorker.style.marginTop = 6f;
             btnToggleWorker.style.height = 28f;
             carteContrib.Add(btnToggleWorker);
@@ -1476,7 +1479,7 @@ namespace Genofauna.Planete3D
             }
 
             bool actif = ctrl.ClientGrille.WorkerActif;
-            btnToggleWorker.text = actif ? "■ Arrêter ma contribution" : "▶ Démarrer ma contribution";
+            btnToggleWorker.text = actif ? "× Arrêter ma contribution" : "► Démarrer ma contribution";
             btnToggleWorker.style.backgroundColor = actif ? new Color(0.56f, 0.16f, 0.18f, 0.96f) : new Color(0.14f, 0.44f, 0.28f, 0.96f);
             lblStatutWorker.text = $"Statut : {ctrl.ClientGrille.StatutWorker}";
             lblJournalWorker.text = ctrl.ClientGrille.LireJournalWorker();

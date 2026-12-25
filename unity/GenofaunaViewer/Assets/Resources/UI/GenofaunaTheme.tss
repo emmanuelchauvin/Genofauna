@@ -1,6 +1,7 @@
 @import url("unity-theme://default");
 
 :root {
+    -unity-font-definition: resource("UI/GenofaunaFontSDF");
     -unity-font-style: normal;
     color: #eaf2fb;
 }

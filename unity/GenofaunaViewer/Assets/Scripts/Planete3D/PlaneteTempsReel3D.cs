@@ -1402,7 +1402,7 @@ namespace Genofauna.Planete3D
             if (phase < 0.12f || phase >= 0.88f) return $"◐ Aube ({pct}%)";
             if (phase < 0.38f) return $"☀ Jour ({pct}%)";
             if (phase < 0.62f) return $"◑ Crépusc. ({pct}%)";
-            return $"☾ Nuit ({pct}%)";
+            return $"☆ Nuit ({pct}%)";
         }
 
         private static string FormaterTemps(double s)
