@@ -62,6 +62,10 @@ The reigning champion [`genomes/champion-palier1-14e.json`](genomes/champion-pal
 
 ## Quick Start
 
+### 0. 1-Click Downloads (Windows 64-bit)
+- **Full 3D Client (`Genofauna.exe` + bundled Grid worker, 44 MB):** [Download `Genofauna-Windows-x64.zip`](https://github.com/emmanuelchauvin/Genofauna/releases/latest/download/Genofauna-Windows-x64.zip)
+- **Lightweight Citizen Grid Worker (`Contribuer.bat`, ~3 MB, no GPU needed):** [Download `genofauna-worker-windows.zip`](https://github.com/emmanuelchauvin/Genofauna/releases/latest/download/genofauna-worker-windows.zip)
+
 ### 1. Prerequisites (Build from Source)
 - **Rust:** pinned automatically via `rust-toolchain.toml` (`rustup`).
 - **Windows:** Visual Studio C++ Build Tools (*Desktop development with C++*).
@@ -130,3 +134,12 @@ See [docs/CITIZEN-GRID-GUIDE.md](docs/CITIZEN-GRID-GUIDE.md) for 1-click Windows
 - [docs/CITIZEN-GRID-GUIDE.md](docs/CITIZEN-GRID-GUIDE.md) — Running a worker, scoring genomes, hosting a `€0/mo` HTTPS relay, and anti-cheat architecture
 - `docs/PREUVES-ETAPE-1.md` … `docs/PREUVES-ETAPE-16.md` — Empirical validation reports, ablation studies, and proof logs for every completed step *(historical lab notebooks written in French)*
 - `docs/DECISIONS.md` — Architectural & scientific decision log
+
+---
+
+## License
+
+Licensed under the **Genofauna Network Copyleft + NO CLAUDE License (`AGPLNC-1.0`)** — see [LICENSE](LICENSE).
+- Free to study, modify, and redistribute under strong network copyleft (modified forks and hosted Grid relays must remain open under the same license).
+- Includes the **NO CLAUDE exclusion** (`MITNC-1.0` Section 2 / EU Directive 2019/790 Art. 4(3) TDM opt-out).
+

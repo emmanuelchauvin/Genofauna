@@ -1,4 +1,4 @@
-# Empaquète le client volontaire léger « Genofauna@Home » pour Windows 64-bit
+﻿# Empaquète le client volontaire léger « Genofauna@Home » pour Windows 64-bit
 # (sans aucune installation de Rust requise pour les contributeurs).
 # Usage : powershell -ExecutionPolicy Bypass -File scripts\empaqueter_worker.ps1
 
@@ -40,18 +40,18 @@ $bat = @"
 chcp 65001 >nul
 cd /d "%~dp0"
 echo ============================================================
-echo   GENOFAUNA@HOME — Contributeur Grande Grille Citoyenne
+echo   GENOFAUNA@HOME - Citizen Compute Grid Worker
 echo ============================================================
 echo.
-set /p RELAIS="URL du relais (ex. https://grille.genofauna.org ou http://127.0.0.1:7878) : "
-if "%RELAIS%"=="" set RELAIS=http://127.0.0.1:7878
-set /p PSEUDO="Votre pseudo public (ex. Emmanuel) : "
-if "%PSEUDO%"=="" set PSEUDO=volontaire
-set /p CPU="Budget CPU en %% (10 a 100, defaut 50) : "
+set /p RELAIS="Relay URL (default https://grid.genofauna.com) : "
+if "%RELAIS%"=="" set RELAIS=https://grid.genofauna.com
+set /p PSEUDO="Your public handle (e.g. Explorer) : "
+if "%PSEUDO%"=="" set PSEUDO=Explorer
+set /p CPU="CPU budget in %% (10 to 100, default 50) : "
 if "%CPU%"=="" set CPU=50
-set /p HORAIRES="Plage horaire optionnelle (ex. 23:00-07:00, vide = tout de suite) : "
+set /p HORAIRES="Optional schedule (e.g. 23:00-07:00, blank = run now) : "
 echo.
-echo Lancement du worker (Ctrl+C pour mettre en pause avec sauvegarde)...
+echo Starting worker (Ctrl+C to pause safely with checkpoint)...
 if "%HORAIRES%"=="" (
     genofauna-lab.exe contribuer --relais "%RELAIS%" --pseudo "%PSEUDO%" --cpu %CPU% --dossier worker-data --sessions 24 --duree 3600
 ) else (
@@ -62,22 +62,22 @@ pause
 Set-Content -Path (Join-Path $dest "Contribuer.bat") -Value $bat -Encoding ASCII
 
 $readme = @"
-GENOFAUNA@HOME — Client volontaire Grande Grille Citoyenne (Windows 64-bit)
-===========================================================================
+GENOFAUNA@HOME - Citizen Compute Grid Worker (Windows 64-bit)
+=============================================================
 
-Aucun outil de développement requis.
+Zero dependencies required.
 
-1. Double-cliquez sur Contribuer.bat
-2. Saisissez l'URL du relais public (ou local), votre pseudo et votre budget CPU (ex. 50 %).
-3. Le worker s'inscrit automatiquement, reçoit une parcelle de la Planète 96 îlots,
-   échange des espèces migrantes en conservation exacte d'énergie et soumet
-   automatiquement vos lignées records au Hall of Fame vérifié (Indice Genofauna IG).
+1. Double-click Contribuer.bat
+2. Press Enter to use the official relay (https://grid.genofauna.com), pick your public handle and CPU cap (e.g. 50%).
+3. The worker registers once, claims a free parcel on Planet 96, exchanges migrating species
+   under exact energy conservation, and submits evolved records for deterministic server-side
+   IG verification into the Hall of Fame (https://genofauna.com).
 
-Ligne de commande avancée :
-  genofauna-lab.exe contribuer --relais https://votre-relais --pseudo MonPseudo --cpu 50 --horaires 23:00-07:00 --sessions 24 --duree 3600
+CLI examples:
+  genofauna-lab.exe contribuer --relais https://grid.genofauna.com --pseudo YourName --cpu 50 --horaires 23:00-07:00 --sessions 24 --duree 3600
   genofauna-lab.exe score --genome genomes\etalon-palier1.json
 "@
-Set-Content -Path (Join-Path $dest "LISEZMOI.txt") -Value $readme -Encoding UTF8
+Set-Content -Path (Join-Path $dest "README.txt") -Value $readme -Encoding UTF8
 
 Write-Host "[3/3] Compression ZIP..." -ForegroundColor Cyan
 $zip = Join-Path $racine "target\dist\genofauna-worker-windows.zip"

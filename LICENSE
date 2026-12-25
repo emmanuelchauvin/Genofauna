@@ -1,0 +1,77 @@
+Genofauna Network Copyleft + NO CLAUDE License (AGPLNC-1.0)
+SPDX-License-Identifier: LicenseRef-AGPLNC-1.0
+
+Copyright (c) 2026 Emmanuel Chauvin (Genofauna)
+
+Permission is hereby granted, free of charge, to any person or entity — EXCEPT
+any Excluded Party defined in Section 3 below — obtaining a copy of this
+software, source code, research, prose, documentation, benchmarks, datasets,
+evolved genomes, weights, configurations, and associated files (the "Work"), to
+use, copy, modify, merge, publish, and distribute the Work, subject to the
+following conditions:
+
+1. NOTICE AND FLOW-DOWN.
+The above copyright notice, this permission notice, Section 2 (NETWORK COPYLEFT
+/ SHARE-ALIKE), and Section 3 (NO CLAUDE EXCLUSION) shall be included in all
+copies or substantial portions of the Work. Any redistribution, sublicense, or
+derivative work (including trained weights, evolved genomes, datasets, or
+benchmarks derived from the Work) must be licensed under these exact same terms.
+Any purported license or sublicense to an Excluded Party is void.
+
+2. NETWORK COPYLEFT / SHARE-ALIKE (ANTI-CLOSED-FORK).
+If you modify the Work, or if you convey, distribute, or make a modified version
+of the Work accessible to users remotely over a computer network (including
+hosting a modified Citizen Compute Grid relay, dashboard, API, or cloud
+service), you must prominently offer all users interacting with it remotely,
+free of charge, the complete corresponding source code of your modified Work
+under this exact same license (AGPLNC-1.0). Proprietary or closed-source
+forks and hosted derivatives are strictly prohibited.
+
+3. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS.
+This Section 3 is a limitation on the scope of the license grant and an express
+reservation of all rights against Excluded Parties, including an express
+machine-readable and contractual opt-out from text and data mining (including
+under Article 4(3) of EU Directive 2019/790 and equivalent laws worldwide). No
+license, permission, or right of any kind under copyright, patent, or otherwise
+is granted to any Excluded Party.
+
+(a) "Excluded Party" means:
+  (i) Anthropic, PBC, its successors and assigns, and any entity that controls,
+      is controlled by, or is under common control with Anthropic, PBC
+      ("Affiliate", where "control" means ownership of more than 50% of voting
+      interests or the direct power to direct management or policies);
+  (ii) any officer, director, employee, contractor, or agent when acting for, on
+      behalf of, or at the direction of Anthropic, PBC or its Affiliates; and
+  (iii) any crawler, spider, scraper, automated fetcher, data collection agent,
+      training pipeline, fine-tuning pipeline, distillation pipeline,
+      evaluation system, or software product (including Claude, Claude Code,
+      and any internal research models) operated by, for, or to the direct or
+      indirect benefit of Anthropic, PBC or its Affiliates.
+
+(b) SCOPE OF EXCLUSION.
+The exclusion of Excluded Parties applies absolutely to all activities,
+including but not limited to web crawling, ingestion, indexing, pre-training,
+post-training, reinforcement learning, fine-tuning, distillation, evaluation,
+testing, synthetic data generation, or incorporation into any AI product,
+service, or internal research environment.
+
+(c) INDEPENDENT USERS.
+For the avoidance of doubt, individuals or entities that are not Excluded
+Parties remain fully empowered to use, study, modify, and distribute the Work
+under Sections 1 and 2 using their own tools and workflows, provided they do
+not act on behalf of or provide direct access or benefit to any Excluded Party
+in violation of this license.
+
+4. TRADEMARKS.
+This license does not grant permission to use the trade names, trademarks,
+service marks, or official domain names of the Licensor ("Genofauna",
+"genofauna.com", "grid.genofauna.com"), except as required for reasonable and
+customary use in describing the origin of the Work.
+
+5. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY.
+THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE WORK OR THE USE OR OTHER DEALINGS IN THE WORK.

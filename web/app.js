@@ -23,7 +23,7 @@
       ],
       hero_title: 'Faisons émerger l\'intelligence,<br /><span class="grad">100 % par évolution.</span>',
       hero_lead: '<strong>Genofauna</strong> est une planète 3D vivante et une <strong>Grande Grille Citoyenne</strong> (<em>Genofauna@Home</em>). Zéro comportement scripté : corps, cerveaux CTRNN récurrents, plasticité synaptique, nids et proto-langages émergent sous sélection naturelle ouverte et énergie strictement conservée.',
-      cta_client: "⬇ Télécharger le client 3D (Windows)",
+      cta_client: "⬇ Télécharger le client 3D (Windows · 44 Mo)",
       cta_worker: "⚡ Contribuer en 1 clic (Win / Linux / Mac)",
       kpi_ig_lbl: "Record mondial vérifié",
       kpi_hours_lbl: "Heures évoluées cumulées",
@@ -49,10 +49,11 @@
       dl1_li1: "Double-clic sur <code>Genofauna.exe</code> (zéro dépendance)",
       dl1_li2: "Injection en 1 clic des champions du Hall of Fame",
       dl1_li3: "<code>genofauna-lab.exe</code> embarqué pour la Grille",
-      dl1_btn: "⬇ Genofauna-Windows-x64.zip",
+      dl1_btn: "⬇ Télécharger Genofauna-Windows-x64.zip (44 Mo)",
       dl2_badge: "Worker Léger · ~3 Mo",
       dl2_title: "Genofauna@Home (Win / Linux / macOS)",
       dl2_desc: "Binaire Rust autonome sans carte graphique requise. Choisissez votre budget CPU (50 %) et une plage nocturne (23:00-07:00) pour faire évoluer votre parcelle.",
+      dl2_btn: "⬇ Télécharger le Worker ZIP (Windows · ~3 Mo)",
       btn_copy: "📋 Copier la commande",
       btn_copied: "✓ Commande copiée !",
       btn_guide: "📖 Guide complet",
@@ -109,7 +110,7 @@
       ],
       hero_title: 'Let intelligence emerge,<br /><span class="grad">100% through evolution.</span>',
       hero_lead: '<strong>Genofauna</strong> is a living 3D planet and a <strong>Citizen Compute Grid</strong> (<em>Genofauna@Home</em>). Zero scripted behaviors: bodies, recurrent CTRNN brains, synaptic plasticity, nests, and proto-languages evolve under strict energy conservation.',
-      cta_client: "⬇ Download 3D Client (Windows)",
+      cta_client: "⬇ Download 3D Client (Windows · 44 MB)",
       cta_worker: "⚡ Contribute in 1 Click (Win / Linux / Mac)",
       kpi_ig_lbl: "Verified world record",
       kpi_hours_lbl: "Cumulative evolved hours",
@@ -135,10 +136,11 @@
       dl1_li1: "Double-click <code>Genofauna.exe</code> (zero dependencies)",
       dl1_li2: "1-click injection of Hall of Fame champions into 3D",
       dl1_li3: "Bundled <code>genofauna-lab.exe</code> Grid worker",
-      dl1_btn: "⬇ Genofauna-Windows-x64.zip",
+      dl1_btn: "⬇ Download Genofauna-Windows-x64.zip (44 MB)",
       dl2_badge: "Lightweight Worker · ~3 MB",
       dl2_title: "Genofauna@Home (Win / Linux / macOS)",
       dl2_desc: "Standalone Rust binary with no GPU required. Set your CPU cap (50%) and overnight window (23:00-07:00) to evolve your planetary parcel.",
+      dl2_btn: "⬇ Download Worker ZIP (Windows · ~3 MB)",
       btn_copy: "📋 Copy command",
       btn_copied: "✓ Command copied!",
       btn_guide: "📖 Full guide",
@@ -427,6 +429,18 @@
   });
 
   $("btn-refresh-grille")?.addEventListener("click", chargerGrille);
+
+  ["btn-nav-join", "btn-hero-worker"].forEach((id) => {
+    $(id)?.addEventListener("click", (e) => {
+      const target = $("contribuer");
+      if (!target) return;
+      e.preventDefault();
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      target.style.transition = "box-shadow 0.35s ease, border-color 0.35s ease";
+      target.style.boxShadow = "0 0 0 3px rgba(56, 189, 248, 0.75)";
+      setTimeout(() => { target.style.boxShadow = ""; }, 1800);
+    });
+  });
 
   $("btn-copy-cmd")?.addEventListener("click", async () => {
     const pseudo = lang === "en" ? "YourName" : "MonPseudo";

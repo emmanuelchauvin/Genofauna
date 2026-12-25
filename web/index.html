@@ -26,7 +26,7 @@
       <div class="nav-controls">
         <button id="btn-lang" class="btn btn-secondary btn-sm" type="button" title="Switch language">FR</button>
         <button id="btn-theme" class="btn btn-secondary btn-sm" type="button" title="Light / Dark mode">☀</button>
-        <a class="btn btn-primary btn-sm" href="#telecharger" data-i18n="nav_join">Join Grid</a>
+        <a class="btn btn-primary btn-sm" href="#contribuer" data-i18n="nav_join" id="btn-nav-join">Join Grid</a>
       </div>
     </div>
   </header>
@@ -46,8 +46,8 @@
             Zero scripted behaviors: bodies, recurrent CTRNN brains, synaptic plasticity, nests, and proto-languages evolve under strict energy conservation.
           </p>
           <div class="hero-actions">
-            <a class="btn btn-primary" href="#telecharger" data-i18n="cta_client">⬇ Download 3D Client (Windows)</a>
-            <a class="btn btn-secondary" href="#contribuer" data-i18n="cta_worker">⚡ Contribute in 1 Click (Win / Linux / Mac)</a>
+            <a class="btn btn-primary" href="https://github.com/emmanuelchauvin/Genofauna/releases/latest/download/Genofauna-Windows-x64.zip" data-i18n="cta_client">⬇ Download 3D Client (Windows · 44 MB)</a>
+            <a class="btn btn-secondary" href="#contribuer" data-i18n="cta_worker" id="btn-hero-worker">⚡ Contribute in 1 Click (Win / Linux / Mac)</a>
           </div>
           <div class="hero-kpis">
             <div class="kpi">
@@ -240,8 +240,8 @@
               <li data-i18n="dl1_li2">1-click injection of Hall of Fame champions into 3D</li>
               <li data-i18n-html="dl1_li3">Bundled <code>genofauna-lab.exe</code> Grid worker</li>
             </ul>
-            <a class="btn btn-primary full" href="#contribuer" data-i18n="dl1_btn">⬇ Genofauna-Windows-x64.zip</a>
-            <small class="muted">Build: <code>scripts/build_windows.ps1</code></small>
+            <a class="btn btn-primary full" href="https://github.com/emmanuelchauvin/Genofauna/releases/latest/download/Genofauna-Windows-x64.zip" data-i18n="dl1_btn">⬇ Download Genofauna-Windows-x64.zip (44 MB)</a>
+            <small class="muted">Release <a href="https://github.com/emmanuelchauvin/Genofauna/releases/latest" target="_blank" rel="noopener">v0.16.0</a> · Build: <code>scripts/build_windows.ps1</code></small>
           </div>
 
           <div class="card dl-card" id="contribuer">
@@ -250,6 +250,7 @@
             <p class="muted" data-i18n="dl2_desc">
               Standalone Rust binary with no GPU required. Set your CPU cap (50%) and overnight window (23:00-07:00) to evolve your planetary parcel.
             </p>
+            <a class="btn btn-primary full" href="https://github.com/emmanuelchauvin/Genofauna/releases/latest/download/genofauna-worker-windows.zip" style="margin-bottom: 10px;" data-i18n="dl2_btn">⬇ Download Worker ZIP (Windows · ~3 MB)</a>
             <pre class="code-box"><code>genofauna-lab contribuer \
   --relais https://grid.genofauna.com \
   --pseudo YourName \
