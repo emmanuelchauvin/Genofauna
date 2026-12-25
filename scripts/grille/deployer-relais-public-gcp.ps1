@@ -127,7 +127,6 @@ chmod +x /opt/genofauna/genofauna-lab
 rm -rf /opt/genofauna/config /opt/genofauna/genomes
 cp -r /opt/genofauna-src/config /opt/genofauna/config
 cp -r /opt/genofauna-src/genomes /opt/genofauna/genomes
-rm -rf /opt/genofauna-src/target
 
 cat > /etc/systemd/system/genofauna-relais.service <<'SVCEOF'
 [Unit]
