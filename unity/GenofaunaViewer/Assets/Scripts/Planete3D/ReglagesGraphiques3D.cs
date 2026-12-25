@@ -36,6 +36,7 @@ namespace Genofauna.Planete3D
         private const string ClePseudoGrille = PrefPrefix + "PseudoGrille";
         private const string CleCpuGrille = PrefPrefix + "CpuGrille";
         private const string CleHorairesGrille = PrefPrefix + "HorairesGrille";
+        private const string CleLangue = PrefPrefix + "Langue";
 
         public QualiteGraphique3D Qualite = QualiteGraphique3D.Eleve;
         public bool VSync = true;
@@ -46,9 +47,12 @@ namespace Genofauna.Planete3D
         public bool AfficherSolVivant = false;
         public bool TutorielTermine = false;
         public string UrlRelaisGrille = UrlRelaisParDefaut;
-        public string PseudoGrille = "Explorateur";
+        public string PseudoGrille = "Explorer";
         public int CpuGrillePct = 50;
         public string HorairesGrille = "";
+        public string Langue = "en";
+
+        public bool EstAnglais => !string.Equals(Langue, "fr", StringComparison.OrdinalIgnoreCase);
 
         public float SeuilLodDetail
         {
@@ -119,8 +123,18 @@ namespace Genofauna.Planete3D
             }
         }
 
-        public static string LibelleQualite(QualiteGraphique3D q)
+        public static string LibelleQualite(QualiteGraphique3D q, bool anglais = false)
         {
+            if (anglais)
+            {
+                switch (q)
+                {
+                    case QualiteGraphique3D.Bas: return "Low (Fast)";
+                    case QualiteGraphique3D.Moyen: return "Medium";
+                    case QualiteGraphique3D.Ultra: return "Ultra";
+                    default: return "High";
+                }
+            }
             switch (q)
             {
                 case QualiteGraphique3D.Bas: return "Bas (Fluide)";
@@ -143,12 +157,14 @@ namespace Genofauna.Planete3D
                 AfficherSolVivant = PlayerPrefs.GetInt(CleSolVivant, 0) != 0,
                 TutorielTermine = PlayerPrefs.GetInt(CleTutorielFait, 0) != 0,
                 UrlRelaisGrille = PlayerPrefs.GetString(CleUrlRelais, UrlRelaisParDefaut),
-                PseudoGrille = PlayerPrefs.GetString(ClePseudoGrille, "Explorateur"),
+                PseudoGrille = PlayerPrefs.GetString(ClePseudoGrille, "Explorer"),
                 CpuGrillePct = Mathf.Clamp(PlayerPrefs.GetInt(CleCpuGrille, 50), 10, 100),
                 HorairesGrille = PlayerPrefs.GetString(CleHorairesGrille, ""),
+                Langue = PlayerPrefs.GetString(CleLangue, "en"),
             };
             if (string.IsNullOrWhiteSpace(r.UrlRelaisGrille)) r.UrlRelaisGrille = UrlRelaisParDefaut;
-            if (string.IsNullOrWhiteSpace(r.PseudoGrille)) r.PseudoGrille = "Explorateur";
+            if (string.IsNullOrWhiteSpace(r.PseudoGrille)) r.PseudoGrille = "Explorer";
+            if (r.Langue != "fr" && r.Langue != "en") r.Langue = "en";
             return r;
         }
 
@@ -166,6 +182,7 @@ namespace Genofauna.Planete3D
             PlayerPrefs.SetString(ClePseudoGrille, PseudoGrille ?? "Explorateur");
             PlayerPrefs.SetInt(CleCpuGrille, Mathf.Clamp(CpuGrillePct, 10, 100));
             PlayerPrefs.SetString(CleHorairesGrille, HorairesGrille ?? "");
+            PlayerPrefs.SetString(CleLangue, EstAnglais ? "en" : "fr");
             PlayerPrefs.Save();
         }
 
