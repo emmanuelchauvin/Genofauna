@@ -612,7 +612,7 @@ fn ecrire_reponse_http(
     corps: &[u8],
 ) -> std::io::Result<()> {
     let entete = format!(
-        "HTTP/1.1 {statut}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {statut}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nConnection: close\r\n\r\n",
         corps.len()
     );
     flux.write_all(entete.as_bytes())?;
@@ -671,6 +671,11 @@ fn gerer_connexion_http(
     }
 
     let chemin = req.chemin.split('?').next().unwrap_or(&req.chemin);
+
+    if req.methode == "OPTIONS" {
+        let _ = ecrire_reponse_http(flux, "204 No Content", "text/plain; charset=utf-8", b"");
+        return Ok(());
+    }
 
     if req.methode == "GET"
         && chemin.starts_with("/api/records/")
@@ -2230,5 +2235,27 @@ mod tests {
         let _ = fs::remove_dir_all(&partage);
         let _ = fs::remove_dir_all(&dir_1);
         let _ = fs::remove_dir_all(&dir_2);
+    }
+
+    #[test]
+    fn relais_repond_aux_preflights_cors_options() {
+        let arret = Arc::new(AtomicBool::new(false));
+        let mut srv = demarrer_serveur_relais_avec_config(
+            "127.0.0.1:0",
+            ConfigServeurRelais::default(),
+            Arc::clone(&arret),
+        )
+        .unwrap();
+        let mut flux = TcpStream::connect(srv.adresse).unwrap();
+        flux.write_all(
+            b"OPTIONS /api/tableau-de-bord HTTP/1.1\r\nHost: localhost\r\nOrigin: https://genofauna.org\r\nConnection: close\r\n\r\n",
+        )
+        .unwrap();
+        let mut reponse = String::new();
+        flux.read_to_string(&mut reponse).unwrap();
+        assert!(reponse.starts_with("HTTP/1.1 204 No Content"), "{reponse}");
+        assert!(reponse.contains("Access-Control-Allow-Origin: *"));
+        assert!(reponse.contains("Access-Control-Allow-Methods: GET, POST, OPTIONS"));
+        srv.arreter();
     }
 }

@@ -1,7 +1,8 @@
-// Script d'empaquetage Windows 64-bit autonome de Genofauna (Étape 11).
+// Script d'empaquetage multi-plateformes autonome de Genofauna (Étapes 11 → 16).
 //
-// Utilisable depuis le menu Unity (`Genofauna -> Build Windows 64-bit`) ou en
-// ligne de commande via `scripts/build_windows.ps1` :
+// Utilisable depuis le menu Unity (`Genofauna -> Build ...`) ou en ligne de
+// commande via `scripts/build_windows.ps1`, `scripts/build_linux.sh` ou
+// `scripts/build_macos.sh` :
 //   Unity.exe -batchmode -nographics -projectPath unity/GenofaunaViewer
 //             -executeMethod Genofauna.Editor.BuildGenofauna.BuildWindowsCLI -quit
 
@@ -18,21 +19,25 @@ namespace Genofauna.Editor
         private const string ScenePrincipale = "Assets/Scenes/Planete3D.unity";
 
         [MenuItem("Genofauna/Build Windows 64-bit")]
-        public static void BuildWindowsMenu()
-        {
-            BuildWindows(false);
-        }
+        public static void BuildWindowsMenu() => BuildCible(BuildTarget.StandaloneWindows64, "Genofauna-Windows", "Genofauna.exe", false);
 
-        public static void BuildWindowsCLI()
-        {
-            BuildWindows(true);
-        }
+        public static void BuildWindowsCLI() => BuildCible(BuildTarget.StandaloneWindows64, "Genofauna-Windows", "Genofauna.exe", true);
 
-        private static void BuildWindows(bool quitterApresBuild)
+        [MenuItem("Genofauna/Build Linux 64-bit")]
+        public static void BuildLinuxMenu() => BuildCible(BuildTarget.StandaloneLinux64, "Genofauna-Linux", "Genofauna.x86_64", false);
+
+        public static void BuildLinuxCLI() => BuildCible(BuildTarget.StandaloneLinux64, "Genofauna-Linux", "Genofauna.x86_64", true);
+
+        [MenuItem("Genofauna/Build macOS")]
+        public static void BuildMacOSMenu() => BuildCible(BuildTarget.StandaloneOSX, "Genofauna-macOS", "Genofauna.app", false);
+
+        public static void BuildMacOSCLI() => BuildCible(BuildTarget.StandaloneOSX, "Genofauna-macOS", "Genofauna.app", true);
+
+        private static void BuildCible(BuildTarget cible, string nomDossier, string nomBinaire, bool quitterApresBuild)
         {
             string racine = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", ".."));
-            string dossierSortie = Path.Combine(racine, "target", "dist", "Genofauna-Windows");
-            string cheminExe = Path.Combine(dossierSortie, "Genofauna.exe");
+            string dossierSortie = Path.Combine(racine, "target", "dist", nomDossier);
+            string cheminExe = Path.Combine(dossierSortie, nomBinaire);
 
             if (Directory.Exists(dossierSortie))
                 Directory.Delete(dossierSortie, true);
@@ -40,6 +45,7 @@ namespace Genofauna.Editor
 
             PlayerSettings.companyName = "Genofauna";
             PlayerSettings.productName = "Genofauna";
+            PlayerSettings.bundleVersion = "0.16.0";
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.defaultScreenWidth = 1600;
             PlayerSettings.defaultScreenHeight = 900;
@@ -50,38 +56,49 @@ namespace Genofauna.Editor
             {
                 scenes = new[] { ScenePrincipale },
                 locationPathName = cheminExe,
-                target = BuildTarget.StandaloneWindows64,
+                target = cible,
                 options = BuildOptions.None,
             };
 
             BuildReport rapport = BuildPipeline.BuildPlayer(options);
             if (rapport.summary.result != BuildResult.Succeeded)
             {
-                Debug.LogError($"[Genofauna] Build Windows échoué : {rapport.summary.result} ({rapport.summary.totalErrors} erreurs)");
+                Debug.LogError($"[Genofauna] Build {cible} échoué : {rapport.summary.result} ({rapport.summary.totalErrors} erreurs)");
                 if (quitterApresBuild) EditorApplication.Exit(1);
                 return;
             }
 
-            // Embarque les dossiers config/ et genomes/ nécessaires au moteur natif Rust.
+            // Embarque config/ et genomes/ nécessaires au moteur natif Rust.
             CopierDossier(Path.Combine(racine, "config"), Path.Combine(dossierSortie, "config"), "*.toml");
             CopierDossier(Path.Combine(racine, "genomes"), Path.Combine(dossierSortie, "genomes"), "*.json");
 
+            // Embarque genofauna-lab(.exe) s'il a été compilé pour le mode intégré « Contribuer à la Grille ».
+            string nomLab = cible == BuildTarget.StandaloneWindows64 ? "genofauna-lab.exe" : "genofauna-lab";
+            string cheminLab = Path.Combine(racine, "target", "release", nomLab);
+            if (File.Exists(cheminLab))
+            {
+                File.Copy(cheminLab, Path.Combine(dossierSortie, nomLab), true);
+            }
+
             string lisezMoi =
-                "GENOFAUNA — Écosystème évolutif 3D (Windows 64-bit)\n" +
-                "===================================================\n\n" +
-                "Lancement : double-cliquez sur Genofauna.exe.\n\n" +
+                "GENOFAUNA 0.16 — Écosystème évolutif 3D & Grande Grille Citoyenne\n" +
+                "=================================================================\n\n" +
+                $"Lancement : lancez {nomBinaire}.\n\n" +
+                "Nouveautés Étape 16 :\n" +
+                "- Interface moderne 100 % UI Toolkit (hors IMGUI)\n" +
+                "- Inspecteur cérébral CTRNN vectoriel zoomable / panable (plein écran ⛶)\n" +
+                "- Connexion live à la Grande Grille Citoyenne (Jauge IG 0 → 10 000, Radar 6 axes,\n" +
+                "  Hall of Fame injectable en 1 clic dans la 3D et mode « Contribuer » intégré)\n" +
+                "- Rendu 3D comportemental : ondes stéréo SigA/SigB, nids abrités, caches,\n" +
+                "  plasticité Hebb, chasse en meute et carte thermique du sol vivant\n\n" +
                 "Commandes :\n" +
-                "- Clic gauche : sélectionner une créature, une plante ou une parcelle\n" +
-                "- Clic droit maintenu : pivoter la caméra\n" +
-                "- Molette : zoomer / dézoomer (vue orbitale ↔ sol)\n" +
-                "- Espace : pause / lecture\n" +
-                "- Échap : ouvrir / fermer le menu principal\n" +
-                "- Touches 0 à 6 : cadrer la planète ou un biome\n\n" +
-                "Sauvegardes & bestiaire : stockés automatiquement dans votre dossier\n" +
-                "utilisateur Windows (%USERPROFILE%\\AppData\\LocalLow\\Genofauna\\Genofauna).\n";
+                "- Clic gauche : inspecter une créature, une plante ou une parcelle\n" +
+                "- Clic droit maintenu : pivoter la caméra 3D · Molette : zoomer\n" +
+                "- Espace : pause / lecture · Échap : menu principal\n" +
+                "- Touches 0 à 6 : cadrer la planète ou un biome · T : Top 10 · G : Grande Grille\n";
             File.WriteAllText(Path.Combine(dossierSortie, "LISEZMOI.txt"), lisezMoi);
 
-            Debug.Log($"[Genofauna] Build Windows réussi : {cheminExe} ({rapport.summary.totalSize / (1024 * 1024)} Mo)");
+            Debug.Log($"[Genofauna] Build {cible} réussi : {cheminExe} ({rapport.summary.totalSize / (1024 * 1024)} Mo)");
             if (quitterApresBuild) EditorApplication.Exit(0);
         }
 

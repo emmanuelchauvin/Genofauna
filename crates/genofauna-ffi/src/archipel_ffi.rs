@@ -133,6 +133,16 @@ pub struct GfStatIlot {
     pub diversite_morphologique: u32,
     /// Nombre de nids actifs sur cet îlot (étape 12).
     pub nb_nids: u32,
+    /// Moyenne du signal vocal/visuel libre A dans la population (étape 13).
+    pub signal_a_moy: f32,
+    /// Moyenne du signal vocal/visuel libre B dans la population (étape 13).
+    pub signal_b_moy: f32,
+    /// Moyenne du gène `plasticite_hebb` dans la population (étape 11).
+    pub hebb_moy: f32,
+    /// Nombre de créatures portant actuellement de la nourriture en poche/gueule (étape 12).
+    pub nb_porteurs_niche: u32,
+    /// Fertilité moyenne du sol vivant (`1.0` nominal, `< 1` surpâturé, `> 1` fertilisé).
+    pub sol_fertilite_moy: f32,
 }
 
 /// État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -242,6 +252,19 @@ pub struct GfCreature {
     /// Espèce de la granule transportée (`0` herbe, `1..=3` fruits/baies, étape 12).
     pub espece_transportee: u8,
     pub _pad_niche: [u8; 3],
+    /// Intensité du signal libre A émis au pas courant (`[0 ; 1]`, étape 13).
+    pub signal_a: f32,
+    /// Intensité du signal libre B émis au pas courant (`[0 ; 1]`, étape 13).
+    pub signal_b: f32,
+    /// Intensité reçue d'alliés sur le canal A (`[0 ; 1]`, étape 13/14e).
+    pub ecoute_a: f32,
+    /// Intensité reçue d'alliés sur le canal B (`[0 ; 1]`, étape 13/14e).
+    pub ecoute_b: f32,
+    /// Signal neuromodulateur interne Hebb dans `[−1 ; +1]` (étape 11).
+    pub neuromodulateur: f32,
+    /// `1` si la créature transporte une graine en transit (endozoochorie, étape 10).
+    pub graine_transportee: u8,
+    pub _pad_etape16: [u8; 3],
 }
 
 /// Instantané plat d'une granule (plante ou carcasse).
@@ -731,6 +754,21 @@ struct DetailCreatureJson {
     ecologie_actif: bool,
     venin: f32,
     empoisonnement: f32,
+    niche_actif: bool,
+    energie_transportee: f32,
+    espece_transportee: u8,
+    abri_nid: f32,
+    action_niche: f32,
+    culture_actif: bool,
+    audition_stereo: bool,
+    signal_a: f32,
+    signal_b: f32,
+    ecoute_a: f32,
+    ecoute_b: f32,
+    hebb_actif: bool,
+    plasticite_hebb: f32,
+    neuromodulateur: f32,
+    derive_hebb_moy: f32,
     morphologie_resume: String,
     est_recurrent: bool,
     nb_yeux: usize,
@@ -834,6 +872,10 @@ fn construire_detail_creature(
             && matches!(cb.source, RefNeurone::Cache { .. })
             && matches!(cb.cible, RefNeurone::Cache { .. })
     });
+    let derive_hebb_moy = match &creature.pilote {
+        Pilote::Cerveau(cerveau) => cerveau.derive_synaptique_moyenne(),
+        Pilote::Hasard => 0.0,
+    };
 
     Some(DetailCreatureJson {
         id: creature.id,
@@ -877,6 +919,21 @@ fn construire_detail_creature(
         ecologie_actif: cfg.ecologie.actif,
         venin: creature.genome.venin,
         empoisonnement: creature.empoisonnement,
+        niche_actif: cfg.niche.actif,
+        energie_transportee: creature.energie_transportee.en_unites() as f32,
+        espece_transportee: creature.espece_transportee,
+        abri_nid: creature.abri_nid,
+        action_niche: creature.action_niche,
+        culture_actif: cfg.culture.actif,
+        audition_stereo: cfg.culture.actif && cfg.culture.audition_stereo,
+        signal_a: creature.signal_a,
+        signal_b: creature.signal_b,
+        ecoute_a: creature.ecoute_a,
+        ecoute_b: creature.ecoute_b,
+        hebb_actif: cfg.cognition.plasticite_hebb_active,
+        plasticite_hebb: creature.genome.plasticite_hebb,
+        neuromodulateur: creature.neuromodulateur,
+        derive_hebb_moy,
         morphologie_resume: creature
             .genome
             .morphologie
@@ -1205,6 +1262,10 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
         let mut sum_vol = 0.0f32;
         let mut sum_camouflage = 0.0f32;
         let mut sum_venin = 0.0f32;
+        let mut sum_sig_a = 0.0f32;
+        let mut sum_sig_b = 0.0f32;
+        let mut sum_hebb = 0.0f32;
+        let mut nb_porteurs = 0u32;
         for cr in creatures {
             match cr.genome.classe() {
                 Classe::Herbivore => h += 1,
@@ -1232,6 +1293,12 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             sum_vol += cr.genome.vol;
             sum_camouflage += cr.genome.camouflage;
             sum_venin += cr.genome.venin;
+            sum_sig_a += cr.signal_a;
+            sum_sig_b += cr.signal_b;
+            sum_hebb += cr.genome.plasticite_hebb;
+            if cr.energie_transportee.milliemes() > 0 {
+                nb_porteurs += 1;
+            }
         }
         let n = creatures.len() as f32;
         let pas_actuel = ilot.monde.nombre_de_pas();
@@ -1307,6 +1374,11 @@ pub unsafe extern "C" fn gf_archipel_stats_ilot(
             complexite_effective: modes.complexite_effective,
             diversite_morphologique: modes.diversite_morphologique,
             nb_nids: ilot.monde.nids().len() as u32,
+            signal_a_moy: if n > 0.0 { sum_sig_a / n } else { 0.0 },
+            signal_b_moy: if n > 0.0 { sum_sig_b / n } else { 0.0 },
+            hebb_moy: if n > 0.0 { sum_hebb / n } else { 0.0 },
+            nb_porteurs_niche: nb_porteurs,
+            sol_fertilite_moy: ilot.monde.sol_vivant().map_or(1.0, |s| s.moyenne()),
         };
         // SAFETY : sortie est non nul et valide (contrat).
         unsafe { *sortie = stats };
@@ -1636,6 +1708,13 @@ pub unsafe extern "C" fn gf_archipel_creatures_ilot(
                 plasticite_hebb: c.genome.plasticite_hebb,
                 espece_transportee: c.espece_transportee,
                 _pad_niche: [0; 3],
+                signal_a: c.signal_a,
+                signal_b: c.signal_b,
+                ecoute_a: c.ecoute_a,
+                ecoute_b: c.ecoute_b,
+                neuromodulateur: c.neuromodulateur,
+                graine_transportee: u8::from(c.graine_transportee.is_some()),
+                _pad_etape16: [0; 3],
             };
             unsafe { *sortie.add(i) = item };
         }
@@ -1903,6 +1982,127 @@ pub unsafe extern "C" fn gf_archipel_importer_creature_json(
         }
         Err(_) => {
             enregistrer_erreur("panique interne lors de l'import");
+            0
+        }
+    }
+}
+
+/// Copie la grille dynamique du sol vivant (`[0.15 ; 1.60]`, étape 10/16) de
+/// l'îlot `rang_ilot` dans `sortie`. Renvoie le nombre de cellules (`res × res`),
+/// `0` si le sol vivant est inactif, ou `-1` en cas d'erreur.
+///
+/// # Safety
+///
+/// `sortie` doit être nul ou contenir au moins `capacite` `f32`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_sol_vivant_ilot(
+    archipel: *const ArchipelFfi,
+    rang_ilot: u32,
+    sortie: *mut f32,
+    capacite: u32,
+    out_resolution: *mut u32,
+) -> i32 {
+    if archipel.is_null() {
+        return -1;
+    }
+    let etat = unsafe { &*archipel };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(ilot) = etat.archipel.ilots.get(rang_ilot as usize) else {
+            return -1;
+        };
+        let Some(sol) = ilot.monde.sol_vivant() else {
+            if !out_resolution.is_null() {
+                unsafe { *out_resolution = 0 };
+            }
+            return 0;
+        };
+        if !out_resolution.is_null() {
+            unsafe { *out_resolution = sol.resolution() as u32 };
+        }
+        let grille = sol.grille();
+        let Ok(n) = i32::try_from(grille.len()) else {
+            return -1;
+        };
+        if sortie.is_null() || (capacite as usize) < grille.len() {
+            return n;
+        }
+        unsafe {
+            std::ptr::copy_nonoverlapping(grille.as_ptr(), sortie, grille.len());
+        }
+        n
+    }))
+    .unwrap_or(-1)
+}
+
+/// Importe directement un `Genome` brut JSON (ex. téléchargé depuis le Hall of
+/// Fame de la Grande Grille `/api/records/<id>/genome.json` ou `genomes/*.json`)
+/// ou une `CreatureExportee` dans l'îlot `rang_ilot`, en conservation exacte
+/// d'énergie (`Energie(i64)`). Renvoie le nouvel identifiant (> 0), ou `0` en
+/// cas d'erreur (`gf_archipel_derniere_erreur`).
+///
+/// # Safety
+///
+/// `json` doit être une chaîne C UTF-8 valide.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_importer_genome_json(
+    archipel: *mut ArchipelFfi,
+    rang_ilot: u32,
+    json: *const c_char,
+) -> u64 {
+    effacer_erreur();
+    if archipel.is_null() || json.is_null() {
+        enregistrer_erreur("pointeur nul lors de l'import de génome");
+        return 0;
+    }
+    let etat = unsafe { &mut *archipel };
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<u64, String> {
+        let texte = unsafe { CStr::from_ptr(json) }
+            .to_str()
+            .map_err(|e| format!("JSON UTF-8 invalide : {e}"))?;
+        let export = if let Ok(exp) = serde_json::from_str::<CreatureExportee>(texte) {
+            exp
+        } else {
+            let genome: Genome =
+                serde_json::from_str(texte).map_err(|e| format!("génome JSON invalide : {e}"))?;
+            genome
+                .valider()
+                .map_err(|e| format!("génome invalide : {e}"))?;
+            CreatureExportee {
+                version: genofauna_core::export::VERSION_EXPORT,
+                genome,
+                ilot_origine: "grille".to_string(),
+                code_ilot_origine: 0,
+                fondateur: 0,
+                generation: 1,
+                age: 0,
+                energie_milliemes: 0,
+                energie_corps_milliemes: 0,
+                energie_transportee_milliemes: 0,
+                orientation: 0.0,
+                vitesse: genofauna_core::geometrie::Vec2::ZERO,
+                cooldown_migration: 0,
+                etats_internes: None,
+                etats_caches: None,
+                memoire_delta: None,
+            }
+        };
+        let nom = etat
+            .archipel
+            .ilots
+            .get(rang_ilot as usize)
+            .ok_or_else(|| format!("rang_ilot hors bornes : {rang_ilot}"))?
+            .nom
+            .clone();
+        etat.archipel.importer_manuelle(&nom, &export)
+    }));
+    match res {
+        Ok(Ok(id)) => id,
+        Ok(Err(msg)) => {
+            enregistrer_erreur(msg);
+            0
+        }
+        Err(_) => {
+            enregistrer_erreur("panique interne lors de l'import de génome");
             0
         }
     }
@@ -2290,6 +2490,45 @@ mod tests {
             assert!(
                 json.contains("\"nb_internes\":13"),
                 "les 13 entrées internes (dont 4 oreilles stéréo 14e) doivent être exposées"
+            );
+            assert!(
+                json.contains("\"culture_actif\":true")
+                    && json.contains("\"audition_stereo\":true")
+                    && json.contains("\"hebb_actif\":true"),
+                "les champs culture/stéréo/Hebb de l'étape 16 doivent figurer dans DetailCreatureJson"
+            );
+
+            // Sol vivant (étape 10/16) exposé via FFI.
+            let mut res_sol = 0u32;
+            let n_sol = gf_archipel_sol_vivant_ilot(a, 0, std::ptr::null_mut(), 0, &mut res_sol);
+            assert!(n_sol > 0 && res_sol > 0);
+            let mut grille_sol = vec![0.0f32; n_sol as usize];
+            assert_eq!(
+                gf_archipel_sol_vivant_ilot(
+                    a,
+                    0,
+                    grille_sol.as_mut_ptr(),
+                    n_sol as u32,
+                    std::ptr::null_mut(),
+                ),
+                n_sol
+            );
+            assert!(grille_sol.iter().all(|&v| (0.15..=1.60).contains(&v)));
+
+            // Import direct d'un génome brut (format Hall of Fame de la Grande Grille).
+            let genome_brut =
+                fs::read_to_string(racine.join("genomes").join("champion-palier1-14e.json"))
+                    .unwrap();
+            let genome_c = CString::new(genome_brut).unwrap();
+            let id_imp = gf_archipel_importer_genome_json(a, 1, genome_c.as_ptr());
+            assert!(
+                id_imp > 0,
+                "import génome brut échoué : {:?}",
+                CStr::from_ptr(gf_archipel_derniere_erreur())
+            );
+            assert!(
+                (gf_archipel_energie_globale(a) - budget).abs() < 1e-2,
+                "l'import d'un génome brut doit conserver exactement l'énergie globale"
             );
             gf_archipel_detruire(a);
         }

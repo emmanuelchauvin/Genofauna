@@ -31,7 +31,28 @@ namespace Genofauna.Planete3D
         public float TangageDeg { get; private set; } = 48f;
         public bool Suivre { get; set; }
         public bool ModeSphere { get; private set; }
+        public bool ModeVitrine { get; private set; }
         public float RayonSphere { get; private set; } = 255f;
+
+        public void ActiverModeVitrine(bool actif, Vector3 centreSocle = default, float distance = 8.5f)
+        {
+            ModeVitrine = actif;
+            if (actif)
+            {
+                Suivre = false;
+                tailleMinZoom = 3.2f;
+                tailleMaxZoom = 26f;
+                cibleVisee = centreSocle;
+                distanceVisee = Mathf.Clamp(distance, tailleMinZoom, tailleMaxZoom);
+                tangageVise = 20f;
+                lacetVise = 32f;
+                AppliquerTransform(true);
+            }
+            else
+            {
+                ConfigurerLimites(limitesMonde, ModeSphere, RayonSphere);
+            }
+        }
 
         private Vector3 cibleVisee;
         private float distanceVisee;
@@ -280,6 +301,12 @@ namespace Genofauna.Planete3D
                 if (clavier.eKey.isPressed) lacetVise += 65f * Time.unscaledDeltaTime;
             }
 
+            if (ModeVitrine)
+            {
+                AppliquerTransform(false);
+                return;
+            }
+
             if (ModeSphere)
             {
                 if (!Suivre)
@@ -348,6 +375,14 @@ namespace Genofauna.Planete3D
                 -Mathf.Sin(radLacet) * cosT,
                 Mathf.Sin(radTangage),
                 -Mathf.Cos(radLacet) * cosT);
+
+            if (ModeVitrine)
+            {
+                Vector3 posCam = Cible + dirLocale * Distance;
+                transform.position = posCam;
+                transform.LookAt(Cible, Vector3.up);
+                return;
+            }
 
             if (ModeSphere)
             {

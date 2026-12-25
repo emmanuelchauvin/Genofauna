@@ -1,0 +1,49 @@
+name: Release Multi-OS (Workers Genofauna@Home & Site Vitrine)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  workers:
+    name: Worker ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - os: windows-x64
+            runner: windows-latest
+          - os: linux-x64
+            runner: ubuntu-latest
+          - os: macos-arm64
+            runner: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build & Package (Windows)
+        if: matrix.os == 'windows-x64'
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File scripts/empaqueter_worker.ps1
+      - name: Build & Package (Linux)
+        if: matrix.os == 'linux-x64'
+        run: bash scripts/build_linux.sh
+      - name: Build & Package (macOS)
+        if: matrix.os == 'macos-arm64'
+        run: bash scripts/build_macos.sh
+      - name: Upload Worker Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: genofauna-worker-${{ matrix.os }}
+          path: target/dist/genofauna-worker-*
+
+  site-web:
+    name: Bundle Site Vitrine Web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: genofauna-web-vitrine
+          path: web/

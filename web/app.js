@@ -1,0 +1,434 @@
+// Genofauna — Portail Web Communautaire (Étape 16)
+// Thermomètre vertical des 10 Paliers, Mode Clair/Sombre, FR/EN et live API Grille.
+
+(() => {
+  const I18N = {
+    fr: {
+      nav_thermo: "Thermomètre IG",
+      nav_grid: "Planète 96 & Hall of Fame",
+      nav_dl: "Télécharger 1-clic",
+      nav_science: "Science",
+      nav_join: "Rejoindre",
+      hero_title: 'Faisons émerger l\'intelligence,<br /><span class="grad">100 % par évolution.</span>',
+      hero_lead: '<strong>Genofauna</strong> est une planète 3D vivante et une <strong>Grande Grille Citoyenne</strong> (<em>Genofauna@Home</em>). Zéro comportement scripté : corps, cerveaux CTRNN récurrents, plasticité synaptique, nids et proto-langages émergent sous sélection naturelle ouverte et énergie strictement conservée.',
+      cta_client: "⬇ Télécharger le client 3D (Windows)",
+      cta_worker: "⚡ Contribuer en 1 clic (Win / Linux / Mac)",
+      kpi_ig_lbl: "Record mondial vérifié",
+      kpi_hours_lbl: "Heures évoluées cumulées",
+      kpi_bedau_lbl: "Innovations de Bedau",
+      kpi_parcels_lbl: "Parcelles actives live",
+      radar_eyebrow: "CHAMPION MONDIAL EN TITRE",
+      ax_eco: "Écologie", ax_adapt: "Adaptation", ax_comm: "Communication",
+      ax_soc: "Social", ax_outil: "Outils / Niche", ax_cult: "Culture",
+      btn_connect: "Connecter",
+      thermo_eyebrow: "THERMOMÈTRE COGNITIF OFFICIEL",
+      grid_eyebrow: "GRANDE GRILLE CITOYENNE EN DIRECT",
+      grid_title: "Planète 96 parcelles & Hall of Fame anti-triche",
+      btn_refresh: "↻ Rafraîchir",
+      parcels_title: "Carte des 96 parcelles planétaires",
+      leg_active: "Active (worker)", leg_savane: "Savane", leg_foret: "Forêt", leg_polaire: "Polaire", leg_aride: "Aride",
+      hof_title: "★ Hall of Fame vérifié",
+      th_discoverer: "Découvreur", th_score: "Score IG", th_metrics: "CIC / Survie", th_genome: "Génome",
+      dl_eyebrow: "DISTRIBUTION 1-CLIC MULTI-PLATEFORMES",
+      dl_title: "Observer la planète 3D ou prêter son CPU la nuit",
+      dl1_badge: "Recommandé · Client Complet 3D",
+      dl1_title: "Genofauna 3D (Windows 64-bit)",
+      dl1_desc: "Planète 96 îlots & Globe 6 faces PBR, Fiche Personnage 3D sur socle tournant, ondes stéréo SigA/SigB, inspecteur cérébral zoomable et mode « Contribuer » intégré.",
+      dl1_li1: "Double-clic sur <code>Genofauna.exe</code> (zéro dépendance)",
+      dl1_li2: "Injection en 1 clic des champions du Hall of Fame",
+      dl1_li3: "<code>genofauna-lab.exe</code> embarqué pour la Grille",
+      dl1_btn: "⬇ Genofauna-Windows-x64.zip",
+      dl2_badge: "Worker Léger · ~3 Mo",
+      dl2_title: "Genofauna@Home (Win / Linux / macOS)",
+      dl2_desc: "Binaire Rust autonome sans carte graphique requise. Choisissez votre budget CPU (50 %) et une plage nocturne (23:00-07:00) pour faire évoluer votre parcelle.",
+      btn_copy: "📋 Copier la commande",
+      btn_copied: "✓ Commande copiée !",
+      btn_guide: "📖 Guide complet",
+      dl3_badge: "Communauté & Open Science",
+      dl3_title: "Linux, macOS & Communauté",
+      dl3_desc: "Moteur 100 % déterministe (ChaCha8Rng), reproductible bit à bit. Hébergez un relais communautaire à 0 €/mois ou rejoignez la communauté des explorateurs.",
+      dl3_li3: "Discord officiel & comptes contributeurs (bientôt)",
+      btn_roadmap: "🗺 Feuille de route complète",
+      sci_eyebrow: "RIGUEUR SCIENTIFIQUE & ANTI-TRICHE",
+      sci_title: "Mesurer avant de conclure : zéro script, zéro bloat",
+      s1_t: "Palier 1 par pure évolution",
+      s1_d: "Le champion <code>champion-palier1-14e.json</code> atteint <strong>CIC = 1,006 bit</strong>, différenciation causale A/B de 98,8 pts et <strong>×5,92</strong> de survie.",
+      s2_t: "Conservation au millième près",
+      s2_d: "Aucune énergie créée ni perdue sur 640,7 h simulées et 11 760 migrations distribuées, caches et endozoochorie compris.",
+      s3_t: "Déterminisme & anti-triche",
+      s3_d: "Chaque record soumis au Hall of Fame est re-vérifié indépendamment côté serveur (gén. ≥ 5, zéro point pour le bloat neuronal).",
+      s4_t: "Cœur Rust pur & client 3D",
+      s4_d: "Cœur Rust sans I/O partagé entre la Grille et Unity 6.7 LTS. Tests automatisés Rust (373+) et Unity EditMode (40+).",
+      footer_sub: "Simulation d'intelligence évolutive ouverte & Grande Grille Citoyenne",
+      status_online: (n, p) => `Grande Grille EN DIRECT · ${n} nœuds · ${p}/96 parcelles`,
+      status_offline: (u) => `Référence officielle Palier 1 (connectez un relais sur ${u})`,
+      badge_tier: (p) => `Palier ${p} atteint`,
+      tag_reached: "✅ Atteint", tag_next: "🎯 Prochain cap", tag_star: "★ Étoile polaire", tag_horizon: "🔭 Horizon",
+      paliers: [
+        { p: 0, ig: "0 – 999", titre: "Organisme adaptatif", arch: "Insecte / Poisson", desc: "Survie écologique, mémoire CTRNN, apprentissage DeltaNet/Hebb, nids." },
+        { p: 1, ig: "1 000 – 1 999", titre: "Communication causale", arch: "Oiseau grégaire", desc: "Signaux multi-canaux SigA/SigB causaux (CIC ≥ 0,30 b) et audition stéréo." },
+        { p: 2, ig: "2 000 – 2 999", titre: "Mémoire sociale", arch: "Rongeur / Corvidé", desc: "Reconnaissance individuelle, réputation et partenaires fiables." },
+        { p: 3, ig: "3 000 – 3 999", titre: "Outil simple", arch: "Loutre / Pieuvre", desc: "Manipulation d'objets neutres : casser, bloquer, consolider." },
+        { p: 4, ig: "4 000 – 4 999", titre: "Coopération à rôles", arch: "Loup / Orque", desc: "Rabatteur, intercepteur, guetteur validés par ablation causale." },
+        { p: 5, ig: "5 000 – 5 999", titre: "Culture cumulative", arch: "Cétacé / Corbeau", desc: "Cliquet culturel prouvé par cross-fostering sur ≥ 5 générations." },
+        { p: 6, ig: "6 000 – 6 999", titre: "Langage compositionnel", arch: "Primate / Perroquet", desc: "Combinaison de signaux à sens nouveau et référence à l'absent." },
+        { p: 7, ig: "7 000 – 7 999", titre: "Outils en chaîne", arch: "Homininé archaïque", desc: "Fabriquer A pour obtenir B et planification différée." },
+        { p: 8, ig: "8 000 – 8 999", titre: "Théorie de l'esprit", arch: "Hominidé tardif", desc: "Modélisation du champ de vision d'autrui, enseignement actif, normes." },
+        { p: 9, ig: "9 000 – 10 000+", titre: "★ Horizon Proto-Humain", arch: "Étoile polaire", desc: "Division du travail, échanges, culture symbolique et technique cumulative." }
+      ]
+    },
+    en: {
+      nav_thermo: "IG Thermometer",
+      nav_grid: "Planet 96 & Hall of Fame",
+      nav_dl: "1-Click Download",
+      nav_science: "Science",
+      nav_join: "Join Grid",
+      hero_title: 'Let intelligence emerge,<br /><span class="grad">100% through evolution.</span>',
+      hero_lead: '<strong>Genofauna</strong> is a living 3D planet and a <strong>Citizen Compute Grid</strong> (<em>Genofauna@Home</em>). Zero scripted behaviors: bodies, recurrent CTRNN brains, synaptic plasticity, nests, and proto-languages evolve under strict energy conservation.',
+      cta_client: "⬇ Download 3D Client (Windows)",
+      cta_worker: "⚡ Contribute in 1 Click (Win / Linux / Mac)",
+      kpi_ig_lbl: "Verified world record",
+      kpi_hours_lbl: "Cumulative evolved hours",
+      kpi_bedau_lbl: "Bedau innovations",
+      kpi_parcels_lbl: "Live active parcels",
+      radar_eyebrow: "REIGNING WORLD CHAMPION",
+      ax_eco: "Ecology", ax_adapt: "Adaptation", ax_comm: "Communication",
+      ax_soc: "Social", ax_outil: "Tools / Niche", ax_cult: "Culture",
+      btn_connect: "Connect",
+      thermo_eyebrow: "OFFICIAL COGNITIVE THERMOMETER",
+      grid_eyebrow: "LIVE CITIZEN COMPUTE GRID",
+      grid_title: "96-Parcel Planet & Anti-Cheat Hall of Fame",
+      btn_refresh: "↻ Refresh",
+      parcels_title: "96 Planetary Parcels Map",
+      leg_active: "Active (worker)", leg_savane: "Savanna", leg_foret: "Forest", leg_polaire: "Polar", leg_aride: "Arid",
+      hof_title: "★ Verified Hall of Fame",
+      th_discoverer: "Discoverer", th_score: "IG Score", th_metrics: "CIC / Survival", th_genome: "Genome",
+      dl_eyebrow: "1-CLICK MULTI-OS DISTRIBUTION",
+      dl_title: "Explore the 3D Planet or lend idle CPU overnight",
+      dl1_badge: "Recommended · Full 3D Client",
+      dl1_title: "Genofauna 3D (Windows 64-bit)",
+      dl1_desc: "96-parcel Planet & 6-face PBR Globe, Turntable Champion Showcase, stereo SigA/SigB waves, zoomable brain inspector, and built-in Contribute mode.",
+      dl1_li1: "Double-click <code>Genofauna.exe</code> (zero dependencies)",
+      dl1_li2: "1-click injection of Hall of Fame champions into 3D",
+      dl1_li3: "Bundled <code>genofauna-lab.exe</code> Grid worker",
+      dl1_btn: "⬇ Genofauna-Windows-x64.zip",
+      dl2_badge: "Lightweight Worker · ~3 MB",
+      dl2_title: "Genofauna@Home (Win / Linux / macOS)",
+      dl2_desc: "Standalone Rust binary with no GPU required. Set your CPU cap (50%) and overnight window (23:00-07:00) to evolve your planetary parcel.",
+      btn_copy: "📋 Copy command",
+      btn_copied: "✓ Command copied!",
+      btn_guide: "📖 Full guide",
+      dl3_badge: "Community & Open Science",
+      dl3_title: "Linux, macOS & Community",
+      dl3_desc: "100% deterministic Rust core (ChaCha8Rng), bit-for-bit reproducible. Host a community relay at €0/mo or join fellow explorers.",
+      dl3_li3: "Official Discord & contributor accounts (coming soon)",
+      btn_roadmap: "🗺 Full Roadmap",
+      sci_eyebrow: "SCIENTIFIC RIGOR & ANTI-CHEAT",
+      sci_title: "Measure before concluding: zero scripts, zero bloat",
+      s1_t: "Tier 1 via pure evolution",
+      s1_d: "Champion <code>champion-palier1-14e.json</code> reaches <strong>CIC = 1.006 bit</strong>, 98.8 pt causal A/B differentiation, and <strong>×5.92</strong> survival.",
+      s2_t: "Exact millesimal energy",
+      s2_d: "Zero energy created or lost across 640.7 simulated hours and 11,760 distributed migrations, including caches and seed dispersal.",
+      s3_t: "Determinism & anti-cheat",
+      s3_d: "Every Hall of Fame submission is independently re-verified server-side (gen ≥ 5, zero points awarded for neural bloat).",
+      s4_t: "Pure Rust core & 3D client",
+      s4_d: "Zero-I/O Rust core shared between the Grid and Unity 6.7 LTS. Automated Rust (373+) and Unity EditMode (40+) test suites.",
+      footer_sub: "Open-ended evolutionary intelligence & Citizen Compute Grid",
+      status_online: (n, p) => `Citizen Grid LIVE · ${n} nodes · ${p}/96 parcels`,
+      status_offline: (u) => `Official Tier 1 reference (connect relay at ${u})`,
+      badge_tier: (p) => `Tier ${p} reached`,
+      tag_reached: "✅ Reached", tag_next: "🎯 Next target", tag_star: "★ North Star", tag_horizon: "🔭 Horizon",
+      paliers: [
+        { p: 0, ig: "0 – 999", titre: "Adaptive Organism", arch: "Insect / Fish", desc: "Ecological survival, CTRNN memory, DeltaNet/Hebb learning, nests." },
+        { p: 1, ig: "1,000 – 1,999", titre: "Causal Communication", arch: "Social Bird", desc: "Causal multi-channel SigA/SigB signals (CIC ≥ 0.30 b) & stereo hearing." },
+        { p: 2, ig: "2,000 – 2,999", titre: "Social Memory", arch: "Rodent / Corvid", desc: "Individual recognition, reputation, and reliable allies." },
+        { p: 3, ig: "3,000 – 3,999", titre: "Simple Tool Use", arch: "Otter / Octopus", desc: "Neutral object manipulation: breaking, blocking, reinforcing." },
+        { p: 4, ig: "4,000 – 4,999", titre: "Role Cooperation", arch: "Wolf / Orca", desc: "Chaser, interceptor, lookout verified via causal ablation." },
+        { p: 5, ig: "5,000 – 5,999", titre: "Cumulative Culture", arch: "Cetacean / Crow", desc: "Cultural ratchet proven by ≥ 5-generation cross-fostering." },
+        { p: 6, ig: "6,000 – 6,999", titre: "Compositional Language", arch: "Primate / Parrot", desc: "Combining signals for novel meanings & displaced reference." },
+        { p: 7, ig: "7,000 – 7,999", titre: "Chained Tools", arch: "Early Hominin", desc: "Crafting tool A to obtain B and deferred multi-step planning." },
+        { p: 8, ig: "8,000 – 8,999", titre: "Theory of Mind", arch: "Late Hominid", desc: "Modeling another's line of sight, active teaching, social norms." },
+        { p: 9, ig: "9,000 – 10,000+", titre: "★ Proto-Human Horizon", arch: "North Star", desc: "Stable division of labor, exchange, cumulative symbolic & technical culture." }
+      ]
+    }
+  };
+
+  const REFERENCE_PALIER1 = {
+    version_protocole: 2,
+    record_ig_mondial: 1439,
+    palier_mondial: 1,
+    nom_palier_mondial: "Palier 1 — Communication causale",
+    radar_champion: { eco: 98.5, adapt: 72.0, comm: 86.2, soc: 18.0, outil: 24.0, cult: 58.0 },
+    noeuds_actifs: 0,
+    parcelles_actives: 0,
+    parcelles_totales: 96,
+    echanges_totaux: 11760,
+    heures_simulees_totales: 640.7,
+    bedau_innovations_totales: 622257,
+    records_verifies: 1,
+    hall_of_fame: [
+      { id: 0, pseudo: "Genofauna-Ref (Méga-Run 14e)", ig_total: 1439, palier_atteint: 1, cic_bits: 1.006, ratio_survie: 5.92 }
+    ],
+    parcelles: Array.from({ length: 96 }, (_, i) => ({
+      id: i, biome: ["savane", "foret", "polaire", "aride"][i % 4], noeud_id: null, pseudo: null
+    }))
+  };
+
+  const params = new URLSearchParams(window.location.search);
+  let relaisUrl = (params.get("relais") || localStorage.getItem("genofauna_relais_url") || "http://127.0.0.1:7878").replace(/\/+$/, "");
+  let lang = localStorage.getItem("genofauna_lang") || ((navigator.language || "fr").startsWith("en") ? "en" : "fr");
+  let theme = localStorage.getItem("genofauna_theme") || "dark";
+  let selectedPalier = 1;
+  let lastData = REFERENCE_PALIER1;
+  let lastOnline = false;
+
+  const $ = (id) => document.getElementById(id);
+  if ($("relais-url-input")) $("relais-url-input").value = relaisUrl;
+
+  function dict() { return I18N[lang] || I18N.fr; }
+  function formatInt(n) { return Math.round(n || 0).toLocaleString(lang === "en" ? "en-US" : "fr-FR"); }
+
+  function applyTheme() {
+    document.documentElement.setAttribute("data-theme", theme);
+    if ($("btn-theme")) $("btn-theme").textContent = theme === "dark" ? "☀" : "☾";
+    localStorage.setItem("genofauna_theme", theme);
+  }
+
+  function applyLang() {
+    const t = dict();
+    document.documentElement.lang = lang;
+    if ($("btn-lang")) $("btn-lang").textContent = lang === "fr" ? "EN" : "FR";
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      const k = el.getAttribute("data-i18n");
+      if (t[k]) el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-i18n-html]").forEach((el) => {
+      const k = el.getAttribute("data-i18n-html");
+      if (t[k]) el.innerHTML = t[k];
+    });
+    localStorage.setItem("genofauna_lang", lang);
+    renderDashboard(lastData, lastOnline);
+  }
+
+  function renderRadarSvg(r) {
+    const cx = 86, cy = 84, rmax = 56;
+    const vals = [r.eco || 0, r.adapt || 0, r.comm || 0, r.soc || 0, r.outil || 0, r.cult || 0];
+    const t = dict();
+    const labels = [t.ax_eco.slice(0, 4), t.ax_adapt.slice(0, 5), t.ax_comm.slice(0, 4), t.ax_soc.slice(0, 3), t.ax_outil.slice(0, 5), t.ax_cult.slice(0, 4)];
+    const strokeGrid = theme === "light" ? "rgba(15,29,46,0.20)" : "rgba(143,166,191,0.28)";
+    const textCol = theme === "light" ? "#334155" : "#9bb3cb";
+    const pt = (i, frac) => {
+      const a = -Math.PI / 2 + (i * Math.PI * 2) / 6;
+      return [cx + rmax * frac * Math.cos(a), cy + rmax * frac * Math.sin(a)];
+    };
+    let grid = "";
+    for (const lvl of [0.33, 0.66, 1.0]) {
+      const pts = Array.from({ length: 6 }, (_, i) => pt(i, lvl).map((v) => v.toFixed(1)).join(",")).join(" ");
+      grid += `<polygon points="${pts}" fill="none" stroke="${strokeGrid}" stroke-width="1"/>`;
+    }
+    let axes = "";
+    labels.forEach((lbl, i) => {
+      const [x, y] = pt(i, 1.0);
+      const [lx, ly] = pt(i, 1.26);
+      axes += `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${strokeGrid}" stroke-width="1"/>`;
+      axes += `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" fill="${textCol}" font-size="9" text-anchor="middle" dominant-baseline="middle">${lbl}</text>`;
+    });
+    const poly = vals.map((v, i) => pt(i, Math.max(0.05, Math.min(1, v / 100))).map((n) => n.toFixed(1)).join(",")).join(" ");
+    return `<svg viewBox="0 0 172 168" role="img" aria-label="Cognitive 6-axis radar">${grid}${axes}<polygon points="${poly}" fill="rgba(56,189,248,0.28)" stroke="#0ea5e9" stroke-width="2"/></svg>`;
+  }
+
+  function renderThermometerDetail(palierIdx, currentPalier) {
+    const t = dict();
+    const item = t.paliers[palierIdx] || t.paliers[0];
+    const tag = item.p <= currentPalier ? t.tag_reached : (item.p === currentPalier + 1 ? t.tag_next : (item.p === 9 ? t.tag_star : t.tag_horizon));
+    $("thermo-detail").innerHTML = `
+      <div><strong>P${item.p} · ${item.titre}</strong> <span class="muted">(${item.ig} IG · ${item.arch} · ${tag})</span></div>
+      <div class="muted" style="margin-top:4px;">${item.desc}</div>
+    `;
+  }
+
+  function renderDashboard(tb, online) {
+    lastData = tb;
+    lastOnline = online;
+    const t = dict();
+    const ig = tb.record_ig_mondial || 0;
+    const palier = tb.palier_mondial || 0;
+    const r = tb.radar_champion || REFERENCE_PALIER1.radar_champion;
+    const pct = Math.max(2, Math.min(100, ig / 100));
+
+    $("live-dot").className = online ? "dot online" : "dot";
+    $("live-status-text").textContent = online
+      ? t.status_online(tb.noeuds_actifs, tb.parcelles_actives)
+      : t.status_offline(relaisUrl);
+
+    $("kpi-ig").textContent = `${formatInt(ig)} IG`;
+    $("kpi-heures").textContent = `${(tb.heures_simulees_totales || 0).toFixed(1)} h`;
+    $("kpi-bedau").textContent = formatInt(tb.bedau_innovations_totales);
+    $("kpi-parcelles").textContent = `${tb.parcelles_actives || 0} / ${tb.parcelles_totales || 96}`;
+
+    $("hero-ig-val").textContent = formatInt(ig);
+    $("hero-palier-badge").textContent = t.badge_tier(palier);
+    const curItem = t.paliers[palier] || t.paliers[0];
+    $("hero-palier-desc").textContent = `P${palier} — ${curItem.titre}`;
+
+    // Thermomètre vertical animé
+    $("thermo-mercury").style.height = `${pct.toFixed(2)}%`;
+    $("thermo-marker").style.bottom = `${pct.toFixed(2)}%`;
+    $("thermo-marker-lbl").textContent = `${formatInt(ig)} IG`;
+
+    const stepsEl = $("thermo-steps");
+    stepsEl.innerHTML = t.paliers.map((item) => {
+      const cls = [
+        "thermo-step",
+        item.p <= palier ? "reached" : "",
+        item.p === palier + 1 ? "next" : "",
+        item.p === 9 ? "star" : "",
+        item.p === selectedPalier ? "selected" : ""
+      ].filter(Boolean).join(" ");
+      const icon = item.p <= palier ? "✓" : (item.p === palier + 1 ? "▸" : (item.p === 9 ? "★" : "○"));
+      return `<div class="${cls}" data-palier="${item.p}">
+        <div class="thermo-step-left">
+          <span class="thermo-step-p">P${item.p}</span>
+          <span class="thermo-step-name">${icon} ${item.titre}</span>
+        </div>
+        <span class="thermo-step-ig">${item.ig}</span>
+      </div>`;
+    }).join("");
+    stepsEl.querySelectorAll(".thermo-step").forEach((el) => {
+      el.addEventListener("click", () => {
+        selectedPalier = Number(el.getAttribute("data-palier"));
+        renderDashboard(lastData, lastOnline);
+      });
+    });
+    renderThermometerDetail(selectedPalier, palier);
+
+    $("radar-svg-host").innerHTML = renderRadarSvg(r);
+    $("m-eco").textContent = (r.eco || 0).toFixed(1);
+    $("m-adapt").textContent = (r.adapt || 0).toFixed(1);
+    $("m-comm").textContent = (r.comm || 0).toFixed(1);
+    $("m-soc").textContent = (r.soc || 0).toFixed(1);
+    $("m-outil").textContent = (r.outil || 0).toFixed(1);
+    $("m-cult").textContent = (r.cult || 0).toFixed(1);
+
+    // 96 Parcelles
+    const parcelles = tb.parcelles && tb.parcelles.length === 96 ? tb.parcelles : REFERENCE_PALIER1.parcelles;
+    $("parcelles-resume").textContent = `${tb.parcelles_actives || 0} / 96 · ${formatInt(tb.echanges_totaux)} mig.`;
+    $("parcelles-grid").innerHTML = parcelles.map((p) => {
+      const actif = Boolean(p.noeud_id);
+      const cls = `parcelle ${p.biome || "savane"} ${actif ? "active" : ""}`;
+      const title = actif
+        ? `#${p.id + 1} (${p.biome}) — ${p.pseudo || p.noeud_id}`
+        : `#${p.id + 1} (${p.biome})`;
+      return `<div class="${cls}" title="${title}">${p.id + 1}</div>`;
+    }).join("");
+
+    // Hall of Fame
+    const hof = tb.hall_of_fame && tb.hall_of_fame.length ? tb.hall_of_fame : REFERENCE_PALIER1.hall_of_fame;
+    $("hof-resume").textContent = `${tb.records_verifies || hof.length} ✓`;
+    $("hof-tbody").innerHTML = hof.slice(0, 10).map((e, i) => {
+      const dlHref = online && e.id > 0
+        ? `${relaisUrl}/api/records/${e.id}/genome.json`
+        : "../genomes/champion-palier1-14e.json";
+      return `<tr>
+        <td><strong>#${i + 1}</strong></td>
+        <td>${escapeHtml(e.pseudo || "Anonyme")}</td>
+        <td><strong style="color:var(--gold)">${formatInt(e.ig_total)} IG</strong> <small class="muted">(P${e.palier_atteint})</small></td>
+        <td>${(e.cic_bits || 0).toFixed(3)} b · ×${(e.ratio_survie || 0).toFixed(2)}</td>
+        <td><a class="btn btn-secondary btn-sm" href="${dlHref}" download>JSON</a></td>
+      </tr>`;
+    }).join("");
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  async function chargerGrille() {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3500);
+      const res = await fetch(`${relaisUrl}/api/tableau-de-bord`, { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      selectedPalier = data.palier_mondial ?? 1;
+      renderDashboard(data, true);
+    } catch {
+      renderDashboard(REFERENCE_PALIER1, false);
+    }
+  }
+
+  $("btn-theme")?.addEventListener("click", () => {
+    theme = theme === "dark" ? "light" : "dark";
+    applyTheme();
+    renderDashboard(lastData, lastOnline);
+  });
+
+  $("btn-lang")?.addEventListener("click", () => {
+    lang = lang === "fr" ? "en" : "fr";
+    applyLang();
+  });
+
+  $("relais-connect-btn")?.addEventListener("click", () => {
+    const val = ($("relais-url-input")?.value || "").trim().replace(/\/+$/, "");
+    if (!val) return;
+    relaisUrl = /^https?:\/\//i.test(val) ? val : `https://${val}`;
+    localStorage.setItem("genofauna_relais_url", relaisUrl);
+    chargerGrille();
+  });
+
+  $("btn-refresh-grille")?.addEventListener("click", chargerGrille);
+
+  $("btn-copy-cmd")?.addEventListener("click", async () => {
+    const cmd = `genofauna-lab contribuer --relais ${relaisUrl} --pseudo MonPseudo --cpu 50 --horaires 23:00-07:00`;
+    try {
+      await navigator.clipboard.writeText(cmd);
+      $("btn-copy-cmd").textContent = dict().btn_copied;
+      setTimeout(() => { $("btn-copy-cmd").textContent = dict().btn_copy; }, 2200);
+    } catch { /* ignore */ }
+  });
+
+  // Animation de fond légère
+  const canvas = $("bg-ecosys");
+  if (canvas && canvas.getContext) {
+    const ctx = canvas.getContext("2d");
+    let W = 0, H = 0;
+    const agents = Array.from({ length: 38 }, (_, i) => ({
+      x: Math.random() * 1400, y: Math.random() * 900,
+      vx: (Math.random() - 0.5) * 0.65, vy: (Math.random() - 0.5) * 0.65,
+      r: 2.2 + (i % 4),
+      col: i % 5 === 0 ? "#f5c542" : (i % 3 === 0 ? "#34d399" : "#38bdf8"),
+      phase: Math.random() * Math.PI * 2
+    }));
+    const resize = () => { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; };
+    window.addEventListener("resize", resize);
+    resize();
+
+    function step(t) {
+      ctx.clearRect(0, 0, W, H);
+      for (let i = 0; i < agents.length; i++) {
+        const a = agents[i];
+        a.x = (a.x + a.vx + W) % W;
+        a.y = (a.y + a.vy + H) % H;
+        for (let j = i + 1; j < agents.length; j++) {
+          const b = agents[j];
+          const dx = a.x - b.x, dy = a.y - b.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < 14500) {
+            ctx.strokeStyle = `rgba(14, 165, 233, ${(1 - d2 / 14500) * 0.22})`;
+            ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+          }
+        }
+        ctx.fillStyle = a.col;
+        ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2); ctx.fill();
+      }
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  applyTheme();
+  applyLang();
+  chargerGrille();
+  setInterval(chargerGrille, 15000);
+})();

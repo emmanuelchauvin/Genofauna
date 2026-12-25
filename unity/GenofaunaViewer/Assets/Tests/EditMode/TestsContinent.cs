@@ -544,5 +544,87 @@ namespace Genofauna.Tests
                 if (Directory.Exists(dossierSave)) Directory.Delete(dossierSave, true);
             }
         }
+
+        [Test]
+        public void ArchipelNatif16StereoHebbSolEtImportGenomeBrut()
+        {
+            string config = Path.Combine(RacineDepot(), "config", "etape14e-stereo.toml");
+            Assert.IsTrue(File.Exists(config), $"Config absente : {config}");
+
+            using var archipel = ArchipelNatif.Creer(
+                config,
+                null,
+                "genomes/champion-palier1-14e.json:12;genomes/requin-10.json:4;genomes/carnivore-meute-10.json:4",
+                out string erreur);
+            Assert.IsNotNull(archipel, $"Création archipel 14e échouée : {erreur}");
+
+            double budget = archipel.BudgetGlobal();
+            archipel.Avancer(45);
+            Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
+
+            Assert.IsTrue(archipel.StatsIlot(0, out GfStatIlot st));
+            Assert.Greater(st.SolFertiliteMoy, 0.1f);
+            Assert.LessOrEqual(st.SolFertiliteMoy, 1.65f);
+
+            float[] sol = null;
+            int nSol = archipel.LireSolVivant(0, ref sol, out int resSol);
+            Assert.Greater(nSol, 0);
+            Assert.AreEqual(resSol * resSol, nSol);
+
+            GfCreature[] creatures = null;
+            int nb = archipel.LireCreatures(0, ref creatures);
+            Assert.GreaterOrEqual(nb, 12);
+
+            DetailCreature det = archipel.DetailCreature(0, creatures[0].Id);
+            Assert.IsNotNull(det);
+            Assert.IsTrue(det.culture_actif);
+            Assert.IsTrue(det.audition_stereo);
+            Assert.IsTrue(det.hebb_actif);
+            Assert.AreEqual(13, det.nb_internes);
+
+            string genomeJson = File.ReadAllText(Path.Combine(RacineDepot(), "genomes", "champion-palier1-14e.json"));
+            ulong idImp = archipel.ImporterGenomeJson(1, genomeJson, out string errImp);
+            Assert.Greater(idImp, 0UL, $"Import génome brut échoué : {errImp}");
+            Assert.AreEqual(budget, archipel.EnergieGlobale(), 1e-2);
+        }
+
+        [Test]
+        public void Etape16ClientGrilleParseEtReglagesGraphiques()
+        {
+            Assert.AreEqual("https://grille.genofauna.org", ClientGrille3D.NettoyerUrl("grille.genofauna.org/"));
+            Assert.AreEqual("http://127.0.0.1:7878", ClientGrille3D.NettoyerUrl("http://127.0.0.1:7878/"));
+
+            TableauDeBordGrille refSnap = ClientGrille3D.CreerSnapshotReference();
+            Assert.AreEqual(1439u, refSnap.record_ig_mondial);
+            Assert.AreEqual(1, refSnap.palier_mondial);
+            Assert.AreEqual(96, refSnap.parcelles_totales);
+
+            string jsonTest =
+                "{\"version_protocole\":2,\"version_moteur\":\"0.1.0\",\"mode_public\":true,"
+                + "\"record_ig_mondial\":1520,\"palier_mondial\":1,\"nom_palier_mondial\":\"Palier 1\","
+                + "\"radar_champion\":{\"eco\":95.0,\"adapt\":70.0,\"comm\":88.5,\"soc\":20.0,\"outil\":25.0,\"cult\":60.0},"
+                + "\"noeuds_actifs\":4,\"parcelles_actives\":4,\"parcelles_totales\":96,"
+                + "\"migrants_en_file\":12,\"echanges_totaux\":420,\"heures_simulees_totales\":42.5,"
+                + "\"bedau_innovations_totales\":9999,\"records_verifies\":3,\"records_rejetes\":1,"
+                + "\"hall_of_fame\":[{\"id\":7,\"pseudo\":\"Alice\",\"ig_total\":1520,\"palier_atteint\":1,\"cic_bits\":1.05}],"
+                + "\"parcelles\":[],\"noeuds\":[]}";
+            TableauDeBordGrille parsed = ClientGrille3D.ParserTableauDeBord(jsonTest);
+            Assert.IsNotNull(parsed);
+            Assert.AreEqual(1520u, parsed.record_ig_mondial);
+            Assert.AreEqual(4, parsed.noeuds_actifs);
+            Assert.AreEqual(1, parsed.hall_of_fame.Length);
+            Assert.AreEqual("Alice", parsed.hall_of_fame[0].pseudo);
+
+            var regBas = new ReglagesGraphiques3D { Qualite = QualiteGraphique3D.Bas };
+            var regUltra = new ReglagesGraphiques3D { Qualite = QualiteGraphique3D.Ultra };
+            Assert.Less(regBas.SeuilLodDetail, regUltra.SeuilLodDetail);
+            Assert.Greater(regBas.IntervallePlantesS, regUltra.IntervallePlantesS);
+            Assert.AreEqual("12s", InspecteurCerveauVE.FormaterTau(12.3f));
+            Assert.AreEqual("SigB", InspecteurCerveauVE.NomSortie(5));
+
+            var ps = Resources.Load<UnityEngine.UIElements.PanelSettings>("UI/GenofaunaPanelSettings");
+            Assert.IsNotNull(ps, "PanelSettings UI Toolkit introuvable dans Resources/UI/");
+            Assert.IsNotNull(ps.themeStyleSheet, "ThemeStyleSheet manquant sur GenofaunaPanelSettings");
+        }
     }
 }

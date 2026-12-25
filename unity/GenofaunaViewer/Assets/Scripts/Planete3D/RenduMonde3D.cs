@@ -21,7 +21,9 @@ namespace Genofauna.Planete3D
         Fatigue,
         Nocturne,
         Origine,
-        Espece
+        Espece,
+        SignauxAB,
+        NicheHebb
     }
 
     public sealed class EtatIlot3D
@@ -39,6 +41,8 @@ namespace Genofauna.Planete3D
         public int NbEssaims;
         public GfNid[] Nids;
         public int NbNids;
+        public float[] SolVivant;
+        public int SolVivantResolution;
         public TerrainIlot Terrain;
     }
 
@@ -48,6 +52,27 @@ namespace Genofauna.Planete3D
         public Material materiauSurcouche;
         public ModeCouleur3D modeCouleur = ModeCouleur3D.Regime;
         public bool afficherSaisons = true;
+        public bool afficherOndesCommunication = true;
+        public bool afficherLiensMeute = true;
+        public bool afficherSolVivant = false;
+
+        private float seuilLodDetail = 165f;
+        private float seuilLodMacro = 100f;
+        private float seuilLodPlante = 140f;
+        private float intervallePlantesS = 0.13f;
+
+        public void AppliquerReglages(ReglagesGraphiques3D r)
+        {
+            if (r == null) return;
+            seuilLodDetail = r.SeuilLodDetail;
+            seuilLodMacro = r.SeuilLodMacro;
+            seuilLodPlante = r.SeuilLodPlante;
+            intervallePlantesS = r.IntervallePlantesS;
+            afficherOndesCommunication = r.AfficherOndesCommunication;
+            afficherLiensMeute = r.AfficherLiensMeute;
+            afficherSolVivant = r.AfficherSolVivant;
+            plantesSales = true;
+        }
 
         private struct EtatAnim
         {
@@ -142,6 +167,164 @@ namespace Genofauna.Planete3D
             return mesh;
         }
 
+        /// <summary>
+        /// Rendu studio haute définition d'une unique créature sur un socle 3D
+        /// tournant (« Fiche Personnage / Diorama », Étape 16).
+        /// </summary>
+        public void DessinerVitrineSolo(
+            RenduTerrain3D terrain3D,
+            EtatIlot3D ilotSource,
+            in GfCreature creatureSource,
+            float angleSocleRad,
+            float dtAnim,
+            int modeAnim)
+        {
+            EnsureMeshes();
+            oSom.Clear(); oNor.Clear(); oCol.Clear(); oUv.Clear(); oIdx.Clear();
+            sSom.Clear(); sCol.Clear(); sIdx.Clear();
+            if (maillagePlantes != null) maillagePlantes.Clear();
+            plantesSales = true;
+
+            compteurImages++;
+            float dt = Mathf.Clamp(dtAnim, 0f, 0.08f);
+            float tempsHorloge = Time.unscaledTime;
+
+            // Copie animée sur le socle (0 = marche, 1 = sprint/action, 2 = repos).
+            GfCreature c = creatureSource;
+            c.X = 0f;
+            c.Y = 0f;
+            c.Altitude = 0f;
+            c.Orientation = angleSocleRad;
+            bool estNageur = c.Aquatique > 0.68f;
+            bool estVolant = c.Vol >= 0.30f;
+            if (modeAnim == 0)
+            {
+                c.Vitesse = 3.8f;
+                c.Effort = 0.45f;
+                c.HauteurVol = estVolant ? (1.2f + 0.35f * Mathf.Sin(tempsHorloge * 2.2f)) : 0f;
+            }
+            else if (modeAnim == 1)
+            {
+                c.Vitesse = 8.2f;
+                c.Effort = 0.88f;
+                c.HauteurVol = estVolant ? (1.8f + 0.45f * Mathf.Sin(tempsHorloge * 3.4f)) : 0f;
+            }
+            else
+            {
+                c.Vitesse = 0.05f;
+                c.Effort = 0.05f;
+                c.HauteurVol = 0f;
+            }
+
+            float r = Mathf.Max(0.75f, c.Rayon);
+            float rSocle = Mathf.Clamp(r * 2.15f, 2.2f, 5.5f);
+            DessinerSocleStudio3D(rSocle, angleSocleRad, c.Classe);
+
+            var ilotStudio = new EtatIlot3D
+            {
+                Rang = 0,
+                Nom = ilotSource != null ? ilotSource.Nom : "studio",
+                Stats = new GfStatIlot { Largeur = 40f, Hauteur = 40f },
+                Terrain = new TerrainIlot
+                {
+                    Resolution = 1,
+                    NiveauEau = -10f,
+                    HauteurMax = 1f,
+                    Hauteurs = new[] { 0f, 0f, 0f, 0f },
+                },
+            };
+
+            Vector3 posSol = new Vector3(0f, 0.02f, 0f);
+            Vector3 posC = posSol + Vector3.up * (estNageur ? (r * 0.72f) : Mathf.Max(0f, c.HauteurVol));
+            DessinerCreatureArticulee3D(
+                terrain3D, Vector3.zero, ilotStudio, 0, in c,
+                posSol, posC, Vector3.right, Vector3.forward, Vector3.up,
+                1.0f, dt, tempsHorloge, false, true);
+
+            maillageOpaque.Clear();
+            maillageOpaque.SetVertices(oSom);
+            maillageOpaque.SetNormals(oNor);
+            maillageOpaque.SetColors(oCol);
+            maillageOpaque.SetUVs(0, oUv);
+            maillageOpaque.SetTriangles(oIdx, 0, true);
+            maillageOpaque.RecalculateBounds();
+
+            maillageSurcouche.Clear();
+            maillageSurcouche.SetVertices(sSom);
+            maillageSurcouche.SetColors(sCol);
+            maillageSurcouche.SetTriangles(sIdx, 0, true);
+            maillageSurcouche.RecalculateBounds();
+        }
+
+        private void DessinerSocleStudio3D(float rSocle, float angleRot, byte classe)
+        {
+            const int segs = 24;
+            Color cTop = new Color(0.11f, 0.16f, 0.24f);
+            Color cFlanc = new Color(0.06f, 0.09f, 0.15f);
+            Color cBase = new Color(0.04f, 0.06f, 0.10f);
+            Color cAccent = classe == 2
+                ? new Color(0.96f, 0.42f, 0.28f)
+                : (classe == 1 ? new Color(0.96f, 0.74f, 0.22f) : new Color(0.22f, 0.88f, 0.96f));
+
+            float hHaut = 0f;
+            float hBas = -0.52f;
+            float rBase = rSocle * 1.12f;
+            Vector2 uvMetal = new Vector2(0.04f, 1.0f);
+
+            int idxCentre = oSom.Count;
+            oSom.Add(new Vector3(0f, hHaut, 0f));
+            oNor.Add(Vector3.up);
+            oCol.Add(Color.Lerp(cTop, cAccent, 0.08f));
+            oUv.Add(uvMetal);
+
+            int debHaut = oSom.Count;
+            for (int i = 0; i < segs; i++)
+            {
+                float a = angleRot + i * (Mathf.PI * 2f / segs);
+                float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+                oSom.Add(new Vector3(ca * rSocle, hHaut, sa * rSocle));
+                oNor.Add(Vector3.up);
+                oCol.Add(cTop);
+                oUv.Add(uvMetal);
+            }
+            for (int i = 0; i < segs; i++)
+            {
+                int next = (i + 1) % segs;
+                oIdx.Add(idxCentre);
+                oIdx.Add(debHaut + next);
+                oIdx.Add(debHaut + i);
+            }
+
+            // Flanc biseauté du socle tournant.
+            int debFlanc = oSom.Count;
+            for (int i = 0; i < segs; i++)
+            {
+                float a = angleRot + i * (Mathf.PI * 2f / segs);
+                float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+                Vector3 n = new Vector3(ca, 0.25f, sa).normalized;
+                oSom.Add(new Vector3(ca * rSocle, hHaut, sa * rSocle));
+                oNor.Add(n); oCol.Add(cFlanc); oUv.Add(uvMetal);
+                oSom.Add(new Vector3(ca * rBase, hBas, sa * rBase));
+                oNor.Add(n); oCol.Add(cBase); oUv.Add(uvMetal);
+            }
+            for (int i = 0; i < segs; i++)
+            {
+                int next = (i + 1) % segs;
+                int a0 = debFlanc + i * 2;
+                int a1 = a0 + 1;
+                int b0 = debFlanc + next * 2;
+                int b1 = b0 + 1;
+                oIdx.Add(a0); oIdx.Add(b0); oIdx.Add(b1);
+                oIdx.Add(a0); oIdx.Add(b1); oIdx.Add(a1);
+            }
+
+            // Anneau lumineux périphérique + graduations rotatives du plateau.
+            AjouterAnneauSurcouche(new Vector3(0f, 0.02f, 0f), Vector3.right, Vector3.forward,
+                rSocle * 0.92f, rSocle * 0.99f, new Color(cAccent.r, cAccent.g, cAccent.b, 0.78f));
+            AjouterAnneauSurcouche(new Vector3(0f, 0.015f, 0f), Vector3.right, Vector3.forward,
+                rSocle * 0.56f, rSocle * 0.59f, new Color(cAccent.r, cAccent.g, cAccent.b, 0.28f));
+        }
+
         public void Effacer()
         {
             anims.Clear();
@@ -179,8 +362,8 @@ namespace Genofauna.Planete3D
             compteurImages++;
             float dt = Mathf.Clamp(dtAnim, 0f, 0.08f);
             float tempsHorloge = Time.unscaledTime;
-            const float SeuilLodDetailSq = 155f * 155f;
-            const float SeuilLodPlanteSq = 135f * 135f;
+            float seuilLodDetailSq = seuilLodDetail * seuilLodDetail;
+            float seuilLodPlanteSq = seuilLodPlante * seuilLodPlante;
             bool modeSphereGlobal = terrain3D.ModeSphere;
             float seuilHorizonGran = terrain3D.RayonSphere - 26f;
             float seuilHorizonCrea = terrain3D.RayonSphere - 44f;
@@ -188,7 +371,7 @@ namespace Genofauna.Planete3D
 
             bool doitReconstruirePlantes = plantesSales
                 || forcerPlantes
-                || (tempsHorloge - tempsDernierMaillagePlantes >= 0.14f)
+                || (tempsHorloge - tempsDernierMaillagePlantes >= intervallePlantesS)
                 || (posCamera - dernierePosCamPlantes).sqrMagnitude > 2.25f;
 
             // Passe plantes & carcasses dans son propre maillage (rafraîchi à ~8 Hz ou sur mouvement caméra).
@@ -239,7 +422,7 @@ namespace Genofauna.Planete3D
                         float dx = posG.x - posCamera.x;
                         float dy = posG.y - posCamera.y;
                         float dz = posG.z - posCamera.z;
-                        bool proche = (dx * dx + dy * dy + dz * dz) <= SeuilLodPlanteSq;
+                        bool proche = (dx * dx + dy * dy + dz * dz) <= seuilLodPlanteSq;
 
                         if (modeSphere && !proche)
                         {
@@ -354,10 +537,14 @@ namespace Genofauna.Planete3D
                 Vector3 orig = terrain3D.OrigineIlot(r);
                 float lumiere = ilot.Stats.Lumiere > 0f ? ilot.Stats.Lumiere : 1f;
 
-                // 1. Zone fertile saisonnière drapée sur le relief.
+                // 1. Zone fertile saisonnière drapée sur le relief + sol vivant (étape 16).
                 if (afficherSaisons && ilot.Stats.PeriodeSaisonNourriture > 0f)
                 {
                     DessinerZoneSaison3D(terrain3D, r, orig, ilot);
+                }
+                if (afficherSolVivant && ilot.SolVivant != null && ilot.SolVivantResolution > 0)
+                {
+                    DessinerSolVivant3D(terrain3D, r, ilot);
                 }
 
                 // 2 bis. Essaims légers de micro-faune (insectes / plancton, étape 10c).
@@ -400,12 +587,12 @@ namespace Genofauna.Planete3D
                             continue;
                         float d2 = (posN - posCamera).sqrMagnitude;
                         if (d2 > 340f * 340f) continue;
-                        DessinerNid3D(posN, estN, nordN, hautN, in nid, d2 < 140f * 140f);
+                        DessinerNid3D(posN, estN, nordN, hautN, in nid, d2 < 140f * 140f, lumiere, ilot.Stats.CoutFroidNord);
                     }
                 }
 
                 // 3. Créatures 3D articulées avec LOD automatique.
-                const float SeuilLodMacroSq = 95f * 95f;
+                float seuilLodMacroSq = seuilLodMacro * seuilLodMacro;
                 for (int k = 0; k < ilot.NbCreatures; k++)
                 {
                     GfCreature c = ilot.Creatures[k];
@@ -421,13 +608,19 @@ namespace Genofauna.Planete3D
                     float dy = posC.y - posCamera.y;
                     float dz = posC.z - posCamera.z;
                     float distSq = dx * dx + dy * dy + dz * dz;
-                    bool detaille = selectionnee || distSq <= SeuilLodDetailSq;
-                    bool hauteDef = selectionnee || distSq <= SeuilLodMacroSq;
+                    bool detaille = selectionnee || distSq <= seuilLodDetailSq;
+                    bool hauteDef = selectionnee || distSq <= seuilLodMacroSq;
 
                     if (detaille)
                         DessinerCreatureArticulee3D(terrain3D, orig, ilot, r, in c, posSol, posC, estC, nordC, hautC, lumiere, dt, tempsHorloge, selectionnee, hauteDef);
                     else
                         DessinerCreatureLointaine3D(posC, estC, nordC, hautC, in c, lumiere);
+                }
+
+                // 3 bis. Arcs tactiques de chasse coordonnée en meute (étape 16).
+                if (afficherLiensMeute && ilot.NbCreatures >= 2)
+                {
+                    DessinerLiensMeute3D(terrain3D, r, ilot, posCamera, seuilLodDetailSq);
                 }
 
                 // 4. Cônes de vision & trace 3D de la créature sélectionnée.
@@ -491,7 +684,8 @@ namespace Genofauna.Planete3D
         // -------------------------------------------------------------------
 
         private void DessinerNid3D(
-            Vector3 pos, Vector3 est, Vector3 nord, Vector3 haut, in GfNid nid, bool proche)
+            Vector3 pos, Vector3 est, Vector3 nord, Vector3 haut, in GfNid nid, bool proche,
+            float lumiere, float coutFroidNord)
         {
             float integ = Mathf.Clamp01(nid.Integrite);
             float rVis = Mathf.Clamp(nid.Rayon * 0.42f, 1.4f, 4.2f) * (0.65f + 0.35f * integ);
@@ -502,10 +696,11 @@ namespace Genofauna.Planete3D
             Color cEsp = CouleurPourEspece(nid.EspeceId);
             Color cCoussin = Color.Lerp(new Color(0.32f, 0.46f, 0.22f), cEsp, 0.35f);
 
-            // Rembourrage central douillet au creux du nid.
+            // Rembourrage central douillet au creux du nid (chaleur accrue la nuit / en polaire).
+            float facteurFroid = Mathf.Clamp01((0.78f - lumiere) * 1.4f + coutFroidNord * 0.45f);
             AjouterEllipsoide3D(pos + haut * (hBord * 0.24f), nord, haut, est,
                 rVis * 0.78f, hBord * 0.28f, rVis * 0.78f,
-                Color.Lerp(cCoussin, Color.white, 0.14f), cCoussin, cCoussin * 0.65f, 0.04f, 0.50f);
+                Color.Lerp(cCoussin, Color.white, 0.14f), cCoussin, cCoussin * 0.65f, 0.04f + 0.22f * facteurFroid * integ, 0.50f);
 
             // Rempart circulaire tressé de brindilles/terre en relief.
             int segs = proche ? 12 : 8;
@@ -540,6 +735,13 @@ namespace Genofauna.Planete3D
                 Color cFruit = CouleurEspecePlante((byte)(1 + (cIdx % 3)));
                 AjouterEllipsoide3D(pc, nord, haut, est, 0.34f, 0.28f, 0.34f,
                     Color.Lerp(cFruit, Color.white, 0.32f), cFruit, cFruit * 0.72f, 0.36f, 1.0f);
+            }
+
+            // Auréole thermique chaude la nuit ou en polaire (visualise l'abri thermique -75 % froid).
+            if (facteurFroid > 0.20f && integ > 0.15f)
+            {
+                AjouterAnneauSurcouche(pos + haut * 0.07f, est, nord, 0.15f, nid.Rayon * 0.88f,
+                    new Color(1.0f, 0.62f, 0.20f, 0.11f * facteurFroid * integ));
             }
 
             // Halo territorial discret au sol montrant le rayon d'abri du nid.
@@ -968,6 +1170,39 @@ namespace Genofauna.Planete3D
                 AjouterSegment3D(bOD, bOD + (dirOreille + rightTete * 0.35f) * longO, r * 0.09f, coulDos, emissifCorps);
             }
 
+            // Étape 16 : pavillons acoustiques stéréo (14e) & lueur synaptique Hebb (11).
+            float ecoMax = Mathf.Max(c.EcouteA, c.EcouteB);
+            float sigMax = Mathf.Max(c.SignalA, c.SignalB);
+            if (hauteDef && (ecoMax > 0.15f || sigMax > 0.18f))
+            {
+                Color cAcoust = c.SignalA >= c.SignalB
+                    ? new Color(1.0f, 0.72f, 0.20f)
+                    : new Color(0.20f, 0.96f, 0.84f);
+                float emAc = Mathf.Clamp01(Mathf.Max(ecoMax, sigMax) * 0.85f);
+                float rPav = r * (0.14f + 0.10f * emAc);
+                Vector3 pavG = centreTete - rightTete * (rTete * 0.94f) + up * (rTete * 0.30f);
+                Vector3 pavD = centreTete + rightTete * (rTete * 0.94f) + up * (rTete * 0.30f);
+                AjouterEllipsoide3D(pavG, fwdTete, up, rightTete, rPav * 0.75f, rPav * 1.15f, rPav * 0.55f, cAcoust, cAcoust, cAcoust * 0.7f, emAc, 1.0f);
+                AjouterEllipsoide3D(pavD, fwdTete, up, rightTete, rPav * 0.75f, rPav * 1.15f, rPav * 0.55f, cAcoust, cAcoust, cAcoust * 0.7f, emAc, 1.0f);
+            }
+            if (Mathf.Abs(c.Neuromodulateur) > 0.14f)
+            {
+                float mag = Mathf.Clamp01(Mathf.Abs(c.Neuromodulateur));
+                Color cNeu = c.Neuromodulateur > 0f
+                    ? new Color(0.32f, 0.98f, 0.56f)
+                    : new Color(0.98f, 0.24f, 0.62f);
+                Vector3 pSyn = centreTete + up * (rTete * 1.18f);
+                AjouterEllipsoide3D(pSyn, fwdTete, up, rightTete, r * 0.14f * mag, r * 0.14f * mag, r * 0.14f * mag,
+                    Color.white, cNeu, cNeu * 0.7f, 0.85f * mag, 1.0f);
+            }
+            if (c.GraineTransportee != 0)
+            {
+                Color cGraine = new Color(0.45f, 0.96f, 0.36f);
+                Vector3 pGr = centre - fwdCorps * (longCorps * 0.45f) + upCorps * (hautCorps * 0.95f);
+                AjouterEllipsoide3D(pGr, fwdCorps, upCorps, right, r * 0.18f, r * 0.14f, r * 0.16f,
+                    Color.white, cGraine, cGraine * 0.7f, 0.50f, 1.0f);
+            }
+
             // Antennes gustatives DeltaNet (organe sensoriel d'apprentissage gustatif).
             if (c.PlasticiteDelta > 0.45f)
             {
@@ -1104,18 +1339,46 @@ namespace Genofauna.Planete3D
                 AjouterAnneauSurcouche(posSol + hautC * 0.07f, estC, nordC, 0.01f, r * 1.12f, new Color(0.02f, 0.03f, 0.05f, 0.25f));
             }
 
-            // Onde / halo de cri bioluminescent (étape 8b.3b).
-            if (c.Cri > 0.10f)
+            // Onde / halo de cri bioluminescent (étape 8b.3b) & communication stéréo multi-canaux SigA / SigB (étape 13/14e/16).
+            if (afficherOndesCommunication)
             {
-                float intensiteCri = Mathf.Clamp01(c.Cri);
-                float phaseOnde = Mathf.Repeat(tempsHorloge * 2.1f + (c.Id % 17) * 0.13f, 1f);
-                float rOnde = r * (1.25f + phaseOnde * (2.2f + 2.6f * intensiteCri));
-                float epOnde = r * (0.16f + 0.14f * (1f - phaseOnde));
-                float alpha = (1f - phaseOnde) * (0.28f + 0.55f * intensiteCri);
-                Color colCri = estCarn
-                    ? new Color(1.0f, 0.45f, 0.18f, alpha)
-                    : new Color(0.28f, 0.92f, 0.98f, alpha);
-                AjouterAnneauSurcouche(posC + hautC * 0.28f, estC, nordC, rOnde, rOnde + epOnde, colCri);
+                if (c.Cri > 0.10f)
+                {
+                    float intensiteCri = Mathf.Clamp01(c.Cri);
+                    float phaseOnde = Mathf.Repeat(tempsHorloge * 2.1f + (c.Id % 17) * 0.13f, 1f);
+                    float rOnde = r * (1.25f + phaseOnde * (2.2f + 2.6f * intensiteCri));
+                    float epOnde = r * (0.16f + 0.14f * (1f - phaseOnde));
+                    float alpha = (1f - phaseOnde) * (0.28f + 0.55f * intensiteCri);
+                    Color colCri = estCarn
+                        ? new Color(1.0f, 0.45f, 0.18f, alpha)
+                        : new Color(0.28f, 0.92f, 0.98f, alpha);
+                    AjouterAnneauSurcouche(posC + hautC * 0.28f, estC, nordC, rOnde, rOnde + epOnde, colCri);
+                }
+                if (c.SignalA > 0.18f)
+                {
+                    float sA = Mathf.Clamp01(c.SignalA);
+                    float ph = Mathf.Repeat(tempsHorloge * 2.6f + (c.Id % 23) * 0.11f, 1f);
+                    float rO = r * (1.15f + ph * (2.8f + 3.2f * sA));
+                    float ep = r * (0.18f + 0.12f * (1f - ph));
+                    float a = (1f - ph) * (0.26f + 0.52f * sA);
+                    AjouterAnneauSurcouche(posC + hautC * 0.42f, estC, nordC, rO, rO + ep, new Color(1.0f, 0.68f, 0.16f, a));
+                }
+                if (c.SignalB > 0.18f)
+                {
+                    float sB = Mathf.Clamp01(c.SignalB);
+                    float ph = Mathf.Repeat(tempsHorloge * 1.9f + (c.Id % 29) * 0.17f + 0.35f, 1f);
+                    float rO = r * (1.20f + ph * (3.1f + 3.4f * sB));
+                    float ep = r * (0.15f + 0.12f * (1f - ph));
+                    float a = (1f - ph) * (0.24f + 0.50f * sB);
+                    AjouterAnneauSurcouche(posC + hautC * 0.36f, estC, nordC, rO, rO + ep, new Color(0.16f, 0.96f, 0.80f, a));
+                }
+            }
+
+            // Aura discrète d'embuscade pour un prédateur camouflé immobile (étape 10b/16).
+            if (anim.Embuscade > 0.35f && estCarn)
+            {
+                AjouterAnneauSurcouche(posSol + hautC * 0.08f, estC, nordC, r * 1.05f, r * 1.24f,
+                    new Color(0.32f, 0.56f, 0.36f, 0.24f * anim.Embuscade));
             }
 
             // Anneau fin de sélection au sol.
@@ -1861,9 +2124,105 @@ namespace Genofauna.Planete3D
             }
         }
 
+        private void DessinerSolVivant3D(RenduTerrain3D terrain3D, int rangIlot, EtatIlot3D ilot)
+        {
+            int res = ilot.SolVivantResolution;
+            if (res <= 0 || ilot.SolVivant == null || ilot.SolVivant.Length < res * res) return;
+            float l = ilot.Stats.Largeur;
+            float h = ilot.Stats.Hauteur;
+            float cellW = l / res;
+            float cellH = h / res;
+            float eau = (ilot.Terrain != null && ilot.Terrain.Actif) ? ilot.Terrain.NiveauEau : -999f;
+
+            for (int cy = 0; cy < res; cy++)
+            {
+                for (int cx = 0; cx < res; cx++)
+                {
+                    float f = ilot.SolVivant[cy * res + cx];
+                    if (Mathf.Abs(f - 1.0f) < 0.08f) continue;
+
+                    float x0 = cx * cellW + cellW * 0.08f;
+                    float x1 = (cx + 1) * cellW - cellW * 0.08f;
+                    float y0 = cy * cellH + cellH * 0.08f;
+                    float y1 = (cy + 1) * cellH - cellH * 0.08f;
+                    float altM = AltitudeSure(ilot, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f);
+                    if (altM <= eau + 0.05f) continue;
+
+                    Color col;
+                    if (f < 1.0f)
+                    {
+                        float t = Mathf.Clamp01((1.0f - f) / 0.75f);
+                        col = new Color(0.86f, 0.44f, 0.16f, 0.10f + 0.24f * t);
+                    }
+                    else
+                    {
+                        float t = Mathf.Clamp01((f - 1.0f) / 0.55f);
+                        col = new Color(0.18f, 0.88f, 0.46f, 0.10f + 0.24f * t);
+                    }
+
+                    terrain3D.ConvertirVersMonde3D(rangIlot, x0, y0, AltitudeSure(ilot, x0, y0) + 0.32f, out Vector3 p00, out _, out _, out _);
+                    terrain3D.ConvertirVersMonde3D(rangIlot, x1, y0, AltitudeSure(ilot, x1, y0) + 0.32f, out Vector3 p10, out _, out _, out _);
+                    terrain3D.ConvertirVersMonde3D(rangIlot, x1, y1, AltitudeSure(ilot, x1, y1) + 0.32f, out Vector3 p11, out _, out _, out _);
+                    terrain3D.ConvertirVersMonde3D(rangIlot, x0, y1, AltitudeSure(ilot, x0, y1) + 0.32f, out Vector3 p01, out _, out _, out _);
+
+                    int b = sSom.Count;
+                    sSom.Add(p00); sSom.Add(p10); sSom.Add(p11); sSom.Add(p01);
+                    sCol.Add(col); sCol.Add(col); sCol.Add(col); sCol.Add(col);
+                    sIdx.Add(b); sIdx.Add(b + 1); sIdx.Add(b + 2);
+                    sIdx.Add(b); sIdx.Add(b + 2); sIdx.Add(b + 3);
+                }
+            }
+        }
+
+        private void DessinerLiensMeute3D(
+            RenduTerrain3D terrain3D, int rangIlot, EtatIlot3D ilot, Vector3 posCamera, float seuilDistSq)
+        {
+            const float PorteeMeuteSq = 24f * 24f;
+            int liensTraces = 0;
+            for (int i = 0; i < ilot.NbCreatures && liensTraces < 24; i++)
+            {
+                GfCreature a = ilot.Creatures[i];
+                if (a.Classe != 2 || a.Effort < 0.42f) continue;
+
+                float altA = (ilot.Terrain != null && ilot.Terrain.Actif && a.Altitude < ilot.Terrain.NiveauEau)
+                    ? ilot.Terrain.NiveauEau : a.Altitude;
+                terrain3D.ConvertirVersMonde3D(rangIlot, a.X, a.Y, altA + 0.55f + Mathf.Max(0f, a.HauteurVol),
+                    out Vector3 pA, out _, out _, out Vector3 upA);
+                if ((pA - posCamera).sqrMagnitude > seuilDistSq) continue;
+
+                for (int j = i + 1; j < ilot.NbCreatures && liensTraces < 24; j++)
+                {
+                    GfCreature b = ilot.Creatures[j];
+                    if (b.Classe != 2 || b.Effort < 0.42f) continue;
+                    bool memeMeute = (a.EspeceId != 0 && a.EspeceId == b.EspeceId) || a.Fondateur == b.Fondateur;
+                    if (!memeMeute) continue;
+
+                    float dx = a.X - b.X;
+                    float dy = a.Y - b.Y;
+                    if (dx * dx + dy * dy > PorteeMeuteSq) continue;
+
+                    float altB = (ilot.Terrain != null && ilot.Terrain.Actif && b.Altitude < ilot.Terrain.NiveauEau)
+                        ? ilot.Terrain.NiveauEau : b.Altitude;
+                    terrain3D.ConvertirVersMonde3D(rangIlot, b.X, b.Y, altB + 0.55f + Mathf.Max(0f, b.HauteurVol),
+                        out Vector3 pB, out _, out _, out _);
+
+                    Vector3 dir = pB - pA;
+                    if (dir.sqrMagnitude < 0.25f) continue;
+                    Vector3 perp = Vector3.Cross(upA, dir.normalized).normalized * 0.14f;
+                    Color col = new Color(1.0f, 0.42f, 0.20f, 0.36f);
+                    int k = sSom.Count;
+                    sSom.Add(pA - perp); sSom.Add(pA + perp); sSom.Add(pB + perp); sSom.Add(pB - perp);
+                    sCol.Add(col); sCol.Add(col); sCol.Add(col); sCol.Add(col);
+                    sIdx.Add(k); sIdx.Add(k + 1); sIdx.Add(k + 2);
+                    sIdx.Add(k); sIdx.Add(k + 2); sIdx.Add(k + 3);
+                    liensTraces++;
+                }
+            }
+        }
+
         private void AjouterAnneauSurcouche(Vector3 centre, Vector3 est, Vector3 nord, float rInt, float rExt, Color c)
         {
-            const int segs = 20;
+            const int segs = 14;
             for (int i = 0; i < segs; i++)
             {
                 float a0 = i * Mathf.PI * 2f / segs;
@@ -1951,6 +2310,24 @@ namespace Genofauna.Planete3D
                 }
                 case ModeCouleur3D.Espece:
                     return CouleurPourEspece(c.EspeceId);
+                case ModeCouleur3D.SignauxAB:
+                {
+                    float a = Mathf.Clamp01(c.SignalA);
+                    float b = Mathf.Clamp01(c.SignalB);
+                    float e = Mathf.Clamp01(Mathf.Max(c.EcouteA, c.EcouteB));
+                    Color baseCol = new Color(0.22f, 0.28f, 0.36f);
+                    baseCol = Color.Lerp(baseCol, new Color(1.0f, 0.70f, 0.16f), a);
+                    baseCol = Color.Lerp(baseCol, new Color(0.16f, 0.96f, 0.80f), b);
+                    if (e > 0.25f && a < 0.15f && b < 0.15f)
+                        baseCol = Color.Lerp(baseCol, new Color(0.70f, 0.82f, 1.0f), e * 0.6f);
+                    return baseCol;
+                }
+                case ModeCouleur3D.NicheHebb:
+                {
+                    if (c.EnergieTransportee > 0.05f || c.ActionNiche >= 0.72f)
+                        return new Color(0.98f, 0.78f, 0.22f);
+                    return Color.Lerp(new Color(0.24f, 0.36f, 0.48f), new Color(0.68f, 0.32f, 0.96f), Mathf.Clamp01(c.PlasticiteHebb));
+                }
                 default:
                 {
                     float t = Mathf.Clamp01(c.Teinte);

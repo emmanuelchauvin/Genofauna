@@ -278,6 +278,16 @@ impl SolVivant {
     pub fn moyenne(&self) -> f32 {
         self.fertilite.iter().sum::<f32>() / self.fertilite.len() as f32
     }
+
+    /// Tranche brute des fertilités locales (`resolution × resolution`, dans `[0.15 ; 1.60]`).
+    pub fn grille(&self) -> &[f32] {
+        &self.fertilite
+    }
+
+    /// Résolution d'un côté de la grille du sol vivant.
+    pub fn resolution(&self) -> usize {
+        RES_SOL_VIVANT
+    }
 }
 
 impl Default for SolVivant {

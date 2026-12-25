@@ -83,6 +83,16 @@ typedef struct GfStatIlot {
   uint32_t diversite_morphologique;
   // Nombre de nids actifs sur cet îlot (étape 12).
   uint32_t nb_nids;
+  // Moyenne du signal vocal/visuel libre A dans la population (étape 13).
+  float signal_a_moy;
+  // Moyenne du signal vocal/visuel libre B dans la population (étape 13).
+  float signal_b_moy;
+  // Moyenne du gène `plasticite_hebb` dans la population (étape 11).
+  float hebb_moy;
+  // Nombre de créatures portant actuellement de la nourriture en poche/gueule (étape 12).
+  uint32_t nb_porteurs_niche;
+  // Fertilité moyenne du sol vivant (`1.0` nominal, `< 1` surpâturé, `> 1` fertilisé).
+  float sol_fertilite_moy;
 } GfStatIlot;
 
 // État courant d'un lien de frontière d'un îlot (ouvert ou passage cyclique).
@@ -188,6 +198,19 @@ typedef struct GfCreature {
   // Espèce de la granule transportée (`0` herbe, `1..=3` fruits/baies, étape 12).
   uint8_t espece_transportee;
   uint8_t _pad_niche[3];
+  // Intensité du signal libre A émis au pas courant (`[0 ; 1]`, étape 13).
+  float signal_a;
+  // Intensité du signal libre B émis au pas courant (`[0 ; 1]`, étape 13).
+  float signal_b;
+  // Intensité reçue d'alliés sur le canal A (`[0 ; 1]`, étape 13/14e).
+  float ecoute_a;
+  // Intensité reçue d'alliés sur le canal B (`[0 ; 1]`, étape 13/14e).
+  float ecoute_b;
+  // Signal neuromodulateur interne Hebb dans `[−1 ; +1]` (étape 11).
+  float neuromodulateur;
+  // `1` si la créature transporte une graine en transit (endozoochorie, étape 10).
+  uint8_t graine_transportee;
+  uint8_t _pad_etape16[3];
 } GfCreature;
 
 // Instantané plat d'une granule (plante ou carcasse).
@@ -510,6 +533,32 @@ int32_t gf_archipel_exporter_creature_json(const struct ArchipelFfi *archipel,
 uint64_t gf_archipel_importer_creature_json(struct ArchipelFfi *archipel,
                                             uint32_t rang_ilot,
                                             const char *json);
+
+// Copie la grille dynamique du sol vivant (`[0.15 ; 1.60]`, étape 10/16) de
+// l'îlot `rang_ilot` dans `sortie`. Renvoie le nombre de cellules (`res × res`),
+// `0` si le sol vivant est inactif, ou `-1` en cas d'erreur.
+//
+// # Safety
+//
+// `sortie` doit être nul ou contenir au moins `capacite` `f32`.
+int32_t gf_archipel_sol_vivant_ilot(const struct ArchipelFfi *archipel,
+                                    uint32_t rang_ilot,
+                                    float *sortie,
+                                    uint32_t capacite,
+                                    uint32_t *out_resolution);
+
+// Importe directement un `Genome` brut JSON (ex. téléchargé depuis le Hall of
+// Fame de la Grande Grille `/api/records/<id>/genome.json` ou `genomes/*.json`)
+// ou une `CreatureExportee` dans l'îlot `rang_ilot`, en conservation exacte
+// d'énergie (`Energie(i64)`). Renvoie le nouvel identifiant (> 0), ou `0` en
+// cas d'erreur (`gf_archipel_derniere_erreur`).
+//
+// # Safety
+//
+// `json` doit être une chaîne C UTF-8 valide.
+uint64_t gf_archipel_importer_genome_json(struct ArchipelFfi *archipel,
+                                          uint32_t rang_ilot,
+                                          const char *json);
 
 // Transfère directement une créature vivante de `depuis_ilot` vers `vers_ilot`
 // en conservant exactement l'énergie globale du continent. Renvoie le nouvel

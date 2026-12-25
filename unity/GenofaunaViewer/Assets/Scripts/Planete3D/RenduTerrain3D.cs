@@ -2062,37 +2062,41 @@ namespace Genofauna.Planete3D
             List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
             Vector3 p, float s, float rot)
         {
-            // Large touffe de 16 hautes herbes dorées de savane (1,8 à 3,6 u de haut) ondulant au vent.
-            Color cBase = new Color(0.46f, 0.44f, 0.16f);
-            Color cMil = new Color(0.76f, 0.66f, 0.24f);
-            Color cEpi = new Color(0.95f, 0.85f, 0.40f);
-            for (int i = 0; i < 16; i++)
+            // Touffe souple de 12 hautes herbes dorées de savane à normales relevées vers le ciel.
+            Color cBase = new Color(0.56f, 0.58f, 0.24f);
+            Color cMil = new Color(0.82f, 0.74f, 0.32f);
+            Color cEpi = new Color(0.98f, 0.88f, 0.46f);
+            int debut = nor.Count;
+            for (int i = 0; i < 12; i++)
             {
                 float a = rot + i * 2.39996f;
-                float dist = (0.35f + 2.85f * Mathf.Sqrt((i + 0.5f) / 16f)) * s;
-                float hBrin = (1.55f + 1.35f * ((i * 53 + 17) % 7) / 6f) * s;
+                float dist = (0.35f + 2.65f * Mathf.Sqrt((i + 0.5f) / 12f)) * s;
+                float hBrin = (1.15f + 0.95f * ((i * 53 + 17) % 7) / 6f) * s;
                 Vector3 dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                Vector3 lat = new Vector3(-dir.z, 0f, dir.x) * (0.18f * s);
+                Vector3 lat = new Vector3(-dir.z, 0f, dir.x) * (0.14f * s);
                 Vector3 p0 = p + dir * dist;
-                Vector3 pMid = p0 + dir * (0.48f * s) + Vector3.up * (hBrin * 0.62f);
-                Vector3 pTip = p0 + dir * (1.28f * s) + Vector3.up * (hBrin * 0.94f);
+                Vector3 pMid = p0 + dir * (0.45f * s) + Vector3.up * (hBrin * 0.62f);
+                Vector3 pTip = p0 + dir * (1.15f * s) + Vector3.up * (hBrin * 0.92f);
                 Color cT = (i % 3 == 0) ? cEpi : cMil;
                 AjouterTriangleSimple(som, nor, col, uv, idx, p0 - lat, p0 + lat, pMid, cBase);
                 AjouterTriangleSimple(som, nor, col, uv, idx, pMid - lat * 0.65f, pMid + lat * 0.65f, pTip, cT);
             }
+            for (int k = debut; k < nor.Count; k++)
+                nor[k] = Vector3.Lerp(nor[k], Vector3.up, 0.72f).normalized;
         }
 
         private static void AjouterTermitiere(
             List<Vector3> som, List<Vector3> nor, List<Color> col, List<Vector2> uv, List<int> idx,
             Vector3 p, float s, float rot)
         {
-            // Cathédrale de terre ocre-rouge emblématique de la savane africaine.
-            Color cTerre = new Color(0.64f, 0.34f, 0.18f);
-            AjouterPrisme(som, nor, col, uv, idx, p, 1.35f * s, 0.45f * s, 2.8f * s, 7, rot, cTerre);
-            AjouterCone(som, nor, col, uv, idx, p + Vector3.up * (2.65f * s), 0.46f * s, 1.25f * s, 6, rot, cTerre * 1.10f);
+            // Tertre de terre ocre-chaude naturel de la savane (proportions réalistes).
+            float sc = s * 0.62f;
+            Color cTerre = new Color(0.74f, 0.44f, 0.24f);
+            AjouterPrisme(som, nor, col, uv, idx, p, 1.40f * sc, 0.55f * sc, 2.2f * sc, 9, rot, cTerre);
+            AjouterCone(som, nor, col, uv, idx, p + Vector3.up * (2.10f * sc), 0.56f * sc, 0.95f * sc, 8, rot, cTerre * 1.08f);
             Vector3 d = new Vector3(Mathf.Cos(rot), 0f, Mathf.Sin(rot));
-            AjouterCone(som, nor, col, uv, idx, p + d * (0.75f * s) + Vector3.up * (0.2f * s), 0.55f * s, 1.85f * s, 5, rot + 0.8f, cTerre * 0.92f);
-            AjouterCone(som, nor, col, uv, idx, p - d * (0.65f * s) + Vector3.up * (0.1f * s), 0.48f * s, 1.45f * s, 5, rot + 2.1f, cTerre * 0.88f);
+            AjouterCone(som, nor, col, uv, idx, p + d * (0.72f * sc) + Vector3.up * (0.15f * sc), 0.58f * sc, 1.45f * sc, 7, rot + 0.8f, cTerre * 0.95f);
+            AjouterCone(som, nor, col, uv, idx, p - d * (0.62f * sc) + Vector3.up * (0.10f * sc), 0.50f * sc, 1.15f * sc, 7, rot + 2.1f, cTerre * 0.92f);
         }
 
         private static void AjouterFougereSousBois(

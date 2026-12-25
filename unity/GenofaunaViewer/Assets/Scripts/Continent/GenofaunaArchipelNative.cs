@@ -65,6 +65,11 @@ namespace Genofauna.Continent
         public float ComplexiteEffective;
         public uint DiversiteMorphologique;
         public uint NbNids;
+        public float SignalAMoy;
+        public float SignalBMoy;
+        public float HebbMoy;
+        public uint NbPorteursNiche;
+        public float SolFertiliteMoy;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -144,6 +149,15 @@ namespace Genofauna.Continent
         public byte _padNiche0;
         public byte _padNiche1;
         public byte _padNiche2;
+        public float SignalA;
+        public float SignalB;
+        public float EcouteA;
+        public float EcouteB;
+        public float Neuromodulateur;
+        public byte GraineTransportee;
+        public byte _padEtape16_0;
+        public byte _padEtape16_1;
+        public byte _padEtape16_2;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -292,6 +306,21 @@ namespace Genofauna.Continent
         public bool ecologie_actif;
         public float venin;
         public float empoisonnement;
+        public bool niche_actif;
+        public float energie_transportee;
+        public int espece_transportee;
+        public float abri_nid;
+        public float action_niche;
+        public bool culture_actif;
+        public bool audition_stereo;
+        public float signal_a;
+        public float signal_b;
+        public float ecoute_a;
+        public float ecoute_b;
+        public bool hebb_actif;
+        public float plasticite_hebb;
+        public float neuromodulateur;
+        public float derive_hebb_moy;
         public string morphologie_resume;
         public bool est_recurrent;
         public int nb_yeux;
@@ -368,6 +397,10 @@ namespace Genofauna.Continent
         private static extern int gf_archipel_nids_ilot(IntPtr archipel, uint rangIlot, [Out] GfNid[] sortie, uint capacite);
 
         [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int gf_archipel_sol_vivant_ilot(
+            IntPtr archipel, uint rangIlot, float[] sortie, uint capacite, out uint outResolution);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
         private static extern int gf_archipel_detail_creature_json(IntPtr archipel, uint rangIlot, ulong id, byte[] sortie, uint capacite);
 
         [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
@@ -375,6 +408,9 @@ namespace Genofauna.Continent
 
         [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
         private static extern ulong gf_archipel_importer_creature_json(IntPtr archipel, uint rangIlot, byte[] json);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern ulong gf_archipel_importer_genome_json(IntPtr archipel, uint rangIlot, byte[] json);
 
         [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
         private static extern ulong gf_archipel_transferer_creature(IntPtr archipel, uint depuisIlot, ulong id, uint versIlot);
@@ -501,6 +537,18 @@ namespace Genofauna.Continent
             return Math.Max(0, lu);
         }
 
+        public int LireSolVivant(int rang, ref float[] tampon, out int resolution)
+        {
+            resolution = 0;
+            if (poignee == IntPtr.Zero) return 0;
+            int n = gf_archipel_sol_vivant_ilot(poignee, (uint)rang, null, 0, out uint res);
+            if (n <= 0 || res == 0) return 0;
+            resolution = (int)res;
+            if (tampon == null || tampon.Length < n) tampon = new float[n];
+            int lu = gf_archipel_sol_vivant_ilot(poignee, (uint)rang, tampon, (uint)tampon.Length, out _);
+            return Math.Max(0, lu);
+        }
+
         public DetailCreature DetailCreature(int rang, ulong id)
         {
             if (poignee == IntPtr.Zero || id == 0) return null;
@@ -530,6 +578,15 @@ namespace Genofauna.Continent
             erreur = null;
             if (poignee == IntPtr.Zero) { erreur = "Continent non chargé."; return 0; }
             ulong id = gf_archipel_importer_creature_json(poignee, (uint)rang, ChaineC(json));
+            if (id == 0) erreur = DerniereErreur();
+            return id;
+        }
+
+        public ulong ImporterGenomeJson(int rang, string json, out string erreur)
+        {
+            erreur = null;
+            if (poignee == IntPtr.Zero) { erreur = "Continent non chargé."; return 0; }
+            ulong id = gf_archipel_importer_genome_json(poignee, (uint)rang, ChaineC(json));
             if (id == 0) erreur = DerniereErreur();
             return id;
         }

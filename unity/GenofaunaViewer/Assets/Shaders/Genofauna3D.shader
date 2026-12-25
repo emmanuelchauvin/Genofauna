@@ -332,17 +332,22 @@ Shader "Genofauna/Monde3D"
                     rimForce = 0.52;
                 }
 
-                // Éclairage directionnel solaire.
+                // Éclairage directionnel solaire (enveloppant & translucide sur la végétation pour éviter les brins noirs).
                 float ndlBrut = dot(n, l);
-                float ndl = matId > 0.60
-                    ? saturate(ndlBrut * 0.72 + 0.28)
-                    : saturate(ndlBrut * 0.90 + 0.10);
+                bool estVeg = (matId > 0.38 && matId < 0.62);
+                float ndl = estVeg
+                    ? saturate(abs(ndlBrut) * 0.52 + 0.48)
+                    : (matId > 0.60
+                        ? saturate(ndlBrut * 0.72 + 0.28)
+                        : saturate(ndlBrut * 0.90 + 0.10));
                 float jourHemisphere = estSphere ? smoothstep(-0.28, 0.22, dot(upPlanete, l)) : 1.0;
-                float3 direct = _GfSoleilCouleur.rgb * (ndl * lerp(0.18, 1.24, jourHemisphere));
+                float3 direct = _GfSoleilCouleur.rgb * (ndl * lerp(0.24, 1.24, jourHemisphere));
 
                 // Ambiante hémisphérique alignée sur la verticale locale de la planète.
-                float hemi = saturate(dot(n, upPlanete) * 0.5 + 0.5);
-                float3 ambiant = lerp(_GfSolCouleur.rgb, _GfCielCouleur.rgb, hemi) * (ao * 1.08);
+                float hemi = estVeg
+                    ? saturate(dot(n, upPlanete) * 0.35 + 0.65)
+                    : saturate(dot(n, upPlanete) * 0.5 + 0.5);
+                float3 ambiant = lerp(_GfSolCouleur.rgb, _GfCielCouleur.rgb, hemi) * (ao * (estVeg ? 1.22 : 1.08));
 
                 float3 h = normalize(l + v);
                 float spec = pow(saturate(dot(n, h)), specExp) * specMult * saturate(ndlBrut) * jourHemisphere;
