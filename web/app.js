@@ -5,10 +5,22 @@
   const I18N = {
     fr: {
       nav_thermo: "Thermomètre IG",
+      nav_gallery: "Aperçu 3D",
       nav_grid: "Planète 96 & Hall of Fame",
       nav_dl: "Télécharger 1-clic",
       nav_science: "Science",
       nav_join: "Rejoindre",
+      gal_eyebrow: "CLIENT 3D TEMPS RÉEL (UNITY 6.7 LTS + CŒUR RUST)",
+      gal_title: "Observer l'évolution en direct : biomes, ondes stéréo & cerveaux CTRNN",
+      gal_hint: "Cliquez sur une capture pour agrandir",
+      gal_t1: "★ Palier 1 · Ondes stéréo & Grille IG",
+      gal_t2: "Biomes Polaire & Savane · Espèces MODES",
+      gal_t3: "Écosystème aquatique · Top 10 & Nids",
+      shots: [
+        { img: "images/palier1-stereo.jpg", title: "Champions Palier 1 (14e Stéréo) — Communication causale en direct", desc: "Créatures 100 % évoluées échangeant des signaux stéréo SigB (anneaux cyan), cerveaux CTRNN à 99 câbles inspectables en direct et jauge mondiale IG connectée." },
+        { img: "images/polaire-3d.jpg", title: "Biomes Polaire & Savane 3D — Spéciation & Télémétrie MODES", desc: "Reliefs PBR 3D, cycle jour/nuit et saisons, nids abrités, carnet des espèces émergentes et inspecteur neuronal vectoriel zoomable." },
+        { img: "images/ecosysteme-lac.jpg", title: "Écosystème aquatique — Top 10 filtrable & comportements émergents", desc: "Vie aquatique, amphibie et terrestre co-évoluant sous conservation exacte de l'énergie, avec recherche #ID et filtres Herbivores / Omnivores / Carnivores / Signaux." }
+      ],
       hero_title: 'Faisons émerger l\'intelligence,<br /><span class="grad">100 % par évolution.</span>',
       hero_lead: '<strong>Genofauna</strong> est une planète 3D vivante et une <strong>Grande Grille Citoyenne</strong> (<em>Genofauna@Home</em>). Zéro comportement scripté : corps, cerveaux CTRNN récurrents, plasticité synaptique, nids et proto-langages émergent sous sélection naturelle ouverte et énergie strictement conservée.',
       cta_client: "⬇ Télécharger le client 3D (Windows)",
@@ -61,7 +73,7 @@
       s4_d: "Cœur Rust sans I/O partagé entre la Grille et Unity 6.7 LTS. Tests automatisés Rust (373+) et Unity EditMode (40+).",
       footer_sub: "Simulation d'intelligence évolutive ouverte & Grande Grille Citoyenne",
       status_online: (n, p) => `Grande Grille EN DIRECT · ${n} nœuds · ${p}/96 parcelles`,
-      status_offline: (u) => `Référence officielle Palier 1 (connectez un relais sur ${u})`,
+      status_offline: () => `Référence officielle Palier 1 · 1 439 IG (Grille publique en préparation)`,
       badge_tier: (p) => `Palier ${p} atteint`,
       tag_reached: "✅ Atteint", tag_next: "🎯 Prochain cap", tag_star: "★ Étoile polaire", tag_horizon: "🔭 Horizon",
       paliers: [
@@ -74,15 +86,27 @@
         { p: 6, ig: "6 000 – 6 999", titre: "Langage compositionnel", arch: "Primate / Perroquet", desc: "Combinaison de signaux à sens nouveau et référence à l'absent." },
         { p: 7, ig: "7 000 – 7 999", titre: "Outils en chaîne", arch: "Homininé archaïque", desc: "Fabriquer A pour obtenir B et planification différée." },
         { p: 8, ig: "8 000 – 8 999", titre: "Théorie de l'esprit", arch: "Hominidé tardif", desc: "Modélisation du champ de vision d'autrui, enseignement actif, normes." },
-        { p: 9, ig: "9 000 – 10 000+", titre: "★ Horizon Proto-Humain", arch: "Étoile polaire", desc: "Division du travail, échanges, culture symbolique et technique cumulative." }
+        { p: 9, ig: "9 000 – 10 000+", titre: "Horizon Proto-Humain", arch: "Étoile polaire", desc: "Division du travail, échanges, culture symbolique et technique cumulative." }
       ]
     },
     en: {
       nav_thermo: "IG Thermometer",
+      nav_gallery: "3D Preview",
       nav_grid: "Planet 96 & Hall of Fame",
       nav_dl: "1-Click Download",
       nav_science: "Science",
       nav_join: "Join Grid",
+      gal_eyebrow: "REAL-TIME 3D CLIENT (UNITY 6.7 LTS + RUST CORE)",
+      gal_title: "Watch evolution unfold live: biomes, stereo waves & CTRNN brains",
+      gal_hint: "Click any screenshot to enlarge",
+      gal_t1: "★ Tier 1 · Stereo Waves & IG Grid",
+      gal_t2: "Polar & Savanna Biomes · MODES Species",
+      gal_t3: "Aquatic Ecosystem · Top 10 & Nests",
+      shots: [
+        { img: "images/palier1-stereo.jpg", title: "Tier 1 Champions (14e Stereo) — Live Causal Communication", desc: "100% evolved creatures exchanging stereo SigB signals (cyan rings), live 99-cable CTRNN brain inspection, and connected global IG gauge." },
+        { img: "images/polaire-3d.jpg", title: "3D Polar & Savanna Biomes — Speciation & MODES Telemetry", desc: "3D PBR terrains, day/night & seasonal cycles, thermal nests, emerging species journal, and zoomable vector neural inspector." },
+        { img: "images/ecosysteme-lac.jpg", title: "Aquatic Ecosystem — Filterable Top 10 & Emergent Behavior", desc: "Aquatic, amphibious, and terrestrial lineages co-evolving under exact energy conservation, with #ID lookup and Herbivore / Omnivore / Carnivore / Signal filters." }
+      ],
       hero_title: 'Let intelligence emerge,<br /><span class="grad">100% through evolution.</span>',
       hero_lead: '<strong>Genofauna</strong> is a living 3D planet and a <strong>Citizen Compute Grid</strong> (<em>Genofauna@Home</em>). Zero scripted behaviors: bodies, recurrent CTRNN brains, synaptic plasticity, nests, and proto-languages evolve under strict energy conservation.',
       cta_client: "⬇ Download 3D Client (Windows)",
@@ -135,7 +159,7 @@
       s4_d: "Zero-I/O Rust core shared between the Grid and Unity 6.7 LTS. Automated Rust (373+) and Unity EditMode (40+) test suites.",
       footer_sub: "Open-ended evolutionary intelligence & Citizen Compute Grid",
       status_online: (n, p) => `Citizen Grid LIVE · ${n} nodes · ${p}/96 parcels`,
-      status_offline: (u) => `Official Tier 1 reference (connect relay at ${u})`,
+      status_offline: () => `Official Tier 1 Benchmark · 1,439 IG (Public Grid launching soon)`,
       badge_tier: (p) => `Tier ${p} reached`,
       tag_reached: "✅ Reached", tag_next: "🎯 Next target", tag_star: "★ North Star", tag_horizon: "🔭 Horizon",
       paliers: [
@@ -148,7 +172,7 @@
         { p: 6, ig: "6,000 – 6,999", titre: "Compositional Language", arch: "Primate / Parrot", desc: "Combining signals for novel meanings & displaced reference." },
         { p: 7, ig: "7,000 – 7,999", titre: "Chained Tools", arch: "Early Hominin", desc: "Crafting tool A to obtain B and deferred multi-step planning." },
         { p: 8, ig: "8,000 – 8,999", titre: "Theory of Mind", arch: "Late Hominid", desc: "Modeling another's line of sight, active teaching, social norms." },
-        { p: 9, ig: "9,000 – 10,000+", titre: "★ Proto-Human Horizon", arch: "North Star", desc: "Stable division of labor, exchange, cumulative symbolic & technical culture." }
+        { p: 9, ig: "9,000 – 10,000+", titre: "Proto-Human Horizon", arch: "North Star", desc: "Stable division of labor, exchange, cumulative symbolic & technical culture." }
       ]
     }
   };
@@ -175,10 +199,14 @@
   };
 
   const params = new URLSearchParams(window.location.search);
-  let relaisUrl = (params.get("relais") || localStorage.getItem("genofauna_relais_url") || "http://127.0.0.1:7878").replace(/\/+$/, "");
+  const defaultRelais = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
+    ? "http://127.0.0.1:7878"
+    : "https://grille.genofauna.com";
+  let relaisUrl = (params.get("relais") || localStorage.getItem("genofauna_relais_url") || defaultRelais).replace(/\/+$/, "");
   let lang = localStorage.getItem("genofauna_lang") || ((navigator.language || "fr").startsWith("en") ? "en" : "fr");
   let theme = localStorage.getItem("genofauna_theme") || "dark";
   let selectedPalier = 1;
+  let selectedShot = 0;
   let lastData = REFERENCE_PALIER1;
   let lastOnline = false;
 
@@ -207,7 +235,23 @@
       if (t[k]) el.innerHTML = t[k];
     });
     localStorage.setItem("genofauna_lang", lang);
+    renderGallery();
     renderDashboard(lastData, lastOnline);
+  }
+
+  function renderGallery() {
+    const shots = dict().shots;
+    if (!shots || !shots.length) return;
+    const s = shots[selectedShot] || shots[0];
+    if ($("gallery-main-img")) {
+      $("gallery-main-img").src = s.img;
+      $("gallery-main-img").alt = s.title;
+    }
+    if ($("gallery-main-title")) $("gallery-main-title").textContent = s.title;
+    if ($("gallery-main-desc")) $("gallery-main-desc").textContent = s.desc;
+    document.querySelectorAll(".thumb-card").forEach((btn) => {
+      btn.classList.toggle("active", Number(btn.getAttribute("data-shot")) === selectedShot);
+    });
   }
 
   function renderRadarSvg(r) {
@@ -259,7 +303,7 @@
     $("live-dot").className = online ? "dot online" : "dot";
     $("live-status-text").textContent = online
       ? t.status_online(tb.noeuds_actifs, tb.parcelles_actives)
-      : t.status_offline(relaisUrl);
+      : t.status_offline();
 
     $("kpi-ig").textContent = `${formatInt(ig)} IG`;
     $("kpi-heures").textContent = `${(tb.heures_simulees_totales || 0).toFixed(1)} h`;
@@ -328,7 +372,7 @@
     $("hof-tbody").innerHTML = hof.slice(0, 10).map((e, i) => {
       const dlHref = online && e.id > 0
         ? `${relaisUrl}/api/records/${e.id}/genome.json`
-        : "../genomes/champion-palier1-14e.json";
+        : "https://raw.githubusercontent.com/emmanuelchauvin/Genofauna/main/genomes/champion-palier1-14e.json";
       return `<tr>
         <td><strong>#${i + 1}</strong></td>
         <td>${escapeHtml(e.pseudo || "Anonyme")}</td>
@@ -387,6 +431,28 @@
       setTimeout(() => { $("btn-copy-cmd").textContent = dict().btn_copy; }, 2200);
     } catch { /* ignore */ }
   });
+
+  document.querySelectorAll(".thumb-card").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedShot = Number(btn.getAttribute("data-shot")) || 0;
+      renderGallery();
+    });
+  });
+  const lightbox = $("lightbox");
+  $("gallery-main-img")?.addEventListener("click", () => {
+    if (!lightbox) return;
+    $("lightbox-img").src = $("gallery-main-img").src;
+    lightbox.classList.add("open");
+    lightbox.setAttribute("aria-hidden", "false");
+  });
+  const closeLightbox = () => {
+    if (!lightbox) return;
+    lightbox.classList.remove("open");
+    lightbox.setAttribute("aria-hidden", "true");
+  };
+  $("lightbox-close")?.addEventListener("click", closeLightbox);
+  lightbox?.addEventListener("click", (e) => { if (e.target === lightbox) closeLightbox(); });
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLightbox(); });
 
   // Animation de fond légère
   const canvas = $("bg-ecosys");

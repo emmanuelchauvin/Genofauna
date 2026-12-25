@@ -18,6 +18,7 @@
       </a>
       <nav class="nav-links">
         <a href="#thermometre" data-i18n="nav_thermo">Thermomètre IG</a>
+        <a href="#apercu" data-i18n="nav_gallery">Aperçu 3D</a>
         <a href="#grille" data-i18n="nav_grid">Planète 96 &amp; Hall of Fame</a>
         <a href="#telecharger" data-i18n="nav_dl">Télécharger 1-clic</a>
         <a href="#science" data-i18n="nav_science">Science</a>
@@ -125,6 +126,47 @@
       </div>
     </section>
 
+    <!-- APERÇU 3D DU CLIENT -->
+    <section id="apercu" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow" data-i18n="gal_eyebrow">CLIENT 3D TEMPS RÉEL (UNITY 6.7 LTS + CŒUR RUST)</div>
+            <h2 data-i18n="gal_title">Observer l'évolution en direct : biomes, ondes stéréo &amp; cerveaux CTRNN</h2>
+          </div>
+          <span class="muted" data-i18n="gal_hint">Cliquez sur une capture pour agrandir</span>
+        </div>
+
+        <div class="gallery-stage card">
+          <img id="gallery-main-img" src="images/palier1-stereo.jpg" alt="Genofauna 3D — Champions Palier 1 Stéréo" loading="lazy" />
+          <div class="gallery-caption">
+            <strong id="gallery-main-title" data-i18n="gal_c1_t">Champions Palier 1 (14e Stéréo) — Communication causale en direct</strong>
+            <p class="muted" id="gallery-main-desc" data-i18n="gal_c1_d">Créatures 100 % évoluées échangeant des signaux stéréo SigB (anneaux cyan), cerveaux CTRNN à 99 câbles inspectables en direct et jauge mondiale IG connectée.</p>
+          </div>
+        </div>
+
+        <div class="gallery-thumbs">
+          <button class="thumb-card active" type="button" data-shot="0">
+            <img src="images/palier1-stereo.jpg" alt="Champions Palier 1 Stéréo" loading="lazy" />
+            <span data-i18n="gal_t1">★ Palier 1 · Ondes stéréo &amp; Grille IG</span>
+          </button>
+          <button class="thumb-card" type="button" data-shot="1">
+            <img src="images/polaire-3d.jpg" alt="Biome Polaire et Savane 3D" loading="lazy" />
+            <span data-i18n="gal_t2">Biomes Polaire &amp; Savane · Espèces MODES</span>
+          </button>
+          <button class="thumb-card" type="button" data-shot="2">
+            <img src="images/ecosysteme-lac.jpg" alt="Écosystème aquatique et Top 10" loading="lazy" />
+            <span data-i18n="gal_t3">Écosystème aquatique · Top 10 &amp; Nids</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <div id="lightbox" class="lightbox" aria-hidden="true">
+      <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Fermer">×</button>
+      <img id="lightbox-img" src="" alt="Genofauna 3D plein écran" />
+    </div>
+
     <!-- TABLEAU DE BORD LIVE : 96 PARCELLES + HALL OF FAME -->
     <section id="grille" class="section section-alt">
       <div class="container">
@@ -215,7 +257,7 @@
   --horaires 23:00-07:00</code></pre>
             <div class="btn-row">
               <button class="btn btn-secondary btn-sm" type="button" id="btn-copy-cmd" data-i18n="btn_copy">📋 Copier la commande</button>
-              <a class="btn btn-secondary btn-sm" href="../docs/GUIDE-GRILLE-CITOYENNE.md" data-i18n="btn_guide">📖 Guide complet</a>
+              <a class="btn btn-secondary btn-sm" href="https://github.com/emmanuelchauvin/Genofauna/blob/main/docs/GUIDE-GRILLE-CITOYENNE.md" target="_blank" rel="noopener" data-i18n="btn_guide">📖 Guide complet</a>
             </div>
           </div>
 
@@ -230,7 +272,7 @@
               <li>macOS : <code>scripts/build_macos.sh</code></li>
               <li data-i18n="dl3_li3">Discord officiel &amp; comptes contributeurs (bientôt)</li>
             </ul>
-            <a class="btn btn-secondary full" href="../docs/ROADMAP.md" data-i18n="btn_roadmap">🗺 Feuille de route complète</a>
+            <a class="btn btn-secondary full" href="https://github.com/emmanuelchauvin/Genofauna/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener" data-i18n="btn_roadmap">🗺 Feuille de route complète</a>
           </div>
         </div>
       </div>
