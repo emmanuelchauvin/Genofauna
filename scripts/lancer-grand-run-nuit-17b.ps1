@@ -1,9 +1,9 @@
-# Grand run nocturne autonome — Étape 17b : Course au Palier 2 (Mémoire sociale & Reconnaissance)
+# Grand run nocturne autonome - Etape 17b : Course au Palier 2 (Memoire sociale & Reconnaissance)
 #
-# Lance 160 h simulées (576 000 s, 4 biomes parallèles = 640 heures-îlots) sur
-# `config/etape17b-palier2-social.toml`, amorcé avec le champion 100 % évolué
-# Palier 1 (`champion-palier1-14e.json`) et la faune complète Terre/Eau/Air,
-# puis enchaîne automatiquement le calcul officiel `genofauna-lab score` (IG + Palier 2).
+# Lance 160 h simulees (576 000 s, 4 biomes paralleles = 640 heures-ilots) sur
+# config/etape17b-palier2-social.toml, amorce avec le champion 100 % evolue
+# Palier 1 (champion-palier1-14e.json) et la faune complete Terre/Eau/Air,
+# puis enchaine automatiquement le calcul officiel genofauna-lab score (IG + Palier 2).
 #
 # Usage :
 #   powershell -ExecutionPolicy Bypass -File scripts\lancer-grand-run-nuit-17b.ps1
@@ -23,7 +23,7 @@ New-Item -ItemType Directory -Force -Path $dossier | Out-Null
 $log = Join-Path $dossier "journal-nuit.log"
 
 $debut = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
-"=== GRAND RUN NUIT 17b (PALIER 2 — MÉMOIRE SOCIALE) — Début : $debut ===" | Tee-Object -FilePath $log
+"=== GRAND RUN NUIT 17b (PALIER 2 - MEMOIRE SOCIALE) - Debut : $debut ===" | Tee-Object -FilePath $log
 
 & $exe archipel `
     --config config/etape17b-palier2-social.toml `
@@ -53,4 +53,4 @@ if ($codeRun -eq 0) {
         2>&1 | Tee-Object -FilePath $log -Append
 }
 
-"=== TERMINÉ : $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ===" | Tee-Object -FilePath $log -Append
+"=== TERMINE : $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ===" | Tee-Object -FilePath $log -Append
