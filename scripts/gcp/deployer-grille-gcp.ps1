@@ -1,4 +1,4 @@
-﻿# Déploie le Méga-Run Mode Grille Genofauna sur Google Cloud (24 vCPUs Spot + relais e2-micro Always Free).
+# Déploie le Méga-Run Mode Grille Genofauna sur Google Cloud (24 vCPUs Spot + relais e2-micro Always Free).
 # Prérequis (une seule fois) :
 #   gcloud auth login
 #   gcloud config set project <VOTRE_PROJECT_ID>

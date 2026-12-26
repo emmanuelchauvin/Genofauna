@@ -119,11 +119,28 @@ pub struct RequeteInscription {
     pub pseudo: String,
 }
 
-/// Réponse d'inscription (`POST /inscrire`).
+/// Réponse d'inscription (`POST /inscrire` et `POST /jeton/renouveler`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReponseInscription {
     pub pseudo: String,
     pub jeton: String,
+}
+
+/// Requête administrative de révocation de jetons (`POST /jeton/revoquer`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RequeteRevocation {
+    #[serde(default)]
+    pub pseudo: Option<String>,
+    #[serde(default)]
+    pub hash_jeton: Option<String>,
+    #[serde(default)]
+    pub jeton: Option<String>,
+}
+
+/// Réponse de révocation de jetons (`POST /jeton/revoquer`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReponseRevocation {
+    pub revoques: usize,
 }
 
 /// Requête d'assignation d'une parcelle planétaire (`POST /parcelle`).
@@ -770,6 +787,99 @@ fn gerer_connexion_http(
                 );
             }
         },
+        ("POST", "/jeton/renouveler") => {
+            let Some(tok) = req.bearer.as_deref() else {
+                let _ = ecrire_reponse_http(
+                    flux,
+                    "401 Unauthorized",
+                    "application/json",
+                    br#"{"erreur":"jeton Bearer requis pour la rotation"}"#,
+                );
+                return Ok(());
+            };
+            let mut g = etat.lock().unwrap();
+            match g.jetons.renouveler_jeton(tok) {
+                Ok((pseudo, jeton)) => {
+                    g.modifie_depuis_sauvegarde = true;
+                    g.persister_si_besoin(true);
+                    let rep = ReponseInscription { pseudo, jeton };
+                    let json = serde_json::to_vec(&rep).unwrap_or_default();
+                    let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
+                }
+                Err(e) => {
+                    let msg = format!("{{\"erreur\":\"{e}\"}}");
+                    let _ = ecrire_reponse_http(
+                        flux,
+                        "401 Unauthorized",
+                        "application/json",
+                        msg.as_bytes(),
+                    );
+                }
+            }
+        }
+        ("POST", "/jeton/revoquer") => {
+            let Some(tok) = req.bearer.as_deref() else {
+                let _ = ecrire_reponse_http(
+                    flux,
+                    "401 Unauthorized",
+                    "application/json",
+                    br#"{"erreur":"jeton d'administration Bearer requis"}"#,
+                );
+                return Ok(());
+            };
+            let dem = match serde_json::from_slice::<RequeteRevocation>(&req.corps) {
+                Ok(v) => v,
+                Err(e) => {
+                    let msg = format!("{{\"erreur\":\"JSON RequeteRevocation invalide : {e}\"}}");
+                    let _ = ecrire_reponse_http(
+                        flux,
+                        "400 Bad Request",
+                        "application/json",
+                        msg.as_bytes(),
+                    );
+                    return Ok(());
+                }
+            };
+            let mut g = etat.lock().unwrap();
+            if g.jetons.verifier_jeton(tok).is_none() {
+                let _ = ecrire_reponse_http(
+                    flux,
+                    "401 Unauthorized",
+                    "application/json",
+                    br#"{"erreur":"jeton Bearer invalide ou revoque"}"#,
+                );
+                return Ok(());
+            }
+            if !g.jetons.est_admin(tok) {
+                let _ = ecrire_reponse_http(
+                    flux,
+                    "403 Forbidden",
+                    "application/json",
+                    br#"{"erreur":"droits administrateur requis pour revoquer un jeton"}"#,
+                );
+                return Ok(());
+            }
+            let mut revoques = 0usize;
+            if let Some(ref j) = dem.jeton
+                && g.jetons.revoquer_jeton(j)
+            {
+                revoques += 1;
+            }
+            if let Some(ref h) = dem.hash_jeton
+                && g.jetons.revoquer_par_hash(h)
+            {
+                revoques += 1;
+            }
+            if let Some(ref pseudo) = dem.pseudo {
+                revoques += g.jetons.revoquer_pseudo(pseudo);
+            }
+            if revoques > 0 {
+                g.modifie_depuis_sauvegarde = true;
+                g.persister_si_besoin(true);
+            }
+            let json = serde_json::to_vec(&ReponseRevocation { revoques }).unwrap_or_default();
+            let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
+        }
         ("POST", "/parcelle") => match serde_json::from_slice::<RequeteParcelle>(&req.corps) {
             Ok(dem) => {
                 if dem.version != VERSION_PROTOCOLE_GRILLE {
@@ -2166,6 +2276,86 @@ mod tests {
 
         srv2.arreter();
         let _ = fs::remove_dir_all(&etat_dir);
+    }
+
+    #[test]
+    fn relais_securite_rotation_et_revocation_jetons() {
+        let cfg = ConfigServeurRelais {
+            capacite_file: 16,
+            mode_public: true,
+            etat_dir: None,
+            max_req_par_min: 100,
+            jeton_admin: Some("gf_admin_test_rotation_01".to_string()),
+            ..ConfigServeurRelais::default()
+        };
+        let arret = Arc::new(AtomicBool::new(false));
+        let mut srv =
+            demarrer_serveur_relais_avec_config("127.0.0.1:0", cfg, Arc::clone(&arret)).unwrap();
+        let url = format!("http://{}", srv.adresse);
+
+        // 1. Inscription d'un contributeur.
+        let anonyme = TransportHttp::nouveau(&url).unwrap();
+        let ins = anonyme.inscrire("Bob_Sec").unwrap();
+        let client_v1 = TransportHttp::avec_jeton(&url, Some(ins.jeton.clone())).unwrap();
+        let _ = client_v1.demander_parcelle("bob-pc", "Bob_Sec").unwrap();
+
+        // 2. Rotation via POST /jeton/renouveler : ancien jeton -> 401, nouveau -> 200.
+        let rot: ReponseInscription = client_v1
+            .post_json("/jeton/renouveler", &serde_json::json!({}))
+            .unwrap();
+        assert_eq!(rot.pseudo, "Bob_Sec");
+        assert_ne!(rot.jeton, ins.jeton);
+        let err_old = client_v1
+            .demander_parcelle("bob-pc", "Bob_Sec")
+            .unwrap_err();
+        assert!(
+            err_old.contains("401"),
+            "ancien jeton doit être rejeté (401) : {err_old}"
+        );
+
+        let client_v2 = TransportHttp::avec_jeton(&url, Some(rot.jeton)).unwrap();
+        let _ = client_v2.demander_parcelle("bob-pc", "Bob_Sec").unwrap();
+
+        // 3. Un utilisateur non-admin ne peut pas révoquer -> 403 Forbidden.
+        let err_403: String = client_v2
+            .post_json::<_, ReponseRevocation>(
+                "/jeton/revoquer",
+                &RequeteRevocation {
+                    pseudo: Some("Bob_Sec".to_string()),
+                    hash_jeton: None,
+                    jeton: None,
+                },
+            )
+            .unwrap_err();
+        assert!(
+            err_403.contains("403"),
+            "attendu 403 Forbidden, obtenu : {err_403}"
+        );
+
+        // 4. L'admin révoque Bob_Sec -> le jeton v2 est immédiatement refusé (401).
+        let admin =
+            TransportHttp::avec_jeton(&url, Some("gf_admin_test_rotation_01".to_string())).unwrap();
+        let rep_rev: ReponseRevocation = admin
+            .post_json(
+                "/jeton/revoquer",
+                &RequeteRevocation {
+                    pseudo: Some("Bob_Sec".to_string()),
+                    hash_jeton: None,
+                    jeton: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(rep_rev.revoques, 1);
+
+        let err_rev = client_v2
+            .demander_parcelle("bob-pc", "Bob_Sec")
+            .unwrap_err();
+        assert!(
+            err_rev.contains("401"),
+            "jeton révoqué doit renvoyer 401 : {err_rev}"
+        );
+
+        srv.arreter();
     }
 
     #[test]

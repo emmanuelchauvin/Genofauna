@@ -11,8 +11,16 @@
       nav_science: "Science",
       nav_join: "Rejoindre",
       gal_eyebrow: "CLIENT 3D TEMPS RÉEL (UNITY 6.7 LTS + CŒUR RUST)",
-      gal_title: "Observer l'évolution en direct : biomes, ondes stéréo & cerveaux CTRNN",
+      gal_title: "Observer l'émergence en direct : d'un organisme sans câble à la communication causale",
       gal_hint: "Cliquez sur une capture pour agrandir",
+      em1_t: "Gén. 0 · Départ sans câble",
+      em1_d: "Les organismes démarrent sans aucun câblage neuronal et dérivent dans un monde à énergie fermée.",
+      em2_t: "Survie & spéciation",
+      em2_d: "Les mutations relient yeux et moteurs ; proies, prédateurs et spécialistes des biomes divergent.",
+      em3_t: "Mémoire & abris",
+      em3_d: "Cerveaux récurrents, apprentissage en cours de vie, caches et nids thermiques apparaissent.",
+      em4_t: "Communication causale",
+      em4_d: "Deux signaux stéréo distincts émergent et passent des tests causaux de playback (1 439 IG).",
       gal_t1: "★ Palier 1 · Ondes stéréo & Grille IG",
       gal_t2: "Biomes Polaire & Savane · Espèces MODES",
       gal_t3: "Écosystème aquatique · Top 10 & Nids",
@@ -22,20 +30,30 @@
         { img: "images/ecosysteme-lac.jpg", title: "Écosystème aquatique — Top 10 filtrable & comportements émergents", desc: "Vie aquatique, amphibie et terrestre co-évoluant sous conservation exacte de l'énergie, avec recherche #ID et filtres Herbivores / Omnivores / Carnivores / Signaux." }
       ],
       hero_title: 'Faisons émerger l\'intelligence,<br /><span class="grad">100 % par évolution.</span>',
-      hero_lead: '<strong>Genofauna</strong> est une planète 3D vivante et une <strong>Grande Grille Citoyenne</strong> (<em>Genofauna@Home</em>). Zéro comportement scripté : corps, cerveaux CTRNN récurrents, plasticité synaptique, nids et proto-langages émergent sous sélection naturelle ouverte et énergie strictement conservée.',
+      hero_lead: '<strong>Genofauna</strong> est une planète 3D vivante alimentée par une <strong>Grande Grille Citoyenne</strong> (<em>Genofauna@Home</em>). Aucun comportement n\'est programmé : corps, cerveaux, mémoire, abris et communication émergent de zéro sous conservation stricte de l\'énergie.',
+      hero_sci_link: "Chercheur ou développeur ? Consulter nos protocoles, ablations et benchmarks reproductibles →",
       cta_client: "⬇ Télécharger le client 3D (Windows · 44 Mo)",
       cta_worker: "⚡ Contribuer en 1 clic (Win / Linux / Mac)",
-      kpi_ig_lbl: "Record mondial vérifié",
-      kpi_hours_lbl: "Heures évoluées cumulées",
-      kpi_bedau_lbl: "Innovations de Bedau",
-      kpi_parcels_lbl: "Parcelles actives live",
+      kpi_ig_lbl: "Record historique vérifié",
+      kpi_hours_lbl: "Heures simulées cumulées",
+      kpi_bedau_lbl: "Innovations adaptatives",
+      kpi_parcels_lbl: "Parcelles Grille live",
       radar_eyebrow: "CHAMPION MONDIAL EN TITRE",
       ax_eco: "Écologie", ax_adapt: "Adaptation", ax_comm: "Communication",
       ax_soc: "Social", ax_outil: "Outils / Niche", ax_cult: "Culture",
       btn_connect: "Connecter",
-      thermo_eyebrow: "THERMOMÈTRE COGNITIF OFFICIEL",
+      thermo_eyebrow: "INDICE EXPÉRIMENTAL DES 10 PALIERS",
+      thermo_note: "L'Indice Genofauna (IG) est un benchmark expérimental interne organisant des épreuves causales reproductibles ; les archétypes biologiques sont des métaphores illustratives, pas une unité universelle d'intelligence animale.",
       grid_eyebrow: "GRANDE GRILLE CITOYENNE EN DIRECT",
       grid_title: "Planète 96 parcelles & Hall of Fame anti-triche",
+      gs_ref_lbl: "RECORD DE RÉFÉRENCE VÉRIFIÉ",
+      gs_live_lbl: "SESSION LIVE DU RELAIS PUBLIC",
+      gs_open_relay: "Ouvrir le relais live ↗",
+      gs_ref_text: "1 439 IG · 640,7 h (Méga-Run 14e)",
+      gs_live_text: (ig, n, p, h, b) => `${formatInt(ig)} IG max relais · ${n} nœuds · ${p}/96 parcelles · ${h.toFixed(1)} h · ${formatInt(b)} Bedau`,
+      gs_live_offline: "Relais hors ligne — affichage de la référence vérifiée",
+      tag_ref: "Réf",
+      tag_live: "Live",
       btn_refresh: "↻ Rafraîchir",
       parcels_title: "Carte des 96 parcelles planétaires",
       leg_active: "Active (worker)", leg_savane: "Savane", leg_foret: "Forêt", leg_polaire: "Polaire", leg_aride: "Aride",
@@ -87,11 +105,18 @@
       s2_t: "Conservation au millième près",
       s2_d: "Aucune énergie créée ni perdue sur 640,7 h simulées et 11 760 migrations distribuées, caches et endozoochorie compris.",
       s3_t: "Déterminisme & anti-triche",
-      s3_d: "Chaque record soumis au Hall of Fame est re-vérifié indépendamment côté serveur (gén. ≥ 5, zéro point pour le bloat neuronal).",
+      s3_d: "Chaque record soumis au Hall of Fame est re-vérifié indépendamment côté serveur par épreuves causales déterministes (zéro point pour le bloat neuronal).",
       s4_t: "Cœur Rust pur & client 3D",
-      s4_d: "Cœur Rust sans I/O partagé entre la Grille et Unity 6.7 LTS. Tests automatisés Rust (373+) et Unity EditMode (40+).",
+      s4_d: "Cœur Rust sans I/O (CTRNN, Hebb/Oja, télémétrie MODES & Bedau) partagé avec Unity 6.7 LTS. Suites automatisées Rust et Unity.",
+      repro_eyebrow: "REPRODUCTIBILITÉ OUVERTE & RAPPORTS EXPÉRIMENTAUX",
+      repro_title: "Vérifiez vous-même le record à 1 439 IG — protocoles, p-values et limites inclus",
+      repro_desc: "Ne nous croyez pas sur parole : consultez les ablations appariées (20 paires, Bedau +29,5 %, MODES +16,6 %, tendance CIC p = 0,067), le génome évolué brut, et relancez le benchmark causal déterministe sur votre machine.",
+      rep_14: "📊 Preuves Étape 14 (Ablations & Méga-Run)",
+      rep_15: "🧪 Preuves Étape 15 (Échelle IG & Grille)",
+      rep_16: "🌍 Preuves Étape 16 (Client 3D)",
+      rep_gen: "🧬 Génome Champion JSON",
       footer_sub: "Simulation d'intelligence évolutive ouverte & Grande Grille Citoyenne",
-      status_online: (n, p) => `Grande Grille EN DIRECT · ${n} nœuds · ${p}/96 parcelles`,
+      status_online: (n, p, h) => `Grande Grille EN DIRECT · ${n} nœuds · ${p}/96 parcelles · ${h.toFixed(1)} h session`,
       status_offline: () => `Référence officielle Palier 1 · 1 439 IG (Grille publique en préparation)`,
       badge_tier: (p) => `Palier ${p} atteint`,
       tag_reached: "✅ Atteint", tag_next: "🎯 Prochain cap", tag_star: "★ Étoile polaire", tag_horizon: "🔭 Horizon",
@@ -116,8 +141,16 @@
       nav_science: "Science",
       nav_join: "Join Grid",
       gal_eyebrow: "REAL-TIME 3D CLIENT (UNITY 6.7 LTS + RUST CORE)",
-      gal_title: "Watch evolution unfold live: biomes, stereo waves & CTRNN brains",
+      gal_title: "Watch evolution unfold live: from unwired organisms to emergent signals",
       gal_hint: "Click any screenshot to enlarge",
+      em1_t: "Gen 0 · Unwired start",
+      em1_d: "Creatures start with zero neural wires and drift blindly in a closed-energy world.",
+      em2_t: "Foraging & speciation",
+      em2_d: "Mutations wire vision to motors; prey, predators, and biome specialists split naturally.",
+      em3_t: "Memory & shelters",
+      em3_d: "Recurrent brains, lifetime learning, food caches, and thermal nests emerge under scarcity.",
+      em4_t: "Causal communication",
+      em4_d: "Two distinct stereo signals evolve and pass controlled causal playback tests (1,439 IG).",
       gal_t1: "★ Tier 1 · Stereo Waves & IG Grid",
       gal_t2: "Polar & Savanna Biomes · MODES Species",
       gal_t3: "Aquatic Ecosystem · Top 10 & Nests",
@@ -127,20 +160,30 @@
         { img: "images/ecosysteme-lac.jpg", title: "Aquatic Ecosystem — Filterable Top 10 & Emergent Behavior", desc: "Aquatic, amphibious, and terrestrial lineages co-evolving under exact energy conservation, with #ID lookup and Herbivore / Omnivore / Carnivore / Signal filters." }
       ],
       hero_title: 'Let intelligence emerge,<br /><span class="grad">100% through evolution.</span>',
-      hero_lead: '<strong>Genofauna</strong> is a living 3D planet and a <strong>Citizen Compute Grid</strong> (<em>Genofauna@Home</em>). Zero scripted behaviors: bodies, recurrent CTRNN brains, synaptic plasticity, nests, and proto-languages evolve under strict energy conservation.',
+      hero_lead: '<strong>Genofauna</strong> is a living 3D planet powered by a <strong>Citizen Compute Grid</strong> (<em>Genofauna@Home</em>). Nothing is scripted: bodies, neural brains, memory, shelters, and communication emerge from scratch under strict energy conservation.',
+      hero_sci_link: "Researcher or developer? Inspect our protocols, ablations & reproducible benchmarks →",
       cta_client: "⬇ Download 3D Client (Windows · 44 MB)",
       cta_worker: "⚡ Contribute in 1 Click (Win / Linux / Mac)",
-      kpi_ig_lbl: "Verified world record",
-      kpi_hours_lbl: "Cumulative evolved hours",
-      kpi_bedau_lbl: "Bedau innovations",
-      kpi_parcels_lbl: "Live active parcels",
+      kpi_ig_lbl: "Verified all-time record",
+      kpi_hours_lbl: "Total simulated hours",
+      kpi_bedau_lbl: "Adaptive innovations",
+      kpi_parcels_lbl: "Live Grid parcels",
       radar_eyebrow: "REIGNING WORLD CHAMPION",
       ax_eco: "Ecology", ax_adapt: "Adaptation", ax_comm: "Communication",
       ax_soc: "Social", ax_outil: "Tools / Niche", ax_cult: "Culture",
       btn_connect: "Connect",
-      thermo_eyebrow: "OFFICIAL COGNITIVE THERMOMETER",
+      thermo_eyebrow: "10-TIER EXPERIMENTAL BENCHMARK",
+      thermo_note: "The Genofauna Index (IG) is an internal experimental benchmark organizing reproducible causal tests; biological archetypes are illustrative metaphors, not universal animal intelligence units.",
       grid_eyebrow: "LIVE CITIZEN COMPUTE GRID",
       grid_title: "96-Parcel Planet & Anti-Cheat Hall of Fame",
+      gs_ref_lbl: "VERIFIED BENCHMARK RECORD",
+      gs_live_lbl: "CURRENT PUBLIC RELAY SESSION",
+      gs_open_relay: "Open live relay ↗",
+      gs_ref_text: "1,439 IG · 640.7 h (Mega-Run 14e)",
+      gs_live_text: (ig, n, p, h, b) => `${formatInt(ig)} IG relay peak · ${n} nodes · ${p}/96 parcels · ${h.toFixed(1)} h · ${formatInt(b)} Bedau`,
+      gs_live_offline: "Relay offline — showing verified benchmark reference",
+      tag_ref: "Ref",
+      tag_live: "Live",
       btn_refresh: "↻ Refresh",
       parcels_title: "96 Planetary Parcels Map",
       leg_active: "Active (worker)", leg_savane: "Savanna", leg_foret: "Forest", leg_polaire: "Polar", leg_aride: "Arid",
@@ -192,11 +235,18 @@
       s2_t: "Exact millesimal energy",
       s2_d: "Zero energy created or lost across 640.7 simulated hours and 11,760 distributed migrations, including caches and seed dispersal.",
       s3_t: "Determinism & anti-cheat",
-      s3_d: "Every Hall of Fame submission is independently re-verified server-side (gen ≥ 5, zero points awarded for neural bloat).",
+      s3_d: "Every Hall of Fame submission is independently re-verified server-side using deterministic causal tests (zero points for neural bloat).",
       s4_t: "Pure Rust core & 3D client",
-      s4_d: "Zero-I/O Rust core shared between the Grid and Unity 6.7 LTS. Automated Rust (373+) and Unity EditMode (40+) test suites.",
+      s4_d: "Zero-I/O Rust core (CTRNN, Hebb/Oja, MODES & Bedau telemetry) shared with Unity 6.7 LTS. Automated Rust & Unity test suites.",
+      repro_eyebrow: "OPEN REPRODUCIBILITY & EXPERIMENTAL REPORTS",
+      repro_title: "Verify the 1,439 IG benchmark yourself — including protocols, p-values, and limits",
+      repro_desc: "Don't take our numbers on faith: inspect the paired ablations (20 pairs, Bedau +29.5%, MODES +16.6%, CIC trend p = 0.067), the raw evolved genome, and re-run the deterministic causal benchmark locally.",
+      rep_14: "📊 Step 14 Proofs (Ablations & Mega-Run)",
+      rep_15: "🧪 Step 15 Proofs (IG Scale & Grid)",
+      rep_16: "🌍 Step 16 Proofs (3D Client)",
+      rep_gen: "🧬 Champion Genome JSON",
       footer_sub: "Open-ended evolutionary intelligence & Citizen Compute Grid",
-      status_online: (n, p) => `Citizen Grid LIVE · ${n} nodes · ${p}/96 parcels`,
+      status_online: (n, p, h) => `Citizen Grid LIVE · ${n} nodes · ${p}/96 parcels · ${h.toFixed(1)} h session`,
       status_offline: () => `Official Tier 1 Benchmark · 1,439 IG (Public Grid launching soon)`,
       badge_tier: (p) => `Tier ${p} reached`,
       tag_reached: "✅ Reached", tag_next: "🎯 Next target", tag_star: "★ North Star", tag_horizon: "🔭 Horizon",
@@ -340,20 +390,35 @@
     lastData = tb;
     lastOnline = online;
     const t = dict();
-    const ig = tb.record_ig_mondial || 0;
-    const palier = tb.palier_mondial || 0;
-    const r = tb.radar_champion || REFERENCE_PALIER1.radar_champion;
+    const liveIg = online ? (tb.record_ig_mondial || 0) : 0;
+    const liveHours = online ? (tb.heures_simulees_totales || 0) : 0;
+    const liveBedau = online ? (tb.bedau_innovations_totales || 0) : 0;
+    const liveBeatsRef = online && liveIg >= REFERENCE_PALIER1.record_ig_mondial;
+
+    // Distingue clairement le record historique vérifié (Méga-Run 14e) de la session live du relais.
+    const ig = liveBeatsRef ? liveIg : REFERENCE_PALIER1.record_ig_mondial;
+    const palier = liveBeatsRef ? (tb.palier_mondial || 0) : REFERENCE_PALIER1.palier_mondial;
+    const r = (liveBeatsRef && tb.radar_champion) ? tb.radar_champion : REFERENCE_PALIER1.radar_champion;
+    const totalHours = REFERENCE_PALIER1.heures_simulees_totales + liveHours;
+    const totalBedau = REFERENCE_PALIER1.bedau_innovations_totales + liveBedau;
     const pct = Math.max(2, Math.min(100, ig / 100));
 
     $("live-dot").className = online ? "dot online" : "dot";
     $("live-status-text").textContent = online
-      ? t.status_online(tb.noeuds_actifs, tb.parcelles_actives)
+      ? t.status_online(tb.noeuds_actifs || 0, tb.parcelles_actives || 0, liveHours)
       : t.status_offline();
 
     $("kpi-ig").textContent = `${formatInt(ig)} IG`;
-    $("kpi-heures").textContent = `${(tb.heures_simulees_totales || 0).toFixed(1)} h`;
-    $("kpi-bedau").textContent = formatInt(tb.bedau_innovations_totales);
+    $("kpi-heures").textContent = `${totalHours.toFixed(1)} h`;
+    $("kpi-bedau").textContent = formatInt(totalBedau);
     $("kpi-parcelles").textContent = `${tb.parcelles_actives || 0} / ${tb.parcelles_totales || 96}`;
+
+    if ($("gs-ref-val")) $("gs-ref-val").textContent = t.gs_ref_text;
+    if ($("gs-live-val")) {
+      $("gs-live-val").textContent = online
+        ? t.gs_live_text(liveIg, tb.noeuds_actifs || 0, tb.parcelles_actives || 0, liveHours, liveBedau)
+        : t.gs_live_offline;
+    }
 
     $("hero-ig-val").textContent = formatInt(ig);
     $("hero-palier-badge").textContent = t.badge_tier(palier);
@@ -411,16 +476,30 @@
       return `<div class="${cls}" title="${title}">${p.id + 1}</div>`;
     }).join("");
 
-    // Hall of Fame
-    const hof = tb.hall_of_fame && tb.hall_of_fame.length ? tb.hall_of_fame : REFERENCE_PALIER1.hall_of_fame;
-    $("hof-resume").textContent = `${tb.records_verifies || hof.length} ✓`;
+    // Hall of Fame : fusionne le champion de référence vérifié (tag Réf) et les records live du relais (tag Live).
+    const liveHof = (online && Array.isArray(tb.hall_of_fame))
+      ? tb.hall_of_fame.map((e) => ({ ...e, _source: "live" }))
+      : [];
+    const hasRefAlready = liveHof.some(
+      (e) => e.ig_total === REFERENCE_PALIER1.record_ig_mondial && /Genofauna-Ref|14e/i.test(e.pseudo || "")
+    );
+    const hof = hasRefAlready
+      ? liveHof
+      : [...liveHof, { ...REFERENCE_PALIER1.hall_of_fame[0], _source: "ref" }]
+          .sort((a, b) => (b.ig_total || 0) - (a.ig_total || 0));
+
+    $("hof-resume").textContent = `${(tb.records_verifies || 0) + (hasRefAlready ? 0 : 1)} ✓`;
     $("hof-tbody").innerHTML = hof.slice(0, 10).map((e, i) => {
-      const dlHref = online && e.id > 0
+      const isLive = e._source === "live" && e.id > 0;
+      const dlHref = isLive
         ? `${relaisUrl}/api/records/${e.id}/genome.json`
         : "https://raw.githubusercontent.com/emmanuelchauvin/Genofauna/main/genomes/champion-palier1-14e.json";
+      const srcTag = isLive
+        ? `<span class="src-tag tag-live">${t.tag_live}</span>`
+        : `<span class="src-tag tag-ref">${t.tag_ref}</span>`;
       return `<tr>
         <td><strong>#${i + 1}</strong></td>
-        <td>${escapeHtml(e.pseudo || (lang === "en" ? "Anonymous" : "Anonyme"))}</td>
+        <td>${escapeHtml(e.pseudo || (lang === "en" ? "Anonymous" : "Anonyme"))} ${srcTag}</td>
         <td><strong style="color:var(--gold)">${formatInt(e.ig_total)} IG</strong> <small class="muted">(P${e.palier_atteint})</small></td>
         <td>${(e.cic_bits || 0).toFixed(3)} b · ×${(e.ratio_survie || 0).toFixed(2)}</td>
         <td><a class="btn btn-secondary btn-sm" href="${dlHref}" download>JSON</a></td>
@@ -578,6 +657,16 @@
       await navigator.clipboard.writeText(cmd);
       $("btn-copy-cmd").textContent = dict().btn_copied;
       setTimeout(() => { $("btn-copy-cmd").textContent = dict().btn_copy; }, 2200);
+    } catch { /* ignore */ }
+  });
+
+  $("btn-copy-repro")?.addEventListener("click", async () => {
+    const cmd = $("repro-cmd-code")?.textContent?.trim() || "";
+    if (!cmd) return;
+    try {
+      await navigator.clipboard.writeText(cmd);
+      $("btn-copy-repro").textContent = dict().btn_copied;
+      setTimeout(() => { $("btn-copy-repro").textContent = dict().btn_copy; }, 2200);
     } catch { /* ignore */ }
   });
 

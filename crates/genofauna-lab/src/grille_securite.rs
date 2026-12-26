@@ -4,11 +4,13 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use genofauna_core::Genome;
+use ring::hmac;
+use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
+use subtle::ConstantTimeEq;
 
 use crate::archipel::ecrire_json_atomique;
 use crate::grille::{BilanNoeud, MigrantGrille, VERSION_PROTOCOLE_GRILLE};
@@ -22,10 +24,10 @@ pub const MAX_CACHES_MIGRANT_PUBLIC: usize = 128;
 pub const NB_PARCELLES_PLANETE: usize = 96;
 /// Durée d'inactivité (s) avant qu'une parcelle redevienne libre pour un autre nœud.
 pub const EXPIRATION_PARCELLE_S: u64 = 900;
-/// Génération minimale exigée pour tout record évolutif (bloque les génomes faits main à gén. 0).
+/// Génération minimale exigée pour tout record évolutif (filtre heuristique sur métadonnées).
 pub const GENERATION_MIN_RECORD: u32 = 5;
-
-static COMPTEUR_JETONS: AtomicU64 = AtomicU64::new(1);
+/// Taille en octets (256 bits) des secrets générés par le CSPRNG système (sel et jetons).
+const OCTETS_ENTROPIE_JETON: usize = 32;
 
 pub fn unix_secs_maintenant() -> u64 {
     SystemTime::now()
@@ -64,20 +66,36 @@ pub fn echapper_html(s: &str) -> String {
     out
 }
 
-/// Empreinte salée 128 bits (double FNV-1a) pour ne jamais stocker de jetons en clair.
-pub fn hacher_jeton(sel: &str, jeton: &str) -> String {
-    let h1 = fnv1a_64(&format!("{sel}:{jeton}:gf1"));
-    let h2 = fnv1a_64(&format!("gf2:{jeton}:{sel}"));
-    format!("{h1:016x}{h2:016x}")
+/// Encode une tranche d'octets en hexadécimal minuscule.
+fn octets_vers_hex(octets: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(octets.len() * 2);
+    for &b in octets {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
 }
 
-fn fnv1a_64(texte: &str) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in texte.as_bytes() {
-        h ^= u64::from(*b);
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    h
+/// Génère `nb_octets` issus du générateur aléatoire cryptographique du système (CSPRNG).
+fn generer_hex_csprng(nb_octets: usize) -> Result<String, String> {
+    let rng = SystemRandom::new();
+    let mut buf = vec![0u8; nb_octets];
+    rng.fill(&mut buf)
+        .map_err(|_| "échec du générateur aléatoire cryptographique système".to_string())?;
+    Ok(octets_vers_hex(&buf))
+}
+
+/// Comparaison en temps constant de deux empreintes de jetons (`subtle::ConstantTimeEq`).
+pub fn empreintes_egales_temps_constant(a: &str, b: &str) -> bool {
+    bool::from(a.as_bytes().ct_eq(b.as_bytes()))
+}
+
+/// Empreinte cryptographique HMAC-SHA-256 (256 bits) pour ne jamais stocker de jetons en clair.
+pub fn hacher_jeton(sel: &str, jeton: &str) -> String {
+    let cle = hmac::Key::new(hmac::HMAC_SHA256, sel.as_bytes());
+    let tag = hmac::sign(&cle, jeton.as_bytes());
+    format!("hmac256:{}", octets_vers_hex(tag.as_ref()))
 }
 
 /// Valide strictement un migrant entrant sur la Grille publique (anti-bloat + intégrité).
@@ -112,6 +130,12 @@ pub struct InfoContributeur {
     pub reputation: u32,
     pub cycles_valides: u64,
     pub migrants_acceptes: u64,
+    /// Vrai si le jeton a été révoqué ou remplacé par rotation (refus immédiat `401`).
+    #[serde(default)]
+    pub revoque: bool,
+    /// Vrai pour un jeton d'administration (`--jeton-admin`), autorisé à révoquer des jetons.
+    #[serde(default)]
+    pub est_admin: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -122,36 +146,21 @@ pub struct RegistreJetons {
 
 impl Default for RegistreJetons {
     fn default() -> Self {
-        let graine = unix_secs_maintenant() ^ u64::from(std::process::id()).rotate_left(17);
+        let sel = generer_hex_csprng(OCTETS_ENTROPIE_JETON)
+            .expect("le CSPRNG système doit être disponible pour initialiser le relais");
         Self {
-            sel: format!("{graine:016x}"),
+            sel,
             contributeurs: BTreeMap::new(),
         }
     }
 }
 
 impl RegistreJetons {
-    /// Inscrit un contributeur et renvoie `(pseudo_propre, jeton_en_clair)`.
+    /// Inscrit un contributeur avec un jeton CSPRNG 256 bits et renvoie `(pseudo_propre, jeton_en_clair)`.
     pub fn inscrire(&mut self, pseudo_brut: &str) -> Result<(String, String), String> {
         let pseudo = nettoyer_pseudo(pseudo_brut)?;
-        let seq = COMPTEUR_JETONS.fetch_add(1, Ordering::Relaxed);
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0u128, |d| d.as_nanos());
-        let mut s = (nanos as u64)
-            ^ ((nanos >> 64) as u64).rotate_left(13)
-            ^ seq.wrapping_mul(0xbf58_476d_1ce4_e5b9)
-            ^ u64::from(std::process::id()).wrapping_mul(0x94d0_49bb_1331_11eb);
-        let mut splitmix = || {
-            s = s.wrapping_add(0x9e37_79b9_7f4a_7c15);
-            let mut z = s;
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-            z ^ (z >> 31)
-        };
-        let a = splitmix();
-        let b = splitmix();
-        let jeton = format!("gf_{a:016x}{b:016x}");
+        let secret = generer_hex_csprng(OCTETS_ENTROPIE_JETON)?;
+        let jeton = format!("gf_{secret}");
         let hash_jeton = hacher_jeton(&self.sel, &jeton);
 
         let info = InfoContributeur {
@@ -161,12 +170,14 @@ impl RegistreJetons {
             reputation: 1,
             cycles_valides: 0,
             migrants_acceptes: 0,
+            revoque: false,
+            est_admin: false,
         };
         self.contributeurs.insert(hash_jeton, info);
         Ok((pseudo, jeton))
     }
 
-    /// Ajoute un jeton prédéfini (pratique pour `--jeton-admin` ou tests).
+    /// Ajoute un jeton d'administration prédéfini (pour `--jeton-admin` ou tests).
     pub fn enregistrer_jeton_fixe(&mut self, pseudo: &str, jeton: &str) -> Result<(), String> {
         let pseudo = nettoyer_pseudo(pseudo)?;
         let hash_jeton = hacher_jeton(&self.sel, jeton);
@@ -179,19 +190,101 @@ impl RegistreJetons {
                 reputation: 10,
                 cycles_valides: 10,
                 migrants_acceptes: 0,
+                revoque: false,
+                est_admin: true,
             },
         );
         Ok(())
     }
 
+    /// Vérifie un jeton Bearer via HMAC-SHA-256, comparaison en temps constant et contrôle de révocation.
     pub fn verifier_jeton(&self, jeton: &str) -> Option<&InfoContributeur> {
         let h = hacher_jeton(&self.sel, jeton.trim());
-        self.contributeurs.get(&h)
+        let info = self.contributeurs.get(&h)?;
+        if info.revoque || !empreintes_egales_temps_constant(&info.hash_jeton, &h) {
+            return None;
+        }
+        Some(info)
+    }
+
+    /// Indique si le jeton appartient à un administrateur actif du relais.
+    pub fn est_admin(&self, jeton: &str) -> bool {
+        self.verifier_jeton(jeton).is_some_and(|i| i.est_admin)
+    }
+
+    /// Rotation sécurisée d'un jeton actif : émet un nouveau jeton CSPRNG 256 bits,
+    /// conserve la réputation et révoque immédiatement l'ancien jeton.
+    pub fn renouveler_jeton(&mut self, ancien_jeton: &str) -> Result<(String, String), String> {
+        let ancien_hash = hacher_jeton(&self.sel, ancien_jeton.trim());
+        let ancien = self
+            .contributeurs
+            .get(&ancien_hash)
+            .filter(|i| !i.revoque && empreintes_egales_temps_constant(&i.hash_jeton, &ancien_hash))
+            .cloned()
+            .ok_or_else(|| "jeton Bearer invalide ou révoqué".to_string())?;
+
+        let secret = generer_hex_csprng(OCTETS_ENTROPIE_JETON)?;
+        let nouveau_jeton = format!("gf_{secret}");
+        let nouveau_hash = hacher_jeton(&self.sel, &nouveau_jeton);
+
+        if let Some(entree_ancienne) = self.contributeurs.get_mut(&ancien_hash) {
+            entree_ancienne.revoque = true;
+        }
+        let pseudo = ancien.pseudo.clone();
+        self.contributeurs.insert(
+            nouveau_hash.clone(),
+            InfoContributeur {
+                pseudo: pseudo.clone(),
+                hash_jeton: nouveau_hash,
+                cree_unix_s: unix_secs_maintenant(),
+                reputation: ancien.reputation,
+                cycles_valides: ancien.cycles_valides,
+                migrants_acceptes: ancien.migrants_acceptes,
+                revoque: false,
+                est_admin: ancien.est_admin,
+            },
+        );
+        Ok((pseudo, nouveau_jeton))
+    }
+
+    /// Révoque immédiatement un jeton donné en clair. Renvoie `true` s'il était actif.
+    pub fn revoquer_jeton(&mut self, jeton: &str) -> bool {
+        let h = hacher_jeton(&self.sel, jeton.trim());
+        self.revoquer_par_hash(&h)
+    }
+
+    /// Révoque immédiatement un jeton identifié par son empreinte HMAC-SHA-256.
+    pub fn revoquer_par_hash(&mut self, hash_jeton: &str) -> bool {
+        let cible = hash_jeton.trim();
+        if let Some(info) = self.contributeurs.get_mut(cible)
+            && !info.revoque
+            && empreintes_egales_temps_constant(&info.hash_jeton, cible)
+        {
+            info.revoque = true;
+            return true;
+        }
+        false
+    }
+
+    /// Révoque tous les jetons actifs associés à `pseudo`. Renvoie le nombre de jetons révoqués.
+    pub fn revoquer_pseudo(&mut self, pseudo: &str) -> usize {
+        let cible = pseudo.trim();
+        let mut n = 0usize;
+        for info in self.contributeurs.values_mut() {
+            if !info.revoque && info.pseudo == cible {
+                info.revoque = true;
+                n += 1;
+            }
+        }
+        n
     }
 
     pub fn crediter_cycle(&mut self, jeton: &str, energie_exacte: bool, acceptes: u64) {
         let h = hacher_jeton(&self.sel, jeton.trim());
-        if let Some(info) = self.contributeurs.get_mut(&h) {
+        if let Some(info) = self.contributeurs.get_mut(&h)
+            && !info.revoque
+            && empreintes_egales_temps_constant(&info.hash_jeton, &h)
+        {
             if energie_exacte {
                 info.cycles_valides += 1;
                 info.migrants_acceptes += acceptes;
@@ -370,6 +463,11 @@ pub struct CertificatRecord {
 }
 
 /// Pré-validation anti-triche immédiate avant calcul serveur `score`.
+///
+/// Note de sécurité : le contrôle `generation >= GENERATION_MIN_RECORD` est un
+/// filtre heuristique rapide sur une métadonnée déclarative du client ; la
+/// véritable garantie anti-triche repose sur la ré-évaluation comportementale
+/// déterministe côté serveur (`evaluer_score_genome`) et le contrôle anti-bloat.
 pub fn prevalider_certificat(cert: &CertificatRecord) -> Result<(), String> {
     let _ = nettoyer_pseudo(&cert.pseudo)?;
     cert.genome
@@ -803,9 +901,21 @@ mod tests {
     #[test]
     fn jetons_inscription_verification_et_reputation() {
         let mut reg = RegistreJetons::default();
+        assert_eq!(
+            reg.sel.len(),
+            64,
+            "le sel CSPRNG doit faire 256 bits (64 hex)"
+        );
         let (pseudo, jeton) = reg.inscrire("Emmanuel_01").unwrap();
         assert_eq!(pseudo, "Emmanuel_01");
         assert!(jeton.starts_with("gf_"));
+        assert_eq!(
+            jeton.len(),
+            3 + 64,
+            "le jeton CSPRNG doit contenir 256 bits d'entropie (64 hex)"
+        );
+        let h = hacher_jeton(&reg.sel, &jeton);
+        assert!(h.starts_with("hmac256:") && h.len() == "hmac256:".len() + 64);
         assert!(reg.verifier_jeton(&jeton).is_some());
         assert!(reg.verifier_jeton("gf_faux").is_none());
         assert_eq!(quota_migrants_par_reputation(1), 2);
@@ -815,6 +925,75 @@ mod tests {
         let info = reg.verifier_jeton(&jeton).unwrap();
         assert!(info.reputation >= 10);
         assert_eq!(quota_migrants_par_reputation(info.reputation), 32);
+    }
+
+    #[test]
+    fn securite_csprng_hmac_rotation_et_revocation() {
+        let mut reg1 = RegistreJetons::default();
+        let reg2 = RegistreJetons::default();
+        // Deux registres créés successivement doivent posséder des sels CSPRNG distincts.
+        assert_ne!(reg1.sel, reg2.sel);
+
+        let (_, tok_a) = reg1.inscrire("Alice").unwrap();
+        let (_, tok_b) = reg1.inscrire("Alice").unwrap();
+        assert_ne!(
+            tok_a, tok_b,
+            "deux jetons consécutifs doivent être distincts"
+        );
+
+        // HMAC-SHA-256 dépend strictement du sel et du jeton.
+        assert_ne!(
+            hacher_jeton(&reg1.sel, &tok_a),
+            hacher_jeton(&reg2.sel, &tok_a)
+        );
+        assert_ne!(
+            hacher_jeton(&reg1.sel, &tok_a),
+            hacher_jeton(&reg1.sel, &tok_b)
+        );
+        assert!(empreintes_egales_temps_constant(
+            "hmac256:abcd",
+            "hmac256:abcd"
+        ));
+        assert!(!empreintes_egales_temps_constant(
+            "hmac256:abcd",
+            "hmac256:abce"
+        ));
+
+        // Crédit de réputation puis rotation : l'ancien jeton est révoqué, le nouveau hérite de la réputation.
+        for _ in 0..5 {
+            reg1.crediter_cycle(&tok_a, true, 2);
+        }
+        let (pseudo_rot, tok_a_v2) = reg1.renouveler_jeton(&tok_a).unwrap();
+        assert_eq!(pseudo_rot, "Alice");
+        assert_ne!(tok_a, tok_a_v2);
+        assert!(
+            reg1.verifier_jeton(&tok_a).is_none(),
+            "l'ancien jeton doit être révoqué"
+        );
+        let info_v2 = reg1
+            .verifier_jeton(&tok_a_v2)
+            .expect("le nouveau jeton doit être valide");
+        assert_eq!(info_v2.reputation, 6);
+        assert_eq!(info_v2.cycles_valides, 5);
+        assert!(
+            reg1.renouveler_jeton(&tok_a).is_err(),
+            "un jeton révoqué ne peut pas être renouvelé"
+        );
+
+        // Révocation par pseudo : révoque tous les jetons actifs restants (tok_a_v2 et tok_b).
+        let n_rev = reg1.revoquer_pseudo("Alice");
+        assert_eq!(n_rev, 2);
+        assert!(reg1.verifier_jeton(&tok_a_v2).is_none());
+        assert!(reg1.verifier_jeton(&tok_b).is_none());
+        assert_eq!(reg1.revoquer_pseudo("Alice"), 0);
+
+        // Jeton admin distinct d'un jeton utilisateur ordinaire.
+        reg1.enregistrer_jeton_fixe("admin", "gf_secret_admin")
+            .unwrap();
+        assert!(reg1.est_admin("gf_secret_admin"));
+        assert!(!reg1.est_admin(&tok_a_v2));
+        assert!(reg1.revoquer_jeton("gf_secret_admin"));
+        assert!(!reg1.est_admin("gf_secret_admin"));
     }
 
     #[test]

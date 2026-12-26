@@ -42,29 +42,32 @@
           </div>
           <h1 data-i18n-html="hero_title">Let intelligence emerge,<br /><span class="grad">100% through evolution.</span></h1>
           <p class="lead" data-i18n-html="hero_lead">
-            <strong>Genofauna</strong> is a living 3D planet and a <strong>Citizen Compute Grid</strong> (<em>Genofauna@Home</em>).
-            Zero scripted behaviors: bodies, recurrent CTRNN brains, synaptic plasticity, nests, and proto-languages evolve under strict energy conservation.
+            <strong>Genofauna</strong> is a living 3D planet powered by a <strong>Citizen Compute Grid</strong> (<em>Genofauna@Home</em>).
+            Nothing is scripted: bodies, neural brains, memory, shelters, and communication emerge from scratch under strict energy conservation.
           </p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="https://github.com/emmanuelchauvin/Genofauna/releases/latest/download/Genofauna-Windows-x64.zip" data-i18n="cta_client">⬇ Download 3D Client (Windows · 44 MB)</a>
             <a class="btn btn-secondary" href="#contribuer" data-i18n="cta_worker" id="btn-hero-worker">⚡ Contribute in 1 Click (Win / Linux / Mac)</a>
           </div>
+          <p class="hero-science-link">
+            <a href="#science" data-i18n="hero_sci_link">Researcher or developer? Inspect our protocols, ablations &amp; reproducible benchmarks →</a>
+          </p>
           <div class="hero-kpis">
             <div class="kpi">
               <strong id="kpi-ig">1,439 IG</strong>
-              <span data-i18n="kpi_ig_lbl">Verified world record</span>
+              <span data-i18n="kpi_ig_lbl">Verified all-time record</span>
             </div>
             <div class="kpi">
               <strong id="kpi-heures">640.7 h</strong>
-              <span data-i18n="kpi_hours_lbl">Cumulative evolved hours</span>
+              <span data-i18n="kpi_hours_lbl">Total simulated hours</span>
             </div>
             <div class="kpi">
               <strong id="kpi-bedau">622,257</strong>
-              <span data-i18n="kpi_bedau_lbl">Bedau innovations</span>
+              <span data-i18n="kpi_bedau_lbl">Adaptive innovations</span>
             </div>
             <div class="kpi">
               <strong id="kpi-parcelles">0 / 96</strong>
-              <span data-i18n="kpi_parcels_lbl">Live active parcels</span>
+              <span data-i18n="kpi_parcels_lbl">Live Grid parcels</span>
             </div>
           </div>
 
@@ -122,6 +125,9 @@
           </div>
 
           <div class="thermo-detail" id="thermo-detail"></div>
+          <p class="thermo-note muted" data-i18n="thermo_note">
+            The Genofauna Index (IG) is an internal experimental benchmark organizing reproducible causal tests; biological archetypes are illustrative metaphors, not universal animal intelligence units.
+          </p>
         </aside>
       </div>
     </section>
@@ -132,9 +138,32 @@
         <div class="section-head">
           <div>
             <div class="eyebrow" data-i18n="gal_eyebrow">REAL-TIME 3D CLIENT (UNITY 6.7 LTS + RUST CORE)</div>
-            <h2 data-i18n="gal_title">Watch evolution unfold live: biomes, stereo waves &amp; CTRNN brains</h2>
+            <h2 data-i18n="gal_title">Watch evolution unfold live: from unwired organisms to emergent signals</h2>
           </div>
           <span class="muted" data-i18n="gal_hint">Click any screenshot to enlarge</span>
+        </div>
+
+        <div class="emergence-strip">
+          <div class="emergence-step">
+            <span class="em-num">1</span>
+            <strong data-i18n="em1_t">Gen 0 · Unwired start</strong>
+            <p class="muted" data-i18n="em1_d">Creatures start with zero neural wires and drift blindly in a closed-energy world.</p>
+          </div>
+          <div class="emergence-step">
+            <span class="em-num">2</span>
+            <strong data-i18n="em2_t">Foraging &amp; speciation</strong>
+            <p class="muted" data-i18n="em2_d">Mutations wire vision to motors; prey, predators, and biome specialists split naturally.</p>
+          </div>
+          <div class="emergence-step">
+            <span class="em-num">3</span>
+            <strong data-i18n="em3_t">Memory &amp; shelters</strong>
+            <p class="muted" data-i18n="em3_d">Recurrent brains, lifetime learning, food caches, and thermal nests emerge under scarcity.</p>
+          </div>
+          <div class="emergence-step">
+            <span class="em-num">4</span>
+            <strong data-i18n="em4_t">Causal communication</strong>
+            <p class="muted" data-i18n="em4_d">Two distinct stereo signals evolve and pass controlled causal playback tests (1,439 IG).</p>
+          </div>
         </div>
 
         <div class="gallery-stage card">
@@ -176,6 +205,18 @@
             <h2 data-i18n="grid_title">96-Parcel Planet &amp; Anti-Cheat Hall of Fame</h2>
           </div>
           <button id="btn-refresh-grille" class="btn btn-secondary btn-sm" type="button" data-i18n="btn_refresh">↻ Refresh</button>
+        </div>
+
+        <div class="grid-session-bar card compact-card" id="grid-session-bar">
+          <div>
+            <span class="eyebrow" data-i18n="gs_ref_lbl">VERIFIED BENCHMARK RECORD</span>
+            <strong id="gs-ref-val">1,439 IG · 640.7 h (Mega-Run 14e)</strong>
+          </div>
+          <div>
+            <span class="eyebrow" data-i18n="gs_live_lbl">CURRENT PUBLIC RELAY SESSION</span>
+            <strong id="gs-live-val">Connecting to grid.genofauna.com…</strong>
+          </div>
+          <a class="btn btn-secondary btn-sm" href="https://grid.genofauna.com" target="_blank" rel="noopener" data-i18n="gs_open_relay">Open live relay ↗</a>
         </div>
 
         <div class="two-col">
@@ -303,12 +344,32 @@
           <div class="card stat-card">
             <div class="stat-num">ChaCha8Rng</div>
             <h4 data-i18n="s3_t">Determinism &amp; anti-cheat</h4>
-            <p class="muted" data-i18n="s3_d">Every Hall of Fame submission is independently re-verified server-side (gen ≥ 5, zero points awarded for neural bloat).</p>
+            <p class="muted" data-i18n="s3_d">Every Hall of Fame submission is independently re-verified server-side using deterministic causal tests (zero points for neural bloat).</p>
           </div>
           <div class="card stat-card">
             <div class="stat-num">410+ tests</div>
             <h4 data-i18n="s4_t">Pure Rust core &amp; 3D client</h4>
-            <p class="muted" data-i18n="s4_d">Zero-I/O Rust core shared between the Grid and Unity 6.7 LTS. Automated Rust (373+) and Unity EditMode (39+) test suites.</p>
+            <p class="muted" data-i18n="s4_d">Zero-I/O Rust core (CTRNN, Hebb/Oja, MODES &amp; Bedau telemetry) shared with Unity 6.7 LTS. Automated Rust &amp; Unity test suites.</p>
+          </div>
+        </div>
+
+        <div class="card repro-card">
+          <div class="repro-head">
+            <div>
+              <div class="eyebrow" data-i18n="repro_eyebrow">OPEN REPRODUCIBILITY &amp; EXPERIMENTAL REPORTS</div>
+              <h3 data-i18n="repro_title">Verify the 1,439 IG benchmark yourself — including protocols, p-values, and limits</h3>
+              <p class="muted" data-i18n="repro_desc">
+                Don't take our numbers on faith: inspect the paired ablations (20 pairs, Bedau +29.5%, MODES +16.6%, CIC trend p = 0.067), the raw evolved genome, and re-run the deterministic causal benchmark locally.
+              </p>
+            </div>
+          </div>
+          <pre class="code-box"><code id="repro-cmd-code">cargo run --release -p genofauna-lab -- score --config config/etape14e-stereo.toml --genome genomes/champion-palier1-14e.json</code></pre>
+          <div class="repro-links">
+            <button id="btn-copy-repro" class="btn btn-primary btn-sm" type="button" data-i18n="btn_copy">📋 Copy command</button>
+            <a class="btn btn-secondary btn-sm" href="https://github.com/emmanuelchauvin/Genofauna/blob/main/docs/PREUVES-ETAPE-14.md" target="_blank" rel="noopener" data-i18n="rep_14">📊 Step 14 Proofs (Ablations &amp; Mega-Run)</a>
+            <a class="btn btn-secondary btn-sm" href="https://github.com/emmanuelchauvin/Genofauna/blob/main/docs/PREUVES-ETAPE-15.md" target="_blank" rel="noopener" data-i18n="rep_15">🧪 Step 15 Proofs (IG Scale &amp; Grid)</a>
+            <a class="btn btn-secondary btn-sm" href="https://github.com/emmanuelchauvin/Genofauna/blob/main/docs/PREUVES-ETAPE-16.md" target="_blank" rel="noopener" data-i18n="rep_16">🌍 Step 16 Proofs (3D Client)</a>
+            <a class="btn btn-secondary btn-sm" href="https://github.com/emmanuelchauvin/Genofauna/blob/main/genomes/champion-palier1-14e.json" target="_blank" rel="noopener" data-i18n="rep_gen">🧬 Champion Genome JSON</a>
           </div>
         </div>
       </div>

@@ -639,8 +639,73 @@ code { background: rgba(56, 189, 248, 0.14); color: var(--cyan); padding: 1px 5p
   gap: 10px;
 }
 
+.hero-science-link { margin: -8px 0 18px; font-size: 0.86rem; }
+.hero-science-link a { color: var(--cyan); text-decoration: none; font-weight: 600; }
+.hero-science-link a:hover { text-decoration: underline; }
+
+.thermo-note {
+  margin: 10px 0 0;
+  font-size: 0.77rem;
+  line-height: 1.45;
+  padding-top: 8px;
+  border-top: 1px dashed var(--card-border);
+}
+
+.emergence-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.emergence-step {
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  padding: 13px 14px;
+}
+.emergence-step strong { display: block; font-size: 0.92rem; margin: 6px 0 4px; color: var(--text); }
+.emergence-step p { margin: 0; font-size: 0.82rem; }
+.em-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--cyan), var(--emerald));
+  color: #03111c;
+  font-weight: 800;
+  font-size: 0.78rem;
+}
+
+.grid-session-bar {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr auto;
+  gap: 16px;
+  align-items: center;
+  margin-bottom: 18px;
+}
+.grid-session-bar strong { font-size: 0.92rem; color: var(--text); }
+
+.src-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.tag-ref { background: rgba(245, 197, 66, 0.16); color: var(--gold); border: 1px solid rgba(245, 197, 66, 0.4); }
+.tag-live { background: rgba(16, 185, 129, 0.16); color: var(--emerald); border: 1px solid rgba(16, 185, 129, 0.4); }
+
+.repro-card { margin-top: 18px; }
+.repro-card h3 { margin: 2px 0 6px; font-size: 1.08rem; }
+.repro-card p { margin: 0 0 8px; }
+.repro-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
 @media (max-width: 980px) {
-  .hero-grid, .two-col, .three-col, .four-col, .gallery-thumbs { grid-template-columns: 1fr; }
+  .hero-grid, .two-col, .three-col, .four-col, .gallery-thumbs, .emergence-strip, .grid-session-bar { grid-template-columns: 1fr; }
   .hero-kpis { grid-template-columns: repeat(2, 1fr); }
   .nav-links { display: none; }
 }

@@ -1,4 +1,4 @@
-﻿# Rapatrie les résultats du Méga-Run GCP depuis Cloud Storage vers target\gcp-mega-run
+# Rapatrie les résultats du Méga-Run GCP depuis Cloud Storage vers target\gcp-mega-run
 # et lance automatiquement les évaluations locales (genofauna-lab palier1 + analyser_run_10.py).
 # Usage :
 #   powershell -ExecutionPolicy Bypass -File scripts\gcp\rapatrier-resultats-gcp.ps1 -ProjectId <VOTRE_PROJECT_ID>

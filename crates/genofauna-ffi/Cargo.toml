@@ -4,7 +4,7 @@ description = "Pont vers Unity : bibliothèque native à interface C"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 
 [lib]
 # cdylib : la DLL chargée par Unity ; rlib : permet aux tests Rust d'appeler les fonctions.

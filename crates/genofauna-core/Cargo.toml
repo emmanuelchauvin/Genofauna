@@ -4,7 +4,7 @@ description = "Cœur de Genofauna : génome, cerveau et règles du monde (sans e
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 
 [features]
 default = []
