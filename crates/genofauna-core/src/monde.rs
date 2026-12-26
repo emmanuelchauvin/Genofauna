@@ -54,6 +54,10 @@ use crate::mutation;
 use crate::niche::{Nid, SEUIL_CONSTRUIRE_NID, SEUIL_TRANSPORT, percevoir_nids_allies};
 use crate::obstacles::{Rectangle, obstacles_des_fourres, repousser_des_obstacles};
 use crate::organes::{TypeOrgane, produit_vectoriel};
+use crate::outils::{
+    CoqueDure, ObjetOutil, SEUIL_FRAPPER_OUTIL, SEUIL_LACHER_OUTIL, SEUIL_SAISIR_OUTIL,
+    percevoir_outils,
+};
 use crate::perception::{OeilRapide, numero_entree};
 use crate::physique::CorpsPhysique;
 use crate::reproduction::RegistreEspeces;
@@ -458,6 +462,14 @@ pub struct Monde {
     /// Télémétrie passive d'information mutuelle du proto-langage et comptage
     /// d'imitations culturelles (étape 13 ; lecture seule hors empreinte).
     stats_proto_langage: StatsProtoLangage,
+    /// Pierres manipulables (étape 17c — Palier 3 ; vide si `[outils]` inactif).
+    objets: Vec<ObjetOutil>,
+    /// Coques dures riches en énergie (étape 17c — Palier 3 ; vide si `[outils]` inactif).
+    coques: Vec<CoqueDure>,
+    /// Accumulateur de repousse des coques dures.
+    accumulateur_coques: f32,
+    /// Nombre cumulé de coques dures brisées à l'aide d'une pierre (télémétrie).
+    coques_cassees: u64,
 }
 
 impl Monde {
@@ -502,7 +514,7 @@ impl Monde {
         }
         if let Err(erreur) = genome.valider() {
             problemes.push(format!("génome refusé : {erreur}"));
-        } else if let Err(erreur) = genome.cerveau_complet_social_mem(
+        } else if let Err(erreur) = genome.cerveau_complet_outils(
             config.nombre_canaux(),
             config.vie_interieure.nombre_entrees(),
             config.social.actif,
@@ -510,6 +522,7 @@ impl Monde {
             config.culture.actif,
             config.culture.audition_stereo,
             config.memoire_sociale.actif,
+            config.outils.actif,
             config.vie_interieure.memoire_recurrente,
         ) {
             let detail = if !config.predation.actif {
@@ -561,7 +574,7 @@ impl Monde {
         for (rang, (genome, _)) in population.iter().enumerate() {
             if let Err(erreur) = genome.valider() {
                 problemes.push(format!("génome {} refusé : {erreur}", rang + 1));
-            } else if let Err(erreur) = genome.cerveau_complet_social_mem(
+            } else if let Err(erreur) = genome.cerveau_complet_outils(
                 config.nombre_canaux(),
                 config.vie_interieure.nombre_entrees(),
                 config.social.actif,
@@ -569,6 +582,7 @@ impl Monde {
                 config.culture.actif,
                 config.culture.audition_stereo,
                 config.memoire_sociale.actif,
+                config.outils.actif,
                 config.vie_interieure.memoire_recurrente,
             ) {
                 let detail = if !config.predation.actif {
@@ -683,6 +697,10 @@ impl Monde {
             },
             nids: Vec::new(),
             stats_proto_langage: StatsProtoLangage::default(),
+            objets: Vec::new(),
+            coques: Vec::new(),
+            accumulateur_coques: 0.0,
+            coques_cassees: 0,
             config,
         };
 
@@ -798,6 +816,9 @@ impl Monde {
         }
         if self.config.memoire_sociale.actif {
             self.appliquer_memoire_sociale(dt); // 9 quater (étape 17b : mémoire sociale & réputation)
+        }
+        if self.config.outils.actif {
+            self.appliquer_outils(dt); // 9 quinquies (étape 17c : pierres & coques dures)
         }
         self.depenses(dt); // 10
         if self.config.croissance.active() {
@@ -1067,7 +1088,23 @@ impl Monde {
             .sum();
         let creatures: Energie = self.creatures.iter().map(Creature::energie_totale).sum();
         let nids: Energie = self.nids.iter().map(|n| n.energie_structure).sum();
-        granules + creatures + nids + self.reservoir
+        let coques: Energie = self.coques.iter().map(|c| c.energie).sum();
+        granules + creatures + nids + coques + self.reservoir
+    }
+
+    /// Objets outils (pierres) présents dans le monde (étape 17c).
+    pub fn objets_outils(&self) -> &[ObjetOutil] {
+        &self.objets
+    }
+
+    /// Coques dures actuellement intactes dans le monde (étape 17c).
+    pub fn coques_dures(&self) -> &[CoqueDure] {
+        &self.coques
+    }
+
+    /// Nombre cumulé de coques dures cassées à l'aide d'un outil (étape 17c).
+    pub fn coques_cassees(&self) -> u64 {
+        self.coques_cassees
     }
 
     /// Nids actifs dans le monde (étape 12 ; vide si `[niche]` est inactif).
@@ -1240,9 +1277,13 @@ impl Monde {
         let dt = f64::from(self.config.pas_de_temps);
         let energie_creatures: Energie = self.creatures.iter().map(Creature::energie_totale).sum();
         let energie_nids: Energie = self.nids.iter().map(|n| n.energie_structure).sum();
+        let energie_coques: Energie = self.coques.iter().map(|c| c.energie).sum();
         let reserves: Energie = self.creatures.iter().map(|c| c.energie).sum();
-        let energie_totale =
-            self.energie_granules + energie_creatures + energie_nids + self.reservoir;
+        let energie_totale = self.energie_granules
+            + energie_creatures
+            + energie_nids
+            + energie_coques
+            + self.reservoir;
         let moyenne = |total: f64, nombre: u64| {
             if nombre == 0 {
                 0.0
@@ -1470,6 +1511,29 @@ impl Monde {
                     e.ecrire_f32(ent.reputation);
                     e.ecrire_f32(ent.familiarite);
                 }
+            }
+        }
+        // Objets manipulables & coques dures : seulement si actif (étape 17c — Palier 3).
+        if self.config.outils.actif {
+            e.ecrire_u64(self.objets.len() as u64);
+            for obj in &self.objets {
+                e.ecrire_u64(obj.id);
+                e.ecrire_f32(obj.position.x);
+                e.ecrire_f32(obj.position.y);
+                e.ecrire_u64(obj.porteur.unwrap_or(0));
+            }
+            e.ecrire_u64(self.coques.len() as u64);
+            for coq in &self.coques {
+                e.ecrire_u64(coq.id);
+                e.ecrire_f32(coq.position.x);
+                e.ecrire_f32(coq.position.y);
+                e.ecrire_i64(coq.energie.milliemes());
+            }
+            for creature in &self.creatures {
+                e.ecrire_f32(creature.genome.biais_outil);
+                e.ecrire_u64(creature.objet_porte.unwrap_or(0));
+                e.ecrire_f32(creature.action_outil);
+                e.ecrire_u64(u64::from(creature.cooldown_outil));
             }
         }
         e.valeur()
@@ -1770,6 +1834,8 @@ impl Monde {
         let culture_actif = culture.actif;
         let memoire_sociale_cfg = &self.config.memoire_sociale;
         let memoire_sociale_actif = memoire_sociale_cfg.actif;
+        let outils_cfg = &self.config.outils;
+        let outils_actif = outils_cfg.actif;
         if culture_actif && culture.portee_signal > 0.0 {
             self.grille_emetteurs.reconstruire(
                 0.0,
@@ -1795,7 +1861,10 @@ impl Monde {
         }
         let idx_sortie_niche = 2 + usize::from(social_actif);
         let idx_sortie_signal_a = idx_sortie_niche + usize::from(niche_actif);
+        let idx_sortie_outil = idx_sortie_signal_a + if culture_actif { 2 } else { 0 };
         let nids_ref = self.nids.as_slice();
+        let objets_ref = self.objets.as_slice();
+        let coques_ref = self.coques.as_slice();
         let grille_emetteurs = &self.grille_emetteurs;
         let grille_granules = &self.grille_granules_vue;
         let grille_corps = &self.grille_corps;
@@ -2150,6 +2219,23 @@ impl Monde {
                 creature.entrees[base_mem_soc] = rep;
                 creature.entrees[base_mem_soc + 1] = fam;
             }
+            if outils_actif {
+                let base_outils = base_niche
+                    + usize::from(niche_actif) * 3
+                    + culture.entrees_supplementaires()
+                    + memoire_sociale_cfg.entrees_supplementaires();
+                let (porte, cap_o, cap_c) = percevoir_outils(
+                    objets_ref,
+                    coques_ref,
+                    creature.corps.position,
+                    creature.corps.orientation,
+                    creature.objet_porte.is_some(),
+                    outils_cfg,
+                );
+                creature.entrees[base_outils] = porte;
+                creature.entrees[base_outils + 1] = cap_o;
+                creature.entrees[base_outils + 2] = cap_c;
+            }
 
             // --- Phase 3 : décision cérébrale (entrees encore chaud en cache L1) ---
             let hebb_actif = cognition.actif && cognition.plasticite_hebb_active;
@@ -2212,6 +2298,13 @@ impl Monde {
                 creature.signal_b = creature
                     .commandes
                     .get(idx_sortie_signal_a + 1)
+                    .copied()
+                    .unwrap_or(0.0);
+            }
+            if outils_actif {
+                creature.action_outil = creature
+                    .commandes
+                    .get(idx_sortie_outil)
                     .copied()
                     .unwrap_or(0.0);
             }
@@ -2626,8 +2719,10 @@ impl Monde {
         let social_actif = self.config.social.actif;
         let niche_actif = self.config.niche.actif;
         let culture_actif = self.config.culture.actif;
+        let outils_actif = self.config.outils.actif;
         let idx_sortie_niche = 2 + usize::from(social_actif);
         let idx_sortie_signal_a = idx_sortie_niche + usize::from(niche_actif);
+        let idx_sortie_outil = idx_sortie_signal_a + if culture_actif { 2 } else { 0 };
         let cognition = &self.config.cognition;
         let dt_pas = self.config.pas_de_temps;
         let hebb_actif = cognition.actif && cognition.plasticite_hebb_active;
@@ -2694,6 +2789,13 @@ impl Monde {
                 creature.signal_b = creature
                     .commandes
                     .get(idx_sortie_signal_a + 1)
+                    .copied()
+                    .unwrap_or(0.0);
+            }
+            if outils_actif {
+                creature.action_outil = creature
+                    .commandes
+                    .get(idx_sortie_outil)
                     .copied()
                     .unwrap_or(0.0);
             }
@@ -4028,6 +4130,219 @@ impl Monde {
         }
     }
 
+    /// Place une pierre outil libre à `position` (utilisé par les tests et `palier3`).
+    pub fn placer_objet_outil(&mut self, position: Vec2) -> Identifiant {
+        let id = self.nouvel_identifiant();
+        self.objets.push(ObjetOutil {
+            id,
+            position,
+            rayon: self.config.outils.rayon_pierre,
+            porteur: None,
+        });
+        id
+    }
+
+    /// Place une coque dure contenant `energie` (prélevée exactement du
+    /// réservoir ; renvoie `None` si le réservoir est insuffisant).
+    pub fn placer_coque_dure(&mut self, position: Vec2, energie: Energie) -> Option<Identifiant> {
+        if energie <= Energie::ZERO || self.reservoir < energie {
+            return None;
+        }
+        self.reservoir -= energie;
+        let id = self.nouvel_identifiant();
+        self.coques.push(CoqueDure {
+            id,
+            position,
+            rayon: self.config.outils.rayon_coque,
+            energie,
+        });
+        Some(id)
+    }
+
+    /// 9 quinquies. Objets manipulables & coques dures (étape 17c — Palier 3).
+    ///
+    /// - Maintient le parc cible de pierres inertes (`nombre_pierres`) et de
+    ///   coques dures (`nombre_coques`, prélevées exactement du réservoir) ;
+    /// - Permet à toute créature de saisir/transporter/lâcher une pierre via
+    ///   `action_outil` et de briser une coque dure au contact de la pierre
+    ///   portée, libérant exactement `coque.energie` en 3 granules comestibles.
+    fn appliquer_outils(&mut self, dt: f32) {
+        let cfg = self.config.outils.clone();
+        let delai_pas = (cfg.delai_action / self.config.pas_de_temps)
+            .round()
+            .max(1.0) as u16;
+        let hebb_actif =
+            self.config.cognition.actif && self.config.cognition.plasticite_hebb_active;
+        let vol_actif = self.config.vol.actif;
+
+        // 1. Apparition des pierres inertes (0 énergie) jusqu'à `nombre_pierres`.
+        while self.objets.len() < cfg.nombre_pierres {
+            let pos = self.position_de_corps_au_hasard(cfg.rayon_pierre);
+            let id = self.nouvel_identifiant();
+            self.objets.push(ObjetOutil {
+                id,
+                position: pos,
+                rayon: cfg.rayon_pierre,
+                porteur: None,
+            });
+        }
+
+        // 2. Apparition des coques dures (énergie exacte prélevée au réservoir).
+        if cfg.nombre_coques > 0 && self.coques.len() < cfg.nombre_coques {
+            let energie_coque = Energie::depuis_unites(cfg.energie_coque);
+            // Au tout premier pas (pas 0), peuple initialement si `debit_coques > 0`.
+            if self.nombre_de_pas == 0 && cfg.debit_coques > 0.0 {
+                while self.coques.len() < cfg.nombre_coques && self.reservoir >= energie_coque {
+                    let pos = self.position_de_corps_au_hasard(cfg.rayon_coque);
+                    if self.placer_coque_dure(pos, energie_coque).is_none() {
+                        break;
+                    }
+                }
+            } else if cfg.debit_coques > 0.0 {
+                self.accumulateur_coques =
+                    (self.accumulateur_coques + cfg.debit_coques * dt).min(1.0);
+                while self.accumulateur_coques >= 1.0
+                    && self.coques.len() < cfg.nombre_coques
+                    && self.reservoir >= energie_coque
+                {
+                    let pos = self.position_de_corps_au_hasard(cfg.rayon_coque);
+                    if self.placer_coque_dure(pos, energie_coque).is_some() {
+                        self.accumulateur_coques -= 1.0;
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 3. Saisie, transport, lâcher et cassage de coques au contact.
+        let mut eclats: Vec<(Vec2, Energie)> = Vec::new();
+        let mut coques_a_retirer: Vec<usize> = Vec::new();
+
+        for i in 0..self.creatures.len() {
+            if self.creatures[i].morte {
+                continue;
+            }
+            if self.creatures[i].cooldown_outil > 0 {
+                self.creatures[i].cooldown_outil -= 1;
+            }
+            if vol_actif && self.creatures[i].hauteur_vol > crate::vol::HAUTEUR_CONTACT_VOL {
+                continue;
+            }
+            let act = self.creatures[i].action_outil;
+            let pos_c = self.creatures[i].corps.position;
+            let r_c = self.creatures[i].corps.rayon;
+            let ori = self.creatures[i].corps.orientation;
+            let dir = Vec2::new(ori.cos(), ori.sin());
+            let id_c = self.creatures[i].id;
+
+            if let Some(id_obj) = self.creatures[i].objet_porte {
+                // Met à jour la position de la pierre portée devant la bouche.
+                let pos_pierre = Vec2::new(
+                    (pos_c.x + dir.x * (r_c + cfg.rayon_pierre))
+                        .clamp(cfg.rayon_pierre, self.config.largeur - cfg.rayon_pierre),
+                    (pos_c.y + dir.y * (r_c + cfg.rayon_pierre))
+                        .clamp(cfg.rayon_pierre, self.config.hauteur - cfg.rayon_pierre),
+                );
+                if let Some(obj) = self.objets.iter_mut().find(|o| o.id == id_obj) {
+                    obj.position = pos_pierre;
+                } else {
+                    self.creatures[i].objet_porte = None;
+                    continue;
+                }
+
+                // Teste le cassage d'une coque dure au contact de la pierre portée.
+                let vitesse = self.creatures[i].corps.vitesse.norme();
+                if act >= SEUIL_FRAPPER_OUTIL || vitesse > 0.5 {
+                    let r_contact = cfg.rayon_pierre + cfg.rayon_coque + 0.8;
+                    let r_contact2 = r_contact * r_contact;
+                    let mut idx_cassee: Option<usize> = None;
+                    for (idx_coq, coq) in self.coques.iter().enumerate() {
+                        if coques_a_retirer.contains(&idx_coq) {
+                            continue;
+                        }
+                        if (coq.position - pos_pierre).norme_carre() <= r_contact2 {
+                            idx_cassee = Some(idx_coq);
+                            break;
+                        }
+                    }
+                    if let Some(idx_coq) = idx_cassee {
+                        let coq = self.coques[idx_coq];
+                        coques_a_retirer.push(idx_coq);
+                        eclats.push((coq.position, coq.energie));
+                        self.coques_cassees += 1;
+                        self.creatures[i].cooldown_outil = delai_pas;
+                        if hebb_actif {
+                            self.creatures[i].neuromodulateur =
+                                (self.creatures[i].neuromodulateur + 0.55).min(1.0);
+                        }
+                    }
+                }
+
+                // Lâcher volontaire si `action_outil < SEUIL_LACHER_OUTIL`.
+                if act < SEUIL_LACHER_OUTIL && self.creatures[i].cooldown_outil == 0 {
+                    if let Some(obj) = self.objets.iter_mut().find(|o| o.id == id_obj) {
+                        obj.porteur = None;
+                    }
+                    self.creatures[i].objet_porte = None;
+                    self.creatures[i].cooldown_outil = delai_pas;
+                }
+            } else if act >= SEUIL_SAISIR_OUTIL && self.creatures[i].cooldown_outil == 0 {
+                // Saisie d'une pierre libre à portée de bouche.
+                let r_saisie = r_c + cfg.rayon_pierre + 1.5;
+                let r_saisie2 = r_saisie * r_saisie;
+                let mut meilleure: Option<(usize, f32)> = None;
+                for (idx_o, obj) in self.objets.iter().enumerate() {
+                    if obj.porteur.is_some() {
+                        continue;
+                    }
+                    let d2 = (obj.position - pos_c).norme_carre();
+                    if d2 <= r_saisie2 && meilleure.is_none_or(|(_, best)| d2 < best) {
+                        meilleure = Some((idx_o, d2));
+                    }
+                }
+                if let Some((idx_o, _)) = meilleure {
+                    self.objets[idx_o].porteur = Some(id_c);
+                    let id_obj = self.objets[idx_o].id;
+                    self.creatures[i].objet_porte = Some(id_obj);
+                    self.creatures[i].cooldown_outil = delai_pas;
+                }
+            }
+        }
+
+        // Retrait des coques cassées (en ordre inverse d'indice pour préserver l'ordre).
+        if !coques_a_retirer.is_empty() {
+            coques_a_retirer.sort_unstable();
+            for idx in coques_a_retirer.into_iter().rev() {
+                self.coques.remove(idx);
+            }
+        }
+
+        // Libération exacte de l'énergie de chaque coque cassée en 3 granules comestibles.
+        let marge = self.config.rayon_granule;
+        for (pos_coq, energie_coq) in eclats {
+            let total_m = energie_coq.milliemes();
+            let part = total_m / 3;
+            let reste = total_m - part * 3;
+            let offsets = [
+                Vec2::new(0.0, 0.0),
+                Vec2::new(1.1, 0.6),
+                Vec2::new(-1.1, -0.6),
+            ];
+            for (k, off) in offsets.into_iter().enumerate() {
+                let m = if k == 0 { part + reste } else { part };
+                if m <= 0 {
+                    continue;
+                }
+                let p = Vec2::new(
+                    (pos_coq.x + off.x).clamp(marge, self.config.largeur - marge),
+                    (pos_coq.y + off.y).clamp(marge, self.config.hauteur - marge),
+                );
+                self.creer_granule_complete(p, OrigineGranule::Repousse, 0, Energie(m));
+            }
+        }
+    }
+
     fn morsures(&mut self, dt: f32) {
         // Les corps ont pu bouger pendant les collisions : grille à jour.
         if !self.grille_corps_a_jour {
@@ -4431,6 +4746,11 @@ impl Monde {
             } else {
                 0.0
             };
+            let cout_port_outil = if self.config.outils.actif && creature.objet_porte.is_some() {
+                self.config.outils.cout_port_outil
+            } else {
+                0.0
+            };
             let cout_total_par_s = cout_corps
                 + cout_carapace
                 + cout_vol
@@ -4444,6 +4764,7 @@ impl Monde {
                 + cout_cri
                 + cout_signal
                 + cout_memoire_sociale
+                + cout_port_outil
                 // 0 sans prédation : `x + 0` vaut exactement `x`.
                 + creature.cout_machoire;
             let cout = Energie::depuis_unites(if facteur_modifie {
@@ -4579,6 +4900,13 @@ impl Monde {
             creature.energie = Energie::ZERO;
             creature.energie_corps = Energie::ZERO;
             creature.energie_transportee = Energie::ZERO;
+            let obj_lache = creature.objet_porte.take();
+            if let Some(id_obj) = obj_lache
+                && let Some(obj) = self.objets.iter_mut().find(|o| o.id == id_obj)
+            {
+                obj.porteur = None;
+                obj.position = centre;
+            }
             self.noter(|| mort);
             if let Some(entree) = entree {
                 self.archiver(entree);
@@ -4672,7 +5000,7 @@ impl Monde {
             // avec son propre générateur.
             let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
             let mut genome = parent.genome.clone();
-            mutation::muter_tout_social_mem(
+            mutation::muter_tout_outils(
                 &mut genome,
                 &self.config.evolution,
                 &self.config.predation,
@@ -4683,6 +5011,7 @@ impl Monde {
                 &self.config.niche,
                 &self.config.culture,
                 &self.config.memoire_sociale,
+                &self.config.outils,
                 &mut generateur,
             );
             mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
@@ -4748,7 +5077,7 @@ impl Monde {
             );
             let cout_cerveau = self.prix_cerveau(&genome);
             let id = self.nouvel_identifiant();
-            let mut petit = Creature::depuis_genome_complet_social_mem(
+            let mut petit = Creature::depuis_genome_complet_outils(
                 id,
                 position,
                 orientation,
@@ -4761,6 +5090,7 @@ impl Monde {
                 &self.config.niche,
                 &self.config.culture,
                 &self.config.memoire_sociale,
+                &self.config.outils,
                 generateur,
             )
             .expect("une mutation garde le génome valide");
@@ -4879,7 +5209,7 @@ impl Monde {
                     a_plus_fort,
                     &mut generateur,
                 );
-                mutation::muter_tout_social_mem(
+                mutation::muter_tout_outils(
                     &mut genome,
                     &self.config.evolution,
                     &self.config.predation,
@@ -4890,6 +5220,7 @@ impl Monde {
                     &self.config.niche,
                     &self.config.culture,
                     &self.config.memoire_sociale,
+                    &self.config.outils,
                     &mut generateur,
                 );
                 mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
@@ -4960,7 +5291,7 @@ impl Monde {
                     + 1;
                 let cout_cerveau = self.prix_cerveau(&genome);
                 let id = self.nouvel_identifiant();
-                let mut petit = Creature::depuis_genome_complet_social_mem(
+                let mut petit = Creature::depuis_genome_complet_outils(
                     id,
                     position,
                     orientation,
@@ -4973,6 +5304,7 @@ impl Monde {
                     &self.config.niche,
                     &self.config.culture,
                     &self.config.memoire_sociale,
+                    &self.config.outils,
                     generateur,
                 )
                 .expect("un croisement NEAT muté garde le génome valide");
@@ -5020,7 +5352,7 @@ impl Monde {
                 // Repli asexué facultatif pour un fondateur ou une espèce rare isolée.
                 let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
                 let mut genome = self.creatures[i].genome.clone();
-                mutation::muter_tout_social_mem(
+                mutation::muter_tout_outils(
                     &mut genome,
                     &self.config.evolution,
                     &self.config.predation,
@@ -5031,6 +5363,7 @@ impl Monde {
                     &self.config.niche,
                     &self.config.culture,
                     &self.config.memoire_sociale,
+                    &self.config.outils,
                     &mut generateur,
                 );
                 mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
@@ -5089,7 +5422,7 @@ impl Monde {
                 );
                 let cout_cerveau = self.prix_cerveau(&genome);
                 let id = self.nouvel_identifiant();
-                let mut petit = Creature::depuis_genome_complet_social_mem(
+                let mut petit = Creature::depuis_genome_complet_outils(
                     id,
                     position,
                     orientation,
@@ -5102,6 +5435,7 @@ impl Monde {
                     &self.config.niche,
                     &self.config.culture,
                     &self.config.memoire_sociale,
+                    &self.config.outils,
                     generateur,
                 )
                 .expect("une mutation garde le génome valide");
@@ -5497,7 +5831,7 @@ impl Monde {
         }
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&genome);
-        let mut creature = Creature::depuis_genome_complet_social_mem(
+        let mut creature = Creature::depuis_genome_complet_outils(
             id,
             position,
             orientation,
@@ -5510,6 +5844,7 @@ impl Monde {
             &self.config.niche,
             &self.config.culture,
             &self.config.memoire_sociale,
+            &self.config.outils,
             rng::deriver(self.config.graine, id),
         )
         .expect("génome validé avant la création de la créature");
@@ -5889,7 +6224,14 @@ impl Monde {
         let vitesse = creature.corps.vitesse;
         let mut export = CreatureExportee::depuis_creature(creature, nom_ilot.to_string());
         export.cooldown_migration = cooldown_pas;
+        let obj_lache = creature.objet_porte.take();
         creature.morte = true;
+        if let Some(id_obj) = obj_lache
+            && let Some(obj) = self.objets.iter_mut().find(|o| o.id == id_obj)
+        {
+            obj.porteur = None;
+            obj.position = pos;
+        }
         self.morts_en_attente = true;
         self.compacter();
         Some((export, pos, orientation, vitesse))
@@ -5931,7 +6273,7 @@ impl Monde {
             self.position_de_corps_au_hasard_pour(export.genome.rayon, export.genome.aquatique);
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&export.genome);
-        let mut creature = Creature::depuis_genome_complet_social_mem(
+        let mut creature = Creature::depuis_genome_complet_outils(
             id,
             position,
             export.orientation,
@@ -5944,6 +6286,7 @@ impl Monde {
             &self.config.niche,
             &self.config.culture,
             &self.config.memoire_sociale,
+            &self.config.outils,
             rng::deriver(self.config.graine, id),
         )
         .map_err(|e| format!("génome invalide : {e}"))?;
@@ -6048,6 +6391,12 @@ impl Monde {
             if let Some((rang_lien, t)) = choix {
                 let mut migrant = CreatureExportee::depuis_creature(creature, nom_ilot.to_string());
                 migrant.cooldown_migration = cooldown_pas;
+                if let Some(id_obj) = creature.objet_porte.take()
+                    && let Some(obj) = self.objets.iter_mut().find(|o| o.id == id_obj)
+                {
+                    obj.porteur = None;
+                    obj.position = pos;
+                }
                 creature.morte = true;
                 self.morts_en_attente = true;
                 extraits.push(MigrantExtrait {
@@ -6091,7 +6440,7 @@ impl Monde {
         };
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&migrant.genome);
-        let Ok(mut creature) = Creature::depuis_genome_complet_social_mem(
+        let Ok(mut creature) = Creature::depuis_genome_complet_outils(
             id,
             pos_effective,
             orientation,
@@ -6104,6 +6453,7 @@ impl Monde {
             &self.config.niche,
             &self.config.culture,
             &self.config.memoire_sociale,
+            &self.config.outils,
             rng::deriver(self.config.graine, id),
         ) else {
             return Err(Box::new(migrant));
@@ -6284,6 +6634,9 @@ fn ecrire_ref_neurone(e: &mut Empreinte, r: RefNeurone) {
         }
         RefNeurone::SignalB => {
             e.ecrire_u64(7);
+        }
+        RefNeurone::ActionOutil => {
+            e.ecrire_u64(8);
         }
     }
 }
@@ -11357,5 +11710,71 @@ mod tests {
             e_allie > e_neutre && e_neutre > e_tricheur,
             "coût métabolique doit favoriser l'allié fiable ({e_allie:?}) > neutre ({e_neutre:?}) > tricheur ({e_tricheur:?})"
         );
+    }
+
+    #[test]
+    fn outils_saisie_cassage_coque_et_conservation_exacte() {
+        let mut cfg = ConfigMonde {
+            graine: 17_301,
+            largeur: 100.0,
+            hauteur: 100.0,
+            energie_totale_max: 30_000.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..Default::default()
+        };
+        cfg.creatures.nombre = 0;
+        cfg.evolution.actif = false;
+        cfg.vie_interieure.actif = true;
+        cfg.outils.actif = true;
+        cfg.outils.nombre_pierres = 0;
+        cfg.outils.nombre_coques = 0;
+        cfg.outils.debit_coques = 0.0;
+
+        // Créature qui avance droit devant et maintient ActionOutil > 0,55.
+        let mut g = Genome::braitenberg(&cfg.creatures);
+        g.biais_sorties = [0.8, 0.8];
+        g.biais_outil = 0.85;
+
+        let mut m = Monde::nouveau_avec_population(cfg.clone(), vec![(g.clone(), 1)])
+            .unwrap()
+            .0;
+        let budget = m.energie_totale_exacte();
+        let id_c = m.creatures[0].id;
+        m.teleporter_creature(id_c, Vec2::new(40.0, 50.0), 0.0);
+        m.placer_objet_outil(Vec2::new(44.0, 50.0));
+        assert!(
+            m.placer_coque_dure(Vec2::new(51.0, 50.0), Energie::depuis_unites(45.0))
+                .is_some()
+        );
+        assert_eq!(m.energie_totale_exacte(), budget);
+
+        let mut a_porte = false;
+        for _ in 0..180 {
+            m.pas();
+            assert_eq!(m.energie_totale_exacte(), budget);
+            if m.creatures[0].objet_porte.is_some() {
+                a_porte = true;
+            }
+        }
+        assert!(a_porte, "la créature doit avoir saisi la pierre");
+        assert_eq!(m.coques_cassees(), 1, "la coque dure doit avoir été cassée");
+        assert!(
+            m.creatures[0].energie_mangee.en_unites() >= 15.0,
+            "la créature doit avoir consommé les granules libérées ({})",
+            m.creatures[0].energie_mangee.en_unites()
+        );
+
+        // Contrôle sans pierre : exactement même arène, 0 coque cassée, 0 énergie mangée.
+        let mut m_sans = Monde::nouveau_avec_population(cfg, vec![(g, 1)]).unwrap().0;
+        let id_s = m_sans.creatures[0].id;
+        m_sans.teleporter_creature(id_s, Vec2::new(40.0, 50.0), 0.0);
+        m_sans.placer_coque_dure(Vec2::new(51.0, 50.0), Energie::depuis_unites(45.0));
+        for _ in 0..180 {
+            m_sans.pas();
+            assert_eq!(m_sans.energie_totale_exacte(), budget);
+        }
+        assert_eq!(m_sans.coques_cassees(), 0);
+        assert_eq!(m_sans.creatures[0].energie_mangee, Energie::ZERO);
     }
 }

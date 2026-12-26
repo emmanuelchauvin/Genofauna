@@ -310,6 +310,7 @@ fn metriques_cerveau_genome(g: &Genome) -> (u32, u32, u32) {
                 | RefNeurone::Niche
                 | RefNeurone::SignalA
                 | RefNeurone::SignalB
+                | RefNeurone::ActionOutil
         ) {
             let p = match c.source {
                 RefNeurone::Entree { .. } | RefNeurone::Interne { .. } => 1,
@@ -318,7 +319,8 @@ fn metriques_cerveau_genome(g: &Genome) -> (u32, u32, u32) {
                 | RefNeurone::Cri
                 | RefNeurone::Niche
                 | RefNeurone::SignalA
-                | RefNeurone::SignalB => 1,
+                | RefNeurone::SignalB
+                | RefNeurone::ActionOutil => 1,
             };
             if p > profondeur {
                 profondeur = p;

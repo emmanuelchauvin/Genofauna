@@ -116,6 +116,9 @@ pub struct ConfigMonde {
     /// Mémoire sociale associative & reconnaissance individuelle (section
     /// `[memoire_sociale]`, étape 17b — Palier 2). Inactif par défaut.
     pub memoire_sociale: crate::memoire_sociale::ConfigMemoireSociale,
+    /// Objets manipulables & outils simples (section `[outils]`, étape 17c —
+    /// Palier 3). Inactif par défaut.
+    pub outils: crate::outils::ConfigOutils,
 }
 
 /// Cerveau des créatures créées au démarrage.
@@ -938,6 +941,7 @@ impl Default for ConfigMonde {
             niche: crate::niche::ConfigNiche::default(),
             culture: crate::culture::ConfigCulture::default(),
             memoire_sociale: crate::memoire_sociale::ConfigMemoireSociale::default(),
+            outils: crate::outils::ConfigOutils::default(),
         }
     }
 }
@@ -972,11 +976,13 @@ impl ConfigMonde {
 
     /// Nombre de sorties du cerveau dans ce monde : `2` (déplaceurs gauche et
     /// droit) par défaut, `+1` avec `[social]` (`Cri`), `+1` avec `[niche]`
-    /// (`Niche`), `+2` avec `[culture]` (`SignalA`, `SignalB`).
+    /// (`Niche`), `+2` avec `[culture]` (`SignalA`, `SignalB`), `+1` avec
+    /// `[outils]` (`ActionOutil`).
     pub fn nombre_sorties(&self) -> usize {
         2 + self.social.sorties_supplementaires()
             + self.niche.sorties_supplementaires()
             + self.culture.sorties_supplementaires()
+            + self.outils.sorties_supplementaires()
     }
 
     /// Vérifie que la configuration est utilisable. Renvoie tous les
@@ -1132,6 +1138,9 @@ impl ConfigMonde {
             problemes.push(msg);
         }
         if let Err(msg) = self.memoire_sociale.valider() {
+            problemes.push(msg);
+        }
+        if let Err(msg) = self.outils.valider() {
             problemes.push(msg);
         }
 

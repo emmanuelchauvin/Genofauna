@@ -14,6 +14,7 @@ use crate::geometrie::Vec2;
 use crate::memoire_sociale::{ConfigMemoireSociale, MemoireSociale};
 use crate::niche::ConfigNiche;
 use crate::organes::{PlanCorps, TypeOrgane};
+use crate::outils::ConfigOutils;
 use crate::perception::OeilPrecalcule;
 use crate::physique::CorpsPhysique;
 use crate::rng::Generateur;
@@ -167,6 +168,12 @@ pub struct Creature {
     pub reputation_proche: f32,
     /// Dernière familiarité perçue du voisin identifié le plus proche dans `[0 ; 1]` (étape 17b-bis).
     pub familiarite_proche: f32,
+    /// Identifiant de la pierre outil actuellement portée (`None` si mains libres, étape 17c).
+    pub objet_porte: Option<Identifiant>,
+    /// Dernière commande de sortie `ActionOutil` dans `[0 ; 1]` (étape 17c).
+    pub action_outil: f32,
+    /// Compte à rebours anti-oscillation (en pas) pour saisie/lâcher d'objet outil (étape 17c).
+    pub cooldown_outil: u16,
 }
 
 impl Creature {
@@ -345,7 +352,12 @@ impl Creature {
         memoire_sociale: &ConfigMemoireSociale,
         generateur: Generateur,
     ) -> Result<Self, ErreurGenome> {
-        let phenotype = genome.phenotype_complet_social_mem(
+        Self::depuis_genome_complet_outils(
+            id,
+            position,
+            orientation,
+            genome,
+            hasard,
             config,
             predation,
             vie_interieure,
@@ -353,6 +365,38 @@ impl Creature {
             niche,
             culture,
             memoire_sociale,
+            &ConfigOutils::default(),
+            generateur,
+        )
+    }
+
+    /// Construction complète d'une créature incluant `[outils]` (étape 17c).
+    #[allow(clippy::too_many_arguments)]
+    pub fn depuis_genome_complet_outils(
+        id: Identifiant,
+        position: Vec2,
+        orientation: f32,
+        genome: Genome,
+        hasard: bool,
+        config: &ConfigCreatures,
+        predation: &ConfigPredation,
+        vie_interieure: &ConfigVieInterieure,
+        social: &ConfigSocial,
+        niche: &ConfigNiche,
+        culture: &ConfigCulture,
+        memoire_sociale: &ConfigMemoireSociale,
+        outils: &ConfigOutils,
+        generateur: Generateur,
+    ) -> Result<Self, ErreurGenome> {
+        let phenotype = genome.phenotype_complet_outils(
+            config,
+            predation,
+            vie_interieure,
+            social,
+            niche,
+            culture,
+            memoire_sociale,
+            outils,
         )?;
         let plan = phenotype.plan;
         let mut corps = CorpsPhysique::new(position, phenotype.masse, phenotype.rayon);
@@ -363,7 +407,8 @@ impl Creature {
             + vie_interieure.nombre_entrees()
             + niche.entrees_supplementaires()
             + culture.entrees_supplementaires()
-            + memoire_sociale.entrees_supplementaires();
+            + memoire_sociale.entrees_supplementaires()
+            + outils.entrees_supplementaires();
         let entrees = vec![0.0; nb_entrees];
         let commandes = vec![
             0.0;
@@ -371,6 +416,7 @@ impl Creature {
                 + social.sorties_supplementaires()
                 + niche.sorties_supplementaires()
                 + culture.sorties_supplementaires()
+                + outils.sorties_supplementaires()
         ];
         let yeux_precalcules = plan
             .organes_de_type(TypeOrgane::Oeil)
@@ -452,6 +498,9 @@ impl Creature {
             memoire_sociale: MemoireSociale::nouvelle(),
             reputation_proche: 0.0,
             familiarite_proche: 0.0,
+            objet_porte: None,
+            action_outil: 0.0,
+            cooldown_outil: 0,
         })
     }
 

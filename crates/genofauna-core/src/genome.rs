@@ -27,6 +27,7 @@ use crate::geometrie::Vec2;
 use crate::memoire_sociale::ConfigMemoireSociale;
 use crate::niche::ConfigNiche;
 use crate::organes::{Organe, PlanCorps};
+use crate::outils::ConfigOutils;
 use crate::perception::{CANAUX_SOCIAUX, numero_entree};
 use crate::rng::Generateur;
 use crate::social::ConfigSocial;
@@ -202,6 +203,12 @@ pub enum EtatInterne {
     ReputationProche,
     /// Familiarité mémorisée du voisin identifié le plus proche dans `[0 ; 1]` (étape 17b).
     FamiliariteProche,
+    /// Vaut `1,0` si la créature porte actuellement un objet outil, `0,0` sinon (étape 17c).
+    PorteOutil,
+    /// Cap relatif normalisé `[−1 ; +1]` vers la pierre libre la plus proche (étape 17c).
+    CapOutil,
+    /// Cap relatif normalisé `[−1 ; +1]` vers la coque dure la plus proche (étape 17c).
+    CapCoque,
 }
 
 impl EtatInterne {
@@ -236,6 +243,13 @@ impl EtatInterne {
         EtatInterne::FamiliariteProche,
     ];
 
+    /// Les trois entrées internes d'outils simples (étape 17c — Palier 3).
+    pub const TOUS_OUTILS: [EtatInterne; 3] = [
+        EtatInterne::PorteOutil,
+        EtatInterne::CapOutil,
+        EtatInterne::CapCoque,
+    ];
+
     pub fn rang(self) -> usize {
         match self {
             EtatInterne::Faim => 0,
@@ -253,6 +267,9 @@ impl EtatInterne {
             EtatInterne::EcouteBDroite => 12,
             EtatInterne::ReputationProche => 13,
             EtatInterne::FamiliariteProche => 14,
+            EtatInterne::PorteOutil => 15,
+            EtatInterne::CapOutil => 16,
+            EtatInterne::CapCoque => 17,
         }
     }
 }
@@ -275,6 +292,8 @@ pub enum RefNeurone {
     SignalA,
     /// Sortie : canal vocal/visuel libre B (étape 13).
     SignalB,
+    /// Sortie : manipulation d'objet outil (saisie / frappe / lâcher, étape 17c).
+    ActionOutil,
     /// Neurone caché d'identifiant `id`.
     Cache { id: u32 },
 }
@@ -518,6 +537,9 @@ pub struct Genome {
     /// Biais de la sortie vocale libre `SignalB` (étape 13 ; `0.0` par défaut = silence).
     #[serde(default)]
     pub biais_signal_b: f32,
+    /// Biais de la sortie de manipulation d'outil `ActionOutil` (étape 17c ; `0.0` par défaut).
+    #[serde(default)]
+    pub biais_outil: f32,
     /// Spécialisation aquatique (étape 8b.3c) dans `[0 ; 1]` : `0` = terrestre
     /// pur (bloqué par l'eau), `0,5` = amphibie (terre et eau), `1` = aquatique
     /// pur (nage rapide, bloqué sur terre). `0.0` par défaut.
@@ -611,6 +633,7 @@ impl Genome {
             biais_niche: 0.0,
             biais_signal_a: 0.0,
             biais_signal_b: 0.0,
+            biais_outil: 0.0,
             aquatique: 0.0,
             vol: 0.0,
             camouflage: 0.0,
@@ -708,7 +731,7 @@ impl Genome {
     /// Comme [`Genome::numero`], avec toutes les couches d'entrées/sorties
     /// (`vie_interieure`, `[social]`, `[niche]`, `[culture]`).
     #[allow(clippy::too_many_arguments)]
-    fn numero_avec_social_mem(
+    fn numero_avec_outils(
         &self,
         r: RefNeurone,
         nombre_canaux: usize,
@@ -718,6 +741,7 @@ impl Genome {
         avec_culture: bool,
         avec_stereo: bool,
         avec_memoire_sociale: bool,
+        avec_outils: bool,
         rang_cache: impl Fn(u32) -> Option<usize>,
     ) -> Option<usize> {
         let stereo = avec_culture && avec_stereo;
@@ -731,13 +755,19 @@ impl Genome {
             0
         };
         let nb_mem_soc = if avec_memoire_sociale { 2 } else { 0 };
-        let nb_internes = nb_internes_vie + nb_niche + nb_culture + nb_mem_soc;
+        let nb_outils = if avec_outils { 3 } else { 0 };
+        let nb_internes = nb_internes_vie + nb_niche + nb_culture + nb_mem_soc + nb_outils;
         let entrees = entrees_yeux + nb_internes;
-        let nb_sorties =
-            2 + usize::from(avec_cri) + usize::from(avec_niche) + if avec_culture { 2 } else { 0 };
+        let nb_sorties = 2
+            + usize::from(avec_cri)
+            + usize::from(avec_niche)
+            + if avec_culture { 2 } else { 0 }
+            + usize::from(avec_outils);
         let base_culture_in = entrees_yeux + nb_internes_vie + nb_niche;
         let base_mem_soc_in = base_culture_in + nb_culture;
+        let base_outils_in = base_mem_soc_in + nb_mem_soc;
         let base_culture_out = entrees + 2 + usize::from(avec_cri) + usize::from(avec_niche);
+        let base_outils_out = base_culture_out + if avec_culture { 2 } else { 0 };
         match r {
             RefNeurone::Entree { paire, cote, canal } => {
                 let rang = self.paires_yeux.iter().position(|p| p.id == paire)?;
@@ -762,14 +792,45 @@ impl Genome {
                 EtatInterne::FamiliariteProche => {
                     avec_memoire_sociale.then_some(base_mem_soc_in + 1)
                 }
+                EtatInterne::PorteOutil => avec_outils.then_some(base_outils_in),
+                EtatInterne::CapOutil => avec_outils.then_some(base_outils_in + 1),
+                EtatInterne::CapCoque => avec_outils.then_some(base_outils_in + 2),
             },
             RefNeurone::Sortie { cote } => Some(entrees + cote.rang()),
             RefNeurone::Cri => avec_cri.then_some(entrees + 2),
             RefNeurone::Niche => avec_niche.then_some(entrees + 2 + usize::from(avec_cri)),
             RefNeurone::SignalA => avec_culture.then_some(base_culture_out),
             RefNeurone::SignalB => avec_culture.then_some(base_culture_out + 1),
+            RefNeurone::ActionOutil => avec_outils.then_some(base_outils_out),
             RefNeurone::Cache { id } => Some(entrees + nb_sorties + rang_cache(id)?),
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn numero_avec_social_mem(
+        &self,
+        r: RefNeurone,
+        nombre_canaux: usize,
+        nb_internes_vie: usize,
+        avec_cri: bool,
+        avec_niche: bool,
+        avec_culture: bool,
+        avec_stereo: bool,
+        avec_memoire_sociale: bool,
+        rang_cache: impl Fn(u32) -> Option<usize>,
+    ) -> Option<usize> {
+        self.numero_avec_outils(
+            r,
+            nombre_canaux,
+            nb_internes_vie,
+            avec_cri,
+            avec_niche,
+            avec_culture,
+            avec_stereo,
+            avec_memoire_sociale,
+            false,
+            rang_cache,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -871,7 +932,9 @@ impl Genome {
     /// Toutes les références de neurones d'entrée (yeux + vie intérieure 7a +
     /// niche 12 + communication multi-canaux 13 + audition stéréo 14e +
     /// mémoire sociale individuelle 17b).
-    pub fn entrees_avec_internes_social_mem(
+    /// Toutes les références de neurones d'entrée incluant `[outils]` (étape 17c).
+    #[allow(clippy::too_many_arguments)]
+    pub fn entrees_avec_internes_outils(
         &self,
         nombre_canaux: usize,
         nb_internes_vie: usize,
@@ -879,6 +942,7 @@ impl Genome {
         avec_culture: bool,
         avec_stereo: bool,
         avec_memoire_sociale: bool,
+        avec_outils: bool,
     ) -> Vec<RefNeurone> {
         let stereo = avec_culture && avec_stereo;
         let nb_culture = if stereo {
@@ -891,7 +955,8 @@ impl Genome {
         let nb_internes = nb_internes_vie
             + if avec_niche { 3 } else { 0 }
             + nb_culture
-            + if avec_memoire_sociale { 2 } else { 0 };
+            + if avec_memoire_sociale { 2 } else { 0 }
+            + if avec_outils { 3 } else { 0 };
         let mut refs =
             Vec::with_capacity(self.nombre_entrees_avec_internes(nombre_canaux, nb_internes));
         for paire in &self.paires_yeux {
@@ -928,7 +993,32 @@ impl Genome {
                 refs.push(RefNeurone::Interne { etat });
             }
         }
+        if avec_outils {
+            for etat in EtatInterne::TOUS_OUTILS {
+                refs.push(RefNeurone::Interne { etat });
+            }
+        }
         refs
+    }
+
+    pub fn entrees_avec_internes_social_mem(
+        &self,
+        nombre_canaux: usize,
+        nb_internes_vie: usize,
+        avec_niche: bool,
+        avec_culture: bool,
+        avec_stereo: bool,
+        avec_memoire_sociale: bool,
+    ) -> Vec<RefNeurone> {
+        self.entrees_avec_internes_outils(
+            nombre_canaux,
+            nb_internes_vie,
+            avec_niche,
+            avec_culture,
+            avec_stereo,
+            avec_memoire_sociale,
+            false,
+        )
     }
 
     /// Toutes les références de neurones d'entrée (yeux + vie intérieure 7a +
@@ -1050,9 +1140,10 @@ impl Genome {
     }
 
     /// Le cerveau complet décrit par le génome, incluant `[social]`, `[niche]`,
-    /// `[culture]` (13), audition stéréo (14e) et `[memoire_sociale]` (17b).
+    /// `[culture]` (13), audition stéréo (14e), `[memoire_sociale]` (17b) et
+    /// `[outils]` (17c).
     #[allow(clippy::too_many_arguments)]
-    pub fn cerveau_complet_social_mem(
+    pub fn cerveau_complet_outils(
         &self,
         nombre_canaux: usize,
         nb_internes_vie: usize,
@@ -1061,6 +1152,7 @@ impl Genome {
         avec_culture: bool,
         avec_stereo: bool,
         avec_memoire_sociale: bool,
+        avec_outils: bool,
         recurrent: bool,
     ) -> Result<Cerveau, ErreurGenome> {
         let stereo = avec_culture && avec_stereo;
@@ -1074,9 +1166,13 @@ impl Genome {
         let nb_internes = nb_internes_vie
             + if avec_niche { 3 } else { 0 }
             + nb_culture
-            + if avec_memoire_sociale { 2 } else { 0 };
-        let nb_sorties =
-            2 + usize::from(avec_cri) + usize::from(avec_niche) + if avec_culture { 2 } else { 0 };
+            + if avec_memoire_sociale { 2 } else { 0 }
+            + if avec_outils { 3 } else { 0 };
+        let nb_sorties = 2
+            + usize::from(avec_cri)
+            + usize::from(avec_niche)
+            + if avec_culture { 2 } else { 0 }
+            + usize::from(avec_outils);
         let rangs: BTreeMap<u32, usize> = self
             .neurones_caches
             .iter()
@@ -1084,7 +1180,7 @@ impl Genome {
             .map(|(rang, n)| (n.id, rang))
             .collect();
         let numero = |r| {
-            self.numero_avec_social_mem(
+            self.numero_avec_outils(
                 r,
                 nombre_canaux,
                 nb_internes_vie,
@@ -1093,6 +1189,7 @@ impl Genome {
                 avec_culture,
                 avec_stereo,
                 avec_memoire_sociale,
+                avec_outils,
                 |id| rangs.get(&id).copied(),
             )
         };
@@ -1123,6 +1220,9 @@ impl Genome {
             biais.push(self.biais_signal_a);
             biais.push(self.biais_signal_b);
         }
+        if avec_outils {
+            biais.push(self.biais_outil);
+        }
         biais.extend(self.neurones_caches.iter().map(|n| n.biais));
         let nb_entrees = self.nombre_entrees_avec_internes(nombre_canaux, nb_internes);
         let resultat = if recurrent {
@@ -1143,6 +1243,33 @@ impl Genome {
             )
         };
         resultat.map_err(|e| ErreurGenome(e.0))
+    }
+
+    /// Le cerveau complet décrit par le génome, incluant `[social]`, `[niche]`,
+    /// `[culture]` (13), audition stéréo (14e) et `[memoire_sociale]` (17b).
+    #[allow(clippy::too_many_arguments)]
+    pub fn cerveau_complet_social_mem(
+        &self,
+        nombre_canaux: usize,
+        nb_internes_vie: usize,
+        avec_cri: bool,
+        avec_niche: bool,
+        avec_culture: bool,
+        avec_stereo: bool,
+        avec_memoire_sociale: bool,
+        recurrent: bool,
+    ) -> Result<Cerveau, ErreurGenome> {
+        self.cerveau_complet_outils(
+            nombre_canaux,
+            nb_internes_vie,
+            avec_cri,
+            avec_niche,
+            avec_culture,
+            avec_stereo,
+            avec_memoire_sociale,
+            false,
+            recurrent,
+        )
     }
 
     /// Le cerveau complet décrit par le génome, incluant `[social]`, `[niche]`,
@@ -1332,9 +1459,34 @@ impl Genome {
         culture: &ConfigCulture,
         memoire_sociale: &ConfigMemoireSociale,
     ) -> Result<Phenotype, ErreurGenome> {
+        self.phenotype_complet_outils(
+            c,
+            predation,
+            vie_interieure,
+            social,
+            niche,
+            culture,
+            memoire_sociale,
+            &ConfigOutils::default(),
+        )
+    }
+
+    /// Phénotype complet incluant `[outils]` (étape 17c — Palier 3).
+    #[allow(clippy::too_many_arguments)]
+    pub fn phenotype_complet_outils(
+        &self,
+        c: &ConfigCreatures,
+        predation: &ConfigPredation,
+        vie_interieure: &ConfigVieInterieure,
+        social: &ConfigSocial,
+        niche: &ConfigNiche,
+        culture: &ConfigCulture,
+        memoire_sociale: &ConfigMemoireSociale,
+        outils: &ConfigOutils,
+    ) -> Result<Phenotype, ErreurGenome> {
         let nombre_canaux =
             predation.nombre_canaux() + usize::from(social.actif && predation.actif);
-        let cerveau = self.cerveau_complet_social_mem(
+        let cerveau = self.cerveau_complet_outils(
             nombre_canaux,
             vie_interieure.nombre_entrees(),
             social.actif,
@@ -1342,6 +1494,7 @@ impl Genome {
             culture.actif,
             culture.audition_stereo,
             memoire_sociale.actif,
+            outils.actif,
             vie_interieure.memoire_recurrente,
         )?;
         let facteur = self.facteur_taille(c);
@@ -1496,6 +1649,7 @@ impl Genome {
             .chain(std::iter::once(&self.biais_niche))
             .chain(std::iter::once(&self.biais_signal_a))
             .chain(std::iter::once(&self.biais_signal_b))
+            .chain(std::iter::once(&self.biais_outil))
             .chain(self.neurones_caches.iter().map(|n| &n.biais));
         if biais
             .chain(self.cables.iter().map(|c| &c.poids))
@@ -1534,9 +1688,10 @@ impl Genome {
         // de perception + 3 états internes + 3 sorties + récurrence CTRNN) ;
         // un monde qui n'active pas ces options refusera un câble correspondant
         // à la construction.
-        if let Err(e) = self.cerveau_complet_social_mem(
+        if let Err(e) = self.cerveau_complet_outils(
             CANAUX_SOCIAUX.len(),
             EtatInterne::TOUS.len(),
+            true,
             true,
             true,
             true,

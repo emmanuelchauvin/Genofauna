@@ -25,6 +25,7 @@ use crate::palier1::{
     evaluer_communication_biome,
 };
 use crate::palier2::evaluer_memoire_sociale_genome;
+use crate::palier3::evaluer_outil_genome;
 use crate::playback::{
     ResultatPlaybackBiome, analyser_biome_playback, charger_population_dossier_ilot,
 };
@@ -113,6 +114,15 @@ pub struct DetailEpreuvesIg {
     /// Vrai si le verrou causal Palier 2 (volet social + Palier 1) est validé.
     #[serde(default)]
     pub palier2_valide: bool,
+    /// Score causal normalisé `[0 ; 1]` de l'épreuve Palier 3 (outils simples, étape 17c).
+    #[serde(default)]
+    pub score_outil_causal: f32,
+    /// Taux de cassage reproductible des coques dures en épreuve Palier 3 (`[0 ; 1]`).
+    #[serde(default)]
+    pub taux_cassage_outil: f32,
+    /// Vrai si le verrou causal Palier 3 (volet outil + Palier 2) est validé.
+    #[serde(default)]
+    pub palier3_valide: bool,
     /// Télémétrie informative uniquement (0 pt dans le calcul de l'`IG`).
     pub cables_actifs: usize,
     /// Télémétrie informative uniquement (0 pt dans le calcul de l'`IG`).
@@ -183,7 +193,7 @@ pub fn calculer_ig_depuis_epreuves(ep: &DetailEpreuvesIg) -> (u32, u8, u32, u32,
             adapt: ((0.6 * adapt_norm + 0.4 * niche_norm) * 100.0).clamp(0.0, 100.0),
             comm: (((p1_cic + p1_diff + p1_dir) / 379.0) * 100.0).clamp(0.0, 100.0),
             soc: (relais_norm * 40.0).clamp(0.0, 100.0),
-            outil: 0.0,
+            outil: (ep.score_outil_causal.clamp(0.0, 1.0) * 35.0),
             cult: ((ep.cic_bits / SEUIL_CIC_PALIER1_BITS).clamp(0.0, 1.0) * 35.0),
         };
         (ig, 0, maitrise, pre_emergence, radar)
@@ -213,18 +223,20 @@ pub fn calculer_ig_depuis_epreuves(ep: &DetailEpreuvesIg) -> (u32, u8, u32, u32,
                 .clamp(0.0, 100.0),
             soc: ((0.35 + 0.65 * relais_norm.max(ep.score_social_causal.clamp(0.0, 1.0))) * 100.0)
                 .clamp(0.0, 100.0),
-            outil: 0.0,
+            outil: (ep.score_outil_causal.clamp(0.0, 1.0) * 35.0),
             cult: ((0.25 + 0.50 * relais_norm + 0.25 * (p1_cic / 150.0)) * 100.0).clamp(0.0, 100.0),
         };
         (ig, 1, maitrise, pre_emergence, radar)
-    } else {
+    } else if !ep.palier3_valide {
         // Tranche Palier 2 : 2 000..=2 999 IG (500 maîtrise P2 + 499 pré-émergence P3).
         let surperf_ratio = ((ep.ratio_survie - 1.0) / 5.0).clamp(0.0, 1.0) as f32;
         let p2_soc = ep.score_social_causal.clamp(0.0, 1.0) * 260.0;
         let p2_dist = (ep.delta_distance_social.max(0.0) / 5.0).clamp(0.0, 1.0) * 120.0;
         let p2_socle = ((ep.cic_bits / 1.0).clamp(0.0, 1.0) * 0.5 + surperf_ratio * 0.5) * 120.0;
         let maitrise = (p2_soc + p2_dist + p2_socle).round().clamp(0.0, 500.0) as u32;
-        let pre_emergence = 0u32; // Pré-émergence P3 (outils simples, étape 17c).
+        let pre_emergence = (ep.score_outil_causal.clamp(0.0, 1.0) * 499.0)
+            .round()
+            .clamp(0.0, 499.0) as u32;
         let ig = 2_000 + maitrise + pre_emergence;
 
         let radar = RadarSixAxes {
@@ -232,12 +244,34 @@ pub fn calculer_ig_depuis_epreuves(ep: &DetailEpreuvesIg) -> (u32, u8, u32, u32,
             adapt: ((0.6 * adapt_norm + 0.4 * niche_norm) * 100.0).clamp(0.0, 100.0),
             comm: ((0.7 + 0.3 * (ep.cic_bits / 1.2).clamp(0.0, 1.0)) * 100.0).clamp(0.0, 100.0),
             soc: ((0.65 + 0.35 * ep.score_social_causal.clamp(0.0, 1.0)) * 100.0).clamp(0.0, 100.0),
-            outil: 0.0,
+            outil: (ep.score_outil_causal.clamp(0.0, 1.0) * 55.0),
             cult: ((0.45 + 0.35 * relais_norm + 0.20 * ep.score_social_causal.clamp(0.0, 1.0))
                 * 100.0)
                 .clamp(0.0, 100.0),
         };
         (ig, 2, maitrise, pre_emergence, radar)
+    } else {
+        // Tranche Palier 3 : 3 000..=3 999 IG (500 maîtrise P3 + 499 pré-émergence P4).
+        let surperf_ratio = ((ep.ratio_survie - 1.0) / 5.0).clamp(0.0, 1.0) as f32;
+        let p3_outil = ep.score_outil_causal.clamp(0.0, 1.0) * 240.0;
+        let p3_cassage = ep.taux_cassage_outil.clamp(0.0, 1.0) * 120.0;
+        let p3_socle = (ep.score_social_causal.clamp(0.0, 1.0) * 0.5 + surperf_ratio * 0.5) * 140.0;
+        let maitrise = (p3_outil + p3_cassage + p3_socle).round().clamp(0.0, 500.0) as u32;
+        let pre_emergence = 0u32; // Pré-émergence P4 (coopération à rôles différenciés, étape 17d).
+        let ig = 3_000 + maitrise + pre_emergence;
+
+        let radar = RadarSixAxes {
+            eco: ((0.65 + 0.35 * surperf_ratio) * 100.0).clamp(0.0, 100.0),
+            adapt: ((0.6 * adapt_norm + 0.4 * niche_norm) * 100.0).clamp(0.0, 100.0),
+            comm: ((0.75 + 0.25 * (ep.cic_bits / 1.2).clamp(0.0, 1.0)) * 100.0).clamp(0.0, 100.0),
+            soc: ((0.70 + 0.30 * ep.score_social_causal.clamp(0.0, 1.0)) * 100.0).clamp(0.0, 100.0),
+            outil: ((0.65 + 0.35 * ep.score_outil_causal.clamp(0.0, 1.0)) * 100.0)
+                .clamp(0.0, 100.0),
+            cult: ((0.55 + 0.25 * relais_norm + 0.20 * ep.score_outil_causal.clamp(0.0, 1.0))
+                * 100.0)
+                .clamp(0.0, 100.0),
+        };
+        (ig, 3, maitrise, pre_emergence, radar)
     }
 }
 
@@ -324,12 +358,12 @@ fn choisir_meilleure_proie_dossier(
     cfg_ref: &genofauna_core::ConfigMonde,
 ) -> Option<Genome> {
     let base = choisir_proie_representante(populations)?;
-    if !cfg_ref.memoire_sociale.actif {
+    if !cfg_ref.memoire_sociale.actif && !cfg_ref.outils.actif {
         return Some(base);
     }
 
     // Collecte déterministe (sans HashMap) des candidats herbivores notables :
-    // représentant historique + top 2 `memoire_sociale` de chaque biome.
+    // représentant historique + top 4 `memoire_sociale` / top 2 `outils` par biome.
     let mut candidats: Vec<(String, Genome)> = Vec::new();
     let mut inserer_unique = |g: &Genome| {
         let emp = empreinte_genome_fnv1a(g);
@@ -340,59 +374,108 @@ fn choisir_meilleure_proie_dossier(
     inserer_unique(&base);
 
     for pop in populations {
-        let mut sociaux: Vec<(usize, &Genome)> = pop
-            .iter()
-            .map(|(g, _)| g)
-            .filter(|g| g.classe() == Classe::Herbivore && g.memoire_sociale >= 0.05)
-            .map(|g| {
-                let nb_rep = g
-                    .cables
-                    .iter()
-                    .filter(|c| {
-                        c.actif
-                            && matches!(
-                                c.source,
-                                genofauna_core::genome::RefNeurone::Interne {
-                                    etat: genofauna_core::genome::EtatInterne::ReputationProche
-                                }
-                            )
-                    })
-                    .count();
-                (nb_rep, g)
-            })
-            .collect();
-        sociaux.sort_by(|(na, a), (nb, b)| {
-            nb.cmp(na)
-                .then_with(|| b.memoire_sociale.total_cmp(&a.memoire_sociale))
-                .then_with(|| b.nombre_cables_actifs().cmp(&a.nombre_cables_actifs()))
-        });
-        for (_, g) in sociaux.into_iter().take(4) {
-            inserer_unique(g);
+        if cfg_ref.memoire_sociale.actif {
+            let mut sociaux: Vec<(usize, &Genome)> = pop
+                .iter()
+                .map(|(g, _)| g)
+                .filter(|g| g.classe() == Classe::Herbivore && g.memoire_sociale >= 0.05)
+                .map(|g| {
+                    let nb_rep = g
+                        .cables
+                        .iter()
+                        .filter(|c| {
+                            c.actif
+                                && matches!(
+                                    c.source,
+                                    genofauna_core::genome::RefNeurone::Interne {
+                                        etat: genofauna_core::genome::EtatInterne::ReputationProche
+                                    }
+                                )
+                        })
+                        .count();
+                    (nb_rep, g)
+                })
+                .collect();
+            sociaux.sort_by(|(na, a), (nb, b)| {
+                nb.cmp(na)
+                    .then_with(|| b.memoire_sociale.total_cmp(&a.memoire_sociale))
+                    .then_with(|| b.nombre_cables_actifs().cmp(&a.nombre_cables_actifs()))
+            });
+            for (_, g) in sociaux.into_iter().take(4) {
+                inserer_unique(g);
+            }
+        }
+        if cfg_ref.outils.actif {
+            let mut outil_cands: Vec<(usize, &Genome)> = pop
+                .iter()
+                .map(|(g, _)| g)
+                .filter(|g| g.classe() == Classe::Herbivore)
+                .map(|g| {
+                    let nb_out = g
+                        .cables
+                        .iter()
+                        .filter(|c| {
+                            c.actif
+                                && (matches!(
+                                    c.cible,
+                                    genofauna_core::genome::RefNeurone::ActionOutil
+                                ) || matches!(
+                                    c.source,
+                                    genofauna_core::genome::RefNeurone::Interne {
+                                        etat: genofauna_core::genome::EtatInterne::PorteOutil
+                                            | genofauna_core::genome::EtatInterne::CapOutil
+                                            | genofauna_core::genome::EtatInterne::CapCoque
+                                    }
+                                ))
+                        })
+                        .count();
+                    (nb_out, g)
+                })
+                .filter(|(n, g)| *n > 0 || g.biais_outil >= 0.45)
+                .collect();
+            outil_cands.sort_by(|(na, a), (nb, b)| {
+                nb.cmp(na)
+                    .then_with(|| b.biais_outil.total_cmp(&a.biais_outil))
+                    .then_with(|| b.nombre_cables_actifs().cmp(&a.nombre_cables_actifs()))
+            });
+            for (_, g) in outil_cands.into_iter().take(2) {
+                inserer_unique(g);
+            }
         }
     }
 
     let mut meilleur = base;
-    let mut meilleur_valide = false;
-    let mut meilleur_score = -1.0f32;
-    let mut meilleur_cables = 0usize;
+    let mut meilleur_rang = (false, false, -1.0f32, 0usize);
 
     for (_, cand) in candidats {
-        let (valide, sc) = if cand.memoire_sociale >= 0.05 {
+        let (p2_ok, p2_sc) = if cfg_ref.memoire_sociale.actif && cand.memoire_sociale >= 0.05 {
             let r = evaluer_memoire_sociale_genome(cfg_ref, &cand, "scan", 2);
             (r.palier2_social_valide, r.score_social_causal)
         } else {
             (false, 0.0)
         };
-        let cables = cand.nombre_cables_actifs();
-        let mieux = (valide && !meilleur_valide)
-            || (valide == meilleur_valide
-                && (sc > meilleur_score + 1e-4
-                    || ((sc - meilleur_score).abs() <= 1e-4 && cables > meilleur_cables)));
+        let (p3_ok, p3_sc) = if cfg_ref.outils.actif {
+            let r = evaluer_outil_genome(cfg_ref, &cand, "scan", 2);
+            (r.palier3_outil_valide, r.score_outil_causal)
+        } else {
+            (false, 0.0)
+        };
+        let rang = (
+            p2_ok && p3_ok,
+            p2_ok || p3_ok,
+            p2_sc + p3_sc,
+            cand.nombre_cables_actifs(),
+        );
+        let mieux = (rang.0 && !meilleur_rang.0)
+            || (rang.0 == meilleur_rang.0
+                && ((rang.1 && !meilleur_rang.1)
+                    || (rang.1 == meilleur_rang.1
+                        && (rang.2 > meilleur_rang.2 + 1e-4
+                            || ((rang.2 - meilleur_rang.2).abs() <= 1e-4
+                                && rang.3 > meilleur_rang.3)))));
         if mieux {
             meilleur = cand;
-            meilleur_valide = valide;
-            meilleur_score = sc;
-            meilleur_cables = cables;
+            meilleur_rang = rang;
         }
     }
     Some(meilleur)
@@ -515,6 +598,12 @@ fn evaluer_score_depuis_playbacks(
         crate::palier2::RapportPalier2::default()
     };
     let palier2_valide = palier1_valide && p2.palier2_social_valide;
+    let p3 = if premier.config.outils.actif {
+        evaluer_outil_genome(&premier.config, proie_candidat, source, 4)
+    } else {
+        crate::palier3::RapportPalier3::default()
+    };
+    let palier3_valide = palier2_valide && p3.palier3_outil_valide;
 
     let epreuves = DetailEpreuvesIg {
         survie_candidat_s: survie_cand,
@@ -537,6 +626,9 @@ fn evaluer_score_depuis_playbacks(
         score_social_causal: p2.score_social_causal,
         delta_distance_social: p2.delta_distance,
         palier2_valide,
+        score_outil_causal: p3.score_outil_causal,
+        taux_cassage_outil: p3.taux_cassage,
+        palier3_valide,
         cables_actifs: proie_candidat.nombre_cables_actifs(),
         neurones_caches: proie_candidat.neurones_caches.len(),
     };
@@ -682,7 +774,7 @@ pub fn commande_score(opt: &OptionsScore) -> Result<(), String> {
         rapport.radar.cult,
     );
     println!(
-        "  Épreuves       : survie {:.1} s (×{:.2}, tuées {:.1} %, ablation plast. {:+.1} s) | CIC {:.3} b | diff {:.1} pts | dir A={:+.3} B={:+.3} | relais {:.3} | P2 soc {:.2} (Δd {:+.2}u)",
+        "  Épreuves       : survie {:.1} s (×{:.2}, tuées {:.1} %, ablation plast. {:+.1} s) | CIC {:.3} b | diff {:.1} pts | dir A={:+.3} B={:+.3} | relais {:.3} | P2 soc {:.2} (Δd {:+.2}u) | P3 outil {:.2} (cass. {:.0}%)",
         rapport.epreuves.survie_candidat_s,
         rapport.epreuves.ratio_survie,
         rapport.epreuves.part_tuee_candidat * 100.0,
@@ -694,6 +786,8 @@ pub fn commande_score(opt: &OptionsScore) -> Result<(), String> {
         rapport.epreuves.relais_vocal_amplitude,
         rapport.epreuves.score_social_causal,
         rapport.epreuves.delta_distance_social,
+        rapport.epreuves.score_outil_causal,
+        rapport.epreuves.taux_cassage_outil * 100.0,
     );
     Ok(())
 }
@@ -827,5 +921,28 @@ mod tests {
                 scores
             );
         }
+
+        let palier2 = DetailEpreuvesIg {
+            palier2_valide: true,
+            score_social_causal: 0.80,
+            delta_distance_social: 3.0,
+            score_outil_causal: 0.25,
+            ..champion.clone()
+        };
+        let palier3 = DetailEpreuvesIg {
+            palier3_valide: true,
+            score_outil_causal: 0.88,
+            taux_cassage_outil: 0.75,
+            ..palier2.clone()
+        };
+        let (ig_p2, p2, _, pre_p2, r2) = calculer_ig_depuis_epreuves(&palier2);
+        let (ig_p3, p3, _, _, r3) = calculer_ig_depuis_epreuves(&palier3);
+        assert_eq!(p2, 2);
+        assert!((2_000..=2_999).contains(&ig_p2));
+        assert!(pre_p2 > 0, "pré-émergence P3 attendue dans Palier 2");
+        assert!(r2.outil > 0.0);
+        assert_eq!(p3, 3);
+        assert!((3_000..=3_999).contains(&ig_p3));
+        assert!(r3.outil >= 85.0);
     }
 }

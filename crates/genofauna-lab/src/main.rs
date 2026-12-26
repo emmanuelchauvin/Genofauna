@@ -49,6 +49,7 @@ mod grille_securite;
 mod meta;
 mod palier1;
 mod palier2;
+mod palier3;
 mod playback;
 mod poet;
 mod predation;
@@ -350,6 +351,21 @@ enum Commande {
     Palier2 {
         /// Configuration de l'archipel (TOML).
         #[arg(long, default_value = "config/etape17b-palier2-social.toml")]
+        config: PathBuf,
+        /// Génome candidat à évaluer (JSON).
+        #[arg(long)]
+        genome: PathBuf,
+        /// Nombre de graines / orientations déterministes (défaut : 4).
+        #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u64).range(1..))]
+        graines: u64,
+        /// Fichier JSON optionnel où écrire le rapport complet.
+        #[arg(long)]
+        sortie: Option<PathBuf>,
+    },
+    /// Épreuve causale « Palier 3 — Objets manipulables & outils simples » (étape 17c).
+    Palier3 {
+        /// Configuration de l'archipel (TOML).
+        #[arg(long, default_value = "config/etape17c-paliers23.toml")]
         config: PathBuf,
         /// Génome candidat à évaluer (JSON).
         #[arg(long)]
@@ -1660,6 +1676,18 @@ fn main() -> ExitCode {
             graines,
             sortie,
         } => palier2::commande_palier2(&palier2::OptionsPalier2 {
+            config,
+            genome,
+            graines,
+            sortie,
+        })
+        .map(|_| true),
+        Commande::Palier3 {
+            config,
+            genome,
+            graines,
+            sortie,
+        } => palier3::commande_palier3(&palier3::OptionsPalier3 {
             config,
             genome,
             graines,

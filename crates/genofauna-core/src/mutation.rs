@@ -45,6 +45,7 @@ use crate::genome::{
 };
 use crate::memoire_sociale::ConfigMemoireSociale;
 use crate::niche::ConfigNiche;
+use crate::outils::ConfigOutils;
 use crate::rng::{Generateur, gaussienne, tirer, uniforme};
 use crate::social::ConfigSocial;
 
@@ -80,6 +81,7 @@ pub fn muter_avec_internes(
         &ConfigNiche::default(),
         &ConfigCulture::default(),
         false,
+        false,
         g,
     );
 }
@@ -94,6 +96,7 @@ fn muter_noyau(
     niche: &ConfigNiche,
     culture: &ConfigCulture,
     avec_memoire_sociale: bool,
+    avec_outils: bool,
     g: &mut Generateur,
 ) {
     perturber_corps(genome, e, g);
@@ -112,6 +115,9 @@ fn muter_noyau(
         if tirer(g, e.proba_perturber_biais) {
             genome.biais_signal_b += gaussienne(g, e.ecart_type_biais);
         }
+    }
+    if avec_outils && tirer(g, e.proba_perturber_biais) {
+        genome.biais_outil += gaussienne(g, e.ecart_type_biais);
     }
     if v.memoire_recurrente {
         perturber_taus(genome, v, g);
@@ -139,6 +145,7 @@ fn muter_noyau(
                 culture.actif,
                 culture.audition_stereo,
                 avec_memoire_sociale,
+                avec_outils,
                 g,
             );
         } else {
@@ -152,6 +159,7 @@ fn muter_noyau(
                 culture.actif,
                 culture.audition_stereo,
                 avec_memoire_sociale,
+                avec_outils,
                 false,
                 g,
             );
@@ -309,6 +317,39 @@ pub fn muter_tout_social_mem(
     memoire_sociale: &ConfigMemoireSociale,
     g: &mut Generateur,
 ) {
+    muter_tout_outils(
+        genome,
+        e,
+        p,
+        v,
+        climat,
+        flore,
+        social,
+        niche,
+        culture,
+        memoire_sociale,
+        &ConfigOutils::default(),
+        g,
+    );
+}
+
+/// Mutation complète incluant `[outils]` (étape 17c — Palier 3).
+/// Sans `[outils]` actif, aucun tirage aléatoire supplémentaire n'est consommé.
+#[allow(clippy::too_many_arguments)]
+pub fn muter_tout_outils(
+    genome: &mut Genome,
+    e: &ConfigEvolution,
+    p: &ConfigPredation,
+    v: &ConfigVieInterieure,
+    climat: &ConfigClimat,
+    flore: &ConfigFlore,
+    social: &ConfigSocial,
+    niche: &ConfigNiche,
+    culture: &ConfigCulture,
+    memoire_sociale: &ConfigMemoireSociale,
+    outils: &ConfigOutils,
+    g: &mut Generateur,
+) {
     muter_noyau(
         genome,
         e,
@@ -318,6 +359,7 @@ pub fn muter_tout_social_mem(
         niche,
         culture,
         memoire_sociale.actif,
+        outils.actif,
         g,
     );
     if climat.duree_jour > 0.0 && tirer(g, climat.proba_perturber_vision_nocturne) {
@@ -607,6 +649,7 @@ pub fn ajouter_cable_ctrnn(
         false,
         false,
         false,
+        false,
         g,
     )
 }
@@ -624,6 +667,7 @@ fn ajouter_cable_ctrnn_culture(
     avec_culture: bool,
     avec_stereo: bool,
     avec_memoire_sociale: bool,
+    avec_outils: bool,
     g: &mut Generateur,
 ) -> bool {
     let caches = genome.caches();
@@ -648,13 +692,14 @@ fn ajouter_cable_ctrnn_culture(
         }
         return false;
     }
-    let mut sources = genome.entrees_avec_internes_social_mem(
+    let mut sources = genome.entrees_avec_internes_outils(
         nombre_canaux,
         nb_internes,
         avec_niche,
         avec_culture,
         avec_stereo,
         avec_memoire_sociale,
+        avec_outils,
     );
     sources.extend(&caches);
     let mut cibles = caches;
@@ -668,6 +713,9 @@ fn ajouter_cable_ctrnn_culture(
     if avec_culture {
         cibles.push(RefNeurone::SignalA);
         cibles.push(RefNeurone::SignalB);
+    }
+    if avec_outils {
+        cibles.push(RefNeurone::ActionOutil);
     }
     for _ in 0..ESSAIS_AJOUT_CABLE {
         let source = sources[choisir(g, sources.len())];
@@ -710,6 +758,7 @@ pub fn ajouter_cable_complet(
         false,
         false,
         false,
+        false,
         recurrent,
         g,
     )
@@ -726,17 +775,19 @@ fn ajouter_cable_complet_culture(
     avec_culture: bool,
     avec_stereo: bool,
     avec_memoire_sociale: bool,
+    avec_outils: bool,
     recurrent: bool,
     g: &mut Generateur,
 ) -> bool {
     let caches = genome.caches();
-    let mut sources = genome.entrees_avec_internes_social_mem(
+    let mut sources = genome.entrees_avec_internes_outils(
         nombre_canaux,
         nb_internes,
         avec_niche,
         avec_culture,
         avec_stereo,
         avec_memoire_sociale,
+        avec_outils,
     );
     sources.extend(&caches);
     let mut cibles = caches;
@@ -750,6 +801,9 @@ fn ajouter_cable_complet_culture(
     if avec_culture {
         cibles.push(RefNeurone::SignalA);
         cibles.push(RefNeurone::SignalB);
+    }
+    if avec_outils {
+        cibles.push(RefNeurone::ActionOutil);
     }
     // Cibles de chaque neurone (tous câbles), pour la recherche de cycle hors CTRNN.
     let mut suivants: BTreeMap<RefNeurone, Vec<RefNeurone>> = BTreeMap::new();
@@ -925,7 +979,11 @@ fn miroir_neurone(r: RefNeurone) -> (RefNeurone, f32) {
             1.0,
         ),
         RefNeurone::Interne {
-            etat: EtatInterne::CapNid | EtatInterne::CapSignal,
+            etat:
+                EtatInterne::CapNid
+                | EtatInterne::CapSignal
+                | EtatInterne::CapOutil
+                | EtatInterne::CapCoque,
         } => (r, -1.0),
         RefNeurone::Interne {
             etat: EtatInterne::EcouteAGauche,
@@ -973,6 +1031,8 @@ fn est_neurone_lateral_ou_directionnel(r: RefNeurone) -> bool {
             | RefNeurone::Interne {
                 etat: EtatInterne::CapNid
                     | EtatInterne::CapSignal
+                    | EtatInterne::CapOutil
+                    | EtatInterne::CapCoque
                     | EtatInterne::EcouteAGauche
                     | EtatInterne::EcouteADroite
                     | EtatInterne::EcouteBGauche

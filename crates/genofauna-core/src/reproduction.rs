@@ -120,6 +120,7 @@ enum CleNeurone {
     Niche,
     SignalA,
     SignalB,
+    ActionOutil,
     Cache(u32),
 }
 
@@ -137,6 +138,7 @@ impl CleNeurone {
             RefNeurone::Niche => Self::Niche,
             RefNeurone::SignalA => Self::SignalA,
             RefNeurone::SignalB => Self::SignalB,
+            RefNeurone::ActionOutil => Self::ActionOutil,
             RefNeurone::Cache { id } => Self::Cache(id),
         }
     }
@@ -468,6 +470,11 @@ pub fn croiser_genomes(
             .clamp(-4.0, 4.0),
         biais_signal_b: croiser_f32(parent_a.biais_signal_b, parent_b.biais_signal_b, rng)
             .clamp(-4.0, 4.0),
+        biais_outil: if parent_a.biais_outil == 0.0 && parent_b.biais_outil == 0.0 {
+            0.0
+        } else {
+            croiser_f32(parent_a.biais_outil, parent_b.biais_outil, rng).clamp(-4.0, 4.0)
+        },
         aquatique: croiser_f32(parent_a.aquatique, parent_b.aquatique, rng).clamp(0.0, 1.0),
         vol: croiser_f32(parent_a.vol, parent_b.vol, rng).clamp(0.0, 1.0),
         camouflage: croiser_f32(parent_a.camouflage, parent_b.camouflage, rng).clamp(0.0, 1.0),

@@ -1,0 +1,342 @@
+//! Épreuve causale « Palier 3 — Manipulation d'objets & outils simples »
+//! (étape 17c, `IG 3 000 – 3 999`).
+//!
+//! Teste de façon 100 % déterministe et anti-triche si une créature utilise
+//! reproductiblement une **pierre neutre** pour briser une **coque dure**
+//! inaccessible à mains nues et consommer l'énergie libérée :
+//! - **Scénario Avec pierre (`Avec`)** : 1 créature, 1 pierre libre, 1 coque
+//!   dure (`45 u`) dans une arène sans nourriture libre (4 orientations variées) ;
+//! - **Contrôle Sans pierre (`Sans`, ablation causale)** : même arène sans
+//!   aucune pierre → aucune énergie ne doit pouvoir être récoltée.
+//!
+//! Zéro point pour le bloat : seul le gain énergétique causal réel attribuable
+//! à l'usage de l'outil compte.
+
+use std::fs;
+use std::path::PathBuf;
+
+use genofauna_core::{ConfigMonde, Energie, Genome, Monde, Vec2};
+use serde::{Deserialize, Serialize};
+
+use crate::archipel::charger_config_archipel;
+use crate::evolution::lire_genome;
+
+/// Taux minimal de cassage de coques dures (sur les graines testées) pour
+/// valider le Palier 3.
+pub const SEUIL_TAUX_CASSAGE_PALIER3: f32 = 0.50;
+/// Énergie moyenne minimale (unités) consommée grâce à l'outil.
+pub const SEUIL_ENERGIE_OUTIL_PALIER3: f32 = 15.0;
+
+/// Options CLI de `genofauna-lab palier3`.
+pub struct OptionsPalier3 {
+    pub config: PathBuf,
+    pub genome: PathBuf,
+    pub graines: u64,
+    pub sortie: Option<PathBuf>,
+}
+
+/// Résultat causal déterministe de l'épreuve Palier 3 pour un génome.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RapportPalier3 {
+    pub source: String,
+    /// Fraction des essais où la créature a saisi et transporté la pierre (`[0 ; 1]`).
+    pub taux_saisie: f32,
+    /// Fraction des essais où la coque dure a été cassée à l'aide de la pierre (`[0 ; 1]`).
+    pub taux_cassage: f32,
+    /// Énergie moyenne (unités) consommée dans le scénario Avec pierre.
+    pub energie_gagnee_avec: f32,
+    /// Énergie moyenne (unités) consommée dans le contrôle Sans pierre (doit être `0,0`).
+    pub energie_gagnee_sans: f32,
+    /// Gain net causal d'énergie attribuable à l'outil (`avec − sans`).
+    pub gain_net_outil: f32,
+    /// Score normalisé dans `[0 ; 1]` (alimente pré-émergence P3 et maîtrise P3 dans `IG`).
+    pub score_outil_causal: f32,
+    /// Vrai si tous les critères causaux du Palier 3 (volet outil) sont franchis.
+    pub palier3_outil_valide: bool,
+}
+
+fn config_epreuve_palier3(base: &ConfigMonde, graine: u64) -> ConfigMonde {
+    let mut cfg = base.clone();
+    cfg.graine = graine;
+    cfg.largeur = 100.0;
+    cfg.hauteur = 100.0;
+    cfg.energie_totale_max = 30_000.0;
+    cfg.granules_initiales = 0;
+    cfg.debit_nourriture = 0.0;
+    cfg.creatures.nombre = 0;
+    cfg.evolution.actif = false;
+    cfg.terrain.actif = false;
+    cfg.fourres.clear();
+    cfg.predation.actif = true;
+    cfg.vie_interieure.actif = true;
+    cfg.vie_interieure.memoire_recurrente = true;
+    cfg.social.actif = true;
+    cfg.niche.actif = true;
+    cfg.culture.actif = true;
+    cfg.culture.audition_stereo = true;
+    cfg.memoire_sociale.actif = true;
+    cfg.outils.actif = true;
+    cfg.outils.nombre_pierres = 0;
+    cfg.outils.nombre_coques = 0;
+    cfg.outils.debit_coques = 0.0;
+    cfg.outils.portee_perception = 30.0;
+    cfg
+}
+
+/// Exécute un essai déterministe d'usage d'outil (`avec_pierre = true` ou
+/// contrôle d'ablation `avec_pierre = false`) et renvoie `(a_saisi, a_casse, energie_mangee)`.
+fn simuler_essai_outil(
+    cfg_base: &ConfigMonde,
+    genome: &Genome,
+    graine: u64,
+    angle: f32,
+    decalage_pierre_rad: f32,
+    avec_pierre: bool,
+) -> Option<(bool, bool, f32)> {
+    let cfg = config_epreuve_palier3(cfg_base, graine);
+    let (mut monde, _) = Monde::nouveau_avec_population(cfg, vec![(genome.clone(), 1)]).ok()?;
+    if monde.creatures().is_empty() {
+        return None;
+    }
+
+    let id_c = monde.creatures()[0].id;
+    let depart = Vec2::new(50.0, 50.0);
+    monde.teleporter_creature(id_c, depart, angle);
+
+    if avec_pierre {
+        let ang_p = angle + decalage_pierre_rad;
+        let pos_p = Vec2::new(depart.x + ang_p.cos() * 5.0, depart.y + ang_p.sin() * 5.0);
+        monde.placer_objet_outil(pos_p);
+    }
+    let ang_coq = angle - decalage_pierre_rad * 0.5;
+    let pos_coq = Vec2::new(
+        depart.x + ang_coq.cos() * 12.5,
+        depart.y + ang_coq.sin() * 12.5,
+    );
+    monde.placer_coque_dure(pos_coq, Energie::depuis_unites(45.0));
+
+    let pas_totaux = 360u64; // 12 s simulées
+    let mut a_saisi = false;
+    for _ in 0..pas_totaux {
+        monde.pas();
+        if let Some(c) = monde.creatures().iter().find(|c| c.id == id_c) {
+            if c.objet_porte.is_some() {
+                a_saisi = true;
+            }
+        } else {
+            break;
+        }
+    }
+
+    let a_casse = monde.coques_cassees() > 0;
+    let energie_mangee = monde
+        .creatures()
+        .iter()
+        .find(|c| c.id == id_c)
+        .map_or(0.0, |c| c.energie_mangee.en_unites() as f32);
+
+    Some((a_saisi, a_casse, energie_mangee))
+}
+
+/// Évalue de façon pure et déterministe l'usage causal d'un outil simple par un génome.
+pub fn evaluer_outil_genome(
+    cfg_base: &ConfigMonde,
+    genome: &Genome,
+    source: &str,
+    graines: u64,
+) -> RapportPalier3 {
+    let nb = graines.max(1);
+    let mut n_saisi = 0u64;
+    let mut n_casse = 0u64;
+    let mut sum_avec = 0.0f32;
+    let mut sum_sans = 0.0f32;
+    let mut valides = 0u64;
+
+    for k in 0..nb {
+        let graine = 27_300 + k * 97;
+        let angle = (k as f32) * std::f32::consts::FRAC_PI_2;
+        // Alterne pierre légèrement à gauche (+0,22 rad) et à droite (−0,22 rad)
+        // pour empêcher toute triche par trajectoire fixe sans guidage sensoriel.
+        let dec = if k % 2 == 0 { 0.22 } else { -0.22 };
+        let Some((saisi, casse, e_avec)) =
+            simuler_essai_outil(cfg_base, genome, graine, angle, dec, true)
+        else {
+            continue;
+        };
+        let Some((_, _, e_sans)) = simuler_essai_outil(cfg_base, genome, graine, angle, dec, false)
+        else {
+            continue;
+        };
+        if saisi {
+            n_saisi += 1;
+        }
+        if casse {
+            n_casse += 1;
+        }
+        sum_avec += e_avec;
+        sum_sans += e_sans;
+        valides += 1;
+    }
+
+    if valides == 0 {
+        return RapportPalier3 {
+            source: source.to_string(),
+            ..Default::default()
+        };
+    }
+
+    let inv = 1.0 / valides as f32;
+    let taux_saisie = n_saisi as f32 * inv;
+    let taux_cassage = n_casse as f32 * inv;
+    let energie_gagnee_avec = sum_avec * inv;
+    let energie_gagnee_sans = sum_sans * inv;
+    let gain_net_outil = (energie_gagnee_avec - energie_gagnee_sans).max(0.0);
+
+    // Anti-triche absolu : aucune énergie ne peut provenir du contrôle sans pierre.
+    let controle_propre = energie_gagnee_sans <= 0.1;
+    let score_outil_causal = if !controle_propre {
+        0.0
+    } else {
+        let part_saisie = 0.25 * taux_saisie.clamp(0.0, 1.0);
+        let part_cassage = 0.45 * taux_cassage.clamp(0.0, 1.0);
+        let part_energie = 0.30 * (gain_net_outil / 30.0).clamp(0.0, 1.0);
+        (part_saisie + part_cassage + part_energie).clamp(0.0, 1.0)
+    };
+
+    let palier3_outil_valide = controle_propre
+        && taux_cassage >= SEUIL_TAUX_CASSAGE_PALIER3
+        && gain_net_outil >= SEUIL_ENERGIE_OUTIL_PALIER3;
+
+    RapportPalier3 {
+        source: source.to_string(),
+        taux_saisie,
+        taux_cassage,
+        energie_gagnee_avec,
+        energie_gagnee_sans,
+        gain_net_outil,
+        score_outil_causal,
+        palier3_outil_valide,
+    }
+}
+
+/// Point d'entrée CLI de `genofauna-lab palier3`.
+pub fn commande_palier3(opt: &OptionsPalier3) -> Result<(), String> {
+    let archipel_cfg = charger_config_archipel(&opt.config)?;
+    let premier = archipel_cfg
+        .ilots
+        .first()
+        .ok_or_else(|| "l'archipel ne contient aucun îlot".to_string())?;
+    let genome = lire_genome(&opt.genome)?;
+    let rapport = evaluer_outil_genome(
+        &premier.config,
+        &genome,
+        &opt.genome.display().to_string(),
+        opt.graines,
+    );
+
+    if let Some(sortie) = &opt.sortie {
+        if let Some(parent) = sortie.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("impossible de créer {} : {e}", parent.display()))?;
+        }
+        let json = serde_json::to_string_pretty(&rapport)
+            .map_err(|e| format!("erreur sérialisation JSON : {e}"))?;
+        fs::write(sortie, json)
+            .map_err(|e| format!("impossible d'écrire {} : {e}", sortie.display()))?;
+    }
+
+    println!(
+        "=== ÉPREUVE PALIER 3 (OUTILS SIMPLES) — {} ===",
+        rapport.source
+    );
+    println!(
+        "  Saisie pierre  : {:>5.1} %  |  Cassage coques : {:>5.1} % (seuil ≥ {:.0} %)",
+        rapport.taux_saisie * 100.0,
+        rapport.taux_cassage * 100.0,
+        SEUIL_TAUX_CASSAGE_PALIER3 * 100.0
+    );
+    println!(
+        "  Énergie gagnée : Avec {:.1} u  |  Sans pierre (ablation) {:.1} u  |  Gain net {:+.1} u",
+        rapport.energie_gagnee_avec, rapport.energie_gagnee_sans, rapport.gain_net_outil
+    );
+    println!(
+        "  Score outil    : {:>5.1}/100  |  Verdict Palier 3 (outils) : {}",
+        rapport.score_outil_causal * 100.0,
+        if rapport.palier3_outil_valide {
+            "VALIDÉ [OK]"
+        } else {
+            "non atteint"
+        }
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use genofauna_core::genome::{CableGene, Cote, EtatInterne, RefNeurone};
+
+    #[test]
+    fn genome_sans_outil_score_zero() {
+        let cfg = ConfigMonde::default();
+        let g = Genome::braitenberg(&cfg.creatures);
+        let r = evaluer_outil_genome(&cfg, &g, "braitenberg", 4);
+        assert_eq!(r.taux_saisie, 0.0);
+        assert_eq!(r.taux_cassage, 0.0);
+        assert_eq!(r.score_outil_causal, 0.0);
+        assert!(!r.palier3_outil_valide);
+    }
+
+    #[test]
+    fn genome_temoin_outil_valide_palier3_avec_ablation() {
+        let cfg = ConfigMonde::default();
+        let mut g = Genome::braitenberg(&cfg.creatures);
+        g.biais_sorties = [0.75, 0.75];
+        g.biais_outil = 0.85;
+        // Guidage stéréo vers la pierre libre (`CapOutil`) puis vers la coque dure (`CapCoque`).
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::CapOutil,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 1.4,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::CapOutil,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: -1.4,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::CapCoque,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 1.2,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::CapCoque,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: -1.2,
+            actif: true,
+        });
+
+        let r = evaluer_outil_genome(&cfg, &g, "temoin_outil", 4);
+        assert!(
+            r.palier3_outil_valide,
+            "le génome témoin outil doit valider Palier 3 : {r:?}"
+        );
+        assert!(r.taux_cassage >= 0.75);
+        assert_eq!(r.energie_gagnee_sans, 0.0);
+        assert!(r.gain_net_outil >= 15.0);
+        assert!(r.score_outil_causal >= 0.80);
+    }
+}

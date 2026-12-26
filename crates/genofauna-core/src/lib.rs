@@ -29,6 +29,7 @@ pub mod mutation;
 pub mod niche;
 pub mod obstacles;
 pub mod organes;
+pub mod outils;
 pub mod perception;
 pub mod physique;
 pub mod rejeu;
@@ -59,6 +60,7 @@ pub use monde::{
     StatistiquesCognition, StatistiquesEvolution,
 };
 pub use niche::{ConfigNiche, Nid};
+pub use outils::{ConfigOutils, CoqueDure, ObjetOutil};
 pub use reproduction::ConfigReproduction;
 pub use social::ConfigSocial;
 pub use telemetrie::{
