@@ -23,6 +23,7 @@ GRAINE_B="$(meta gf_graine_b 500)"
 NOEUD_BASE="$(meta gf_noeud_base gcp-worker)"
 POET_ITERS="$(meta gf_poet_iters 80)"
 POET_HORIZON="$(meta gf_poet_horizon 600)"
+RUN_TAG="$(meta gf_run_tag default)"
 
 BUILDER="$(meta gf_builder false)"
 
@@ -31,16 +32,17 @@ mkdir -p "${WORKDIR}/runs"
 cd "${WORKDIR}"
 
 exec > >(tee -a /var/log/genofauna-bootstrap.log) 2>&1
-echo "=== [Genofauna GCP] Démarrage rôle=${ROLE} builder=${BUILDER} bucket=gs://${BUCKET} relais=${RELAIS_IP} ==="
+echo "=== [Genofauna GCP] Démarrage rôle=${ROLE} builder=${BUILDER} tag=${RUN_TAG} bucket=gs://${BUCKET} relais=${RELAIS_IP} ==="
 
 # 1. Récupération des sources & du binaire Linux précompilé (compilation unique sur le builder 8 vCPUs).
-gcloud storage cp "gs://${BUCKET}/src/genofauna-src.tar.gz" "${WORKDIR}/src.tar.gz"
+gcloud storage cp "gs://${BUCKET}/src/genofauna-src-${RUN_TAG}.tar.gz" "${WORKDIR}/src.tar.gz"
 tar -xzf "${WORKDIR}/src.tar.gz" -C "${WORKDIR}"
 
 BIN="${WORKDIR}/genofauna-lab"
-if gcloud storage cp "gs://${BUCKET}/bin/genofauna-lab" "${BIN}" 2>/dev/null; then
+BIN_GCS="gs://${BUCKET}/bin/genofauna-lab-${RUN_TAG}"
+if gcloud storage cp "${BIN_GCS}" "${BIN}" 2>/dev/null; then
   chmod +x "${BIN}"
-  echo "[OK] Binaire précompilé téléchargé depuis gs://${BUCKET}/bin/genofauna-lab"
+  echo "[OK] Binaire précompilé téléchargé depuis ${BIN_GCS}"
 elif [ "${BUILDER}" = "true" ]; then
   echo "[BUILD] Compilation unique en --release sur ce worker (8 vCPUs / 16 Go RAM)..."
   export DEBIAN_FRONTEND=noninteractive
@@ -56,11 +58,11 @@ elif [ "${BUILDER}" = "true" ]; then
   cargo build --release -p genofauna-lab
   cp "${WORKDIR}/target/release/genofauna-lab" "${BIN}"
   chmod +x "${BIN}"
-  gcloud storage cp "${BIN}" "gs://${BUCKET}/bin/genofauna-lab"
-  echo "[OK] Binaire compilé et publié dans gs://${BUCKET}/bin/genofauna-lab"
+  gcloud storage cp "${BIN}" "${BIN_GCS}"
+  echo "[OK] Binaire compilé et publié dans ${BIN_GCS}"
 else
-  echo "[WAIT] En attente du binaire précompilé dans gs://${BUCKET}/bin/genofauna-lab..."
-  until gcloud storage cp "gs://${BUCKET}/bin/genofauna-lab" "${BIN}" 2>/dev/null; do
+  echo "[WAIT] En attente du binaire précompilé dans ${BIN_GCS}..."
+  until gcloud storage cp "${BIN_GCS}" "${BIN}" 2>/dev/null; do
     sleep 10
   done
   chmod +x "${BIN}"
@@ -68,14 +70,15 @@ else
 fi
 
 POP_ARGS=(
-  --population-depart "genomes/herbivore-terrestre-10.json:70"
-  --population-depart "genomes/oiseau-10.json:30"
-  --population-depart "genomes/poisson-10.json:45"
-  --population-depart "genomes/camoufle-10.json:25"
-  --population-depart "genomes/venimeux-10.json:25"
-  --population-depart "genomes/omnivore-10.json:25"
-  --population-depart "genomes/carnivore-meute-10.json:30"
-  --population-depart "genomes/requin-10.json:20"
+  --population-depart "genomes/champion-palier1-14e.json:150"
+  --population-depart "genomes/herbivore-terrestre-10.json:30"
+  --population-depart "genomes/oiseau-10.json:25"
+  --population-depart "genomes/poisson-10.json:25"
+  --population-depart "genomes/camoufle-10.json:15"
+  --population-depart "genomes/venimeux-10.json:15"
+  --population-depart "genomes/omnivore-10.json:18"
+  --population-depart "genomes/carnivore-meute-10.json:24"
+  --population-depart "genomes/requin-10.json:10"
 )
 
 # 2. Rôle Relais HTTP+JSON (e2-micro Always Free).
@@ -89,26 +92,27 @@ if [ "${ROLE}" = "relais" ]; then
 fi
 
 # 3. Synchronisation périodique GCS + capture du signal de préemption Spot GCP (30 s).
+RUNS_GCS="gs://${BUCKET}/runs-${RUN_TAG}/$(hostname)"
 sync_vers_gcs() {
-  echo "[SYNC] Synchronisation ${WORKDIR}/runs -> gs://${BUCKET}/runs/$(hostname)/"
-  gcloud storage rsync -r "${WORKDIR}/runs" "gs://${BUCKET}/runs/$(hostname)" || true
+  echo "[SYNC] Synchronisation ${WORKDIR}/runs -> ${RUNS_GCS}/"
+  gcloud storage rsync -r "${WORKDIR}/runs" "${RUNS_GCS}" || true
 }
 
 trap 'echo "[PREEMPTION] Signal reçu, sauvegarde GCS immédiate..."; sync_vers_gcs; exit 0' SIGTERM SIGINT
 
 # Récupère d'éventuels checkpoints antérieurs (reprise automatique après préemption Spot).
-gcloud storage rsync -r "gs://${BUCKET}/runs/$(hostname)" "${WORKDIR}/runs" 2>/dev/null || true
+gcloud storage rsync -r "${RUNS_GCS}" "${WORKDIR}/runs" 2>/dev/null || true
 
-# Boucle de synchronisation toutes les 30 minutes en arrière-plan.
+# Boucle de synchronisation toutes les 15 minutes en arrière-plan.
 (
   while true; do
-    sleep 1800
+    sleep 900
     sync_vers_gcs
   done
 ) &
 SYNC_PID=$!
 
-export GENOFAUNA_CHECKPOINT_S=21600
+export GENOFAUNA_CHECKPOINT_S=7200
 
 # 4. Exécution du worker selon le rôle.
 if [ "${ROLE}" = "worker-dual" ]; then
@@ -165,14 +169,15 @@ elif [ "${ROLE}" = "worker-poet" ]; then
     --relais "http://${RELAIS_IP}:7878" \
     --noeud-id "${NOEUD_BASE}" \
     --sortie "${OUT_P}" \
-    --population-depart "genomes/herbivore-terrestre-10.json:45" \
-    --population-depart "genomes/oiseau-10.json:20" \
-    --population-depart "genomes/poisson-10.json:25" \
-    --population-depart "genomes/camoufle-10.json:15" \
-    --population-depart "genomes/venimeux-10.json:15" \
-    --population-depart "genomes/omnivore-10.json:15" \
-    --population-depart "genomes/carnivore-meute-10.json:25" \
-    --population-depart "genomes/requin-10.json:15" \
+    --population-depart "genomes/champion-palier1-14e.json:80" \
+    --population-depart "genomes/herbivore-terrestre-10.json:20" \
+    --population-depart "genomes/oiseau-10.json:18" \
+    --population-depart "genomes/poisson-10.json:18" \
+    --population-depart "genomes/camoufle-10.json:10" \
+    --population-depart "genomes/venimeux-10.json:10" \
+    --population-depart "genomes/omnivore-10.json:12" \
+    --population-depart "genomes/carnivore-meute-10.json:20" \
+    --population-depart "genomes/requin-10.json:10" \
     > "${OUT_P}/poet.log" 2>&1 || true
 fi
 

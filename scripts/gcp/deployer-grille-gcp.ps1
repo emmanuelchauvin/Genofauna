@@ -1,4 +1,4 @@
-# Déploie le Méga-Run Mode Grille Genofauna sur Google Cloud (24 vCPUs Spot + relais e2-micro Always Free).
+﻿# Déploie le Méga-Run Mode Grille Genofauna sur Google Cloud (24 vCPUs Spot + relais e2-micro Always Free).
 # Prérequis (une seule fois) :
 #   gcloud auth login
 #   gcloud config set project <VOTRE_PROJECT_ID>
@@ -10,9 +10,10 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$ProjectId,
     [string]$Bucket = "",
-    [double]$DureeHeures = 24.0,
-    [string]$ConfigEquilibre = "config/etape14a-modulaire.toml",
-    [string]$ConfigPression = "config/etape14e-stereo.toml",
+    [double]$DureeHeures = 60.0,
+    [string]$RunTag = "mega17c-20261226",
+    [string]$ConfigEquilibre = "config/etape17b-palier2-social.toml",
+    [string]$ConfigPression = "config/etape17c-paliers23.toml",
     [string]$MachineWorker = "c2d-highcpu-8",
     [switch]$SecRunDry
 )
@@ -35,6 +36,7 @@ Write-Host "=================================================================" -
 Write-Host " GENOFAUNA - DEPLOIEMENT MODE GRILLE GCP (24 vCPUs Spot)" -ForegroundColor Cyan
 Write-Host "=================================================================" -ForegroundColor Cyan
 Write-Host " Projet GCP       : $ProjectId"
+Write-Host " RunTag           : $RunTag"
 Write-Host " Bucket GCS       : gs://$Bucket (us-central1, Always Free 5 Go)"
 Write-Host " Duree simulee    : $DureeHeures h ($dureeSec s) | POET : $poetIters it x 600 s"
 Write-Host " Machine workers  : $MachineWorker (Spot, 8 vCPUs/region)"
@@ -68,8 +70,8 @@ Write-Host "[3/6] Empaquetage et envoi des sources + bootstrap vers GCS..." -For
 $tmpTar = Join-Path $env:TEMP "genofauna-src.tar.gz"
 if (Test-Path $tmpTar) { Remove-Item -Force $tmpTar }
 tar -czf $tmpTar Cargo.toml Cargo.lock rust-toolchain.toml crates config genomes
-gcloud storage cp $tmpTar "gs://$Bucket/src/genofauna-src.tar.gz"
-gcloud storage cp "scripts\gcp\bootstrap-linux.sh" "gs://$Bucket/scripts/bootstrap-linux.sh"
+gcloud storage cp $tmpTar "gs://$Bucket/src/genofauna-src-$RunTag.tar.gz"
+gcloud storage cp "scripts\gcp\bootstrap-linux.sh" "gs://$Bucket/scripts/bootstrap-linux-$RunTag.sh"
 Remove-Item -Force $tmpTar
 
 Write-Host "[4/6] Règle de pare-feu interne VPC (tcp:7878 uniquement sur 10.128.0.0/9)..." -ForegroundColor Cyan
@@ -98,7 +100,7 @@ gcloud compute instances create genofauna-relais `
     --tags=genofauna-relais `
     --scopes=storage-rw `
     @imageFlags `
-    --metadata="gf_role=relais,gf_bucket=$Bucket" `
+    --metadata="gf_role=relais,gf_bucket=$Bucket,gf_run_tag=$RunTag" `
     --metadata-from-file="startup-script=$startupScript"
 
 $relaisIp = (gcloud compute instances describe genofauna-relais --zone=us-central1-a --format="value(networkInterfaces[0].networkIP)").Trim()
@@ -114,10 +116,10 @@ gcloud compute instances create genofauna-worker-eu1 `
     --boot-disk-size=30GB --boot-disk-type=pd-balanced `
     --scopes=storage-rw `
     @imageFlags `
-    --metadata="gf_role=worker-dual,gf_builder=true,gf_bucket=$Bucket,gf_relais_ip=$relaisIp,gf_duree_sec=$dureeSec,gf_config_a=$ConfigEquilibre,gf_config_b=$ConfigPression,gf_graine_a=0,gf_graine_b=500,gf_noeud_base=eu1-mix" `
+    --metadata="gf_role=worker-dual,gf_builder=true,gf_bucket=$Bucket,gf_run_tag=$RunTag,gf_relais_ip=$relaisIp,gf_duree_sec=$dureeSec,gf_config_a=$ConfigEquilibre,gf_config_b=$ConfigPression,gf_graine_a=0,gf_graine_b=500,gf_noeud_base=eu1-p23" `
     --metadata-from-file="startup-script=$startupScript"
 
-# Worker B : europe-west4-a (Pays-Bas) -> 2 nœuds haute pression / stéréo (4 + 4 = 8 vCPUs)
+# Worker B : europe-west4-a (Pays-Bas) -> 2 nœuds unifiés P2+P3 (4 + 4 = 8 vCPUs)
 gcloud compute instances create genofauna-worker-eu4 `
     --zone=europe-west4-a `
     --machine-type=$MachineWorker `
@@ -125,7 +127,7 @@ gcloud compute instances create genofauna-worker-eu4 `
     --boot-disk-size=30GB --boot-disk-type=pd-balanced `
     --scopes=storage-rw `
     @imageFlags `
-    --metadata="gf_role=worker-dual,gf_bucket=$Bucket,gf_relais_ip=$relaisIp,gf_duree_sec=$dureeSec,gf_config_a=$ConfigPression,gf_config_b=$ConfigPression,gf_graine_a=1000,gf_graine_b=1500,gf_noeud_base=eu4-stereo" `
+    --metadata="gf_role=worker-dual,gf_bucket=$Bucket,gf_run_tag=$RunTag,gf_relais_ip=$relaisIp,gf_duree_sec=$dureeSec,gf_config_a=$ConfigPression,gf_config_b=$ConfigPression,gf_graine_a=1000,gf_graine_b=1500,gf_noeud_base=eu4-p23" `
     --metadata-from-file="startup-script=$startupScript"
 
 # Worker C : europe-west1-c (Belgique) -> POET 8 niches (8/8 vCPUs) connecté au relais
@@ -136,7 +138,7 @@ gcloud compute instances create genofauna-worker-poet `
     --boot-disk-size=30GB --boot-disk-type=pd-balanced `
     --scopes=storage-rw `
     @imageFlags `
-    --metadata="gf_role=worker-poet,gf_bucket=$Bucket,gf_relais_ip=$relaisIp,gf_config_a=$ConfigPression,gf_graine_a=2400,gf_poet_iters=$poetIters,gf_poet_horizon=600,gf_noeud_base=eu1c-poet" `
+    --metadata="gf_role=worker-poet,gf_bucket=$Bucket,gf_run_tag=$RunTag,gf_relais_ip=$relaisIp,gf_config_a=$ConfigPression,gf_graine_a=2400,gf_poet_iters=$poetIters,gf_poet_horizon=600,gf_noeud_base=eu1c-poet" `
     --metadata-from-file="startup-script=$startupScript"
 
 Write-Host ""
