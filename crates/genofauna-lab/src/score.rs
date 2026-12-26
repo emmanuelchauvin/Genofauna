@@ -314,6 +314,90 @@ fn mesurer_activite_niche_et_ctrnn(
     )
 }
 
+/// Sélectionne le meilleur représentant proie d'un dossier multi-biomes :
+/// - si `[memoire_sociale]` est actif, teste rapidement (2 graines) les meilleurs
+///   candidats sociaux par biome en plus du génome le plus câblé afin de ne pas
+///   manquer une lignée ayant développé la reconnaissance individuelle (étape 17b-bis) ;
+/// - sinon, conserve le choix historique (`choisir_proie_representante`).
+fn choisir_meilleure_proie_dossier(
+    populations: &[Vec<(Genome, u32)>],
+    cfg_ref: &genofauna_core::ConfigMonde,
+) -> Option<Genome> {
+    let base = choisir_proie_representante(populations)?;
+    if !cfg_ref.memoire_sociale.actif {
+        return Some(base);
+    }
+
+    // Collecte déterministe (sans HashMap) des candidats herbivores notables :
+    // représentant historique + top 2 `memoire_sociale` de chaque biome.
+    let mut candidats: Vec<(String, Genome)> = Vec::new();
+    let mut inserer_unique = |g: &Genome| {
+        let emp = empreinte_genome_fnv1a(g);
+        if !candidats.iter().any(|(e, _)| e == &emp) {
+            candidats.push((emp, g.clone()));
+        }
+    };
+    inserer_unique(&base);
+
+    for pop in populations {
+        let mut sociaux: Vec<(usize, &Genome)> = pop
+            .iter()
+            .map(|(g, _)| g)
+            .filter(|g| g.classe() == Classe::Herbivore && g.memoire_sociale >= 0.05)
+            .map(|g| {
+                let nb_rep = g
+                    .cables
+                    .iter()
+                    .filter(|c| {
+                        c.actif
+                            && matches!(
+                                c.source,
+                                genofauna_core::genome::RefNeurone::Interne {
+                                    etat: genofauna_core::genome::EtatInterne::ReputationProche
+                                }
+                            )
+                    })
+                    .count();
+                (nb_rep, g)
+            })
+            .collect();
+        sociaux.sort_by(|(na, a), (nb, b)| {
+            nb.cmp(na)
+                .then_with(|| b.memoire_sociale.total_cmp(&a.memoire_sociale))
+                .then_with(|| b.nombre_cables_actifs().cmp(&a.nombre_cables_actifs()))
+        });
+        for (_, g) in sociaux.into_iter().take(4) {
+            inserer_unique(g);
+        }
+    }
+
+    let mut meilleur = base;
+    let mut meilleur_valide = false;
+    let mut meilleur_score = -1.0f32;
+    let mut meilleur_cables = 0usize;
+
+    for (_, cand) in candidats {
+        let (valide, sc) = if cand.memoire_sociale >= 0.05 {
+            let r = evaluer_memoire_sociale_genome(cfg_ref, &cand, "scan", 2);
+            (r.palier2_social_valide, r.score_social_causal)
+        } else {
+            (false, 0.0)
+        };
+        let cables = cand.nombre_cables_actifs();
+        let mieux = (valide && !meilleur_valide)
+            || (valide == meilleur_valide
+                && (sc > meilleur_score + 1e-4
+                    || ((sc - meilleur_score).abs() <= 1e-4 && cables > meilleur_cables)));
+        if mieux {
+            meilleur = cand;
+            meilleur_valide = valide;
+            meilleur_score = sc;
+            meilleur_cables = cables;
+        }
+    }
+    Some(meilleur)
+}
+
 /// Sélectionne un représentant proie (herbivore le plus câblé, ou premier génome).
 fn choisir_proie_representante(populations: &[Vec<(Genome, u32)>]) -> Option<Genome> {
     let mut meilleur_herb: Option<&Genome> = None;
@@ -540,8 +624,19 @@ pub fn commande_score(opt: &OptionsScore) -> Result<(), String> {
                 dossier.display()
             ));
         }
-        let proie = choisir_proie_representante(&populations)
+        let proie = choisir_meilleure_proie_dossier(&populations, &premier.config)
             .ok_or_else(|| "aucun génome disponible".to_string())?;
+        // Ajoute aussi le playback clonal du représentant retenu : dans un biome
+        // multi-espèces, des lignées de signes opposés peuvent s'annuler en moyenne
+        // alors qu'une lignée dominante conserve une vraie directionnalité stéréo.
+        if let Ok(pb_clone) = analyser_biome_playback(
+            "champion_dossier",
+            premier.config.clone(),
+            vec![(proie.clone(), 25)],
+            opt.duree_playback,
+        ) {
+            playbacks.push(pb_clone);
+        }
         evaluer_score_depuis_playbacks(
             &proie,
             &playbacks,
@@ -587,7 +682,7 @@ pub fn commande_score(opt: &OptionsScore) -> Result<(), String> {
         rapport.radar.cult,
     );
     println!(
-        "  Épreuves       : survie {:.1} s (×{:.2}, tuées {:.1} %, ablation plast. {:+.1} s) | CIC {:.3} b | diff {:.1} pts | dir A={:+.3} B={:+.3} | relais {:.3}",
+        "  Épreuves       : survie {:.1} s (×{:.2}, tuées {:.1} %, ablation plast. {:+.1} s) | CIC {:.3} b | diff {:.1} pts | dir A={:+.3} B={:+.3} | relais {:.3} | P2 soc {:.2} (Δd {:+.2}u)",
         rapport.epreuves.survie_candidat_s,
         rapport.epreuves.ratio_survie,
         rapport.epreuves.part_tuee_candidat * 100.0,
@@ -597,6 +692,8 @@ pub fn commande_score(opt: &OptionsScore) -> Result<(), String> {
         rapport.epreuves.directionnel_a,
         rapport.epreuves.directionnel_b,
         rapport.epreuves.relais_vocal_amplitude,
+        rapport.epreuves.score_social_causal,
+        rapport.epreuves.delta_distance_social,
     );
     Ok(())
 }

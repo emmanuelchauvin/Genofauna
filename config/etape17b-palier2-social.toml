@@ -91,7 +91,7 @@ reduction_visibilite_max = 0.75
 vitesse_rupture_camouflage = 2.2
 cout_camouflage = 0.21
 penalite_force_camouflage = 0.12
-bonus_embuscade = 0.45
+bonus_embuscade = 0.55
 proba_perturber_camouflage = 0.12
 ecart_type_camouflage = 0.10
 rayon_apprentissage_social = 16.0
@@ -126,7 +126,7 @@ actif = true
 actif = true
 audition_stereo = true
 portee_signal = 65.0
-cout_signal = 0.03
+cout_signal = 0.025
 
 
 [memoire_sociale]
@@ -139,6 +139,10 @@ penalite_trahison = 0.85
 cout_memoire_sociale = 0.04
 proba_perturber_memoire = 0.14
 ecart_type_memoire = 0.12
+kleptoparasitisme_actif = true
+part_vol_poche = 0.45
+reduction_cout_allie_fiable = 0.22
+surcout_stress_tricheur = 0.18
 [[ilots]]
 nom = "savane"
 graine = 401

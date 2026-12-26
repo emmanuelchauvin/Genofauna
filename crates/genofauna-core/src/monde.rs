@@ -2145,6 +2145,8 @@ impl Monde {
                     creature.corps.position,
                     memoire_sociale_cfg,
                 );
+                creature.reputation_proche = rep;
+                creature.familiarite_proche = fam;
                 creature.entrees[base_mem_soc] = rep;
                 creature.entrees[base_mem_soc + 1] = fam;
             }
@@ -3070,11 +3072,13 @@ impl Monde {
                     }
                     // Étape 12 : saisie pour transport/stockage en poche (conservation exacte).
                     if peut_saisir {
+                        let pos_g = self.granules[rang].position;
                         let espece_g = self.granules[rang].espece;
                         let e_g = self.marquer_granule_retiree(rang);
                         self.creatures[i].energie_transportee += e_g;
                         self.creatures[i].espece_transportee = espece_g;
                         self.creatures[i].cooldown_niche = delai_transport_pas;
+                        self.noter_pillage_nid_si_applicable(i, pos_g);
                         continue;
                     }
                     // Niche omnivore protégée (fruits à coque / noix) : quand `niche_omnivore`
@@ -3102,6 +3106,7 @@ impl Monde {
                     let espece_granule = self.granules[rang].espece;
                     let age_granule = self.granules[rang].age;
                     let mut energie = self.marquer_granule_retiree(rang);
+                    self.noter_pillage_nid_si_applicable(i, pos_granule);
                     if !carcasse {
                         if let Some(sol) = &mut self.sol_vivant {
                             sol.brouter(
@@ -3692,9 +3697,108 @@ impl Monde {
         }
     }
 
+    /// Étape 17b-bis : si une créature prélève de la nourriture dans un nid actif
+    /// sans entretenir ce nid, les témoins alliés à ce nid mémorisent cet individu
+    /// comme tricheur/pilleur (dilemme social naturel entre congénères sosies).
+    fn noter_pillage_nid_si_applicable(&mut self, rang_voleur: usize, pos_granule: Vec2) {
+        if !self.config.memoire_sociale.actif
+            || !self.config.memoire_sociale.kleptoparasitisme_actif
+            || !self.config.niche.actif
+            || self.nids.is_empty()
+        {
+            return;
+        }
+        if self.creatures[rang_voleur].action_niche >= SEUIL_CONSTRUIRE_NID {
+            return;
+        }
+        let e_max_n = self.config.niche.energie_nid_max;
+        let Some((nid_esp, nid_fond)) = self.nids.iter().find_map(|nid| {
+            (nid.integrite(e_max_n) >= 0.25 && (nid.position - pos_granule).norme() < nid.rayon)
+                .then_some((nid.espece_id, nid.fondateur))
+        }) else {
+            return;
+        };
+        let id_voleur = self.creatures[rang_voleur].id;
+        let classe_v = self.creatures[rang_voleur].genome.classe();
+        self.propager_trahison_temoins(
+            pos_granule,
+            id_voleur,
+            0,
+            nid_esp,
+            nid_fond,
+            classe_v,
+            0.60,
+        );
+    }
+
+    /// Étape 17b-bis : propage une pénalité de réputation aux témoins alliés
+    /// présents dans `portee_reconnaissance` d'une agression ou d'un pillage.
+    #[allow(clippy::too_many_arguments)]
+    fn propager_trahison_temoins(
+        &mut self,
+        pos: Vec2,
+        id_auteur: Identifiant,
+        id_victime: Identifiant,
+        espece_cible: u32,
+        fondateur_cible: Identifiant,
+        classe_cible: Classe,
+        facteur_penalite: f32,
+    ) {
+        let portee = self.config.memoire_sociale.portee_reconnaissance;
+        let pen_base = self.config.memoire_sociale.penalite_trahison * facteur_penalite;
+        let capacite = self.config.memoire_sociale.capacite;
+        if portee <= 0.0 || pen_base <= 0.0 {
+            return;
+        }
+        let r2 = portee * portee;
+        let min_b = Vec2::new(pos.x - portee, pos.y - portee);
+        let max_b = Vec2::new(pos.x + portee, pos.y + portee);
+        let creatures = &mut self.creatures;
+        self.grille_corps.parcourir_boite(min_b, max_b, |entree| {
+            let r_idx = entree.rang;
+            if r_idx == u32::MAX {
+                return;
+            }
+            let k = r_idx as usize;
+            if k >= creatures.len() {
+                return;
+            }
+            let temoin = &mut creatures[k];
+            if temoin.morte
+                || temoin.id == id_auteur
+                || temoin.id == id_victime
+                || temoin.genome.memoire_sociale <= 0.01
+            {
+                return;
+            }
+            let allie = if espece_cible > 0 && temoin.espece_id > 0 {
+                espece_cible == temoin.espece_id
+            } else if fondateur_cible > 0 {
+                fondateur_cible == temoin.fondateur
+            } else {
+                classe_cible == temoin.genome.classe()
+            };
+            if !allie {
+                return;
+            }
+            let d = temoin.corps.position - pos;
+            if d.x * d.x + d.y * d.y <= r2 {
+                let fm = temoin.genome.memoire_sociale;
+                temoin.memoire_sociale.enregistrer_interaction(
+                    id_auteur,
+                    -pen_base * fm,
+                    0.45 * fm,
+                    capacite,
+                );
+            }
+        });
+    }
+
     /// 9 quater. Mémoire sociale individuelle (étape 17b — Palier 2) :
-    /// déclin exponentiel lent de la mémoire associative et renforcement
-    /// positif lors d'une coexistence pacifique bénéfique avec un voisin allié.
+    /// déclin exponentiel lent de la mémoire associative, renforcement
+    /// positif lors d'une coexistence pacifique bénéfique avec un voisin allié,
+    /// et éventuel kleptoparasitisme de poche au contact (étape 17b-bis,
+    /// conservation exacte `Energie(i64)`).
     ///
     /// Cadencée tous les 15 pas (~0,5 s simulé) : coût CPU négligeable et
     /// déterminisme strict.
@@ -3713,70 +3817,170 @@ impl Monde {
             }
         }
 
-        if cfg.portee_reconnaissance <= 0.0 || cfg.gain_interaction_positive <= 0.0 {
-            return;
-        }
         if !self.grille_corps_a_jour {
             self.reconstruire_grille_corps();
         }
-        let r2 = cfg.portee_reconnaissance * cfg.portee_reconnaissance;
         let n = self.creatures.len();
         let mut voisins = std::mem::take(&mut self.tampon_voisins_rangs);
-        let mut ajouts: Vec<(usize, Identifiant, f32, f32)> = Vec::new();
 
-        for i in 0..n {
-            let c = &self.creatures[i];
-            if c.morte || c.genome.memoire_sociale <= 0.01 {
-                continue;
+        // 1. Coexistence pacifique bénéfique → réputation positive.
+        if cfg.portee_reconnaissance > 0.0 && cfg.gain_interaction_positive > 0.0 {
+            let r2 = cfg.portee_reconnaissance * cfg.portee_reconnaissance;
+            let mut ajouts: Vec<(usize, Identifiant, f32, f32)> = Vec::new();
+
+            for i in 0..n {
+                let c = &self.creatures[i];
+                if c.morte || c.genome.memoire_sociale <= 0.01 {
+                    continue;
+                }
+                let contexte_positif = c.neuromodulateur > 0.05
+                    || c.abri_nid > 0.25
+                    || c.ecoute_a.max(c.ecoute_b) > 0.25;
+                if !contexte_positif {
+                    continue;
+                }
+                let pos_i = c.corps.position;
+                let esp_i = c.espece_id;
+                let classe_i = c.genome.classe();
+                let force_mem = c.genome.memoire_sociale;
+                self.grille_corps.voisins_rangs_dans(
+                    pos_i,
+                    cfg.portee_reconnaissance,
+                    &mut voisins,
+                );
+                for &(id_autre, rang_autre) in &voisins {
+                    if rang_autre == u32::MAX {
+                        continue;
+                    }
+                    let j = rang_autre as usize;
+                    if j == i || j >= n {
+                        continue;
+                    }
+                    let autre = &self.creatures[j];
+                    if autre.morte {
+                        continue;
+                    }
+                    let allie = if esp_i > 0 && autre.espece_id > 0 {
+                        esp_i == autre.espece_id
+                    } else {
+                        classe_i == autre.genome.classe()
+                    };
+                    if !allie || (autre.corps.position - pos_i).norme_carre() > r2 {
+                        continue;
+                    }
+                    // En mode kleptoparasitisme, un tricheur avéré ne regagne pas de crédit
+                    // simplement en restant à proximité.
+                    if cfg.kleptoparasitisme_actif
+                        && c.memoire_sociale.consulter(id_autre).0 < -0.15
+                    {
+                        continue;
+                    }
+                    ajouts.push((
+                        i,
+                        id_autre,
+                        cfg.gain_interaction_positive * dt_eff * force_mem,
+                        0.20 * dt_eff * force_mem,
+                    ));
+                }
             }
-            let contexte_positif =
-                c.neuromodulateur > 0.05 || c.abri_nid > 0.25 || c.ecoute_a.max(c.ecoute_b) > 0.25;
-            if !contexte_positif {
-                continue;
-            }
-            let pos_i = c.corps.position;
-            let esp_i = c.espece_id;
-            let classe_i = c.genome.classe();
-            let force_mem = c.genome.memoire_sociale;
-            self.grille_corps
-                .voisins_rangs_dans(pos_i, cfg.portee_reconnaissance, &mut voisins);
-            for &(id_autre, rang_autre) in &voisins {
-                if rang_autre == u32::MAX {
-                    continue;
-                }
-                let j = rang_autre as usize;
-                if j == i || j >= n {
-                    continue;
-                }
-                let autre = &self.creatures[j];
-                if autre.morte {
-                    continue;
-                }
-                let allie = if esp_i > 0 && autre.espece_id > 0 {
-                    esp_i == autre.espece_id
-                } else {
-                    classe_i == autre.genome.classe()
-                };
-                if !allie || (autre.corps.position - pos_i).norme_carre() > r2 {
-                    continue;
-                }
-                ajouts.push((
-                    i,
+
+            for (i, id_autre, d_rep, d_fam) in ajouts {
+                self.creatures[i].memoire_sociale.enregistrer_interaction(
                     id_autre,
-                    cfg.gain_interaction_positive * dt_eff * force_mem,
-                    0.20 * dt_eff * force_mem,
-                ));
+                    d_rep,
+                    d_fam,
+                    cfg.capacite,
+                );
+            }
+        }
+
+        // 2. Étape 17b-bis : kleptoparasitisme de poche au contact (transfert exact Energie(i64)).
+        let mut vols_temoins: Vec<(Vec2, Identifiant, Identifiant, u32, Identifiant, Classe)> =
+            Vec::new();
+        if cfg.kleptoparasitisme_actif && cfg.part_vol_poche > 0.0 && self.config.niche.actif {
+            let seuil_faim_voleur = self.energie_max_creature.part(0.85);
+            for i in 0..n {
+                if self.creatures[i].morte || self.creatures[i].energie_transportee <= Energie::ZERO
+                {
+                    continue;
+                }
+                let pos_i = self.creatures[i].corps.position;
+                let r_i = self.creatures[i].corps.rayon;
+                let id_i = self.creatures[i].id;
+                let parent_i = self.creatures[i].parent;
+                let fond_i = self.creatures[i].fondateur;
+                let esp_i = self.creatures[i].espece_id;
+                let classe_i = self.creatures[i].genome.classe();
+                let rayon_contact = r_i + 3.5;
+                self.grille_corps
+                    .voisins_rangs_dans(pos_i, rayon_contact, &mut voisins);
+                let mut voleur_trouve: Option<usize> = None;
+                for &(_id_autre, rang_autre) in &voisins {
+                    if rang_autre == u32::MAX {
+                        continue;
+                    }
+                    let j = rang_autre as usize;
+                    if j == i || j >= n {
+                        continue;
+                    }
+                    let autre = &self.creatures[j];
+                    if autre.morte
+                        || autre.parent == Some(id_i)
+                        || parent_i == Some(autre.id)
+                        || autre.action_niche >= SEUIL_CONSTRUIRE_NID
+                        || autre.energie >= seuil_faim_voleur
+                    {
+                        continue;
+                    }
+                    let non_parente =
+                        autre.fondateur != fond_i || autre.energie < self.creatures[i].energie;
+                    if !non_parente {
+                        continue;
+                    }
+                    let d_max = r_i + autre.corps.rayon + 1.5;
+                    if (autre.corps.position - pos_i).norme_carre() <= d_max * d_max {
+                        voleur_trouve = Some(j);
+                        break;
+                    }
+                }
+                if let Some(j) = voleur_trouve {
+                    let poche = self.creatures[i].energie_transportee;
+                    let max_vol =
+                        Energie::depuis_unites(poche.en_unites() as f32 * cfg.part_vol_poche);
+                    let place =
+                        (self.energie_max_creature - self.creatures[j].energie).max(Energie::ZERO);
+                    let vole = max_vol.min(poche).min(place);
+                    if vole > Energie::ZERO {
+                        self.creatures[i].energie_transportee -= vole;
+                        self.creatures[j].energie += vole;
+                        self.creatures[j].bilan.gagne_plantes += vole;
+                        let id_voleur = self.creatures[j].id;
+                        let fm = self.creatures[i].genome.memoire_sociale;
+                        if fm > 0.01 {
+                            self.creatures[i].memoire_sociale.enregistrer_interaction(
+                                id_voleur,
+                                -cfg.penalite_trahison * fm,
+                                0.60 * fm,
+                                cfg.capacite,
+                            );
+                        }
+                        if self.config.cognition.actif
+                            && self.config.cognition.plasticite_hebb_active
+                        {
+                            self.creatures[i].neuromodulateur =
+                                (self.creatures[i].neuromodulateur - 0.60).max(-1.0);
+                            self.creatures[j].neuromodulateur =
+                                (self.creatures[j].neuromodulateur + 0.45).min(1.0);
+                        }
+                        vols_temoins.push((pos_i, id_voleur, id_i, esp_i, fond_i, classe_i));
+                    }
+                }
             }
         }
         self.tampon_voisins_rangs = voisins;
 
-        for (i, id_autre, d_rep, d_fam) in ajouts {
-            self.creatures[i].memoire_sociale.enregistrer_interaction(
-                id_autre,
-                d_rep,
-                d_fam,
-                cfg.capacite,
-            );
+        for (pos_v, id_vol, id_vic, esp_v, fond_v, classe_v) in vols_temoins {
+            self.propager_trahison_temoins(pos_v, id_vol, id_vic, esp_v, fond_v, classe_v, 0.65);
         }
     }
 
@@ -4007,6 +4211,15 @@ impl Monde {
                             capacite,
                         );
                     }
+                    if self.config.memoire_sociale.kleptoparasitisme_actif {
+                        let pos_v = self.creatures[j].corps.position;
+                        let esp_v = self.creatures[j].espece_id;
+                        let fond_v = self.creatures[j].fondateur;
+                        let classe_v = self.creatures[j].genome.classe();
+                        self.propager_trahison_temoins(
+                            pos_v, id_mordeur, id, esp_v, fond_v, classe_v, 0.65,
+                        );
+                    }
                 }
                 if self.config.ecologie.actif {
                     let v_mordeur = self.creatures[i].genome.venin;
@@ -4114,6 +4327,23 @@ impl Monde {
                     .vieillissement
                     .facteur_metabolisme(creature.age as f32 * dt, creature.genome.rayon);
                 facteur_modifie = true;
+            }
+            if self.config.memoire_sociale.actif {
+                let red_allie = self.config.memoire_sociale.reduction_cout_allie_fiable;
+                let surcout_trich = self.config.memoire_sociale.surcout_stress_tricheur;
+                if red_allie > 0.0
+                    && creature.reputation_proche > 0.25
+                    && creature.familiarite_proche > 0.20
+                {
+                    facteur_depense *= (1.0
+                        - red_allie * creature.reputation_proche.clamp(0.0, 1.0))
+                    .clamp(0.5, 1.0);
+                    facteur_modifie = true;
+                } else if surcout_trich > 0.0 && creature.reputation_proche < -0.25 {
+                    facteur_depense *=
+                        1.0 + surcout_trich * (-creature.reputation_proche).clamp(0.0, 1.0);
+                    facteur_modifie = true;
+                }
             }
             let facteur_abri_froid = if self.config.niche.actif && creature.abri_nid > 0.0 {
                 (1.0 - self.config.niche.reduction_froid_nid * creature.abri_nid).clamp(0.05, 1.0)
@@ -11003,6 +11233,129 @@ mod tests {
         assert!(
             x_allie > x_tricheur + 0.5,
             "l'observateur doit avancer davantage vers l'allié ({x_allie}) que vers le tricheur ({x_tricheur})"
+        );
+    }
+
+    #[test]
+    fn kleptoparasitisme_poche_et_temoins_conservent_energie_exacte() {
+        let mut cfg = ConfigMonde {
+            graine: 17_002,
+            largeur: 100.0,
+            hauteur: 100.0,
+            energie_totale_max: 30_000.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..Default::default()
+        };
+        cfg.creatures.nombre = 0;
+        cfg.evolution.actif = false;
+        cfg.vie_interieure.actif = true;
+        cfg.niche.actif = true;
+        cfg.memoire_sociale.actif = true;
+        cfg.memoire_sociale.kleptoparasitisme_actif = true;
+        cfg.memoire_sociale.part_vol_poche = 0.50;
+        cfg.memoire_sociale.portee_reconnaissance = 25.0;
+        cfg.memoire_sociale.penalite_trahison = 0.85;
+
+        let mut g = Genome::immobile(&cfg.creatures);
+        g.memoire_sociale = 1.0;
+
+        let mut m = Monde::nouveau_avec_population(cfg, vec![(g, 3)]).unwrap().0;
+        let budget = m.energie_totale_exacte();
+        // Créature 0 : victime porteuse en poche ; Créature 1 : voleur affamé au contact ;
+        // Créature 2 : témoin allié à 10 u.
+        m.creatures[0].corps.position = Vec2::new(50.0, 50.0);
+        m.creatures[1].corps.position = Vec2::new(52.2, 50.0);
+        m.creatures[2].corps.position = Vec2::new(40.0, 50.0);
+        // Déplace 10 u du réservoir dans la poche de la victime (conservation exacte).
+        let don = Energie::depuis_unites(10.0);
+        m.reservoir -= don;
+        m.creatures[0].energie_transportee += don;
+        // Rend le voleur plus affamé que la victime et de lignée distincte.
+        let retrait = Energie::depuis_unites(25.0);
+        m.creatures[1].energie -= retrait;
+        m.reservoir += retrait;
+        m.creatures[1].fondateur = m.creatures[1].id;
+        m.creatures[2].fondateur = m.creatures[0].fondateur;
+        m.grille_corps_a_jour = false;
+
+        let id_voleur = m.creatures[1].id;
+        let e_voleur_avant = m.creatures[1].energie;
+        let poche_avant = m.creatures[0].energie_transportee;
+        assert_eq!(m.energie_totale_exacte(), budget);
+
+        // Avance jusqu'au pas 15 (période de `appliquer_memoire_sociale`).
+        for _ in 0..16 {
+            m.pas();
+            assert_eq!(m.energie_totale_exacte(), budget);
+        }
+
+        assert!(
+            m.creatures[0].energie_transportee < poche_avant,
+            "la poche de la victime doit avoir été partiellement dérobée"
+        );
+        assert!(
+            m.creatures[1].energie > e_voleur_avant,
+            "le voleur doit avoir reçu l'énergie dérobée"
+        );
+        let (rep_vic, fam_vic) = m.creatures[0].memoire_sociale.consulter(id_voleur);
+        let (rep_tem, fam_tem) = m.creatures[2].memoire_sociale.consulter(id_voleur);
+        assert!(
+            rep_vic < -0.5 && fam_vic > 0.3,
+            "la victime doit mémoriser le voleur négativement (rep={rep_vic}, fam={fam_vic})"
+        );
+        assert!(
+            rep_tem < -0.3 && fam_tem > 0.2,
+            "le témoin allié doit aussi mémoriser le voleur négativement (rep={rep_tem}, fam={fam_tem})"
+        );
+    }
+
+    #[test]
+    fn modulation_metabolique_allie_fiable_vs_tricheur_exacte() {
+        let mut cfg = ConfigMonde {
+            graine: 17_003,
+            largeur: 100.0,
+            hauteur: 100.0,
+            energie_totale_max: 30_000.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..Default::default()
+        };
+        cfg.creatures.nombre = 0;
+        cfg.evolution.actif = false;
+        cfg.vie_interieure.actif = true;
+        cfg.memoire_sociale.actif = true;
+        cfg.memoire_sociale.portee_reconnaissance = 25.0;
+        cfg.memoire_sociale.declin_par_s = 0.0;
+        cfg.memoire_sociale.reduction_cout_allie_fiable = 0.25;
+        cfg.memoire_sociale.surcout_stress_tricheur = 0.25;
+
+        let mut g = Genome::immobile(&cfg.creatures);
+        g.memoire_sociale = 1.0;
+
+        let simuler = |rep: f32| {
+            let mut m = Monde::nouveau_avec_population(cfg.clone(), vec![(g.clone(), 2)])
+                .unwrap()
+                .0;
+            let budget = m.energie_totale_exacte();
+            let id_obs = m.creatures[0].id;
+            let id_autre = m.creatures[1].id;
+            m.teleporter_creature(id_obs, Vec2::new(45.0, 50.0), 0.0);
+            m.teleporter_creature(id_autre, Vec2::new(53.0, 50.0), std::f32::consts::PI);
+            m.enregistrer_interaction_sociale(id_obs, id_autre, rep, 0.9);
+            for _ in 0..60 {
+                m.pas();
+                assert_eq!(m.energie_totale_exacte(), budget);
+            }
+            m.creatures[0].energie
+        };
+
+        let e_allie = simuler(0.85);
+        let e_neutre = simuler(0.0);
+        let e_tricheur = simuler(-0.85);
+        assert!(
+            e_allie > e_neutre && e_neutre > e_tricheur,
+            "coût métabolique doit favoriser l'allié fiable ({e_allie:?}) > neutre ({e_neutre:?}) > tricheur ({e_tricheur:?})"
         );
     }
 }

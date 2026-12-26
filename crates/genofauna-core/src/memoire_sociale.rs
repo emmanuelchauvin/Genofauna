@@ -51,6 +51,20 @@ pub struct ConfigMemoireSociale {
     pub proba_perturber_memoire: f32,
     /// Écart-type gaussien de perturbation de `Genome::memoire_sociale`.
     pub ecart_type_memoire: f32,
+    /// Active le dilemme écologique de kleptoparasitisme (vol de poche au contact,
+    /// témoins de pillage de nid et de morsure) entre individus morphologiquement
+    /// identiques (étape 17b-bis, `false` par défaut).
+    pub kleptoparasitisme_actif: bool,
+    /// Fraction maximale de `energie_transportee` dérobée lors d'un vol de poche
+    /// au contact (`[0 ; 1]`, conservation exacte `Energie(i64)`).
+    pub part_vol_poche: f32,
+    /// Réduction maximale du coût métabolique près d'un allié familier fiable
+    /// (`ReputationProche > 0,25` et `FamiliariteProche > 0,20`, vigilance /
+    /// thermorégulation sociale partagée, `0,0` par défaut).
+    pub reduction_cout_allie_fiable: f32,
+    /// Surcoût métabolique maximal de stress agonistique à proximité d'un
+    /// tricheur/agresseur reconnu (`ReputationProche < −0,25`, `0,0` par défaut).
+    pub surcout_stress_tricheur: f32,
 }
 
 impl Default for ConfigMemoireSociale {
@@ -65,6 +79,10 @@ impl Default for ConfigMemoireSociale {
             cout_memoire_sociale: 0.04,
             proba_perturber_memoire: 0.12,
             ecart_type_memoire: 0.10,
+            kleptoparasitisme_actif: false,
+            part_vol_poche: 0.45,
+            reduction_cout_allie_fiable: 0.0,
+            surcout_stress_tricheur: 0.0,
         }
     }
 }
@@ -107,6 +125,23 @@ impl ConfigMemoireSociale {
         {
             return Err(
                 "memoire_sociale.proba_perturber_memoire doit être dans [0 ; 1]".to_string(),
+            );
+        }
+        if !self.part_vol_poche.is_finite() || !(0.0..=1.0).contains(&self.part_vol_poche) {
+            return Err("memoire_sociale.part_vol_poche doit être dans [0 ; 1]".to_string());
+        }
+        if !self.reduction_cout_allie_fiable.is_finite()
+            || !(0.0..=0.5).contains(&self.reduction_cout_allie_fiable)
+        {
+            return Err(
+                "memoire_sociale.reduction_cout_allie_fiable doit être dans [0 ; 0,5]".to_string(),
+            );
+        }
+        if !self.surcout_stress_tricheur.is_finite()
+            || !(0.0..=1.0).contains(&self.surcout_stress_tricheur)
+        {
+            return Err(
+                "memoire_sociale.surcout_stress_tricheur doit être dans [0 ; 1]".to_string(),
             );
         }
         Ok(())

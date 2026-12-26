@@ -163,6 +163,10 @@ pub struct Creature {
     pub ecoute_b: f32,
     /// Mémoire sociale associative individuelle (étape 17b — Palier 2).
     pub memoire_sociale: MemoireSociale,
+    /// Dernière réputation perçue du voisin identifié le plus proche dans `[−1 ; +1]` (étape 17b-bis).
+    pub reputation_proche: f32,
+    /// Dernière familiarité perçue du voisin identifié le plus proche dans `[0 ; 1]` (étape 17b-bis).
+    pub familiarite_proche: f32,
 }
 
 impl Creature {
@@ -446,6 +450,8 @@ impl Creature {
             ecoute_a: 0.0,
             ecoute_b: 0.0,
             memoire_sociale: MemoireSociale::nouvelle(),
+            reputation_proche: 0.0,
+            familiarite_proche: 0.0,
         })
     }
 
