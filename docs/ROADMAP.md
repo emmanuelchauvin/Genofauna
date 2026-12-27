@@ -1,6 +1,6 @@
 # Genofauna — Roadmap
 
-Version: December 25, 2026 *(post-Tier 1 strategic roadmap: **official 10-Tier Cognitive Scale `IG 0 → 10,000+`** toward the **Proto-Human Horizon**, **Citizen Compute Grid** in Step 15, and **3D/Web Public Release** in Step 16)*  
+Version: December 27, 2026 *(post-Tier 1 strategic roadmap: **official 10-Tier Cognitive Scale `IG 0 → 10,000+`**, **Citizen Compute Grid** live, **Evolutionary Substrate V2** inserted at Step 18 before the upper-tier research program)*  
 Creator: Emmanuel (vision & direction) — code authored with AI coding assistants  
 *[Version française disponible dans docs/ROADMAP.fr.md](ROADMAP.fr.md)*
 
@@ -15,8 +15,10 @@ Agreed sequence:
 1. **Match & surpass SOTA + reach Tier 1 through 100% pure evolution** (Steps 1–14 — **✅ Completed**).
 2. **Build the Citizen Compute Grid foundation & `IG` scoring scale** (Step 15 — **✅ Completed**: persistent HTTPS relay, deterministic anti-cheat, `genofauna-lab score`, multi-OS lightweight worker, live web dashboard).
 3. **Deliver the 3D overhaul, 1-click public client & community portal** connected live to the Grid (Step 16 — **✅ Completed**, live at [genofauna.com](https://genofauna.com)).
-4. **Collectively conquer Tiers 2 → 8** by introducing strictly neutral physical building blocks for each tier alongside SIMD/GPU acceleration (Steps 17–18).
-5. **Long-term horizon:** pursue the **Tier 9 (Proto-Human)** North Star, open a human-scale solo VR sanctuary, multi-generation domestication, and open virtual-world runtimes (Step 19).
+4. **Complete Tiers 2 & 3 with out-of-distribution (OOD) generalization tests & CPU SIMD** (Step 17 — **🔄 In progress**: `17a` SIMD done, `17b` Social Memory & `17c` Simple Tools under validation).
+5. **Build the universal Evolutionary Substrate V2** (meta-plastic brain, unified combinatorial physics, continuous senses/vocals, GPU acceleration) and **conquer Tier 4** without adding further per-tier ad-hoc modules (Step 18 — see [`SUBSTRAT-V2.md`](SUBSTRAT-V2.md)).
+6. **Run the upper-tier research program (Tiers 5 → 8)** on Substrate V2 + Citizen Compute Grid with mandatory OOD generalization tests (Step 19).
+7. **Long-term horizon:** pursue the **Tier 9 (Proto-Human)** open research North Star, open a human-scale solo VR sanctuary, multi-generation domestication, and open virtual-world runtimes (Step 20).
 
 Architecture:
 - **Shared Core (`crates/genofauna-core`):** genome, CTRNN brain, physics, ecology, co-evolving flora & living soil, islands, and migrations — written once in pure Rust (zero I/O), strictly deterministic, compiled into a native library called by Unity.
@@ -30,6 +32,7 @@ Architecture:
 3. **Measure before concluding.** Brain depth, active hidden neurons, combined faculties, toxin avoidance, pack hunting/ambush, causal communication (`CIC`), inter-epoch tournaments: everything is tracked quantitatively.
 4. **Local-first, Grid-ready.** Every component runs efficiently on a standard PC (allocation-free hot paths in Rust, `rayon` parallelism) with clean interfaces (self-contained JSON exports, abstract migration queues) scaling smoothly to the distributed Citizen Grid.
 5. **Exact energy conservation (`Energie(i64)`).** Zero energy created or lost to the millesimal — including during migrations, niche construction, seed dispersal (endozoochory), and distributed Grid exchanges.
+6. **Universal combinatorial substrate & out-of-distribution (OOD) generalization.** Starting at Step 18 ([`SUBSTRAT-V2.md`](SUBSTRAT-V2.md)), stop adding ad-hoc modules or dedicated sensory channels per tier; favor minimal universal physical/cognitive laws and require **OOD generalization tests** (unseen objects, permuted signatures, novel layouts) in `genofauna-lab score` to distinguish genuine adaptive intelligence from narrow reflexes.
 
 ## 3. Milestone Overview
 
@@ -52,9 +55,10 @@ Architecture:
 | 14. Open-Ended SOTA Evolution, **Tier 1** & Grid Mode (Distributed / Cloud) | ✅ | **14a–14e ✅ & TIER 1 REACHED via 100% pure evolution**: modular/symmetric mutations, Bedau (`20/20`, `p < 10⁻⁵`), `N = 5` ablation (`19/20` MODES, `p = 2×10⁻⁵`), `100 h` tournaments (`0%` killed), HTTP+JSON & shared-folder Grid Mode, open-ended POET, bilateral stereo hearing 14e (`CIC ×3.25`), **GCP Mega-Run `640.7` simulated hours** (`24` vCPUs, `11,760` migrations, `622,257` Bedau innovations, peak complexity `753.7`, `5/5` exact energy), and 100% evolved champion [`genomes/champion-palier1-14e.json`](../genomes/champion-palier1-14e.json) (**`×5.92` survival**, **`CIC = 1.006 bit`**, `A/B diff = 98.8 pts`, `dir B = −0.093`, `359/359` Rust, [`Etape-14.md`](Etape-14.md), [`PREUVES-ETAPE-14.md`](PREUVES-ETAPE-14.md)) |
 | 15. Citizen Compute Grid Foundation & `IG` Score (`0 → 10,000+`) | ✅ | **15a–15d ✅**: calibrated `genofauna-lab score` (`5a = 357`, `10c = 647`, `13b = 673`, `hand-crafted = 1,093`, **`champion-palier1-14e = 1,439 IG`**, plasticity ablation `+29.3 s`), secure persistent v2 relay (`--public --etat-dir`, `401`/`400`/`426`/`429`, `96` parcels, server-side anti-cheat `POST /soumettre-record`), native `ureq`/`rustls` HTTPS, 1-command worker `genofauna-lab contribuer` (`--cpu`, `--horaires`), live web dashboard (`GET /` + `/api/tableau-de-bord`), `2.76 MB` Windows worker kit & `€0/mo` GCP Always Free kit, `370/370` Rust ([`Etape-15.md`](Etape-15.md), [`PREUVES-ETAPE-15.md`](PREUVES-ETAPE-15.md), [`CITIZEN-GRID-GUIDE.md`](CITIZEN-GRID-GUIDE.md)) |
 | 16. 3D Overhaul, 1-Click Public Client & Web Portal | ✅ | **16a–16d ✅**: stereo/Hebb/living-soil FFI + `gf_archipel_importer_genome_json` (exact energy), behavioral 3D layers (`SigA/B` waves, stereo crests, Hebb glow, pack arcs, thermal nest auras, living soil heatmap) + `ReglagesGraphiques3D`, **100% UI Toolkit migration** (`0` `OnGUI` in `Planete3D`) with zoomable `Painter2D` CTRNN inspector, `IG` gauge, 6-axis radar, interactive tutorial, **3D Turntable Champion Showcase**, live Grid + 1-click Hall of Fame injection + bundled worker, live portal [genofauna.com](https://genofauna.com) (vertical IG thermometer, 3D gallery, FR/EN, Light/Dark, CORS `OPTIONS`), standalone `Genofauna-Windows-x64.zip` (`~43.5 MB`), Linux/macOS/Inno Setup & release CI (`373/373` Rust, `39/39` Unity EditMode, [`Etape-16.md`](Etape-16.md), [`PREUVES-ETAPE-16.md`](PREUVES-ETAPE-16.md)) |
-| 17. Race to Tiers 2 → 4 (Social Memory, Simple Tools, Cooperation) & SIMD/GPU | ⏳ | Neutral physical building blocks for Tiers 2 (individual recognition & reputation), 3 (manipulable objects & simple tools), and 4 (role-differentiated cooperation), `palier2`/`palier3`/`palier4` benchmarks, SIMD/GPU hot-kernel acceleration |
-| 18. Race to Tiers 5 → 8 (Cumulative Culture, Compositional Language, Chained Tools & ToM) | ⏳ | Cultural ratchet (*cross-fostering*), compositional language & displaced reference, chained composite tools & deferred planning, Theory of Mind / active teaching, fueled by the Citizen Compute Grid |
-| 19. Long-Term Horizon — Proto-Human North Star (Tier 9), VR & Virtual Worlds | ⏳ | Planetary pursuit of **Tier 9 (`≥ 9,000 IG`)**, human-scale solo VR sanctuary, multi-generation domestication, free runtime & open species catalog for games and virtual worlds |
+| 17. Tiers 2 & 3 (Social Memory, Simple Tools), OOD Generalization & CPU SIMD | 🔄 | **`17a` ✅** (AVX2/SSE2 SIMD + flat spatial grids, `×1.47` bit-exact), **`17b` & `17c` under validation** (`memoire_sociale.rs` + `outils.rs` bilateral stereo), `palier2`/`palier3` benchmarks augmented with **OOD anti-reflex generalization tests** ([`Etape-17.md`](Etape-17.md)) |
+| 18. Evolutionary Substrate V2 (Meta-Plastic Brain, Combinatorial Physics, Continuous Senses), Tier 4 & GPU | ⏳ | Incremental 100% opt-in Substrate V2 ([`SUBSTRAT-V2.md`](SUBSTRAT-V2.md)): **`18a`** heterogeneous local plasticity (ABCD + eligibility traces + internal neuromodulation); **`18b`** internal *Fast Weights* + individual signatures (re-validating OOD **Tier 2 without hardcoded engine table**); **`18c`** unified combinatorial `ObjetPhysique` (mass, hardness, blocking, linking) + heavy cooperative objects unlocking **Tier 4** (`genofauna-lab palier4` role ablation); **`18d`** continuous vocal spectrum (3–4 bands), anti-bloat modularity, behavioral observation & GPU acceleration |
+| 19. Upper-Tier Research Program: Tiers 5 → 8 (Cumulative Culture, Compositional Language, Chained Tools & ToM) | ⏳ | Driven by Substrate V2, planetary POET & the Citizen Compute Grid: **Tier 5** (cultural ratchet proven by ≥ 5-generation *cross-fostering*), then **exploratory open research** on **Tiers 6 → 8** (zero-shot compositional language, chained composite tools, Theory of Mind / active teaching) with mandatory OOD generalization tests |
+| 20. Long-Term Horizon — Proto-Human North Star (Tier 9), VR & Virtual Worlds | ⏳ | Open long-term research quest (**Tier 9 `≥ 9,000 IG`**), human-scale solo VR sanctuary, multi-generation domestication, free runtime & open species catalog for games and virtual worlds |
 
 ---
 
@@ -83,11 +87,11 @@ To steer evolution scientifically and rally the **Citizen Compute Grid**, progre
 | **8** | **`8,000 – 8,999`** | **Theory of Mind, active teaching & norms** *(deception based on another's line of sight, teaching juveniles)* | Late Hominid | `~2×10⁸ – 10⁹ h` | **`~€10M – €80M`** | `30,000` PCs × `1–2` yrs *(with GPU)* | 🔭 |
 | **9** | **`9,000 – 10,000+`** | **★ Proto-Human Horizon** *(stable division of labor, exchange, cumulative technical & symbolic culture, coordinated settlement)* | **Proto-Human** *(North Star)* | `> 10⁹ h` | **`> €80M`** *(unfeasible solo cloud)* | **Global Grid + GPU + algo breakthroughs** | ★ Ultimate Horizon |
 
-*(Key insight: beyond Tiers 3–4, combining the **Citizen Compute Grid + SIMD/GPU acceleration + algorithmic breakthroughs** becomes the only realistic path to the upper tiers.)*
+*(Key insight & scientific realism: compute alone does not unlock upper tiers without an expressive combinatorial substrate ([`SUBSTRAT-V2.md`](SUBSTRAT-V2.md)). We explicitly distinguish three regimes: **Tiers 0–4** are realistic evolutionary engineering targets with the current engine + Substrate V2 + Citizen Grid; **Tier 5** is an ambitious scientific milestone; **Tiers 6–9** are an open-ended long-term research program, not an engineering guarantee.)*
 
 ---
 
-## 5. Step Details (Steps 11 to 19)
+## 5. Step Details (Steps 11 to 20)
 
 ### Step 11 — General Synaptic Plasticity (Neuromodulated Hebb on CTRNN) *(✅ Completed)*
 Move beyond fixed birth weights so creatures **learn motor, hunting, escape, and social behaviors within their lifetime** via evolvable neuromodulated Oja/Hebbian plasticity under metabolic cost, validated by long-run ablations and inter-epoch tournaments.
@@ -107,21 +111,28 @@ Turn the private Grid into a **secure, persistent, anti-cheat public infrastruct
 ### Step 16 — 3D Overhaul, 1-Click Public Client & Web Portal *(✅ Completed)*
 Connect Unity 6.7 LTS live to the Citizen Compute Grid with behavioral 3D rendering (`SigA/B` stereo waves, Hebb glow, pack links, thermal nests, living soil), 100% UI Toolkit HUD, zoomable `Painter2D` CTRNN inspector, 3D turntable Champion Showcase, 1-click Hall of Fame injection, standalone `Genofauna.exe` packaging, and the live portal at [genofauna.com](https://genofauna.com).
 
-### Step 17 — Race to Tiers 2 → 4 (Social Memory, Simple Tools, Cooperation) & SIMD/GPU *(⏳ Next)*
-**Goal:** unlock the strictly neutral physical building blocks for **Tiers 2, 3, and 4** without scripting a single behavior, while multiplying volunteer throughput:
-- **Tier 2 (`2,000 – 2,999 IG`):** short-range perceivable individual identity and social memory (reputation: reliable partner vs. defector), verified by `genofauna-lab palier2`.
-- **Tier 3 (`3,000 – 3,999 IG`):** neutral manipulable objects and simple combinatorial physics (grasp, move, block, crack, reinforce), verified by `genofauna-lab palier3`.
-- **Tier 4 (`4,000 – 4,999 IG`):** role-differentiated cooperation tests proven by causal role ablation, verified by `genofauna-lab palier4`.
-- **SIMD / GPU acceleration:** vectorize and/or GPU-accelerate hot kernels (spatial perception, CTRNN evaluation) to boost each Grid PC by `×5` to `×30`.
+### Step 17 — Tiers 2 & 3 (Social Memory, Simple Tools), OOD Generalization & CPU SIMD *(🔄 In progress)*
+**Goal:** boost per-PC simulation throughput while validating **Tiers 2 and 3** cleanly on the current opt-in building blocks, and introduce out-of-distribution (OOD) generalization controls:
+- **`17a` — Bit-exact CPU SIMD (`✅`):** AVX2/SSE2 SoA granule filtering + flat spatial grids for vocal signals and cries (`×1.47` dense speedup, bit-for-bit identical fingerprints).
+- **`17b` — Tier 2 (`2,000 – 2,999 IG`, under validation):** short-range individual recognition and social memory (`memoire_sociale.rs` + bilateral stereo), kleptoparasitism & ally cohesion dilemma, verified by `genofauna-lab palier2`.
+- **`17c` — Tier 3 (`3,000 – 3,999 IG`, under validation):** neutral manipulable objects (`outils.rs` + bilateral stereo), verified by `genofauna-lab palier3`.
+- **OOD Generalization Guard:** add unseen-signature / unseen-object generalization checks to `palier2` and `palier3` so narrow fixed reflexes cannot game `IG`.
 
-### Step 18 — Race to Tiers 5 → 8 (Cumulative Culture, Compositional Language, Chained Tools & ToM) *(⏳ Planned)*
-**Goal:** collectively climb the upper cognitive tiers via the **Citizen Compute Grid** and planetary-scale POET co-evolution:
-- **Tier 5 (`5,000 – 5,999 IG`):** cumulative culture ("cultural ratchet") proven by ≥ 5-generation cross-fostering.
-- **Tier 6 (`6,000 – 6,999 IG`):** compositional language (*zero-shot* generalization of novel signal combinations) and displaced spatial/temporal reference.
-- **Tier 7 (`7,000 – 7,999 IG`):** composite chained tool assembly (crafting A to obtain B) and deferred multi-step planning.
-- **Tier 8 (`8,000 – 8,999 IG`):** elementary Theory of Mind (deception conditioned on another's line of sight), costly active teaching to juveniles, and social norms.
+### Step 18 — Evolutionary Substrate V2, Tier 4 & GPU Acceleration *(⏳ Next)*
+**Goal:** replace per-tier ad-hoc modules with a **minimal, universal, combinatorial substrate** ([`SUBSTRAT-V2.md`](SUBSTRAT-V2.md)) — 100% opt-in, exact `Energie(i64)`, bit-exact deterministic — that makes Tiers 4 → 8 physically and cognitively reachable without scripting a single behavior:
+- **`18a` (V2.1 — Meta-plastic brain):** per-synapse/per-target heterogeneous plasticity (ABCD local rules + eligibility traces $e_{ij}$ for delayed credit assignment) and internal brain-driven neuromodulators.
+- **`18b` (V2.2 — *Fast Weights* & individual signatures):** compact L1-resident differentiable associative memory (`4–8` slots) + perceivable individual signatures, re-validating **OOD Tier 2 without the hardcoded engine table** of `memoire_sociale.rs`.
+- **`18c` (V2.3 — Unified combinatorial physics & Tier 4 `4,000 – 4,999 IG`):** unify manipulable items into `ObjetPhysique` (mass, hardness/fracture, true body-blocking, exact `Energie(i64)`, linking/insulation) with 3 generic actions (`Prehension`, `Impulsion`, `Liaison`); heavy objects impossible to move alone naturally unlock **Tier 4** role-differentiated cooperation (`genofauna-lab palier4` causal role ablation).
+- **`18d` (V2.4 — Continuous vocals, anti-bloat modularity & GPU):** 3–4-band continuous stereo vocal spectrum, protected brain modules with evolvable per-module mutation rates, behavioral observation inputs, and GPU acceleration of hot kernels (`×5–×30` per volunteer PC).
 
-### Step 19 — Long-Term Horizon: Proto-Human North Star (Tier 9), VR Sanctuary & Virtual Worlds *(⏳ Horizon)*
-- **North Star — Tier 9 (`9,000 – 10,000+ IG`):** open-ended quest for minimal emergent proto-civilization (stable division of labor, exchange/sharing, cumulative technical & symbolic knowledge, coordinated territorial settlement).
+### Step 19 — Upper-Tier Research Program: Tiers 5 → 8 *(⏳ Planned — Research)*
+**Goal:** collectively explore the upper cognitive tiers on **Substrate V2**, planetary-scale POET co-evolution, and the **Citizen Compute Grid**, with mandatory OOD generalization tests:
+- **Tier 5 (`5,000 – 5,999 IG` — scientific milestone):** cumulative culture ("cultural ratchet") proven by ≥ 5-generation *cross-fostering*.
+- **Tier 6 (`6,000 – 6,999 IG` — open research):** compositional language (*zero-shot* generalization of novel signal combinations) and displaced spatial/temporal reference.
+- **Tier 7 (`7,000 – 7,999 IG` — open research):** composite chained tool assembly (crafting A to obtain B) and deferred multi-step planning.
+- **Tier 8 (`8,000 – 8,999 IG` — open research):** elementary Theory of Mind (deception conditioned on another's line of sight), costly active teaching to juveniles, and social norms.
+
+### Step 20 — Long-Term Horizon: Proto-Human North Star (Tier 9), VR Sanctuary & Virtual Worlds *(⏳ Horizon)*
+- **North Star — Tier 9 (`9,000 – 10,000+ IG`):** open-ended long-term research quest for minimal emergent proto-civilization (stable division of labor, exchange/sharing, cumulative technical & symbolic knowledge, coordinated territorial settlement).
 - **Solo VR Sanctuary:** human-scale virtual reality encounters (OpenXR) with reigning champions from the Citizen Compute Grid.
 - **Domestication & Virtual Worlds:** human-guided lineage selection, individual memory of humans, free Unity/Unreal runtimes, and an open species catalog for games and virtual worlds.
