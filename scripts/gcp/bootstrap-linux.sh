@@ -70,7 +70,8 @@ else
 fi
 
 POP_ARGS=(
-  --population-depart "genomes/champion-palier1-14e.json:150"
+  --population-depart "genomes/champion-palier1-14e.json:110"
+  --population-depart "genomes/champion-outils-palier3-18ab.json:40"
   --population-depart "genomes/herbivore-terrestre-10.json:30"
   --population-depart "genomes/oiseau-10.json:25"
   --population-depart "genomes/poisson-10.json:25"
@@ -169,7 +170,8 @@ elif [ "${ROLE}" = "worker-poet" ]; then
     --relais "http://${RELAIS_IP}:7878" \
     --noeud-id "${NOEUD_BASE}" \
     --sortie "${OUT_P}" \
-    --population-depart "genomes/champion-palier1-14e.json:80" \
+    --population-depart "genomes/champion-palier1-14e.json:55" \
+    --population-depart "genomes/champion-outils-palier3-18ab.json:25" \
     --population-depart "genomes/herbivore-terrestre-10.json:20" \
     --population-depart "genomes/oiseau-10.json:18" \
     --population-depart "genomes/poisson-10.json:18" \

@@ -42,7 +42,7 @@ froid_nuit = 0.42
 cout_vision_nocturne = 0.35
 proba_perturber_vision_nocturne = 0.12
 ecart_type_vision_nocturne = 0.08
-amplitude_saison_debit = 0.72
+amplitude_saison_debit = 0.52
 
 [social]
 actif = true

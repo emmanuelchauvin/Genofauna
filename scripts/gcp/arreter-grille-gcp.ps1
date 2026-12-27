@@ -1,4 +1,4 @@
-# Supprime proprement les VMs GCP du Mode Grille pour ramener la consommation à 0 USD.
+﻿# Supprime proprement les VMs GCP du Mode Grille pour ramener la consommation à 0 USD.
 # Le bucket GCS contenant les résultats sauvegardés est conservé.
 # Usage :
 #   powershell -ExecutionPolicy Bypass -File scripts\gcp\arreter-grille-gcp.ps1 -ProjectId <VOTRE_PROJECT_ID> [-InclureRelais]
@@ -22,8 +22,10 @@ if ($InclureRelais) {
 }
 
 foreach ($vm in $cibles) {
-    Write-Host "Suppression de $($vm.nom) ($($vm.zone))..." -ForegroundColor Cyan
-    gcloud compute instances delete $vm.nom --zone=$vm.zone --quiet 2>&1 | Out-Null
+    $nomVm = $vm.nom
+    $zoneVm = $vm.zone
+    Write-Host "Suppression de $nomVm ($zoneVm)..." -ForegroundColor Cyan
+    gcloud compute instances delete $nomVm --zone=$zoneVm --quiet
 }
 
 Write-Host "`nInstances restantes sur le projet $ProjectId :" -ForegroundColor Green
