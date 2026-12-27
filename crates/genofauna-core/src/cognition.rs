@@ -100,6 +100,17 @@ pub struct ConfigCognition {
     pub proba_muter_plasticite_cable: f32,
     /// Probabilité de basculer le rôle neuromodulateur d'un neurone caché à la naissance.
     pub proba_basculer_modulateur: f32,
+
+    // --- 6. Modularité cérébrale protégée anti-bloat (V2.4 — Étape 18d) ---
+    /// Active les modules cérébraux à taux de mutation propre évolutif et l'élagage
+    /// doux des câbles quasi-nuls au-delà de `seuil_elagage_bloat`.
+    /// Strictement opt-in (`false` par défaut → empreintes 1–18c intactes).
+    pub modularite_protegee: bool,
+    /// Probabilité de muter le taux de mutation propre d'un module à la naissance.
+    pub proba_muter_taux_module: f32,
+    /// Nombre de câbles actifs au-delà duquel l'élagage anti-bloat des câbles
+    /// quasi-nuls (`|w| < 0,025`) s'applique doucement.
+    pub seuil_elagage_bloat: usize,
 }
 
 impl Default for ConfigCognition {
@@ -135,6 +146,9 @@ impl Default for ConfigCognition {
             poids_neuromod_interne: 0.50,
             proba_muter_plasticite_cable: 0.12,
             proba_basculer_modulateur: 0.04,
+            modularite_protegee: false,
+            proba_muter_taux_module: 0.08,
+            seuil_elagage_bloat: 80,
         }
     }
 }
@@ -244,6 +258,10 @@ impl ConfigCognition {
             (
                 "cognition.proba_basculer_modulateur",
                 self.proba_basculer_modulateur,
+            ),
+            (
+                "cognition.proba_muter_taux_module",
+                self.proba_muter_taux_module,
             ),
         ] {
             if !val.is_finite() || !(0.0..=1.0).contains(&val) {

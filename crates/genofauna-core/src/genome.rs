@@ -257,6 +257,26 @@ pub enum EtatInterne {
     ObjPropDurete,
     /// Richesse énergétique normalisée `[0 ; 1]` de l'objet physique cible (V2.3 — 18c).
     ObjPropEnergie,
+    /// Spectre vocal continu stéréo bande 0 oreille gauche dans `[0 ; 1]` (V2.4 — 18d).
+    VocalBande0Gauche,
+    /// Spectre vocal continu stéréo bande 0 oreille droite dans `[0 ; 1]` (V2.4 — 18d).
+    VocalBande0Droite,
+    /// Spectre vocal continu stéréo bande 1 oreille gauche dans `[0 ; 1]` (V2.4 — 18d).
+    VocalBande1Gauche,
+    /// Spectre vocal continu stéréo bande 1 oreille droite dans `[0 ; 1]` (V2.4 — 18d).
+    VocalBande1Droite,
+    /// Spectre vocal continu stéréo bande 2 oreille gauche dans `[0 ; 1]` (V2.4 — 18d).
+    VocalBande2Gauche,
+    /// Spectre vocal continu stéréo bande 2 oreille droite dans `[0 ; 1]` (V2.4 — 18d).
+    VocalBande2Droite,
+    /// Observation comportementale neutre : portage visible du voisin proche (V2.4 — 18d).
+    ObsActionPortage,
+    /// Observation comportementale neutre : impulsion/action visible du voisin proche (V2.4 — 18d).
+    ObsActionImpulsion,
+    /// Observation comportementale neutre : activité vocale visible du voisin proche (V2.4 — 18d).
+    ObsActionVocale,
+    /// Observation comportementale neutre : valence visible (gain/douleur) du voisin proche (V2.4 — 18d).
+    ObsIssueValence,
 }
 
 impl EtatInterne {
@@ -335,6 +355,24 @@ impl EtatInterne {
         EtatInterne::ObjPropEnergie,
     ];
 
+    /// Les six entrées internes stéréo du spectre vocal continu 3 bandes (V2.4 — étape 18d).
+    pub const TOUS_SPECTRE_VOCAL: [EtatInterne; 6] = [
+        EtatInterne::VocalBande0Gauche,
+        EtatInterne::VocalBande0Droite,
+        EtatInterne::VocalBande1Gauche,
+        EtatInterne::VocalBande1Droite,
+        EtatInterne::VocalBande2Gauche,
+        EtatInterne::VocalBande2Droite,
+    ];
+
+    /// Les quatre entrées internes neutres d'observation comportementale (V2.4 — étape 18d).
+    pub const TOUS_OBSERVATION: [EtatInterne; 4] = [
+        EtatInterne::ObsActionPortage,
+        EtatInterne::ObsActionImpulsion,
+        EtatInterne::ObsActionVocale,
+        EtatInterne::ObsIssueValence,
+    ];
+
     pub fn rang(self) -> usize {
         match self {
             EtatInterne::Faim => 0,
@@ -378,6 +416,16 @@ impl EtatInterne {
             EtatInterne::ObjPropMasse => 38,
             EtatInterne::ObjPropDurete => 39,
             EtatInterne::ObjPropEnergie => 40,
+            EtatInterne::VocalBande0Gauche => 41,
+            EtatInterne::VocalBande0Droite => 42,
+            EtatInterne::VocalBande1Gauche => 43,
+            EtatInterne::VocalBande1Droite => 44,
+            EtatInterne::VocalBande2Gauche => 45,
+            EtatInterne::VocalBande2Droite => 46,
+            EtatInterne::ObsActionPortage => 47,
+            EtatInterne::ObsActionImpulsion => 48,
+            EtatInterne::ObsActionVocale => 49,
+            EtatInterne::ObsIssueValence => 50,
         }
     }
 }
@@ -414,6 +462,12 @@ pub enum RefNeurone {
     Impulsion,
     /// Sortie : ancrage / liaison physique d'un `ObjetPhysique` (V2.3 — 18c).
     Liaison,
+    /// Sortie : bande spectrale vocale continue 0 dans `[0 ; 1]` (V2.4 — 18d).
+    VocalBande0,
+    /// Sortie : bande spectrale vocale continue 1 dans `[0 ; 1]` (V2.4 — 18d).
+    VocalBande1,
+    /// Sortie : bande spectrale vocale continue 2 dans `[0 ; 1]` (V2.4 — 18d).
+    VocalBande2,
     /// Neurone caché d'identifiant `id`.
     Cache { id: u32 },
 }
@@ -733,6 +787,17 @@ pub struct Genome {
     /// Biais de la sortie `Liaison` (V2.3 — Étape 18c ; `0.0` par défaut).
     #[serde(default)]
     pub biais_liaison: f32,
+    /// Biais des 3 bandes vocales continues `VocalBande0..2` (V2.4 — Étape 18d).
+    #[serde(default)]
+    pub biais_vocal: [f32; 3],
+    /// Appartenance optionnelle `(id_neurone_cache, module_id)` pour la modularité
+    /// cérébrale protégée (V2.4 — Étape 18d ; vide en V1–18c).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modules_caches: Vec<(u32, u16)>,
+    /// Multiplicateur évolutif de taux de mutation par module (`[0,05 ; 2,0]`,
+    /// indexé par `module_id − 1`, V2.4 — Étape 18d ; vide en V1–18c).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub taux_mutation_modules: Vec<f32>,
 }
 
 /// Drapeaux de modules cérébraux actifs pour la construction du graphe neuronal
@@ -745,6 +810,8 @@ pub struct OptionsCerveau {
     pub avec_niche: bool,
     pub avec_culture: bool,
     pub avec_stereo: bool,
+    pub avec_spectre_vocal: bool,
+    pub avec_observation: bool,
     pub avec_memoire_sociale: bool,
     pub avec_memoire_sociale_stereo: bool,
     pub avec_outils: bool,
@@ -764,6 +831,8 @@ impl OptionsCerveau {
             avec_niche: true,
             avec_culture: true,
             avec_stereo: true,
+            avec_spectre_vocal: true,
+            avec_observation: true,
             avec_memoire_sociale: true,
             avec_memoire_sociale_stereo: true,
             avec_outils: true,
@@ -853,6 +922,9 @@ impl Genome {
             biais_prehension: 0.0,
             biais_impulsion: 0.0,
             biais_liaison: 0.0,
+            biais_vocal: [0.0; 3],
+            modules_caches: Vec::new(),
+            taux_mutation_modules: Vec::new(),
         }
     }
 
@@ -900,6 +972,45 @@ impl Genome {
             TypeCerveau::Braitenberg => Self::braitenberg(c),
             TypeCerveau::Hasard | TypeCerveau::Immobile => Self::immobile(c),
         }
+    }
+
+    /// Identifiant de module d'un neurone caché (`0` = non rattaché, V2.4).
+    pub fn module_du_cache(&self, id: u32) -> u16 {
+        self.modules_caches
+            .iter()
+            .find(|&&(nid, _)| nid == id)
+            .map_or(0, |&(_, m)| m)
+    }
+
+    /// Facteur multiplicatif de mutation pour un neurone caché (`1,0` en V1–18c).
+    pub fn facteur_mutation_cache(&self, id: u32) -> f32 {
+        let m = self.module_du_cache(id);
+        if m == 0 {
+            1.0
+        } else {
+            self.taux_mutation_modules
+                .get((m - 1) as usize)
+                .copied()
+                .unwrap_or(1.0)
+                .clamp(0.05, 2.0)
+        }
+    }
+
+    /// Facteur multiplicatif de mutation pour un câble (min des modules incidents,
+    /// `1,0` si la modularité protégée n'est pas active sur ce génome).
+    pub fn facteur_mutation_cable(&self, cable: &CableGene) -> f32 {
+        if self.taux_mutation_modules.is_empty() {
+            return 1.0;
+        }
+        let fs = match cable.source {
+            RefNeurone::Cache { id } => self.facteur_mutation_cache(id),
+            _ => 1.0,
+        };
+        let fc = match cable.cible {
+            RefNeurone::Cache { id } => self.facteur_mutation_cache(id),
+            _ => 1.0,
+        };
+        fs.min(fc)
     }
 
     /// Réserve un identifiant neuf (paire d'organes ou neurone caché).
@@ -1001,6 +1112,8 @@ impl Genome {
                 avec_niche,
                 avec_culture,
                 avec_stereo,
+                avec_spectre_vocal: false,
+                avec_observation: false,
                 avec_memoire_sociale,
                 avec_memoire_sociale_stereo,
                 avec_outils,
@@ -1022,15 +1135,20 @@ impl Genome {
         let entrees_yeux = self.nombre_yeux() * opt.nombre_canaux;
         let nb_niche = if opt.avec_niche { 3 } else { 0 };
         let stereo = opt.avec_culture && opt.avec_stereo;
+        let spectre_vocal = opt.avec_culture && opt.avec_spectre_vocal;
+        let observation = opt.avec_culture && opt.avec_observation;
         let mem_soc_stereo = opt.avec_memoire_sociale && opt.avec_memoire_sociale_stereo;
         let outils_stereo = opt.avec_outils && opt.avec_outils_stereo;
-        let nb_culture = if stereo {
+        let nb_culture_base = if stereo {
             7
         } else if opt.avec_culture {
             3
         } else {
             0
         };
+        let nb_spectre = if spectre_vocal { 6 } else { 0 };
+        let nb_obs = if observation { 4 } else { 0 };
+        let nb_culture = nb_culture_base + nb_spectre + nb_obs;
         let nb_mem_soc = if mem_soc_stereo {
             4
         } else if opt.avec_memoire_sociale {
@@ -1055,21 +1173,28 @@ impl Genome {
             + nb_mem_rap
             + nb_obj_phys;
         let entrees = entrees_yeux + nb_internes;
+        let nb_culture_out = if opt.avec_culture {
+            2 + if spectre_vocal { 3 } else { 0 }
+        } else {
+            0
+        };
         let nb_sorties = 2
             + usize::from(opt.avec_cri)
             + usize::from(opt.avec_niche)
-            + if opt.avec_culture { 2 } else { 0 }
+            + nb_culture_out
             + usize::from(opt.avec_outils)
             + if opt.avec_memoire_rapide { 3 } else { 0 }
             + if opt.avec_objets_physiques { 3 } else { 0 };
         let base_culture_in = entrees_yeux + opt.nb_internes_vie + nb_niche;
+        let base_spectre_in = base_culture_in + nb_culture_base;
+        let base_obs_in = base_spectre_in + nb_spectre;
         let base_mem_soc_in = base_culture_in + nb_culture;
         let base_outils_in = base_mem_soc_in + nb_mem_soc;
         let base_mem_rap_in = base_outils_in + nb_outils;
         let base_obj_phys_in = base_mem_rap_in + nb_mem_rap;
         let base_culture_out =
             entrees + 2 + usize::from(opt.avec_cri) + usize::from(opt.avec_niche);
-        let base_outils_out = base_culture_out + if opt.avec_culture { 2 } else { 0 };
+        let base_outils_out = base_culture_out + nb_culture_out;
         let base_mem_rap_out = base_outils_out + usize::from(opt.avec_outils);
         let base_obj_phys_out = base_mem_rap_out + if opt.avec_memoire_rapide { 3 } else { 0 };
         match r {
@@ -1157,6 +1282,16 @@ impl Genome {
                 EtatInterne::ObjPropEnergie => {
                     opt.avec_objets_physiques.then_some(base_obj_phys_in + 7)
                 }
+                EtatInterne::VocalBande0Gauche => spectre_vocal.then_some(base_spectre_in),
+                EtatInterne::VocalBande0Droite => spectre_vocal.then_some(base_spectre_in + 1),
+                EtatInterne::VocalBande1Gauche => spectre_vocal.then_some(base_spectre_in + 2),
+                EtatInterne::VocalBande1Droite => spectre_vocal.then_some(base_spectre_in + 3),
+                EtatInterne::VocalBande2Gauche => spectre_vocal.then_some(base_spectre_in + 4),
+                EtatInterne::VocalBande2Droite => spectre_vocal.then_some(base_spectre_in + 5),
+                EtatInterne::ObsActionPortage => observation.then_some(base_obs_in),
+                EtatInterne::ObsActionImpulsion => observation.then_some(base_obs_in + 1),
+                EtatInterne::ObsActionVocale => observation.then_some(base_obs_in + 2),
+                EtatInterne::ObsIssueValence => observation.then_some(base_obs_in + 3),
             },
             RefNeurone::Sortie { cote } => Some(entrees + cote.rang()),
             RefNeurone::Cri => opt.avec_cri.then_some(entrees + 2),
@@ -1165,6 +1300,9 @@ impl Genome {
                 .then_some(entrees + 2 + usize::from(opt.avec_cri)),
             RefNeurone::SignalA => opt.avec_culture.then_some(base_culture_out),
             RefNeurone::SignalB => opt.avec_culture.then_some(base_culture_out + 1),
+            RefNeurone::VocalBande0 => spectre_vocal.then_some(base_culture_out + 2),
+            RefNeurone::VocalBande1 => spectre_vocal.then_some(base_culture_out + 3),
+            RefNeurone::VocalBande2 => spectre_vocal.then_some(base_culture_out + 4),
             RefNeurone::ActionOutil => opt.avec_outils.then_some(base_outils_out),
             RefNeurone::MemoirePorte => opt.avec_memoire_rapide.then_some(base_mem_rap_out),
             RefNeurone::MemoireValEcrire0 => {
@@ -1460,6 +1598,16 @@ impl Genome {
                 refs.push(RefNeurone::Interne { etat });
             }
         }
+        if opt.avec_culture && opt.avec_spectre_vocal {
+            for etat in EtatInterne::TOUS_SPECTRE_VOCAL {
+                refs.push(RefNeurone::Interne { etat });
+            }
+        }
+        if opt.avec_culture && opt.avec_observation {
+            for etat in EtatInterne::TOUS_OBSERVATION {
+                refs.push(RefNeurone::Interne { etat });
+            }
+        }
         refs
     }
 
@@ -1661,6 +1809,8 @@ impl Genome {
             avec_niche,
             avec_culture,
             avec_stereo,
+            avec_spectre_vocal: false,
+            avec_observation: false,
             avec_memoire_sociale,
             avec_memoire_sociale_stereo,
             avec_outils,
@@ -1674,15 +1824,18 @@ impl Genome {
     /// Construit le cerveau complet selon [`OptionsCerveau`] (V2.3+ inclus).
     pub fn cerveau_avec_options(&self, opt: OptionsCerveau) -> Result<Cerveau, ErreurGenome> {
         let stereo = opt.avec_culture && opt.avec_stereo;
+        let spectre_vocal = opt.avec_culture && opt.avec_spectre_vocal;
+        let observation = opt.avec_culture && opt.avec_observation;
         let mem_soc_stereo = opt.avec_memoire_sociale && opt.avec_memoire_sociale_stereo;
         let outils_stereo = opt.avec_outils && opt.avec_outils_stereo;
-        let nb_culture = if stereo {
+        let nb_culture = (if stereo {
             7
         } else if opt.avec_culture {
             3
         } else {
             0
-        };
+        }) + if spectre_vocal { 6 } else { 0 }
+            + if observation { 4 } else { 0 };
         let nb_mem_soc = if mem_soc_stereo {
             4
         } else if opt.avec_memoire_sociale {
@@ -1709,7 +1862,11 @@ impl Genome {
         let nb_sorties = 2
             + usize::from(opt.avec_cri)
             + usize::from(opt.avec_niche)
-            + if opt.avec_culture { 2 } else { 0 }
+            + if opt.avec_culture {
+                2 + if spectre_vocal { 3 } else { 0 }
+            } else {
+                0
+            }
             + usize::from(opt.avec_outils)
             + if opt.avec_memoire_rapide { 3 } else { 0 }
             + if opt.avec_objets_physiques { 3 } else { 0 };
@@ -1746,6 +1903,9 @@ impl Genome {
         if opt.avec_culture {
             biais.push(self.biais_signal_a);
             biais.push(self.biais_signal_b);
+            if spectre_vocal {
+                biais.extend_from_slice(&self.biais_vocal);
+            }
         }
         if opt.avec_outils {
             biais.push(self.biais_outil);
@@ -2107,6 +2267,8 @@ impl Genome {
             avec_niche: niche.actif,
             avec_culture: culture.actif,
             avec_stereo: culture.audition_stereo,
+            avec_spectre_vocal: culture.spectre_vocal_actif,
+            avec_observation: culture.observation_comportementale,
             avec_memoire_sociale: memoire_sociale.actif,
             avec_memoire_sociale_stereo: memoire_sociale.perception_stereo,
             avec_outils: outils.actif,
@@ -2280,6 +2442,7 @@ impl Genome {
             .chain(std::iter::once(&self.biais_prehension))
             .chain(std::iter::once(&self.biais_impulsion))
             .chain(std::iter::once(&self.biais_liaison))
+            .chain(self.biais_vocal.iter())
             .chain(self.neurones_caches.iter().map(|n| &n.biais));
         if biais
             .chain(self.cables.iter().map(|c| &c.poids))

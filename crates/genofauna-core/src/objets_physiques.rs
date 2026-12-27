@@ -455,9 +455,272 @@ pub fn percevoir_objets_physiques(
     [lg, ld, cg, cd, porte, prop_m, prop_d, prop_e]
 }
 
+/// Représentation contiguë *Structure-of-Arrays* (SoA) des [`ObjetPhysique`]
+/// libres au sol (étape 18d — V2.4) pour accélérer la perception par SIMD
+/// `AVX2`/`SSE2` tout en garantissant un résultat **strictement identique bit à bit**
+/// à [`percevoir_objets_physiques`].
+#[derive(Debug, Clone, Default)]
+pub struct ObjetsPhysiquesSoA {
+    ids: Vec<Identifiant>,
+    xs: Vec<f32>,
+    ys: Vec<f32>,
+    masses: Vec<f32>,
+    duretes_eff: Vec<f32>,
+    energies_norm: Vec<f32>,
+    /// `0` = léger portable libre non ancré, `1` = cible (énergétique ou lourd), `2` = ignoré.
+    categories: Vec<u8>,
+}
+
+impl ObjetsPhysiquesSoA {
+    /// Reconstruit le tampon SoA depuis le slice des objets du pas courant
+    /// (une seule passe O(M) par pas avant la perception parallèle).
+    pub fn reconstruire(&mut self, objets: &[ObjetPhysique], cfg: &ConfigObjetsPhysiques) {
+        self.ids.clear();
+        self.xs.clear();
+        self.ys.clear();
+        self.masses.clear();
+        self.duretes_eff.clear();
+        self.energies_norm.clear();
+        self.categories.clear();
+        for obj in objets {
+            if obj.porteur.is_some() {
+                continue;
+            }
+            let est_cible =
+                obj.energie_interne > Energie::ZERO || obj.masse > cfg.masse_portage_max;
+            let cat = if est_cible {
+                1u8
+            } else if !obj.ancre {
+                0u8
+            } else {
+                2u8
+            };
+            if cat == 2 {
+                continue;
+            }
+            self.ids.push(obj.id);
+            self.xs.push(obj.position.x);
+            self.ys.push(obj.position.y);
+            self.masses.push(obj.masse);
+            self.duretes_eff
+                .push((obj.durete / 2.5 * obj.integrite).clamp(0.0, 1.0));
+            self.energies_norm
+                .push((obj.energie_interne.en_unites() as f32 / 160.0).clamp(0.0, 1.0));
+            self.categories.push(cat);
+        }
+    }
+
+    /// Perception stéréo accélérée SIMD (`AVX2` 8-wide / repli scalaire portable),
+    /// strictement identique bit à bit à [`percevoir_objets_physiques`].
+    pub fn percevoir(
+        &self,
+        objets: &[ObjetPhysique],
+        pos: Vec2,
+        orientation: f32,
+        objet_porte: Option<Identifiant>,
+        cfg: &ConfigObjetsPhysiques,
+    ) -> [f32; 8] {
+        if !cfg.actif || cfg.portee_perception <= 0.0 {
+            return [0.0; 8];
+        }
+        let portee = cfg.portee_perception;
+        let r2_max = portee * portee;
+        let n = self.ids.len();
+        let cherche_leger = objet_porte.is_none();
+
+        let mut best_leger: Option<(f32, Identifiant, usize)> = None;
+        let mut best_cible: Option<(f32, Identifiant, usize)> = None;
+
+        #[cfg(target_arch = "x86_64")]
+        let mut i = if n >= 8 && std::is_x86_feature_detected!("avx2") {
+            // SAFETY: AVX2 vérifié dynamiquement ; toutes les tranches ont même longueur `n`.
+            unsafe {
+                self.filtrer_avx2(
+                    pos.x,
+                    pos.y,
+                    r2_max,
+                    objet_porte,
+                    cherche_leger,
+                    &mut best_leger,
+                    &mut best_cible,
+                )
+            }
+        } else {
+            0
+        };
+        #[cfg(not(target_arch = "x86_64"))]
+        let mut i = 0usize;
+
+        while i < n {
+            let id = self.ids[i];
+            if Some(id) != objet_porte {
+                let dx = self.xs[i] - pos.x;
+                let dy = self.ys[i] - pos.y;
+                let d2 = dx * dx + dy * dy;
+                if d2 <= r2_max {
+                    self.considerer_candidat(
+                        i,
+                        d2,
+                        id,
+                        cherche_leger,
+                        &mut best_leger,
+                        &mut best_cible,
+                    );
+                }
+            }
+            i += 1;
+        }
+
+        let projeter_stereo = |d2: f32, x: f32, y: f32| -> (f32, f32) {
+            let d = d2.sqrt();
+            let prox = (1.0 - d / portee).clamp(0.15, 1.0);
+            let d_theta = (y - pos.y).atan2(x - pos.x) - orientation;
+            let g = (d_theta - std::f32::consts::FRAC_PI_4).cos().max(0.0) * prox;
+            let dr = (d_theta + std::f32::consts::FRAC_PI_4).cos().max(0.0) * prox;
+            (g.clamp(0.0, 1.0), dr.clamp(0.0, 1.0))
+        };
+
+        let (lg, ld) = if let Some((d2, _, idx)) = best_leger {
+            projeter_stereo(d2, self.xs[idx], self.ys[idx])
+        } else {
+            (0.0, 0.0)
+        };
+
+        let (cg, cd, prop_m, prop_d, prop_e) = if let Some((d2, _, idx)) = best_cible {
+            let (g, d) = projeter_stereo(d2, self.xs[idx], self.ys[idx]);
+            let pm = (self.masses[idx] / 10.0).clamp(0.0, 1.0);
+            (g, d, pm, self.duretes_eff[idx], self.energies_norm[idx])
+        } else if let Some(id_p) = objet_porte
+            && let Some(obj) = objets.iter().find(|o| o.id == id_p)
+        {
+            (0.0, 0.0, (obj.masse / 10.0).clamp(0.0, 1.0), 0.0, 0.0)
+        } else {
+            (0.0, 0.0, 0.0, 0.0, 0.0)
+        };
+
+        let porte = if objet_porte.is_some() { 1.0 } else { 0.0 };
+        [lg, ld, cg, cd, porte, prop_m, prop_d, prop_e]
+    }
+
+    #[inline]
+    fn considerer_candidat(
+        &self,
+        idx: usize,
+        d2: f32,
+        id: Identifiant,
+        cherche_leger: bool,
+        best_leger: &mut Option<(f32, Identifiant, usize)>,
+        best_cible: &mut Option<(f32, Identifiant, usize)>,
+    ) {
+        if self.categories[idx] == 1 {
+            let mieux = match *best_cible {
+                None => true,
+                Some((bd2, bid, _)) => d2 < bd2 || (d2 == bd2 && id < bid),
+            };
+            if mieux {
+                *best_cible = Some((d2, id, idx));
+            }
+        } else if cherche_leger {
+            let mieux = match *best_leger {
+                None => true,
+                Some((bd2, bid, _)) => d2 < bd2 || (d2 == bd2 && id < bid),
+            };
+            if mieux {
+                *best_leger = Some((d2, id, idx));
+            }
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn filtrer_avx2(
+        &self,
+        px: f32,
+        py: f32,
+        r2_max: f32,
+        objet_porte: Option<Identifiant>,
+        cherche_leger: bool,
+        best_leger: &mut Option<(f32, Identifiant, usize)>,
+        best_cible: &mut Option<(f32, Identifiant, usize)>,
+    ) -> usize {
+        use std::arch::x86_64::*;
+        let n = self.ids.len();
+        let vpx = _mm256_set1_ps(px);
+        let vpy = _mm256_set1_ps(py);
+        let vr2 = _mm256_set1_ps(r2_max);
+        let mut i = 0usize;
+        while i + 8 <= n {
+            // SAFETY: `i + 8 <= n == xs.len() == ys.len()`.
+            let vx = unsafe { _mm256_loadu_ps(self.xs.as_ptr().add(i)) };
+            let vy = unsafe { _mm256_loadu_ps(self.ys.as_ptr().add(i)) };
+            let dx = _mm256_sub_ps(vx, vpx);
+            let dy = _mm256_sub_ps(vy, vpy);
+            let d2 = _mm256_add_ps(_mm256_mul_ps(dx, dx), _mm256_mul_ps(dy, dy));
+            let cmp = _mm256_cmp_ps::<_CMP_LE_OQ>(d2, vr2);
+            let mut masque = _mm256_movemask_ps(cmp) as u32;
+            while masque != 0 {
+                let lane = masque.trailing_zeros() as usize;
+                masque &= masque - 1;
+                let idx = i + lane;
+                let id = self.ids[idx];
+                if Some(id) != objet_porte {
+                    let sdx = self.xs[idx] - px;
+                    let sdy = self.ys[idx] - py;
+                    let sd2 = sdx * sdx + sdy * sdy;
+                    self.considerer_candidat(idx, sd2, id, cherche_leger, best_leger, best_cible);
+                }
+            }
+            i += 8;
+        }
+        i
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn percevoir_objets_soa_simd_identique_bit_a_bit_au_scalaire() {
+        let cfg = ConfigObjetsPhysiques {
+            actif: true,
+            ..Default::default()
+        };
+        let mut objets = Vec::new();
+        for k in 0..37u64 {
+            let x = 5.0 + ((k * 17) % 90) as f32;
+            let y = 5.0 + ((k * 29) % 90) as f32;
+            if k % 3 == 0 {
+                objets.push(ObjetPhysique::leger(k + 1, Vec2::new(x, y)));
+            } else if k % 3 == 1 {
+                objets.push(ObjetPhysique::moyen_energetique(
+                    k + 1,
+                    Vec2::new(x, y),
+                    Energie::depuis_unites(70.0),
+                ));
+            } else {
+                objets.push(ObjetPhysique::lourd_cooperatif(
+                    k + 1,
+                    Vec2::new(x, y),
+                    Energie::depuis_unites(160.0),
+                ));
+            }
+        }
+        let mut soa = ObjetsPhysiquesSoA::default();
+        soa.reconstruire(&objets, &cfg);
+        for (px, py, ori) in [(25.0, 25.0, 0.3), (50.0, 50.0, -1.2), (80.0, 15.0, 2.4)] {
+            let ref_s = percevoir_objets_physiques(&objets, Vec2::new(px, py), ori, None, &cfg);
+            let simd_s = soa.percevoir(&objets, Vec2::new(px, py), ori, None, &cfg);
+            for c in 0..8 {
+                assert_eq!(
+                    ref_s[c].to_bits(),
+                    simd_s[c].to_bits(),
+                    "canal {c} diverge entre scalaire et SoA/SIMD"
+                );
+            }
+        }
+    }
 
     #[test]
     fn config_par_defaut_est_inactive_et_valide() {

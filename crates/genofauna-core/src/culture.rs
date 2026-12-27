@@ -25,7 +25,10 @@ use serde::{Deserialize, Serialize};
 use crate::entites::Identifiant;
 use crate::genome::Classe;
 use crate::geometrie::Vec2;
-use crate::grille::GrillePlate;
+use crate::grille::{EntreeCorps, GrillePlate};
+
+/// Nombre de bandes de fréquence du spectre vocal continu stéréo (V2.4 — étape 18d).
+pub const NB_BANDES_VOCALES: usize = 3;
 
 /// Seuil au-dessus duquel un canal vocal (`SignalA` ou `SignalB`) est considéré
 /// actif pour la transmission directionnelle et la télémétrie d'information mutuelle.
@@ -67,6 +70,17 @@ pub struct ConfigCulture {
     /// Bonus multiplicatif de vitesse d'imitation pour les juvéniles (`en_croissance`),
     /// modélisant la période sensible d'apprentissage parental.
     pub bonus_imitation_juvenile: f32,
+
+    // --- 3. Spectre vocal continu 3 bandes stéréo & observation comportementale (V2.4 — 18d) ---
+    /// Active le spectre vocal continu sur 3 bandes stéréo (`VocalBande0..2` en sortie,
+    /// `6` entrées stéréo gauche/droite). Strictement opt-in (`false` par défaut).
+    pub spectre_vocal_actif: bool,
+    /// Coût métabolique quadratique par seconde à pleine intensité d'une bande vocale.
+    pub cout_spectre_vocal: f32,
+    /// Active les `4` entrées neutres d'observation comportementale du voisin proche
+    /// (`ObsActionPortage`, `ObsActionImpulsion`, `ObsActionVocale`, `ObsIssueValence`).
+    /// Strictement opt-in (`false` par défaut → empreintes 1–18c intactes).
+    pub observation_comportementale: bool,
 }
 
 impl Default for ConfigCulture {
@@ -80,6 +94,9 @@ impl Default for ConfigCulture {
             taux_imitation: 0.025,
             taux_transmission_delta: 0.25,
             bonus_imitation_juvenile: 2.0,
+            spectre_vocal_actif: false,
+            cout_spectre_vocal: 0.03,
+            observation_comportementale: false,
         }
     }
 }
@@ -96,6 +113,7 @@ impl ConfigCulture {
                 "culture.bonus_imitation_juvenile",
                 self.bonus_imitation_juvenile,
             ),
+            ("culture.cout_spectre_vocal", self.cout_spectre_vocal),
         ] {
             if !val.is_finite() || val < 0.0 {
                 return Err(format!("{nom} doit être ≥ 0 ({val})"));
@@ -112,24 +130,37 @@ impl ConfigCulture {
     /// Entrées internes supplémentaires ajoutées au cerveau :
     /// - `0` si inactif ;
     /// - `3` si actif (`EcouteA`, `EcouteB`, `CapSignal`) ;
-    /// - `7` si actif avec `audition_stereo = true` (+ 4 oreilles stéréo
-    ///   `EcouteAGauche`, `EcouteADroite`, `EcouteBGauche`, `EcouteBDroite`).
+    /// - `+4` si `audition_stereo = true` ;
+    /// - `+6` si `spectre_vocal_actif = true` (`3` bandes stéréo, V2.4) ;
+    /// - `+4` si `observation_comportementale = true` (V2.4).
     #[inline]
     pub fn entrees_supplementaires(&self) -> usize {
         if !self.actif {
             0
-        } else if self.audition_stereo {
-            7
         } else {
-            3
+            (if self.audition_stereo { 7 } else { 3 })
+                + if self.spectre_vocal_actif { 6 } else { 0 }
+                + if self.observation_comportementale {
+                    4
+                } else {
+                    0
+                }
         }
     }
 
-    /// Sorties supplémentaires ajoutées au cerveau (`2` si actif : `SignalA`,
-    /// `SignalB` ; `0` sinon).
+    /// Sorties supplémentaires ajoutées au cerveau (`2` pour `SignalA`/`SignalB`,
+    /// `+3` si `spectre_vocal_actif` pour `VocalBande0..2` ; `0` si inactif).
     #[inline]
     pub fn sorties_supplementaires(&self) -> usize {
-        if self.actif { 2 } else { 0 }
+        if !self.actif {
+            0
+        } else {
+            2 + if self.spectre_vocal_actif {
+                NB_BANDES_VOCALES
+            } else {
+                0
+            }
+        }
     }
 }
 
@@ -141,8 +172,129 @@ pub struct EmetteurSignal {
     pub position: Vec2,
     pub signal_a: f32,
     pub signal_b: f32,
+    /// Émission continue sur 3 bandes de fréquence (V2.4 — étape 18d ; `[0; 3]` sinon).
+    pub bandes_vocales: [f32; NB_BANDES_VOCALES],
     pub espece_id: u32,
     pub classe: Classe,
+}
+
+/// Instantané léger de l'action physique visible et de l'issue énergétique d'un
+/// voisin (V2.4 — étape 18d : observation comportementale neutre pour le Palier 5).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ActionObservable {
+    pub portage: f32,
+    pub impulsion: f32,
+    pub vocale: f32,
+    pub valence: f32,
+}
+
+/// Perçoit le spectre vocal continu stéréo (`[b0_g, b0_d, b1_g, b1_d, b2_g, b2_d]`)
+/// émis par les alliés dans `cfg.portee_signal` (V2.4 — étape 18d).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn percevoir_spectre_vocal_stereo_grille(
+    grille: &GrillePlate<EmetteurSignal>,
+    mon_id: Identifiant,
+    pos: Vec2,
+    sin_o: f32,
+    cos_o: f32,
+    espece_id: u32,
+    classe: Classe,
+    cfg: &ConfigCulture,
+) -> [f32; 6] {
+    if !cfg.actif || !cfg.spectre_vocal_actif || cfg.portee_signal <= 0.0 || grille.est_vide() {
+        return [0.0; 6];
+    }
+    let portee = cfg.portee_signal;
+    let portee_carre = portee * portee;
+    let min = Vec2::new(pos.x - portee, pos.y - portee);
+    let max = Vec2::new(pos.x + portee, pos.y + portee);
+    let mut out = [0.0f32; 6];
+
+    grille.parcourir_boite(min, max, |em| {
+        if em.id == mon_id {
+            return;
+        }
+        let allie = if espece_id > 0 && em.espece_id > 0 {
+            espece_id == em.espece_id
+        } else {
+            classe == em.classe
+        };
+        if !allie {
+            return;
+        }
+        let d = em.position - pos;
+        let d2 = d.norme_carre();
+        if d2 >= portee_carre || d2 < 1e-6 {
+            return;
+        }
+        let dist = d2.sqrt();
+        let atten = 1.0 - dist / portee;
+        let sin_rel = ((d.y * cos_o - d.x * sin_o) / dist).clamp(-1.0, 1.0);
+        let gain_g = 0.5 * (1.0 + sin_rel);
+        let gain_d = 0.5 * (1.0 - sin_rel);
+        for k in 0..NB_BANDES_VOCALES {
+            let v = em.bandes_vocales[k] * atten;
+            let vg = v * gain_g;
+            let vd = v * gain_d;
+            if vg > out[2 * k] {
+                out[2 * k] = vg;
+            }
+            if vd > out[2 * k + 1] {
+                out[2 * k + 1] = vd;
+            }
+        }
+    });
+    for v in &mut out {
+        *v = v.clamp(0.0, 1.0);
+    }
+    out
+}
+
+/// Perçoit de façon neutre l'action physique visible et la valence du voisin le
+/// plus proche dans `cfg.rayon_imitation` (V2.4 — étape 18d).
+/// Bris d'égalité strictement déterministe sur l'identifiant croissant.
+pub(crate) fn percevoir_observation_comportementale(
+    mon_id: Identifiant,
+    pos: Vec2,
+    grille_corps: &GrillePlate<EntreeCorps>,
+    actions_par_rang: &[ActionObservable],
+    cfg: &ConfigCulture,
+) -> [f32; 4] {
+    if !cfg.actif || !cfg.observation_comportementale || cfg.rayon_imitation <= 0.0 {
+        return [0.0; 4];
+    }
+    let portee = cfg.rayon_imitation;
+    let r2_max = portee * portee;
+    let min = Vec2::new(pos.x - portee, pos.y - portee);
+    let max = Vec2::new(pos.x + portee, pos.y + portee);
+    let mut best_d2 = r2_max;
+    let mut best_id = Identifiant::MAX;
+    let mut best_rang: Option<usize> = None;
+
+    grille_corps.parcourir_boite(min, max, |e| {
+        if e.id == mon_id || e.rang == u32::MAX {
+            return;
+        }
+        let d2 = (e.position - pos).norme_carre();
+        if d2 < best_d2 || (d2 == best_d2 && e.id < best_id) {
+            best_d2 = d2;
+            best_id = e.id;
+            best_rang = Some(e.rang as usize);
+        }
+    });
+
+    if let Some(r) = best_rang
+        && let Some(a) = actions_par_rang.get(r)
+    {
+        [
+            a.portage.clamp(0.0, 1.0),
+            a.impulsion.clamp(0.0, 1.0),
+            a.vocale.clamp(0.0, 1.0),
+            a.valence.clamp(-1.0, 1.0),
+        ]
+    } else {
+        [0.0; 4]
+    }
 }
 
 /// Perçoit les signaux multi-canaux alliés les plus forts dans `cfg.portee_signal`.
@@ -666,6 +818,7 @@ mod tests {
             position: Vec2::new(10.0, 20.0),
             signal_a: 0.9,
             signal_b: 0.1,
+            bandes_vocales: [0.0; NB_BANDES_VOCALES],
             espece_id: 5,
             classe: Classe::Herbivore,
         };
@@ -711,6 +864,7 @@ mod tests {
             position: Vec2::new(10.0, 20.0),
             signal_a: 0.8,
             signal_b: 0.0,
+            bandes_vocales: [0.0; NB_BANDES_VOCALES],
             espece_id: 5,
             classe: Classe::Herbivore,
         };
@@ -719,6 +873,7 @@ mod tests {
             position: Vec2::new(10.0, 0.0),
             signal_a: 0.0,
             signal_b: 0.8,
+            bandes_vocales: [0.0; NB_BANDES_VOCALES],
             espece_id: 5,
             classe: Classe::Herbivore,
         };
@@ -764,6 +919,7 @@ mod tests {
                 ),
                 signal_a: generateur.random_range(0.0..1.0),
                 signal_b: generateur.random_range(0.0..1.0),
+                bandes_vocales: [0.0; NB_BANDES_VOCALES],
                 espece_id: generateur.random_range(1..=4),
                 classe: Classe::Herbivore,
             });
@@ -813,5 +969,62 @@ mod tests {
             assert_eq!(ref_s.5.to_bits(), gr_s.5.to_bits());
             assert_eq!(ref_s.6.to_bits(), gr_s.6.to_bits());
         }
+    }
+
+    #[test]
+    fn spectre_vocal_trois_bandes_stereo_differencie_chaque_bande() {
+        let cfg = ConfigCulture {
+            actif: true,
+            audition_stereo: true,
+            spectre_vocal_actif: true,
+            observation_comportementale: true,
+            portee_signal: 40.0,
+            ..ConfigCulture::default()
+        };
+        assert_eq!(cfg.entrees_supplementaires(), 17);
+        assert_eq!(cfg.sorties_supplementaires(), 5);
+
+        let em_g = EmetteurSignal {
+            id: 2,
+            position: Vec2::new(10.0, 20.0), // gauche (+y)
+            signal_a: 0.0,
+            signal_b: 0.0,
+            bandes_vocales: [0.9, 0.0, 0.4],
+            espece_id: 5,
+            classe: Classe::Herbivore,
+        };
+        let em_d = EmetteurSignal {
+            id: 3,
+            position: Vec2::new(10.0, 0.0), // droite (-y)
+            signal_a: 0.0,
+            signal_b: 0.0,
+            bandes_vocales: [0.0, 0.85, 0.2],
+            espece_id: 5,
+            classe: Classe::Herbivore,
+        };
+        let mut grille = GrillePlate::new(50.0, 50.0, 20.0);
+        grille.reconstruire(0.0, [em_g, em_d].into_iter().map(|e| (e.position, e)));
+        let spec = percevoir_spectre_vocal_stereo_grille(
+            &grille,
+            1,
+            Vec2::new(10.0, 10.0),
+            0.0,
+            1.0,
+            5,
+            Classe::Herbivore,
+            &cfg,
+        );
+        assert!(
+            spec[0] > 0.6 && spec[1] < 1e-4,
+            "bande 0 à gauche : {spec:?}"
+        );
+        assert!(
+            spec[3] > 0.55 && spec[2] < 1e-4,
+            "bande 1 à droite : {spec:?}"
+        );
+        assert!(
+            spec[4] > spec[5] && spec[5] > 0.1,
+            "bande 2 asymétrique : {spec:?}"
+        );
     }
 }

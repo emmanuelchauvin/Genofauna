@@ -200,6 +200,8 @@ pub struct Creature {
     pub cooldown_objet_phys: u16,
     /// Qualité d'abri thermique fournie par des objets physiques ancrés/liés `[0 ; 1]` (V2.3 — 18c).
     pub abri_objet_phys: f32,
+    /// Intensités des 3 bandes vocales continues `[0 ; 1]^3` (V2.4 — 18d).
+    pub bandes_vocales: [f32; crate::culture::NB_BANDES_VOCALES],
 }
 
 impl Creature {
@@ -624,6 +626,7 @@ impl Creature {
             action_liaison: 0.0,
             cooldown_objet_phys: 0,
             abri_objet_phys: 0.0,
+            bandes_vocales: [0.0; crate::culture::NB_BANDES_VOCALES],
         })
     }
 

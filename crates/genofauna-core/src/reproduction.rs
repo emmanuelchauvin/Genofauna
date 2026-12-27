@@ -129,6 +129,9 @@ enum CleNeurone {
     Prehension,
     Impulsion,
     Liaison,
+    VocalBande0,
+    VocalBande1,
+    VocalBande2,
     Cache(u32),
 }
 
@@ -153,6 +156,9 @@ impl CleNeurone {
             RefNeurone::Prehension => Self::Prehension,
             RefNeurone::Impulsion => Self::Impulsion,
             RefNeurone::Liaison => Self::Liaison,
+            RefNeurone::VocalBande0 => Self::VocalBande0,
+            RefNeurone::VocalBande1 => Self::VocalBande1,
+            RefNeurone::VocalBande2 => Self::VocalBande2,
             RefNeurone::Cache { id } => Self::Cache(id),
         }
     }
@@ -650,6 +656,22 @@ pub fn croiser_genomes(
         } else {
             croiser_f32(parent_a.biais_liaison, parent_b.biais_liaison, rng).clamp(-4.0, 4.0)
         },
+        biais_vocal: if parent_a.biais_vocal == [0.0; 3] && parent_b.biais_vocal == [0.0; 3] {
+            [0.0; 3]
+        } else {
+            [
+                croiser_f32(parent_a.biais_vocal[0], parent_b.biais_vocal[0], rng).clamp(-4.0, 4.0),
+                croiser_f32(parent_a.biais_vocal[1], parent_b.biais_vocal[1], rng).clamp(-4.0, 4.0),
+                croiser_f32(parent_a.biais_vocal[2], parent_b.biais_vocal[2], rng).clamp(-4.0, 4.0),
+            ]
+        },
+        modules_caches: fort
+            .modules_caches
+            .iter()
+            .copied()
+            .filter(|(id, _)| caches_utilises.contains(id))
+            .collect(),
+        taux_mutation_modules: fort.taux_mutation_modules.clone(),
     }
 }
 

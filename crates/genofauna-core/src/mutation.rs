@@ -126,6 +126,13 @@ fn muter_noyau(
         if tirer(g, e.proba_perturber_biais) {
             genome.biais_signal_b += gaussienne(g, e.ecart_type_biais);
         }
+        if culture.spectre_vocal_actif {
+            for bv in &mut genome.biais_vocal {
+                if tirer(g, e.proba_perturber_biais) {
+                    *bv += gaussienne(g, e.ecart_type_biais);
+                }
+            }
+        }
     }
     if avec_outils && tirer(g, e.proba_perturber_biais) {
         genome.biais_outil += gaussienne(g, e.ecart_type_biais);
@@ -171,6 +178,8 @@ fn muter_noyau(
         avec_niche: niche.actif,
         avec_culture: culture.actif,
         avec_stereo: culture.audition_stereo,
+        avec_spectre_vocal: culture.spectre_vocal_actif,
+        avec_observation: culture.observation_comportementale,
         avec_memoire_sociale,
         avec_memoire_sociale_stereo,
         avec_outils,
@@ -536,6 +545,71 @@ pub fn muter_cognition(
     if cognition.actif && cognition.meta_plasticite_active {
         muter_meta_plasticite(genome, cognition, g);
     }
+    if cognition.actif && cognition.modularite_protegee {
+        muter_modularite_protegee(genome, cognition, g);
+    }
+}
+
+/// Nombre maximal de modules cérébraux protégés distincts (V2.4 — 18d).
+const MAX_MODULES_PROTEGES: usize = 16;
+
+/// Gère la modularité cérébrale protégée anti-bloat (V2.4 — étape 18d) :
+/// - attribue des identifiants de modules (`1..=16`) aux neurones cachés,
+/// - fait évoluer le taux de mutation propre de chaque module dans `[0,05 ; 2,0]`,
+/// - élague doucement les câbles quasi-nuls (`|w| < 0,025`) au-delà de
+///   `cognition.seuil_elagage_bloat` afin d'éviter la dilution des circuits.
+fn muter_modularite_protegee(
+    genome: &mut Genome,
+    cognition: &crate::cognition::ConfigCognition,
+    g: &mut Generateur,
+) {
+    // 1. Purge des entrées orphelines sur des neurones cachés disparus.
+    let ids_caches: BTreeSet<u32> = genome.neurones_caches.iter().map(|n| n.id).collect();
+    genome
+        .modules_caches
+        .retain(|(id, _)| ids_caches.contains(id));
+
+    // 2. Attribution déterministe d'un module aux neurones cachés non encore classés
+    //    (groupes de ~4 neurones par module, jusqu'à MAX_MODULES_PROTEGES).
+    for nc in &genome.neurones_caches {
+        if genome.module_du_cache(nc.id) == 0 {
+            let rang = genome.modules_caches.len();
+            let mod_id = ((rang / 4) % MAX_MODULES_PROTEGES) as u16 + 1;
+            genome.modules_caches.push((nc.id, mod_id));
+            while genome.taux_mutation_modules.len() < mod_id as usize {
+                genome.taux_mutation_modules.push(1.0);
+            }
+        }
+    }
+    genome.modules_caches.sort_unstable_by_key(|&(id, _)| id);
+
+    // 3. Évolution du taux de mutation propre par module (log-normal doux).
+    for taux in &mut genome.taux_mutation_modules {
+        if tirer(g, cognition.proba_muter_taux_module) {
+            let f = gaussienne(g, 0.25).exp();
+            *taux = (*taux * f).clamp(0.05, 2.0);
+        }
+    }
+
+    // 4. Élagage doux anti-bloat : au-delà du seuil de câbles actifs, désactive
+    //    le câble actif non plastique le plus proche de zéro (`|w| < 0,025`).
+    if cognition.seuil_elagage_bloat > 0
+        && genome.nombre_cables_actifs() > cognition.seuil_elagage_bloat
+    {
+        let mut faible: Option<(usize, f32)> = None;
+        for (idx, c) in genome.cables.iter().enumerate() {
+            if !c.actif {
+                continue;
+            }
+            let aw = c.poids.abs();
+            if aw < 0.025 && faible.is_none_or(|(_, best)| aw < best) {
+                faible = Some((idx, aw));
+            }
+        }
+        if let Some((idx, _)) = faible {
+            genome.cables[idx].actif = false;
+        }
+    }
 }
 
 /// Mute les règles de plasticité locale hétérogène (V2.1 — Étape 18a) et les
@@ -759,13 +833,32 @@ fn perturber_corps(genome: &mut Genome, e: &ConfigEvolution, g: &mut Generateur)
 ///    probabilité `proba_perturber_poids`, puis nouveau poids uniforme avec
 ///    la probabilité `proba_remplacer_poids`.
 fn perturber_poids(genome: &mut Genome, e: &ConfigEvolution, g: &mut Generateur) {
-    for cable in &mut genome.cables {
-        if tirer(g, e.proba_perturber_poids) {
-            cable.poids += gaussienne(g, e.ecart_type_poids);
+    if genome.taux_mutation_modules.is_empty() {
+        for cable in &mut genome.cables {
+            if tirer(g, e.proba_perturber_poids) {
+                cable.poids += gaussienne(g, e.ecart_type_poids);
+            }
+            if tirer(g, e.proba_remplacer_poids) {
+                let max = e.poids_remplacement_max;
+                cable.poids = uniforme(g, -max, max);
+            }
         }
-        if tirer(g, e.proba_remplacer_poids) {
-            let max = e.poids_remplacement_max;
-            cable.poids = uniforme(g, -max, max);
+    } else {
+        let facteurs: Vec<f32> = genome
+            .cables
+            .iter()
+            .map(|c| genome.facteur_mutation_cable(c))
+            .collect();
+        for (cable, f) in genome.cables.iter_mut().zip(facteurs) {
+            let p_pert = (e.proba_perturber_poids * f).clamp(0.0, 1.0);
+            if tirer(g, p_pert) {
+                cable.poids += gaussienne(g, e.ecart_type_poids * f);
+            }
+            let p_remp = (e.proba_remplacer_poids * f).clamp(0.0, 1.0);
+            if tirer(g, p_remp) {
+                let max = e.poids_remplacement_max;
+                cable.poids = uniforme(g, -max, max);
+            }
         }
     }
 }
@@ -773,13 +866,32 @@ fn perturber_poids(genome: &mut Genome, e: &ConfigEvolution, g: &mut Generateur)
 /// 3. Bruit gaussien sur le biais de chaque neurone (sorties, puis cachés),
 ///    avec la probabilité `proba_perturber_biais`.
 fn perturber_biais(genome: &mut Genome, e: &ConfigEvolution, g: &mut Generateur) {
-    let biais = genome
-        .biais_sorties
-        .iter_mut()
-        .chain(genome.neurones_caches.iter_mut().map(|n| &mut n.biais));
-    for b in biais {
-        if tirer(g, e.proba_perturber_biais) {
-            *b += gaussienne(g, e.ecart_type_biais);
+    if genome.taux_mutation_modules.is_empty() {
+        let biais = genome
+            .biais_sorties
+            .iter_mut()
+            .chain(genome.neurones_caches.iter_mut().map(|n| &mut n.biais));
+        for b in biais {
+            if tirer(g, e.proba_perturber_biais) {
+                *b += gaussienne(g, e.ecart_type_biais);
+            }
+        }
+    } else {
+        for b in &mut genome.biais_sorties {
+            if tirer(g, e.proba_perturber_biais) {
+                *b += gaussienne(g, e.ecart_type_biais);
+            }
+        }
+        let facteurs: Vec<f32> = genome
+            .neurones_caches
+            .iter()
+            .map(|n| genome.facteur_mutation_cache(n.id))
+            .collect();
+        for (n, f) in genome.neurones_caches.iter_mut().zip(facteurs) {
+            let p = (e.proba_perturber_biais * f).clamp(0.0, 1.0);
+            if tirer(g, p) {
+                n.biais += gaussienne(g, e.ecart_type_biais * f);
+            }
         }
     }
 }
@@ -915,6 +1027,11 @@ fn ajouter_cable_ctrnn_options(
     if opt.avec_culture {
         cibles.push(RefNeurone::SignalA);
         cibles.push(RefNeurone::SignalB);
+        if opt.avec_spectre_vocal {
+            cibles.push(RefNeurone::VocalBande0);
+            cibles.push(RefNeurone::VocalBande1);
+            cibles.push(RefNeurone::VocalBande2);
+        }
     }
     if opt.avec_outils {
         cibles.push(RefNeurone::ActionOutil);
@@ -993,6 +1110,11 @@ fn ajouter_cable_complet_options(
     if opt.avec_culture {
         cibles.push(RefNeurone::SignalA);
         cibles.push(RefNeurone::SignalB);
+        if opt.avec_spectre_vocal {
+            cibles.push(RefNeurone::VocalBande0);
+            cibles.push(RefNeurone::VocalBande1);
+            cibles.push(RefNeurone::VocalBande2);
+        }
     }
     if opt.avec_outils {
         cibles.push(RefNeurone::ActionOutil);
@@ -1316,6 +1438,54 @@ fn miroir_neurone(r: RefNeurone) -> (RefNeurone, f32) {
             },
             1.0,
         ),
+        RefNeurone::Interne {
+            etat: EtatInterne::VocalBande0Gauche,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::VocalBande0Droite,
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::VocalBande0Droite,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::VocalBande0Gauche,
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::VocalBande1Gauche,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::VocalBande1Droite,
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::VocalBande1Droite,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::VocalBande1Gauche,
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::VocalBande2Gauche,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::VocalBande2Droite,
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::VocalBande2Droite,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::VocalBande2Gauche,
+            },
+            1.0,
+        ),
         _ => (r, 1.0),
     }
 }
@@ -1348,6 +1518,12 @@ fn est_neurone_lateral_ou_directionnel(r: RefNeurone) -> bool {
                     | EtatInterne::ObjPhysDroite
                     | EtatInterne::ObjLourdGauche
                     | EtatInterne::ObjLourdDroite
+                    | EtatInterne::VocalBande0Gauche
+                    | EtatInterne::VocalBande0Droite
+                    | EtatInterne::VocalBande1Gauche
+                    | EtatInterne::VocalBande1Droite
+                    | EtatInterne::VocalBande2Gauche
+                    | EtatInterne::VocalBande2Droite
             }
     )
 }

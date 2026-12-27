@@ -36,8 +36,9 @@ use crate::collisions::resoudre_paire;
 use crate::config::{ConfigMonde, ErreurConfig, TypeCerveau};
 use crate::creature::{Creature, OrigineCreature, Pilote};
 use crate::culture::{
-    EmetteurSignal, SEUIL_SIGNAL_VOCAL, StatsProtoLangage, code_signal,
-    percevoir_signaux_allies_grille, percevoir_signaux_stereo_grille,
+    ActionObservable, EmetteurSignal, NB_BANDES_VOCALES, SEUIL_SIGNAL_VOCAL, StatsProtoLangage,
+    code_signal, percevoir_observation_comportementale, percevoir_signaux_allies_grille,
+    percevoir_signaux_stereo_grille, percevoir_spectre_vocal_stereo_grille,
 };
 use crate::ecologie::{Essaim, GrilleOdeurs};
 use crate::empreinte::Empreinte;
@@ -56,7 +57,7 @@ use crate::memoire_sociale::{
 use crate::mutation;
 use crate::niche::{Nid, SEUIL_CONSTRUIRE_NID, SEUIL_TRANSPORT, percevoir_nids_allies};
 use crate::objets_physiques::{
-    ObjetPhysique, SEUIL_RELACHEMENT_DEFAUT, abri_thermique_objets, percevoir_objets_physiques,
+    ObjetPhysique, ObjetsPhysiquesSoA, SEUIL_RELACHEMENT_DEFAUT, abri_thermique_objets,
     repousser_corps_des_objets,
 };
 use crate::obstacles::{Rectangle, obstacles_des_fourres, repousser_des_obstacles};
@@ -478,6 +479,8 @@ pub struct Monde {
     coques_cassees: u64,
     /// Entités physiques combinatoires unifiées (V2.3 — étape 18c).
     objets_physiques: Vec<ObjetPhysique>,
+    /// Tampon SoA contigu SIMD/AVX2 des objets physiques (reconstruit 1×/pas, V2.4).
+    objets_physiques_soa: ObjetsPhysiquesSoA,
     /// Accumulateurs de repousse des objets moyens et lourds coopératifs.
     accumulateur_obj_moyens: f32,
     accumulateur_obj_lourds: f32,
@@ -536,6 +539,8 @@ impl Monde {
             avec_niche: config.niche.actif,
             avec_culture: config.culture.actif,
             avec_stereo: config.culture.audition_stereo,
+            avec_spectre_vocal: config.culture.spectre_vocal_actif,
+            avec_observation: config.culture.observation_comportementale,
             avec_memoire_sociale: config.memoire_sociale.actif,
             avec_memoire_sociale_stereo: config.memoire_sociale.perception_stereo,
             avec_outils: config.outils.actif,
@@ -600,6 +605,8 @@ impl Monde {
                 avec_niche: config.niche.actif,
                 avec_culture: config.culture.actif,
                 avec_stereo: config.culture.audition_stereo,
+                avec_spectre_vocal: config.culture.spectre_vocal_actif,
+                avec_observation: config.culture.observation_comportementale,
                 avec_memoire_sociale: config.memoire_sociale.actif,
                 avec_memoire_sociale_stereo: config.memoire_sociale.perception_stereo,
                 avec_outils: config.outils.actif,
@@ -725,6 +732,7 @@ impl Monde {
             accumulateur_coques: 0.0,
             coques_cassees: 0,
             objets_physiques: Vec::new(),
+            objets_physiques_soa: ObjetsPhysiquesSoA::default(),
             accumulateur_obj_moyens: 0.0,
             accumulateur_obj_lourds: 0.0,
             objets_fractures: 0,
@@ -1684,6 +1692,24 @@ impl Monde {
                 e.ecrire_u64(obj.lie_a.unwrap_or(0));
             }
         }
+        // Spectre vocal continu & modularité protégée V2.4 : seulement si actif (étape 18d).
+        if (self.config.culture.actif
+            && (self.config.culture.spectre_vocal_actif
+                || self.config.culture.observation_comportementale))
+            || (self.config.cognition.actif && self.config.cognition.modularite_protegee)
+        {
+            for creature in &self.creatures {
+                for &b in &creature.bandes_vocales {
+                    e.ecrire_f32(b);
+                }
+                for &bv in &creature.genome.biais_vocal {
+                    e.ecrire_f32(bv);
+                }
+                for &t in &creature.genome.taux_mutation_modules {
+                    e.ecrire_f32(t);
+                }
+            }
+        }
         e.valeur()
     }
 
@@ -1998,13 +2024,51 @@ impl Monde {
         } else {
             Vec::new()
         };
+        let spectre_vocal_actif = culture_actif && culture.spectre_vocal_actif;
+        let observation_active = culture_actif && culture.observation_comportementale;
+        let actions_observables: Vec<ActionObservable> = if observation_active {
+            self.creatures
+                .iter()
+                .map(|c| {
+                    let portage = if c.objet_physique_porte.is_some()
+                        || c.objet_porte.is_some()
+                        || c.energie_transportee > Energie::ZERO
+                    {
+                        1.0
+                    } else {
+                        0.0
+                    };
+                    let impulsion = c.action_impulsion.max(c.action_outil).max(c.action_liaison);
+                    let vocale = c
+                        .signal_a
+                        .max(c.signal_b)
+                        .max(c.bandes_vocales[0])
+                        .max(c.bandes_vocales[1])
+                        .max(c.bandes_vocales[2]);
+                    ActionObservable {
+                        portage,
+                        impulsion,
+                        vocale,
+                        valence: c.neuromodulateur,
+                    }
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if objets_phys_actif {
+            self.objets_physiques_soa
+                .reconstruire(&self.objets_physiques, objets_phys_cfg);
+        }
         if culture_actif && culture.portee_signal > 0.0 {
             self.grille_emetteurs.reconstruire(
                 0.0,
                 self.creatures
                     .iter()
                     .filter(|c| {
-                        c.signal_a >= SEUIL_SIGNAL_VOCAL || c.signal_b >= SEUIL_SIGNAL_VOCAL
+                        c.signal_a >= SEUIL_SIGNAL_VOCAL
+                            || c.signal_b >= SEUIL_SIGNAL_VOCAL
+                            || (spectre_vocal_actif && c.bandes_vocales.iter().any(|&v| v >= 0.10))
                     })
                     .map(|c| {
                         (
@@ -2014,6 +2078,7 @@ impl Monde {
                                 position: c.corps.position,
                                 signal_a: c.signal_a,
                                 signal_b: c.signal_b,
+                                bandes_vocales: c.bandes_vocales,
                                 espece_id: c.espece_id,
                                 classe: c.genome.classe(),
                             },
@@ -2023,14 +2088,16 @@ impl Monde {
         }
         let idx_sortie_niche = 2 + usize::from(social_actif);
         let idx_sortie_signal_a = idx_sortie_niche + usize::from(niche_actif);
-        let idx_sortie_outil = idx_sortie_signal_a + if culture_actif { 2 } else { 0 };
+        let idx_sortie_outil = idx_sortie_signal_a + culture.sorties_supplementaires();
         let idx_sortie_mem_rap = idx_sortie_outil + usize::from(outils_actif);
         let idx_sortie_obj_phys = idx_sortie_mem_rap + if memoire_rapide_actif { 3 } else { 0 };
         let signatures_ref = signatures_par_rang.as_slice();
+        let actions_obs_ref = actions_observables.as_slice();
         let nids_ref = self.nids.as_slice();
         let objets_ref = self.objets.as_slice();
         let coques_ref = self.coques.as_slice();
         let objets_phys_ref = self.objets_physiques.as_slice();
+        let objets_phys_soa = &self.objets_physiques_soa;
         let grille_emetteurs = &self.grille_emetteurs;
         let grille_granules = &self.grille_granules_vue;
         let grille_corps = &self.grille_corps;
@@ -2369,6 +2436,31 @@ impl Monde {
                     creature.entrees[base_culture + 1] = eb;
                     creature.entrees[base_culture + 2] = cap_s;
                 }
+                let base_spectre = base_culture + if culture.audition_stereo { 7 } else { 3 };
+                if spectre_vocal_actif {
+                    let spec = percevoir_spectre_vocal_stereo_grille(
+                        grille_emetteurs,
+                        creature.id,
+                        creature.corps.position,
+                        sin_corps,
+                        cos_corps,
+                        creature.espece_id,
+                        creature.genome.classe(),
+                        culture,
+                    );
+                    creature.entrees[base_spectre..base_spectre + 6].copy_from_slice(&spec);
+                }
+                if observation_active {
+                    let base_obs = base_spectre + if spectre_vocal_actif { 6 } else { 0 };
+                    let obs = percevoir_observation_comportementale(
+                        creature.id,
+                        creature.corps.position,
+                        grille_corps,
+                        actions_obs_ref,
+                        culture,
+                    );
+                    creature.entrees[base_obs..base_obs + 4].copy_from_slice(&obs);
+                }
             }
             if memoire_sociale_actif {
                 let base_mem_soc =
@@ -2478,7 +2570,7 @@ impl Monde {
                     + memoire_sociale_cfg.entrees_supplementaires()
                     + outils_cfg.entrees_supplementaires()
                     + memoire_rapide_cfg.entrees_supplementaires();
-                let vals = percevoir_objets_physiques(
+                let vals = objets_phys_soa.percevoir(
                     objets_phys_ref,
                     creature.corps.position,
                     ori_corps,
@@ -2572,6 +2664,15 @@ impl Monde {
                     .get(idx_sortie_signal_a + 1)
                     .copied()
                     .unwrap_or(0.0);
+                if spectre_vocal_actif {
+                    for k in 0..NB_BANDES_VOCALES {
+                        creature.bandes_vocales[k] = creature
+                            .commandes
+                            .get(idx_sortie_signal_a + 2 + k)
+                            .copied()
+                            .unwrap_or(0.0);
+                    }
+                }
             }
             if outils_actif {
                 creature.action_outil = creature
@@ -3046,13 +3147,14 @@ impl Monde {
         let social_actif = self.config.social.actif;
         let niche_actif = self.config.niche.actif;
         let culture_actif = self.config.culture.actif;
+        let spectre_vocal_actif = culture_actif && self.config.culture.spectre_vocal_actif;
         let outils_actif = self.config.outils.actif;
         let memoire_rapide_cfg = &self.config.memoire_rapide;
         let memoire_rapide_actif = memoire_rapide_cfg.actif;
         let objets_phys_actif = self.config.objets_physiques.actif;
         let idx_sortie_niche = 2 + usize::from(social_actif);
         let idx_sortie_signal_a = idx_sortie_niche + usize::from(niche_actif);
-        let idx_sortie_outil = idx_sortie_signal_a + if culture_actif { 2 } else { 0 };
+        let idx_sortie_outil = idx_sortie_signal_a + self.config.culture.sorties_supplementaires();
         let idx_sortie_mem_rap = idx_sortie_outil + usize::from(outils_actif);
         let idx_sortie_obj_phys = idx_sortie_mem_rap + if memoire_rapide_actif { 3 } else { 0 };
         let cognition = &self.config.cognition;
@@ -3139,6 +3241,15 @@ impl Monde {
                     .get(idx_sortie_signal_a + 1)
                     .copied()
                     .unwrap_or(0.0);
+                if spectre_vocal_actif {
+                    for k in 0..NB_BANDES_VOCALES {
+                        creature.bandes_vocales[k] = creature
+                            .commandes
+                            .get(idx_sortie_signal_a + 2 + k)
+                            .copied()
+                            .unwrap_or(0.0);
+                    }
+                }
             }
             if outils_actif {
                 creature.action_outil = creature
@@ -5593,7 +5704,15 @@ impl Monde {
                 (0.0, 0.0)
             };
             let cout_signal = if self.config.culture.actif {
-                self.config.culture.cout_signal * (creature.signal_a + creature.signal_b)
+                let base_sig =
+                    self.config.culture.cout_signal * (creature.signal_a + creature.signal_b);
+                let spec_sig = if self.config.culture.spectre_vocal_actif {
+                    let e_acoust: f32 = creature.bandes_vocales.iter().map(|&b| b * b).sum();
+                    self.config.culture.cout_spectre_vocal * e_acoust
+                } else {
+                    0.0
+                };
+                base_sig + spec_sig
             } else {
                 0.0
             };
@@ -7562,6 +7681,15 @@ fn ecrire_ref_neurone(e: &mut Empreinte, r: RefNeurone) {
         }
         RefNeurone::Liaison => {
             e.ecrire_u64(14);
+        }
+        RefNeurone::VocalBande0 => {
+            e.ecrire_u64(15);
+        }
+        RefNeurone::VocalBande1 => {
+            e.ecrire_u64(16);
+        }
+        RefNeurone::VocalBande2 => {
+            e.ecrire_u64(17);
         }
     }
 }
@@ -13380,6 +13508,57 @@ mod tests {
             m1.empreinte(),
             m2.empreinte(),
             "V2.1 + V2.2 + V2.3 doivent rester 100 % déterministes bit à bit"
+        );
+    }
+
+    #[test]
+    fn substrat_v2_complet_18d_conserve_energie_protege_modules_et_determinisme() {
+        let faire_config = || {
+            let mut c = ConfigMonde {
+                graine: 18_401,
+                largeur: 80.0,
+                hauteur: 80.0,
+                energie_totale_max: 65_000.0,
+                granules_initiales: 240,
+                debit_nourriture: 11.0,
+                ..ConfigMonde::default()
+            };
+            c.evolution.actif = true;
+            c.evolution.population_initiale = 18;
+            c.evolution.population_min = 6;
+            c.evolution.proba_symetriser_circuit = 0.06;
+            c.evolution.proba_dupliquer_module = 0.04;
+            c.predation.actif = true;
+            c.vie_interieure.actif = true;
+            c.vie_interieure.memoire_recurrente = true;
+            c.cognition.actif = true;
+            c.cognition.meta_plasticite_active = true;
+            c.cognition.modularite_protegee = true;
+            c.culture.actif = true;
+            c.culture.audition_stereo = true;
+            c.culture.spectre_vocal_actif = true;
+            c.culture.observation_comportementale = true;
+            c.memoire_rapide.actif = true;
+            c.objets_physiques.actif = true;
+            c.objets_physiques.nombre_legers = 8;
+            c.objets_physiques.nombre_moyens = 6;
+            c.objets_physiques.nombre_lourds = 4;
+            c
+        };
+
+        let mut m1 = Monde::nouveau(faire_config()).unwrap();
+        let mut m2 = Monde::nouveau(faire_config()).unwrap();
+        let budget = m1.energie_totale_exacte();
+        assert_eq!(m1.empreinte(), m2.empreinte());
+        for _ in 0..600 {
+            m1.pas();
+            m2.pas();
+            assert_eq!(m1.energie_totale_exacte(), budget);
+        }
+        assert_eq!(
+            m1.empreinte(),
+            m2.empreinte(),
+            "le Substrat V2 complet (18a+18b+18c+18d) doit être 100 % déterministe bit à bit"
         );
     }
 }

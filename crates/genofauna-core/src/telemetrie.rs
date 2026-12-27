@@ -328,6 +328,9 @@ fn metriques_cerveau_genome(g: &Genome) -> (u32, u32, u32) {
                 | RefNeurone::Prehension
                 | RefNeurone::Impulsion
                 | RefNeurone::Liaison
+                | RefNeurone::VocalBande0
+                | RefNeurone::VocalBande1
+                | RefNeurone::VocalBande2
         ) {
             let p = match c.source {
                 RefNeurone::Entree { .. } | RefNeurone::Interne { .. } => 1,
@@ -343,7 +346,10 @@ fn metriques_cerveau_genome(g: &Genome) -> (u32, u32, u32) {
                 | RefNeurone::MemoireValEcrire1
                 | RefNeurone::Prehension
                 | RefNeurone::Impulsion
-                | RefNeurone::Liaison => 1,
+                | RefNeurone::Liaison
+                | RefNeurone::VocalBande0
+                | RefNeurone::VocalBande1
+                | RefNeurone::VocalBande2 => 1,
             };
             if p > profondeur {
                 profondeur = p;
