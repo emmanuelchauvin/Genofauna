@@ -822,8 +822,11 @@ impl Monde {
         if self.config.culture.actif {
             self.appliquer_culture(dt); // 9 ter (étape 13 : imitation culturelle & mesure proto-langage)
         }
-        if self.config.memoire_sociale.actif {
-            self.appliquer_memoire_sociale(dt); // 9 quater (étape 17b : mémoire sociale & réputation)
+        if self.config.memoire_sociale.actif
+            || (self.config.memoire_rapide.actif
+                && self.config.memoire_sociale.kleptoparasitisme_actif)
+        {
+            self.appliquer_memoire_sociale(dt); // 9 quater (étapes 17b/18b : mémoire sociale & dilemme kleptoparasite)
         }
         if self.config.outils.actif {
             self.appliquer_outils(dt); // 9 quinquies (étape 17c : pierres & coques dures)
@@ -4153,9 +4156,11 @@ impl Monde {
         let dt_eff = dt * PERIODE_MEMOIRE_SOCIALE as f32;
         let facteur_declin = (-cfg.declin_par_s * dt_eff).exp();
 
-        for c in &mut self.creatures {
-            if !c.morte {
-                c.memoire_sociale.decliner(facteur_declin);
+        if cfg.actif {
+            for c in &mut self.creatures {
+                if !c.morte {
+                    c.memoire_sociale.decliner(facteur_declin);
+                }
             }
         }
 
@@ -4165,8 +4170,8 @@ impl Monde {
         let n = self.creatures.len();
         let mut voisins = std::mem::take(&mut self.tampon_voisins_rangs);
 
-        // 1. Coexistence pacifique bénéfique → réputation positive.
-        if cfg.portee_reconnaissance > 0.0 && cfg.gain_interaction_positive > 0.0 {
+        // 1. Coexistence pacifique bénéfique → réputation positive (mode 17b uniquement).
+        if cfg.actif && cfg.portee_reconnaissance > 0.0 && cfg.gain_interaction_positive > 0.0 {
             let r2 = cfg.portee_reconnaissance * cfg.portee_reconnaissance;
             let mut ajouts: Vec<(usize, Identifiant, f32, f32)> = Vec::new();
 
@@ -4298,7 +4303,7 @@ impl Monde {
                         self.creatures[j].bilan.gagne_plantes += vole;
                         let id_voleur = self.creatures[j].id;
                         let fm = self.creatures[i].genome.memoire_sociale;
-                        if fm > 0.01 {
+                        if cfg.actif && fm > 0.01 {
                             self.creatures[i].memoire_sociale.enregistrer_interaction(
                                 id_voleur,
                                 -cfg.penalite_trahison * fm,
@@ -4314,7 +4319,9 @@ impl Monde {
                             self.creatures[j].neuromodulateur =
                                 (self.creatures[j].neuromodulateur + 0.45).min(1.0);
                         }
-                        vols_temoins.push((pos_i, id_voleur, id_i, esp_i, fond_i, classe_i));
+                        if cfg.actif {
+                            vols_temoins.push((pos_i, id_voleur, id_i, esp_i, fond_i, classe_i));
+                        }
                     }
                 }
             }
@@ -4383,6 +4390,18 @@ impl Monde {
         if let Ok(rang) = self.creatures.binary_search_by_key(&id, |c| c.id) {
             self.creatures[rang].neuromodulateur =
                 (self.creatures[rang].neuromodulateur + delta).clamp(-1.0, 1.0);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Fixe directement la valence interne (`neuromodulateur ∈ [−1 ; +1]`) d'une
+    /// créature (utilisé par les protocoles OOD pour remettre la valence à zéro
+    /// entre la phase d'apprentissage et la phase de test).
+    pub fn definir_valence_interne(&mut self, id: Identifiant, valeur: f32) -> bool {
+        if let Ok(rang) = self.creatures.binary_search_by_key(&id, |c| c.id) {
+            self.creatures[rang].neuromodulateur = valeur.clamp(-1.0, 1.0);
             true
         } else {
             false

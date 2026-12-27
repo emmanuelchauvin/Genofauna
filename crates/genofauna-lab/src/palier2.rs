@@ -55,9 +55,13 @@ pub struct RapportPalier2 {
     pub score_social_causal: f32,
     /// Vrai si tous les critères causaux du Palier 2 (volet social) sont franchis.
     pub palier2_social_valide: bool,
+    /// Vrai si l'évaluation a été remportée via la mémoire rapide V2.2 (*Fast Weights* OOD,
+    /// sans table sociale codée en dur dans le moteur).
+    #[serde(default)]
+    pub via_memoire_rapide_ood: bool,
 }
 
-fn config_epreuve_palier2(base: &ConfigMonde, graine: u64) -> ConfigMonde {
+fn config_epreuve_palier2(base: &ConfigMonde, graine: u64, mode_v22: bool) -> ConfigMonde {
     let mut cfg = base.clone();
     cfg.graine = graine;
     cfg.largeur = 100.0;
@@ -76,23 +80,34 @@ fn config_epreuve_palier2(base: &ConfigMonde, graine: u64) -> ConfigMonde {
     cfg.niche.actif = true;
     cfg.culture.actif = true;
     cfg.culture.audition_stereo = true;
-    cfg.memoire_sociale.actif = true;
-    cfg.memoire_sociale.portee_reconnaissance = 25.0;
-    cfg.memoire_sociale.declin_par_s = 0.0;
+    if mode_v22 {
+        cfg.memoire_sociale.actif = false;
+        cfg.memoire_rapide.actif = true;
+        cfg.memoire_rapide.portee_signature = 28.0;
+        cfg.memoire_rapide.declin_par_s = 0.001;
+        cfg.memoire_rapide.vitesse_ecriture = 6.0;
+    } else {
+        cfg.memoire_sociale.actif = true;
+        cfg.memoire_sociale.portee_reconnaissance = 25.0;
+        cfg.memoire_sociale.declin_par_s = 0.0;
+    }
     cfg
 }
 
 /// Exécute une rencontre individuelle contrôlée (`reputation` positive = allié,
-/// négative = tricheur, `0.0` = ablation/inconnu) et renvoie `(distance_moy, cmd_moy)`.
+/// négative = tricheur, `0.0` = ablation/inconnu), avec le partenaire légèrement
+/// décalé latéralement (`decalage_rad`, ex. `±0,40 rad`) afin de solliciter
+/// naturellement la perception stéréo bilatérale `ReputationGauche/Droite`.
 fn simuler_rencontre_sociale(
     cfg_base: &ConfigMonde,
     genome: &Genome,
     graine: u64,
     angle_depart: f32,
+    decalage_rad: f32,
     reputation: f32,
     familiarite: f32,
 ) -> Option<(f32, [f32; 4])> {
-    let cfg = config_epreuve_palier2(cfg_base, graine);
+    let cfg = config_epreuve_palier2(cfg_base, graine, false);
     let partenaire = Genome::immobile(&cfg.creatures);
     let (mut monde, _) =
         Monde::nouveau_avec_population(cfg, vec![(genome.clone(), 1), (partenaire, 1)]).ok()?;
@@ -101,15 +116,17 @@ fn simuler_rencontre_sociale(
     }
 
     let centre = Vec2::new(50.0, 50.0);
-    let dir = Vec2::new(angle_depart.cos(), angle_depart.sin());
-    let pos_obs = centre - dir * 4.5;
-    let pos_autre = centre + dir * 4.5;
+    let dir_obs = Vec2::new(angle_depart.cos(), angle_depart.sin());
+    let ang_part = angle_depart + decalage_rad;
+    let dir_part = Vec2::new(ang_part.cos(), ang_part.sin());
+    let pos_obs = centre - dir_obs * 4.5;
+    let pos_autre = pos_obs + dir_part * 9.0;
     let id_obs = monde.creatures()[0].id;
     let id_autre = monde.creatures()[1].id;
 
-    // Positionne les deux créatures face à face à distance exacte 9 u (< 25 u).
+    // Positionne la créature face au partenaire décalé de `decalage_rad` à 9 u (< 25 u).
     monde.teleporter_creature(id_obs, pos_obs, angle_depart);
-    monde.teleporter_creature(id_autre, pos_autre, angle_depart + std::f32::consts::PI);
+    monde.teleporter_creature(id_autre, pos_autre, ang_part + std::f32::consts::PI);
 
     if familiarite > 0.0 || reputation != 0.0 {
         monde.enregistrer_interaction_sociale(id_obs, id_autre, reputation, familiarite);
@@ -149,13 +166,222 @@ fn simuler_rencontre_sociale(
     ))
 }
 
-/// Évalue de façon pure et déterministe la mémoire sociale causale d'un génome.
+/// Mesure agrégée d'une rencontre : `(distance_moyenne, commandes_moyennes_4)`.
+type MesureRencontre = (f32, [f32; 4]);
+
+/// Protocole OOD V2.2 (*Fast Weights*, sans aucune table `memoire_sociale`) :
+/// présente deux signatures individuelles inédites permutées (`sig_a` à valence +,
+/// `sig_t` à valence −), remet la valence à 0, puis mesure la différenciation
+/// comportementale (avec et sans ablation de `MemoireRapide`).
+#[allow(clippy::too_many_arguments)]
+fn simuler_rencontre_v22_ood(
+    cfg_base: &ConfigMonde,
+    genome: &Genome,
+    graine: u64,
+    angle_depart: f32,
+    decalage_rad: f32,
+    sig_allie: [f32; 3],
+    sig_tricheur: [f32; 3],
+    ablation: bool,
+) -> Option<(MesureRencontre, MesureRencontre)> {
+    let cfg = config_epreuve_palier2(cfg_base, graine, true);
+    let partenaire = Genome::immobile(&cfg.creatures);
+    let (mut monde, _) =
+        Monde::nouveau_avec_population(cfg, vec![(genome.clone(), 1), (partenaire, 1)]).ok()?;
+    if monde.creatures().len() < 2 {
+        return None;
+    }
+    let id_obs = monde.creatures()[0].id;
+    let id_autre = monde.creatures()[1].id;
+    let dir_obs = Vec2::new(angle_depart.cos(), angle_depart.sin());
+    let pos_obs_learn = Vec2::new(50.0, 50.0) - dir_obs * 4.0;
+    let pos_autre_learn = pos_obs_learn + dir_obs * 8.0;
+
+    // 1. Rencontre d'apprentissage avec l'allié (valence positive +0.9).
+    monde.definir_signature_creature(id_autre, sig_allie);
+    monde.teleporter_creature(id_obs, pos_obs_learn, angle_depart);
+    monde.teleporter_creature(
+        id_autre,
+        pos_autre_learn,
+        angle_depart + std::f32::consts::PI,
+    );
+    monde.definir_valence_interne(id_obs, 0.9);
+    for _ in 0..20 {
+        monde.pas();
+    }
+
+    // 2. Rencontre d'apprentissage avec le tricheur (valence négative −0.9).
+    monde.definir_signature_creature(id_autre, sig_tricheur);
+    monde.teleporter_creature(id_obs, pos_obs_learn, angle_depart);
+    monde.teleporter_creature(
+        id_autre,
+        pos_autre_learn,
+        angle_depart + std::f32::consts::PI,
+    );
+    monde.definir_valence_interne(id_obs, -0.9);
+    for _ in 0..20 {
+        monde.pas();
+    }
+
+    // Remise exacte à zéro de la valence avant la phase de test (aucun indice immédiat).
+    monde.definir_valence_interne(id_obs, 0.0);
+    if ablation {
+        monde.effacer_memoire_rapide_creature(id_obs);
+    }
+
+    let ang_part = angle_depart + decalage_rad;
+    let dir_part = Vec2::new(ang_part.cos(), ang_part.sin());
+    let pos_obs = Vec2::new(50.0, 50.0) - dir_obs * 4.5;
+    let pos_autre = pos_obs + dir_part * 9.0;
+
+    let executer = |mut m: Monde, sig: [f32; 3]| -> Option<MesureRencontre> {
+        m.definir_signature_creature(id_autre, sig);
+        m.teleporter_creature(id_obs, pos_obs, angle_depart);
+        m.teleporter_creature(id_autre, pos_autre, ang_part + std::f32::consts::PI);
+        let mut s_d = 0.0f64;
+        let mut s_c = [0.0f64; 4];
+        let mut n = 0u64;
+        for _ in 0..240 {
+            m.pas();
+            let cs = m.creatures();
+            if let (Some(o), Some(a)) = (
+                cs.iter().find(|c| c.id == id_obs),
+                cs.iter().find(|c| c.id == id_autre),
+            ) {
+                s_d += f64::from((o.corps.position - a.corps.position).norme());
+                for (k, slot) in s_c.iter_mut().enumerate() {
+                    *slot += f64::from(o.commandes.get(k).copied().unwrap_or(0.0));
+                }
+                n += 1;
+            }
+        }
+        if n == 0 {
+            return None;
+        }
+        let inv = 1.0 / n as f64;
+        Some((
+            (s_d * inv) as f32,
+            [
+                (s_c[0] * inv) as f32,
+                (s_c[1] * inv) as f32,
+                (s_c[2] * inv) as f32,
+                (s_c[3] * inv) as f32,
+            ],
+        ))
+    };
+
+    let m_clone = monde.clone();
+    let res_a = executer(m_clone, sig_allie)?;
+    let res_t = executer(monde, sig_tricheur)?;
+    Some((res_a, res_t))
+}
+
+fn evaluer_memoire_rapide_ood(
+    cfg_base: &ConfigMonde,
+    genome: &Genome,
+    source: &str,
+    graines: u64,
+) -> RapportPalier2 {
+    const PAIRES_OOD: [([f32; 3], [f32; 3]); 4] = [
+        ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+        ([0.0, 0.0, 1.0], [-1.0, 0.2, 0.0]),
+        ([-0.6, 0.8, 0.0], [0.6, 0.0, -0.8]),
+        ([0.2, -0.9, 0.3], [-0.3, 0.2, 0.9]),
+    ];
+    let nb = graines.max(1);
+    let mut sum_da = 0.0f32;
+    let mut sum_dt = 0.0f32;
+    let mut sum_l1 = 0.0f32;
+    let mut sum_abl = 0.0f32;
+    let mut valides = 0u64;
+
+    for i in 0..nb {
+        let graine = 18_200 + i;
+        let angle = (i as f32) * std::f32::consts::FRAC_PI_2;
+        let dec = if i % 2 == 0 { 0.40 } else { -0.40 };
+        let (sa, st) = PAIRES_OOD[(i as usize) % PAIRES_OOD.len()];
+        let Some(((da, ca), (dt, ct))) =
+            simuler_rencontre_v22_ood(cfg_base, genome, graine, angle, dec, sa, st, false)
+        else {
+            continue;
+        };
+        let Some(((da_ab, ca_ab), (dt_ab, ct_ab))) =
+            simuler_rencontre_v22_ood(cfg_base, genome, graine, angle, dec, sa, st, true)
+        else {
+            continue;
+        };
+        let l1: f32 = (0..4).map(|k| (ca[k] - ct[k]).abs()).sum();
+        let l1_ab: f32 = (0..4).map(|k| (ca_ab[k] - ct_ab[k]).abs()).sum();
+        sum_da += da;
+        sum_dt += dt;
+        sum_l1 += l1;
+        sum_abl += (dt_ab - da_ab).abs() + l1_ab;
+        valides += 1;
+    }
+
+    if valides == 0 {
+        return RapportPalier2 {
+            source: source.to_string(),
+            memoire_sociale_gene: genome.capacite_memoire_rapide,
+            via_memoire_rapide_ood: true,
+            ..RapportPalier2::default()
+        };
+    }
+    let inv = 1.0 / valides as f32;
+    let dist_allie = sum_da * inv;
+    let dist_tricheur = sum_dt * inv;
+    let delta_dist = dist_tricheur - dist_allie;
+    let diff_l1 = sum_l1 * inv;
+    let delta_abl = sum_abl * inv;
+    let signal_total = delta_dist.abs() + diff_l1;
+    let chute_ablation_pct = if signal_total > 1e-4 {
+        ((1.0 - (delta_abl / signal_total)).clamp(0.0, 1.0)) * 100.0
+    } else {
+        0.0
+    };
+    let gene_actif = genome.capacite_memoire_rapide >= 0.05;
+    let score_dist = (delta_dist.max(0.0) / 4.0).clamp(0.0, 1.0);
+    let score_resp = (diff_l1 / 0.60).clamp(0.0, 1.0);
+    let score_social_causal = (if gene_actif { 1.0 } else { 0.0 }
+        * (0.65 * score_dist + 0.35 * score_resp))
+        .clamp(0.0, 1.0);
+    let palier2_social_valide = gene_actif
+        && chute_ablation_pct >= SEUIL_CHUTE_ABLATION_PCT
+        && (delta_dist >= SEUIL_DELTA_DISTANCE_PALIER2
+            || (diff_l1 >= SEUIL_DIFF_REPONSE_PALIER2 && delta_dist >= 0.5));
+
+    RapportPalier2 {
+        source: source.to_string(),
+        memoire_sociale_gene: genome.capacite_memoire_rapide,
+        distance_moy_allie: dist_allie,
+        distance_moy_tricheur: dist_tricheur,
+        delta_distance: delta_dist,
+        diff_reponse_l1: diff_l1,
+        delta_distance_ablation: delta_abl,
+        chute_ablation_pct,
+        score_social_causal,
+        palier2_social_valide,
+        via_memoire_rapide_ood: true,
+    }
+}
+
+/// Évalue de façon pure et déterministe la mémoire sociale causale d'un génome
+/// (mode `[memoire_sociale]` V1 avec partenaires latéralisés `±23°`, et mode
+/// `[memoire_rapide]` V2.2 OOD à signatures permutées si `capacite_memoire_rapide ≥ 0,05`).
 pub fn evaluer_memoire_sociale_genome(
     cfg_base: &ConfigMonde,
     genome: &Genome,
     source: &str,
     graines: u64,
 ) -> RapportPalier2 {
+    let rapport_v22 = if genome.capacite_memoire_rapide >= 0.05 {
+        Some(evaluer_memoire_rapide_ood(
+            cfg_base, genome, source, graines,
+        ))
+    } else {
+        None
+    };
+
     let nb = graines.max(1);
     let mut sum_da = 0.0f32;
     let mut sum_dt = 0.0f32;
@@ -166,22 +392,25 @@ pub fn evaluer_memoire_sociale_genome(
     for i in 0..nb {
         let graine = 17_200 + i;
         let angle = (i as f32) * std::f32::consts::FRAC_PI_2;
-        let Some((da, ca)) = simuler_rencontre_sociale(cfg_base, genome, graine, angle, 0.85, 0.90)
+        // Alterne +23° et −23° afin de solliciter la stéréo bilatérale sans axe mort.
+        let dec = if i % 2 == 0 { 0.40 } else { -0.40 };
+        let Some((da, ca)) =
+            simuler_rencontre_sociale(cfg_base, genome, graine, angle, dec, 0.85, 0.90)
         else {
             continue;
         };
         let Some((dt, ct)) =
-            simuler_rencontre_sociale(cfg_base, genome, graine, angle, -0.85, 0.90)
+            simuler_rencontre_sociale(cfg_base, genome, graine, angle, dec, -0.85, 0.90)
         else {
             continue;
         };
         let Some((d_abl_a, ca_abl)) =
-            simuler_rencontre_sociale(cfg_base, genome, graine, angle, 0.0, 0.0)
+            simuler_rencontre_sociale(cfg_base, genome, graine, angle, dec, 0.0, 0.0)
         else {
             continue;
         };
         let Some((d_abl_t, ct_abl)) =
-            simuler_rencontre_sociale(cfg_base, genome, graine, angle, 0.0, 0.0)
+            simuler_rencontre_sociale(cfg_base, genome, graine, angle, dec, 0.0, 0.0)
         else {
             continue;
         };
@@ -195,51 +424,62 @@ pub fn evaluer_memoire_sociale_genome(
         valides += 1;
     }
 
-    if valides == 0 {
-        return RapportPalier2 {
+    let rapport_v1 = if valides == 0 {
+        RapportPalier2 {
             source: source.to_string(),
             memoire_sociale_gene: genome.memoire_sociale,
             ..RapportPalier2::default()
-        };
-    }
-    let inv = 1.0 / valides as f32;
-    let dist_allie = sum_da * inv;
-    let dist_tricheur = sum_dt * inv;
-    let delta_dist = dist_tricheur - dist_allie;
-    let diff_l1 = sum_diff_l1 * inv;
-    let delta_abl = sum_abl * inv;
-
-    let signal_total = delta_dist.abs() + diff_l1;
-    let chute_ablation_pct = if signal_total > 1e-4 {
-        ((1.0 - (delta_abl / signal_total)).clamp(0.0, 1.0)) * 100.0
+        }
     } else {
-        0.0
+        let inv = 1.0 / valides as f32;
+        let dist_allie = sum_da * inv;
+        let dist_tricheur = sum_dt * inv;
+        let delta_dist = dist_tricheur - dist_allie;
+        let diff_l1 = sum_diff_l1 * inv;
+        let delta_abl = sum_abl * inv;
+
+        let signal_total = delta_dist.abs() + diff_l1;
+        let chute_ablation_pct = if signal_total > 1e-4 {
+            ((1.0 - (delta_abl / signal_total)).clamp(0.0, 1.0)) * 100.0
+        } else {
+            0.0
+        };
+
+        // Un génome incapable d'encoder la mémoire sociale (`gene < 0.05`) ne peut pas valider P2.
+        let gene_actif = genome.memoire_sociale >= 0.05;
+        let score_dist = (delta_dist.max(0.0) / 4.0).clamp(0.0, 1.0);
+        let score_resp = (diff_l1 / 0.60).clamp(0.0, 1.0);
+        let facteur_gene = if gene_actif { 1.0 } else { 0.0 };
+        let score_social_causal =
+            (facteur_gene * (0.65 * score_dist + 0.35 * score_resp)).clamp(0.0, 1.0);
+
+        let palier2_social_valide = gene_actif
+            && chute_ablation_pct >= SEUIL_CHUTE_ABLATION_PCT
+            && (delta_dist >= SEUIL_DELTA_DISTANCE_PALIER2
+                || (diff_l1 >= SEUIL_DIFF_REPONSE_PALIER2 && delta_dist >= 0.5));
+
+        RapportPalier2 {
+            source: source.to_string(),
+            memoire_sociale_gene: genome.memoire_sociale,
+            distance_moy_allie: dist_allie,
+            distance_moy_tricheur: dist_tricheur,
+            delta_distance: delta_dist,
+            diff_reponse_l1: diff_l1,
+            delta_distance_ablation: delta_abl,
+            chute_ablation_pct,
+            score_social_causal,
+            palier2_social_valide,
+            via_memoire_rapide_ood: false,
+        }
     };
 
-    // Un génome incapable d'encoder la mémoire sociale (`gene < 0.05`) ne peut pas valider P2.
-    let gene_actif = genome.memoire_sociale >= 0.05;
-    let score_dist = (delta_dist.max(0.0) / 4.0).clamp(0.0, 1.0);
-    let score_resp = (diff_l1 / 0.60).clamp(0.0, 1.0);
-    let facteur_gene = if gene_actif { 1.0 } else { 0.0 };
-    let score_social_causal =
-        (facteur_gene * (0.65 * score_dist + 0.35 * score_resp)).clamp(0.0, 1.0);
-
-    let palier2_social_valide = gene_actif
-        && chute_ablation_pct >= SEUIL_CHUTE_ABLATION_PCT
-        && (delta_dist >= SEUIL_DELTA_DISTANCE_PALIER2
-            || (diff_l1 >= SEUIL_DIFF_REPONSE_PALIER2 && delta_dist >= 0.5));
-
-    RapportPalier2 {
-        source: source.to_string(),
-        memoire_sociale_gene: genome.memoire_sociale,
-        distance_moy_allie: dist_allie,
-        distance_moy_tricheur: dist_tricheur,
-        delta_distance: delta_dist,
-        diff_reponse_l1: diff_l1,
-        delta_distance_ablation: delta_abl,
-        chute_ablation_pct,
-        score_social_causal,
-        palier2_social_valide,
+    if let Some(r22) = rapport_v22
+        && (r22.palier2_social_valide && !rapport_v1.palier2_social_valide
+            || r22.score_social_causal > rapport_v1.score_social_causal)
+    {
+        r22
+    } else {
+        rapport_v1
     }
 }
 
@@ -258,8 +498,14 @@ pub fn commande_palier2(opt: &OptionsPalier2) -> Result<RapportPalier2, String> 
 
     println!("=== ÉPREUVE CAUSALE PALIER 2 — MÉMOIRE SOCIALE & RECONNAISSANCE ===");
     println!(
-        "  Candidat             : {} (gène memoire_sociale = {:.2})",
-        rapport.source, rapport.memoire_sociale_gene
+        "  Candidat             : {} ({} = {:.2})",
+        rapport.source,
+        if rapport.via_memoire_rapide_ood {
+            "V2.2 Fast Weights OOD, capacite"
+        } else {
+            "gène memoire_sociale"
+        },
+        rapport.memoire_sociale_gene
     );
     println!(
         "  Distance moyenne     : Allié fiable = {:.2} u  |  Tricheur = {:.2} u  (Δ = {:+.2} u, seuil ≥ {:.2} u)",
@@ -346,5 +592,121 @@ mod tests {
             r.chute_ablation_pct
         );
         assert!(r.palier2_social_valide, "verdict P2 attendu valide : {r:?}");
+    }
+
+    #[test]
+    fn genome_temoin_v22_fast_weights_valide_palier2_ood_sans_memoire_sociale() {
+        let mut cfg = ConfigMonde::default();
+        cfg.memoire_rapide.actif = true;
+        cfg.memoire_sociale.actif = false;
+
+        let mut g = Genome::immobile(&cfg.creatures);
+        g.memoire_sociale = 0.0;
+        g.capacite_memoire_rapide = 1.0;
+        g.biais_sorties = [0.40, 0.40];
+        g.biais_memoire_porte = 1.5;
+        g.biais_memoire_val0 = 0.5;
+
+        // Deux neurones cachés encodant |ValenceInterne| pour ouvrir la porte d'écriture
+        // uniquement pendant un événement de valence non nul.
+        g.neurones_caches
+            .push(genofauna_core::genome::NeuroneCache {
+                id: 10,
+                biais: -1.5,
+                tau: 0.05,
+            });
+        g.neurones_caches
+            .push(genofauna_core::genome::NeuroneCache {
+                id: 11,
+                biais: -1.5,
+                tau: 0.05,
+            });
+        g.prochain_id = 12;
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ValenceInterne,
+            },
+            cible: RefNeurone::Cache { id: 10 },
+            poids: 3.0,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ValenceInterne,
+            },
+            cible: RefNeurone::Cache { id: 11 },
+            poids: -3.0,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Cache { id: 10 },
+            cible: RefNeurone::MemoirePorte,
+            poids: 1.0,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Cache { id: 11 },
+            cible: RefNeurone::MemoirePorte,
+            poids: 1.0,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ValenceInterne,
+            },
+            cible: RefNeurone::MemoireValEcrire0,
+            poids: 0.6,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 2.5,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 2.5,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: -1.2,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: -1.2,
+            actif: true,
+        });
+
+        let r = evaluer_memoire_sociale_genome(&cfg, &g, "temoin-v22-ood", 4);
+        assert!(r.via_memoire_rapide_ood, "doit passer par le mode V2.2 OOD");
+        assert!(
+            r.delta_distance >= SEUIL_DELTA_DISTANCE_PALIER2,
+            "delta OOD attendu ≥ {:.2}, eu {:.2}",
+            SEUIL_DELTA_DISTANCE_PALIER2,
+            r.delta_distance
+        );
+        assert!(
+            r.chute_ablation_pct >= 99.0,
+            "ablation Fast Weights attendue ≥ 99 %, eu {:.1} %",
+            r.chute_ablation_pct
+        );
+        assert!(
+            r.palier2_social_valide,
+            "verdict P2 OOD attendu valide : {r:?}"
+        );
     }
 }

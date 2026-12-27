@@ -85,12 +85,15 @@ fn config_epreuve_palier3(base: &ConfigMonde, graine: u64) -> ConfigMonde {
 
 /// Exécute un essai déterministe d'usage d'outil (`avec_pierre = true` ou
 /// contrôle d'ablation `avec_pierre = false`) et renvoie `(a_saisi, a_casse, energie_mangee)`.
+#[allow(clippy::too_many_arguments)]
 fn simuler_essai_outil(
     cfg_base: &ConfigMonde,
     genome: &Genome,
     graine: u64,
     angle: f32,
     decalage_pierre_rad: f32,
+    dist_pierre: f32,
+    dist_coque: f32,
     avec_pierre: bool,
 ) -> Option<(bool, bool, f32)> {
     let cfg = config_epreuve_palier3(cfg_base, graine);
@@ -105,13 +108,16 @@ fn simuler_essai_outil(
 
     if avec_pierre {
         let ang_p = angle + decalage_pierre_rad;
-        let pos_p = Vec2::new(depart.x + ang_p.cos() * 5.0, depart.y + ang_p.sin() * 5.0);
+        let pos_p = Vec2::new(
+            depart.x + ang_p.cos() * dist_pierre,
+            depart.y + ang_p.sin() * dist_pierre,
+        );
         monde.placer_objet_outil(pos_p);
     }
-    let ang_coq = angle - decalage_pierre_rad * 0.5;
+    let ang_coq = angle - decalage_pierre_rad * 0.55;
     let pos_coq = Vec2::new(
-        depart.x + ang_coq.cos() * 12.5,
-        depart.y + ang_coq.sin() * 12.5,
+        depart.x + ang_coq.cos() * dist_coque,
+        depart.y + ang_coq.sin() * dist_coque,
     );
     monde.placer_coque_dure(pos_coq, Energie::depuis_unites(45.0));
 
@@ -155,15 +161,23 @@ pub fn evaluer_outil_genome(
     for k in 0..nb {
         let graine = 27_300 + k * 97;
         let angle = (k as f32) * std::f32::consts::FRAC_PI_2;
-        // Alterne pierre légèrement à gauche (+0,22 rad) et à droite (−0,22 rad)
-        // pour empêcher toute triche par trajectoire fixe sans guidage sensoriel.
-        let dec = if k % 2 == 0 { 0.22 } else { -0.22 };
+        // Généralisation OOD : varie l'angle (±0,22 / ±0,36 rad) et les distances
+        // pierre/coque entre les manches pour éliminer toute trajectoire réflexe fixe.
+        let dec = match k % 4 {
+            0 => 0.22,
+            1 => -0.22,
+            2 => 0.36,
+            _ => -0.36,
+        };
+        let dist_p = if k % 2 == 0 { 5.0 } else { 6.2 };
+        let dist_c = if k % 3 == 0 { 11.5 } else { 13.0 };
         let Some((saisi, casse, e_avec)) =
-            simuler_essai_outil(cfg_base, genome, graine, angle, dec, true)
+            simuler_essai_outil(cfg_base, genome, graine, angle, dec, dist_p, dist_c, true)
         else {
             continue;
         };
-        let Some((_, _, e_sans)) = simuler_essai_outil(cfg_base, genome, graine, angle, dec, false)
+        let Some((_, _, e_sans)) =
+            simuler_essai_outil(cfg_base, genome, graine, angle, dec, dist_p, dist_c, false)
         else {
             continue;
         };

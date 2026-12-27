@@ -358,7 +358,7 @@ fn choisir_meilleure_proie_dossier(
     cfg_ref: &genofauna_core::ConfigMonde,
 ) -> Option<Genome> {
     let base = choisir_proie_representante(populations)?;
-    if !cfg_ref.memoire_sociale.actif && !cfg_ref.outils.actif {
+    if !cfg_ref.memoire_sociale.actif && !cfg_ref.memoire_rapide.actif && !cfg_ref.outils.actif {
         return Some(base);
     }
 
@@ -422,6 +422,56 @@ fn choisir_meilleure_proie_dossier(
             });
             let mut ajoutes = 0usize;
             for (_, _, g) in sociaux {
+                if inserer_unique(g) {
+                    ajoutes += 1;
+                    if ajoutes >= 4 {
+                        break;
+                    }
+                }
+            }
+        }
+        if cfg_ref.memoire_rapide.actif {
+            let mut rapides: Vec<(usize, &Genome)> = pop
+                .iter()
+                .map(|(g, _)| g)
+                .filter(|g| g.classe() == Classe::Herbivore && g.capacite_memoire_rapide >= 0.05)
+                .map(|g| {
+                    let nb_mem = g
+                        .cables
+                        .iter()
+                        .filter(|c| {
+                            c.actif
+                                && (matches!(
+                                    c.cible,
+                                    genofauna_core::genome::RefNeurone::MemoirePorte
+                                        | genofauna_core::genome::RefNeurone::MemoireValEcrire0
+                                        | genofauna_core::genome::RefNeurone::MemoireValEcrire1
+                                ) || matches!(
+                                    c.source,
+                                    genofauna_core::genome::RefNeurone::Interne {
+                                        etat: genofauna_core::genome::EtatInterne::MemoireVal0
+                                            | genofauna_core::genome::EtatInterne::MemoireVal1
+                                            | genofauna_core::genome::EtatInterne::MemoireConfiance
+                                            | genofauna_core::genome::EtatInterne::SignatureProche0
+                                            | genofauna_core::genome::EtatInterne::SignatureProche1
+                                            | genofauna_core::genome::EtatInterne::SignatureProche2
+                                    }
+                                ))
+                        })
+                        .count();
+                    (nb_mem, g)
+                })
+                .collect();
+            rapides.sort_by(|(na, a), (nb, b)| {
+                nb.cmp(na)
+                    .then_with(|| {
+                        b.capacite_memoire_rapide
+                            .total_cmp(&a.capacite_memoire_rapide)
+                    })
+                    .then_with(|| b.nombre_cables_actifs().cmp(&a.nombre_cables_actifs()))
+            });
+            let mut ajoutes = 0usize;
+            for (_, g) in rapides {
                 if inserer_unique(g) {
                     ajoutes += 1;
                     if ajoutes >= 4 {
@@ -496,7 +546,9 @@ fn choisir_meilleure_proie_dossier(
     let mut meilleur_rang = (false, false, -1.0f32, 0usize);
 
     for (_, cand) in candidats {
-        let (p2_ok, p2_sc) = if cfg_ref.memoire_sociale.actif && cand.memoire_sociale >= 0.05 {
+        let (p2_ok, p2_sc) = if (cfg_ref.memoire_sociale.actif && cand.memoire_sociale >= 0.05)
+            || (cfg_ref.memoire_rapide.actif && cand.capacite_memoire_rapide >= 0.05)
+        {
             let r = evaluer_memoire_sociale_genome(cfg_ref, &cand, "scan", 2);
             (r.palier2_social_valide, r.score_social_causal)
         } else {
@@ -597,6 +649,7 @@ fn evaluer_score_depuis_playbacks(
     let mut clone_fige = proie_candidat.clone();
     clone_fige.plasticite_delta = 0.0;
     clone_fige.plasticite_hebb = 0.0;
+    clone_fige.regles_plasticite.clear();
 
     let cfg_fuite = config_de_fuite(premier.config.clone());
     let pas_fuite = (duree_fuite / f64::from(cfg_fuite.pas_de_temps))
@@ -640,7 +693,9 @@ fn evaluer_score_depuis_playbacks(
 
     let relais_amp = amplitude_relais_vocal(meilleur_pb);
     let palier1_valide = survie_validee && meilleur_ev.palier1_comm_valide;
-    let p2 = if proie_candidat.memoire_sociale >= 0.05 {
+    let p2 = if proie_candidat.memoire_sociale >= 0.05
+        || proie_candidat.capacite_memoire_rapide >= 0.05
+    {
         evaluer_memoire_sociale_genome(&premier.config, proie_candidat, source, 4)
     } else {
         crate::palier2::RapportPalier2::default()
