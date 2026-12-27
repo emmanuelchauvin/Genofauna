@@ -65,6 +65,10 @@ pub struct ConfigMemoireSociale {
     /// Surcoût métabolique maximal de stress agonistique à proximité d'un
     /// tricheur/agresseur reconnu (`ReputationProche < −0,25`, `0,0` par défaut).
     pub surcout_stress_tricheur: f32,
+    /// Active la perception stéréo bilatérale de réputation (`ReputationGauche`,
+    /// `ReputationDroite` ∈ `[−1 ; +1]`, étape 17b-stereo ; `false` par défaut
+    /// afin de préserver intactes toutes les empreintes antérieures).
+    pub perception_stereo: bool,
 }
 
 impl Default for ConfigMemoireSociale {
@@ -83,6 +87,7 @@ impl Default for ConfigMemoireSociale {
             part_vol_poche: 0.45,
             reduction_cout_allie_fiable: 0.0,
             surcout_stress_tricheur: 0.0,
+            perception_stereo: false,
         }
     }
 }
@@ -147,11 +152,17 @@ impl ConfigMemoireSociale {
         Ok(())
     }
 
-    /// Nombre d'entrées neuronales ajoutées au cerveau (`2` si actif :
-    /// `ReputationProche` et `FamiliariteProche` ; `0` sinon).
+    /// Nombre d'entrées neuronales ajoutées au cerveau (`2` si actif seul, `4`
+    /// si `actif && perception_stereo`, `0` sinon).
     #[inline]
     pub fn entrees_supplementaires(&self) -> usize {
-        if self.actif { 2 } else { 0 }
+        if !self.actif {
+            0
+        } else if self.perception_stereo {
+            4
+        } else {
+            2
+        }
     }
 }
 
@@ -333,6 +344,91 @@ pub(crate) fn percevoir_memoire_sociale_grille(
     ((rep * prox).clamp(-1.0, 1.0), (fam * prox).clamp(0.0, 1.0))
 }
 
+/// Perception sociale stéréo bilatérale (étape 17b-stereo) : renvoie
+/// `(rep_proche, fam_proche, rep_gauche, rep_droite)` où `rep_gauche` et
+/// `rep_droite ∈ [−1 ; +1]` projettent la réputation des voisins connus sur
+/// deux capteurs hémisphériques à `±45°` (analogue aux oreilles stéréo 14e).
+///
+/// Un simple câblage croisé à 2 câbles (`ReputationGauche → MotD`,
+/// `ReputationDroite → MotG`) suffit alors à approcher un allié (`+`) et fuir
+/// un tricheur (`−`) sans avoir à franchir de barrière XOR.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn percevoir_memoire_sociale_stereo_grille(
+    grille_corps: &GrillePlate<EntreeCorps>,
+    memoire: &MemoireSociale,
+    mon_id: Identifiant,
+    pos: Vec2,
+    sin_ori: f32,
+    cos_ori: f32,
+    cfg: &ConfigMemoireSociale,
+) -> (f32, f32, f32, f32) {
+    if !cfg.actif || cfg.portee_reconnaissance <= 0.0 || grille_corps.est_vide() {
+        return (0.0, 0.0, 0.0, 0.0);
+    }
+    const C45: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    let portee = cfg.portee_reconnaissance;
+    let portee_carre = portee * portee;
+    let min = Vec2::new(pos.x - portee, pos.y - portee);
+    let max = Vec2::new(pos.x + portee, pos.y + portee);
+
+    let mut best_d2 = portee_carre;
+    let mut best_id: Identifiant = 0;
+    let mut rep_g = 0.0f32;
+    let mut rep_d = 0.0f32;
+    let mut id_g = Identifiant::MAX;
+    let mut id_d = Identifiant::MAX;
+
+    grille_corps.parcourir_boite(min, max, |entree| {
+        if entree.rang == u32::MAX || entree.id == mon_id {
+            return;
+        }
+        let d = entree.position - pos;
+        let d2 = d.norme_carre();
+        if d2 >= portee_carre {
+            return;
+        }
+        if d2 < best_d2 || (d2 == best_d2 && best_id != 0 && entree.id < best_id) {
+            best_d2 = d2;
+            best_id = entree.id;
+        }
+        let (r, _) = memoire.consulter(entree.id);
+        if r == 0.0 || d2 < 1e-6 {
+            return;
+        }
+        let dist = d2.sqrt();
+        let inv_d = 1.0 / dist;
+        let prox = (1.0 - dist / portee).clamp(0.0, 1.0);
+        // Repère local : +x devant, +y gauche.
+        let nx = (d.x * cos_ori + d.y * sin_ori) * inv_d;
+        let ny = (-d.x * sin_ori + d.y * cos_ori) * inv_d;
+        let align_g = (nx * C45 + ny * C45).max(0.0);
+        let align_d = (nx * C45 - ny * C45).max(0.0);
+        let vg = r * prox * align_g;
+        let vd = r * prox * align_d;
+        if vg.abs() > rep_g.abs() || (vg.abs() == rep_g.abs() && entree.id < id_g) {
+            rep_g = vg;
+            id_g = entree.id;
+        }
+        if vd.abs() > rep_d.abs() || (vd.abs() == rep_d.abs() && entree.id < id_d) {
+            rep_d = vd;
+            id_d = entree.id;
+        }
+    });
+
+    let (rep_p, fam_p) = if best_id == 0 {
+        (0.0, 0.0)
+    } else {
+        let (rep, fam) = memoire.consulter(best_id);
+        if rep == 0.0 && fam == 0.0 {
+            (0.0, 0.0)
+        } else {
+            let prox = (1.0 - best_d2.sqrt() / portee).clamp(0.0, 1.0);
+            ((rep * prox).clamp(-1.0, 1.0), (fam * prox).clamp(0.0, 1.0))
+        }
+    };
+    (rep_p, fam_p, rep_g.clamp(-1.0, 1.0), rep_d.clamp(-1.0, 1.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -422,5 +518,57 @@ mod tests {
             percevoir_memoire_sociale_grille(&grille, &mem, 1, Vec2::new(50.0, 50.0), &cfg);
         assert!((rep - 0.64).abs() < 1e-4, "rep={rep}");
         assert!((fam - 0.80).abs() < 1e-4, "fam={fam}");
+    }
+
+    #[test]
+    fn perception_stereo_separe_allie_gauche_et_tricheur_droite() {
+        let cfg = ConfigMemoireSociale {
+            actif: true,
+            perception_stereo: true,
+            portee_reconnaissance: 20.0,
+            ..ConfigMemoireSociale::default()
+        };
+        assert_eq!(cfg.entrees_supplementaires(), 4);
+        let mut mem = MemoireSociale::nouvelle();
+        mem.enregistrer_interaction(2, 0.8, 1.0, 8); // allié à gauche (+x, +y)
+        mem.enregistrer_interaction(3, -0.9, 1.0, 8); // tricheur à droite (+x, -y)
+
+        let mut grille = GrillePlate::new(100.0, 100.0, 8.0);
+        let corps = [
+            EntreeCorps {
+                id: 1,
+                position: Vec2::new(50.0, 50.0),
+                rayon: 1.0,
+                rang: 0,
+            },
+            EntreeCorps {
+                id: 2,
+                position: Vec2::new(54.0, 54.0),
+                rayon: 1.0,
+                rang: 1,
+            },
+            EntreeCorps {
+                id: 3,
+                position: Vec2::new(54.0, 46.0),
+                rayon: 1.0,
+                rang: 2,
+            },
+        ];
+        grille.reconstruire(1.0, corps.iter().copied().map(|e| (e.position, e)));
+
+        let (_, _, rg, rd) = percevoir_memoire_sociale_stereo_grille(
+            &grille,
+            &mem,
+            1,
+            Vec2::new(50.0, 50.0),
+            0.0,
+            1.0,
+            &cfg,
+        );
+        assert!(rg > 0.5, "allié à gauche doit donner rep_g > 0,5 ({rg})");
+        assert!(
+            rd < -0.5,
+            "tricheur à droite doit donner rep_d < -0,5 ({rd})"
+        );
     }
 }

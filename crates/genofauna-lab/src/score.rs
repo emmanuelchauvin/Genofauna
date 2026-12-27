@@ -363,24 +363,28 @@ fn choisir_meilleure_proie_dossier(
     }
 
     // Collecte déterministe (sans HashMap) des candidats herbivores notables :
-    // représentant historique + top 4 `memoire_sociale` / top 2 `outils` par biome.
+    // représentant historique + top 4 `memoire_sociale` / top 4 `outils` distincts
+    // par biome (priorité aux câblages stéréo, dédupliqués avant troncature).
     let mut candidats: Vec<(String, Genome)> = Vec::new();
-    let mut inserer_unique = |g: &Genome| {
+    let mut inserer_unique = |g: &Genome| -> bool {
         let emp = empreinte_genome_fnv1a(g);
         if !candidats.iter().any(|(e, _)| e == &emp) {
             candidats.push((emp, g.clone()));
+            true
+        } else {
+            false
         }
     };
     inserer_unique(&base);
 
     for pop in populations {
         if cfg_ref.memoire_sociale.actif {
-            let mut sociaux: Vec<(usize, &Genome)> = pop
+            let mut sociaux: Vec<(usize, usize, &Genome)> = pop
                 .iter()
                 .map(|(g, _)| g)
                 .filter(|g| g.classe() == Classe::Herbivore && g.memoire_sociale >= 0.05)
                 .map(|g| {
-                    let nb_rep = g
+                    let nb_stereo = g
                         .cables
                         .iter()
                         .filter(|c| {
@@ -388,58 +392,102 @@ fn choisir_meilleure_proie_dossier(
                                 && matches!(
                                     c.source,
                                     genofauna_core::genome::RefNeurone::Interne {
-                                        etat: genofauna_core::genome::EtatInterne::ReputationProche
+                                        etat: genofauna_core::genome::EtatInterne::ReputationGauche
+                                            | genofauna_core::genome::EtatInterne::ReputationDroite
                                     }
                                 )
                         })
                         .count();
-                    (nb_rep, g)
+                    let nb_rep = nb_stereo
+                        + g.cables
+                            .iter()
+                            .filter(|c| {
+                                c.actif
+                                    && matches!(
+                                        c.source,
+                                        genofauna_core::genome::RefNeurone::Interne {
+                                            etat: genofauna_core::genome::EtatInterne::ReputationProche
+                                        }
+                                    )
+                            })
+                            .count();
+                    (nb_stereo, nb_rep, g)
                 })
                 .collect();
-            sociaux.sort_by(|(na, a), (nb, b)| {
-                nb.cmp(na)
+            sociaux.sort_by(|(sa, na, a), (sb, nb, b)| {
+                sb.cmp(sa)
+                    .then_with(|| nb.cmp(na))
                     .then_with(|| b.memoire_sociale.total_cmp(&a.memoire_sociale))
                     .then_with(|| b.nombre_cables_actifs().cmp(&a.nombre_cables_actifs()))
             });
-            for (_, g) in sociaux.into_iter().take(4) {
-                inserer_unique(g);
+            let mut ajoutes = 0usize;
+            for (_, _, g) in sociaux {
+                if inserer_unique(g) {
+                    ajoutes += 1;
+                    if ajoutes >= 4 {
+                        break;
+                    }
+                }
             }
         }
         if cfg_ref.outils.actif {
-            let mut outil_cands: Vec<(usize, &Genome)> = pop
+            let mut outil_cands: Vec<(usize, usize, &Genome)> = pop
                 .iter()
                 .map(|(g, _)| g)
                 .filter(|g| g.classe() == Classe::Herbivore)
                 .map(|g| {
-                    let nb_out = g
+                    let nb_stereo = g
                         .cables
                         .iter()
                         .filter(|c| {
                             c.actif
-                                && (matches!(
-                                    c.cible,
-                                    genofauna_core::genome::RefNeurone::ActionOutil
-                                ) || matches!(
+                                && matches!(
                                     c.source,
                                     genofauna_core::genome::RefNeurone::Interne {
-                                        etat: genofauna_core::genome::EtatInterne::PorteOutil
-                                            | genofauna_core::genome::EtatInterne::CapOutil
-                                            | genofauna_core::genome::EtatInterne::CapCoque
+                                        etat: genofauna_core::genome::EtatInterne::OutilGauche
+                                            | genofauna_core::genome::EtatInterne::OutilDroite
+                                            | genofauna_core::genome::EtatInterne::CoqueGauche
+                                            | genofauna_core::genome::EtatInterne::CoqueDroite
                                     }
-                                ))
+                                )
                         })
                         .count();
-                    (nb_out, g)
+                    let nb_out = nb_stereo
+                        + g.cables
+                            .iter()
+                            .filter(|c| {
+                                c.actif
+                                    && (matches!(
+                                        c.cible,
+                                        genofauna_core::genome::RefNeurone::ActionOutil
+                                    ) || matches!(
+                                        c.source,
+                                        genofauna_core::genome::RefNeurone::Interne {
+                                            etat: genofauna_core::genome::EtatInterne::PorteOutil
+                                                | genofauna_core::genome::EtatInterne::CapOutil
+                                                | genofauna_core::genome::EtatInterne::CapCoque
+                                        }
+                                    ))
+                            })
+                            .count();
+                    (nb_stereo, nb_out, g)
                 })
-                .filter(|(n, g)| *n > 0 || g.biais_outil >= 0.45)
+                .filter(|(_, n, g)| *n > 0 || g.biais_outil >= cfg_ref.outils.seuil_saisir)
                 .collect();
-            outil_cands.sort_by(|(na, a), (nb, b)| {
-                nb.cmp(na)
+            outil_cands.sort_by(|(sa, na, a), (sb, nb, b)| {
+                sb.cmp(sa)
+                    .then_with(|| nb.cmp(na))
                     .then_with(|| b.biais_outil.total_cmp(&a.biais_outil))
                     .then_with(|| b.nombre_cables_actifs().cmp(&a.nombre_cables_actifs()))
             });
-            for (_, g) in outil_cands.into_iter().take(2) {
-                inserer_unique(g);
+            let mut ajoutes = 0usize;
+            for (_, _, g) in outil_cands {
+                if inserer_unique(g) {
+                    ajoutes += 1;
+                    if ajoutes >= 4 {
+                        break;
+                    }
+                }
             }
         }
     }

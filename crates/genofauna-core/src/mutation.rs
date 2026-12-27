@@ -82,6 +82,8 @@ pub fn muter_avec_internes(
         &ConfigCulture::default(),
         false,
         false,
+        false,
+        false,
         g,
     );
 }
@@ -96,7 +98,9 @@ fn muter_noyau(
     niche: &ConfigNiche,
     culture: &ConfigCulture,
     avec_memoire_sociale: bool,
+    avec_memoire_sociale_stereo: bool,
     avec_outils: bool,
+    avec_outils_stereo: bool,
     g: &mut Generateur,
 ) {
     perturber_corps(genome, e, g);
@@ -145,7 +149,9 @@ fn muter_noyau(
                 culture.actif,
                 culture.audition_stereo,
                 avec_memoire_sociale,
+                avec_memoire_sociale_stereo,
                 avec_outils,
+                avec_outils_stereo,
                 g,
             );
         } else {
@@ -159,7 +165,9 @@ fn muter_noyau(
                 culture.actif,
                 culture.audition_stereo,
                 avec_memoire_sociale,
+                avec_memoire_sociale_stereo,
                 avec_outils,
+                avec_outils_stereo,
                 false,
                 g,
             );
@@ -359,7 +367,9 @@ pub fn muter_tout_outils(
         niche,
         culture,
         memoire_sociale.actif,
+        memoire_sociale.perception_stereo,
         outils.actif,
+        outils.perception_stereo,
         g,
     );
     if climat.duree_jour > 0.0 && tirer(g, climat.proba_perturber_vision_nocturne) {
@@ -650,6 +660,8 @@ pub fn ajouter_cable_ctrnn(
         false,
         false,
         false,
+        false,
+        false,
         g,
     )
 }
@@ -667,7 +679,9 @@ fn ajouter_cable_ctrnn_culture(
     avec_culture: bool,
     avec_stereo: bool,
     avec_memoire_sociale: bool,
+    avec_memoire_sociale_stereo: bool,
     avec_outils: bool,
+    avec_outils_stereo: bool,
     g: &mut Generateur,
 ) -> bool {
     let caches = genome.caches();
@@ -699,7 +713,9 @@ fn ajouter_cable_ctrnn_culture(
         avec_culture,
         avec_stereo,
         avec_memoire_sociale,
+        avec_memoire_sociale_stereo,
         avec_outils,
+        avec_outils_stereo,
     );
     sources.extend(&caches);
     let mut cibles = caches;
@@ -759,6 +775,8 @@ pub fn ajouter_cable_complet(
         false,
         false,
         false,
+        false,
+        false,
         recurrent,
         g,
     )
@@ -775,7 +793,9 @@ fn ajouter_cable_complet_culture(
     avec_culture: bool,
     avec_stereo: bool,
     avec_memoire_sociale: bool,
+    avec_memoire_sociale_stereo: bool,
     avec_outils: bool,
+    avec_outils_stereo: bool,
     recurrent: bool,
     g: &mut Generateur,
 ) -> bool {
@@ -787,7 +807,9 @@ fn ajouter_cable_complet_culture(
         avec_culture,
         avec_stereo,
         avec_memoire_sociale,
+        avec_memoire_sociale_stereo,
         avec_outils,
+        avec_outils_stereo,
     );
     sources.extend(&caches);
     let mut cibles = caches;
@@ -1017,12 +1039,60 @@ fn miroir_neurone(r: RefNeurone) -> (RefNeurone, f32) {
             },
             1.0,
         ),
+        RefNeurone::Interne {
+            etat: EtatInterne::ReputationGauche,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::ReputationDroite,
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::ReputationDroite,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::ReputationGauche,
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::OutilGauche,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::OutilDroite,
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::OutilDroite,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::OutilGauche,
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::CoqueGauche,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::CoqueDroite,
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::CoqueDroite,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::CoqueGauche,
+            },
+            1.0,
+        ),
         _ => (r, 1.0),
     }
 }
 
 /// Vrai si cette référence neuronale porte une latéralité (œil, déplaceur,
-/// oreille stéréo) ou un signe directionnel gauche/droite (`CapNid`, `CapSignal`).
+/// capteur stéréo) ou un signe directionnel gauche/droite (`CapNid`, `CapSignal`).
 fn est_neurone_lateral_ou_directionnel(r: RefNeurone) -> bool {
     matches!(
         r,
@@ -1037,6 +1107,12 @@ fn est_neurone_lateral_ou_directionnel(r: RefNeurone) -> bool {
                     | EtatInterne::EcouteADroite
                     | EtatInterne::EcouteBGauche
                     | EtatInterne::EcouteBDroite
+                    | EtatInterne::ReputationGauche
+                    | EtatInterne::ReputationDroite
+                    | EtatInterne::OutilGauche
+                    | EtatInterne::OutilDroite
+                    | EtatInterne::CoqueGauche
+                    | EtatInterne::CoqueDroite
             }
     )
 }

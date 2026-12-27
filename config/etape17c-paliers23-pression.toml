@@ -130,6 +130,7 @@ cout_signal = 0.025
 
 [memoire_sociale]
 actif = true
+perception_stereo = true
 capacite = 12
 portee_reconnaissance = 28.0
 declin_par_s = 0.005
@@ -145,6 +146,7 @@ surcout_stress_tricheur = 0.55
 
 [outils]
 actif = true
+perception_stereo = true
 nombre_pierres = 48
 nombre_coques = 60
 rayon_pierre = 0.75
@@ -152,8 +154,10 @@ rayon_coque = 1.15
 energie_coque = 75.0
 debit_coques = 0.65
 portee_perception = 36.0
-cout_port_outil = 0.06
+cout_port_outil = 0.02
 delai_action = 0.5
+seuil_saisir = 0.35
+seuil_frapper = 0.25
 
 [[ilots]]
 nom = "savane"

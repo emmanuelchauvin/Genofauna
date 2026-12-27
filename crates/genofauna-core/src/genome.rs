@@ -209,6 +209,18 @@ pub enum EtatInterne {
     CapOutil,
     /// Cap relatif normalisé `[−1 ; +1]` vers la coque dure la plus proche (étape 17c).
     CapCoque,
+    /// Réputation stéréo projetée sur le capteur gauche (`+45°`) dans `[−1 ; +1]` (étape 17b-stéréo).
+    ReputationGauche,
+    /// Réputation stéréo projetée sur le capteur droit (`−45°`) dans `[−1 ; +1]` (étape 17b-stéréo).
+    ReputationDroite,
+    /// Proximité stéréo gauche (`+45°`) de la pierre libre la plus proche dans `[0 ; 1]` (étape 17c-stéréo).
+    OutilGauche,
+    /// Proximité stéréo droite (`−45°`) de la pierre libre la plus proche dans `[0 ; 1]` (étape 17c-stéréo).
+    OutilDroite,
+    /// Proximité stéréo gauche (`+45°`) de la coque dure la plus proche dans `[0 ; 1]` (étape 17c-stéréo).
+    CoqueGauche,
+    /// Proximité stéréo droite (`−45°`) de la coque dure la plus proche dans `[0 ; 1]` (étape 17c-stéréo).
+    CoqueDroite,
 }
 
 impl EtatInterne {
@@ -243,11 +255,23 @@ impl EtatInterne {
         EtatInterne::FamiliariteProche,
     ];
 
+    /// Les deux entrées internes stéréo bilatérales de mémoire sociale (étape 17b-stéréo).
+    pub const TOUS_MEMOIRE_SOCIALE_STEREO: [EtatInterne; 2] =
+        [EtatInterne::ReputationGauche, EtatInterne::ReputationDroite];
+
     /// Les trois entrées internes d'outils simples (étape 17c — Palier 3).
     pub const TOUS_OUTILS: [EtatInterne; 3] = [
         EtatInterne::PorteOutil,
         EtatInterne::CapOutil,
         EtatInterne::CapCoque,
+    ];
+
+    /// Les quatre entrées internes stéréo bilatérales d'outils et coques (étape 17c-stéréo).
+    pub const TOUS_OUTILS_STEREO: [EtatInterne; 4] = [
+        EtatInterne::OutilGauche,
+        EtatInterne::OutilDroite,
+        EtatInterne::CoqueGauche,
+        EtatInterne::CoqueDroite,
     ];
 
     pub fn rang(self) -> usize {
@@ -270,6 +294,12 @@ impl EtatInterne {
             EtatInterne::PorteOutil => 15,
             EtatInterne::CapOutil => 16,
             EtatInterne::CapCoque => 17,
+            EtatInterne::ReputationGauche => 18,
+            EtatInterne::ReputationDroite => 19,
+            EtatInterne::OutilGauche => 20,
+            EtatInterne::OutilDroite => 21,
+            EtatInterne::CoqueGauche => 22,
+            EtatInterne::CoqueDroite => 23,
         }
     }
 }
@@ -741,10 +771,14 @@ impl Genome {
         avec_culture: bool,
         avec_stereo: bool,
         avec_memoire_sociale: bool,
+        avec_memoire_sociale_stereo: bool,
         avec_outils: bool,
+        avec_outils_stereo: bool,
         rang_cache: impl Fn(u32) -> Option<usize>,
     ) -> Option<usize> {
         let stereo = avec_culture && avec_stereo;
+        let mem_soc_stereo = avec_memoire_sociale && avec_memoire_sociale_stereo;
+        let outils_stereo = avec_outils && avec_outils_stereo;
         let entrees_yeux = self.nombre_entrees(nombre_canaux);
         let nb_niche = if avec_niche { 3 } else { 0 };
         let nb_culture = if stereo {
@@ -754,8 +788,20 @@ impl Genome {
         } else {
             0
         };
-        let nb_mem_soc = if avec_memoire_sociale { 2 } else { 0 };
-        let nb_outils = if avec_outils { 3 } else { 0 };
+        let nb_mem_soc = if mem_soc_stereo {
+            4
+        } else if avec_memoire_sociale {
+            2
+        } else {
+            0
+        };
+        let nb_outils = if outils_stereo {
+            7
+        } else if avec_outils {
+            3
+        } else {
+            0
+        };
         let nb_internes = nb_internes_vie + nb_niche + nb_culture + nb_mem_soc + nb_outils;
         let entrees = entrees_yeux + nb_internes;
         let nb_sorties = 2
@@ -792,9 +838,15 @@ impl Genome {
                 EtatInterne::FamiliariteProche => {
                     avec_memoire_sociale.then_some(base_mem_soc_in + 1)
                 }
+                EtatInterne::ReputationGauche => mem_soc_stereo.then_some(base_mem_soc_in + 2),
+                EtatInterne::ReputationDroite => mem_soc_stereo.then_some(base_mem_soc_in + 3),
                 EtatInterne::PorteOutil => avec_outils.then_some(base_outils_in),
                 EtatInterne::CapOutil => avec_outils.then_some(base_outils_in + 1),
                 EtatInterne::CapCoque => avec_outils.then_some(base_outils_in + 2),
+                EtatInterne::OutilGauche => outils_stereo.then_some(base_outils_in + 3),
+                EtatInterne::OutilDroite => outils_stereo.then_some(base_outils_in + 4),
+                EtatInterne::CoqueGauche => outils_stereo.then_some(base_outils_in + 5),
+                EtatInterne::CoqueDroite => outils_stereo.then_some(base_outils_in + 6),
             },
             RefNeurone::Sortie { cote } => Some(entrees + cote.rang()),
             RefNeurone::Cri => avec_cri.then_some(entrees + 2),
@@ -828,6 +880,8 @@ impl Genome {
             avec_culture,
             avec_stereo,
             avec_memoire_sociale,
+            false,
+            false,
             false,
             rang_cache,
         )
@@ -942,9 +996,13 @@ impl Genome {
         avec_culture: bool,
         avec_stereo: bool,
         avec_memoire_sociale: bool,
+        avec_memoire_sociale_stereo: bool,
         avec_outils: bool,
+        avec_outils_stereo: bool,
     ) -> Vec<RefNeurone> {
         let stereo = avec_culture && avec_stereo;
+        let mem_soc_stereo = avec_memoire_sociale && avec_memoire_sociale_stereo;
+        let outils_stereo = avec_outils && avec_outils_stereo;
         let nb_culture = if stereo {
             7
         } else if avec_culture {
@@ -952,11 +1010,22 @@ impl Genome {
         } else {
             0
         };
-        let nb_internes = nb_internes_vie
-            + if avec_niche { 3 } else { 0 }
-            + nb_culture
-            + if avec_memoire_sociale { 2 } else { 0 }
-            + if avec_outils { 3 } else { 0 };
+        let nb_mem_soc = if mem_soc_stereo {
+            4
+        } else if avec_memoire_sociale {
+            2
+        } else {
+            0
+        };
+        let nb_outils = if outils_stereo {
+            7
+        } else if avec_outils {
+            3
+        } else {
+            0
+        };
+        let nb_internes =
+            nb_internes_vie + if avec_niche { 3 } else { 0 } + nb_culture + nb_mem_soc + nb_outils;
         let mut refs =
             Vec::with_capacity(self.nombre_entrees_avec_internes(nombre_canaux, nb_internes));
         for paire in &self.paires_yeux {
@@ -992,10 +1061,20 @@ impl Genome {
             for etat in EtatInterne::TOUS_MEMOIRE_SOCIALE {
                 refs.push(RefNeurone::Interne { etat });
             }
+            if mem_soc_stereo {
+                for etat in EtatInterne::TOUS_MEMOIRE_SOCIALE_STEREO {
+                    refs.push(RefNeurone::Interne { etat });
+                }
+            }
         }
         if avec_outils {
             for etat in EtatInterne::TOUS_OUTILS {
                 refs.push(RefNeurone::Interne { etat });
+            }
+            if outils_stereo {
+                for etat in EtatInterne::TOUS_OUTILS_STEREO {
+                    refs.push(RefNeurone::Interne { etat });
+                }
             }
         }
         refs
@@ -1017,6 +1096,8 @@ impl Genome {
             avec_culture,
             avec_stereo,
             avec_memoire_sociale,
+            false,
+            false,
             false,
         )
     }
@@ -1152,10 +1233,14 @@ impl Genome {
         avec_culture: bool,
         avec_stereo: bool,
         avec_memoire_sociale: bool,
+        avec_memoire_sociale_stereo: bool,
         avec_outils: bool,
+        avec_outils_stereo: bool,
         recurrent: bool,
     ) -> Result<Cerveau, ErreurGenome> {
         let stereo = avec_culture && avec_stereo;
+        let mem_soc_stereo = avec_memoire_sociale && avec_memoire_sociale_stereo;
+        let outils_stereo = avec_outils && avec_outils_stereo;
         let nb_culture = if stereo {
             7
         } else if avec_culture {
@@ -1163,11 +1248,22 @@ impl Genome {
         } else {
             0
         };
-        let nb_internes = nb_internes_vie
-            + if avec_niche { 3 } else { 0 }
-            + nb_culture
-            + if avec_memoire_sociale { 2 } else { 0 }
-            + if avec_outils { 3 } else { 0 };
+        let nb_mem_soc = if mem_soc_stereo {
+            4
+        } else if avec_memoire_sociale {
+            2
+        } else {
+            0
+        };
+        let nb_outils = if outils_stereo {
+            7
+        } else if avec_outils {
+            3
+        } else {
+            0
+        };
+        let nb_internes =
+            nb_internes_vie + if avec_niche { 3 } else { 0 } + nb_culture + nb_mem_soc + nb_outils;
         let nb_sorties = 2
             + usize::from(avec_cri)
             + usize::from(avec_niche)
@@ -1189,7 +1285,9 @@ impl Genome {
                 avec_culture,
                 avec_stereo,
                 avec_memoire_sociale,
+                avec_memoire_sociale_stereo,
                 avec_outils,
+                avec_outils_stereo,
                 |id| rangs.get(&id).copied(),
             )
         };
@@ -1267,6 +1365,8 @@ impl Genome {
             avec_culture,
             avec_stereo,
             avec_memoire_sociale,
+            false,
+            false,
             false,
             recurrent,
         )
@@ -1494,7 +1594,9 @@ impl Genome {
             culture.actif,
             culture.audition_stereo,
             memoire_sociale.actif,
+            memoire_sociale.perception_stereo,
             outils.actif,
+            outils.perception_stereo,
             vie_interieure.memoire_recurrente,
         )?;
         let facteur = self.facteur_taille(c);
@@ -1691,6 +1793,8 @@ impl Genome {
         if let Err(e) = self.cerveau_complet_outils(
             CANAUX_SOCIAUX.len(),
             EtatInterne::TOUS.len(),
+            true,
+            true,
             true,
             true,
             true,

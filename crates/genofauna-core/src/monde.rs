@@ -49,14 +49,15 @@ use crate::flore::{EtatFloreDynamique, RAYON_GRAINE_LOCALE, SolVivant};
 use crate::genome::{Classe, Cote, Genome, RefNeurone};
 use crate::geometrie::Vec2;
 use crate::grille::{EntreeCorps, GrilleGranulesSoA, GrillePlate, GrilleSpatiale};
-use crate::memoire_sociale::percevoir_memoire_sociale_grille;
+use crate::memoire_sociale::{
+    percevoir_memoire_sociale_grille, percevoir_memoire_sociale_stereo_grille,
+};
 use crate::mutation;
 use crate::niche::{Nid, SEUIL_CONSTRUIRE_NID, SEUIL_TRANSPORT, percevoir_nids_allies};
 use crate::obstacles::{Rectangle, obstacles_des_fourres, repousser_des_obstacles};
 use crate::organes::{TypeOrgane, produit_vectoriel};
 use crate::outils::{
-    CoqueDure, ObjetOutil, SEUIL_FRAPPER_OUTIL, SEUIL_LACHER_OUTIL, SEUIL_SAISIR_OUTIL,
-    percevoir_outils,
+    CoqueDure, ObjetOutil, SEUIL_LACHER_OUTIL, percevoir_outils, percevoir_outils_stereo,
 };
 use crate::perception::{OeilRapide, numero_entree};
 use crate::physique::CorpsPhysique;
@@ -522,7 +523,9 @@ impl Monde {
             config.culture.actif,
             config.culture.audition_stereo,
             config.memoire_sociale.actif,
+            config.memoire_sociale.perception_stereo,
             config.outils.actif,
+            config.outils.perception_stereo,
             config.vie_interieure.memoire_recurrente,
         ) {
             let detail = if !config.predation.actif {
@@ -582,7 +585,9 @@ impl Monde {
                 config.culture.actif,
                 config.culture.audition_stereo,
                 config.memoire_sociale.actif,
+                config.memoire_sociale.perception_stereo,
                 config.outils.actif,
+                config.outils.perception_stereo,
                 config.vie_interieure.memoire_recurrente,
             ) {
                 let detail = if !config.predation.actif {
@@ -2207,34 +2212,73 @@ impl Monde {
             if memoire_sociale_actif {
                 let base_mem_soc =
                     base_niche + usize::from(niche_actif) * 3 + culture.entrees_supplementaires();
-                let (rep, fam) = percevoir_memoire_sociale_grille(
-                    grille_corps,
-                    &creature.memoire_sociale,
-                    creature.id,
-                    creature.corps.position,
-                    memoire_sociale_cfg,
-                );
-                creature.reputation_proche = rep;
-                creature.familiarite_proche = fam;
-                creature.entrees[base_mem_soc] = rep;
-                creature.entrees[base_mem_soc + 1] = fam;
+                if memoire_sociale_cfg.perception_stereo {
+                    let (rep, fam, rep_g, rep_d) = percevoir_memoire_sociale_stereo_grille(
+                        grille_corps,
+                        &creature.memoire_sociale,
+                        creature.id,
+                        creature.corps.position,
+                        sin_corps,
+                        cos_corps,
+                        memoire_sociale_cfg,
+                    );
+                    creature.reputation_proche = rep;
+                    creature.familiarite_proche = fam;
+                    creature.entrees[base_mem_soc] = rep;
+                    creature.entrees[base_mem_soc + 1] = fam;
+                    creature.entrees[base_mem_soc + 2] = rep_g;
+                    creature.entrees[base_mem_soc + 3] = rep_d;
+                } else {
+                    let (rep, fam) = percevoir_memoire_sociale_grille(
+                        grille_corps,
+                        &creature.memoire_sociale,
+                        creature.id,
+                        creature.corps.position,
+                        memoire_sociale_cfg,
+                    );
+                    creature.reputation_proche = rep;
+                    creature.familiarite_proche = fam;
+                    creature.entrees[base_mem_soc] = rep;
+                    creature.entrees[base_mem_soc + 1] = fam;
+                }
             }
             if outils_actif {
                 let base_outils = base_niche
                     + usize::from(niche_actif) * 3
                     + culture.entrees_supplementaires()
                     + memoire_sociale_cfg.entrees_supplementaires();
-                let (porte, cap_o, cap_c) = percevoir_outils(
-                    objets_ref,
-                    coques_ref,
-                    creature.corps.position,
-                    creature.corps.orientation,
-                    creature.objet_porte.is_some(),
-                    outils_cfg,
-                );
-                creature.entrees[base_outils] = porte;
-                creature.entrees[base_outils + 1] = cap_o;
-                creature.entrees[base_outils + 2] = cap_c;
+                if outils_cfg.perception_stereo {
+                    let (porte, cap_o, cap_c, outil_g, outil_d, coque_g, coque_d) =
+                        percevoir_outils_stereo(
+                            objets_ref,
+                            coques_ref,
+                            creature.corps.position,
+                            ori_corps,
+                            sin_corps,
+                            cos_corps,
+                            creature.objet_porte.is_some(),
+                            outils_cfg,
+                        );
+                    creature.entrees[base_outils] = porte;
+                    creature.entrees[base_outils + 1] = cap_o;
+                    creature.entrees[base_outils + 2] = cap_c;
+                    creature.entrees[base_outils + 3] = outil_g;
+                    creature.entrees[base_outils + 4] = outil_d;
+                    creature.entrees[base_outils + 5] = coque_g;
+                    creature.entrees[base_outils + 6] = coque_d;
+                } else {
+                    let (porte, cap_o, cap_c) = percevoir_outils(
+                        objets_ref,
+                        coques_ref,
+                        creature.corps.position,
+                        creature.corps.orientation,
+                        creature.objet_porte.is_some(),
+                        outils_cfg,
+                    );
+                    creature.entrees[base_outils] = porte;
+                    creature.entrees[base_outils + 1] = cap_o;
+                    creature.entrees[base_outils + 2] = cap_c;
+                }
             }
 
             // --- Phase 3 : décision cérébrale (entrees encore chaud en cache L1) ---
@@ -4253,7 +4297,7 @@ impl Monde {
 
                 // Teste le cassage d'une coque dure au contact de la pierre portée.
                 let vitesse = self.creatures[i].corps.vitesse.norme();
-                if act >= SEUIL_FRAPPER_OUTIL || vitesse > 0.5 {
+                if act >= cfg.seuil_frapper || vitesse > 0.5 {
                     let r_contact = cfg.rayon_pierre + cfg.rayon_coque + 0.8;
                     let r_contact2 = r_contact * r_contact;
                     let mut idx_cassee: Option<usize> = None;
@@ -4287,7 +4331,7 @@ impl Monde {
                     self.creatures[i].objet_porte = None;
                     self.creatures[i].cooldown_outil = delai_pas;
                 }
-            } else if act >= SEUIL_SAISIR_OUTIL && self.creatures[i].cooldown_outil == 0 {
+            } else if act >= cfg.seuil_saisir && self.creatures[i].cooldown_outil == 0 {
                 // Saisie d'une pierre libre à portée de bouche.
                 let r_saisie = r_c + cfg.rayon_pierre + 1.5;
                 let r_saisie2 = r_saisie * r_saisie;
@@ -11776,5 +11820,188 @@ mod tests {
         }
         assert_eq!(m_sans.coques_cassees(), 0);
         assert_eq!(m_sans.creatures[0].energie_mangee, Energie::ZERO);
+    }
+
+    #[test]
+    fn memoire_sociale_stereo_separe_spatialement_allie_et_tricheur_en_deux_cables() {
+        let mut cfg = ConfigMonde {
+            graine: 17_401,
+            largeur: 100.0,
+            hauteur: 100.0,
+            energie_totale_max: 30_000.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..Default::default()
+        };
+        cfg.creatures.nombre = 0;
+        cfg.evolution.actif = false;
+        cfg.predation.actif = true;
+        cfg.vie_interieure.actif = true;
+        cfg.memoire_sociale.actif = true;
+        cfg.memoire_sociale.perception_stereo = true;
+        cfg.memoire_sociale.portee_reconnaissance = 25.0;
+        cfg.memoire_sociale.declin_par_s = 0.0;
+
+        // Deux seuls câbles croisés (schéma Braitenberg) :
+        // ReputationGauche → MotD (+1,4) et ReputationDroite → MotG (+1,4).
+        // Un allié à gauche accélère le moteur droit → tourne vers l'allié.
+        // Un tricheur à gauche freine le moteur droit → s'écarte du tricheur !
+        let mut g_obs = Genome::immobile(&cfg.creatures);
+        g_obs.memoire_sociale = 1.0;
+        g_obs.biais_sorties = [0.6, 0.6];
+        g_obs.cables.push(crate::genome::CableGene {
+            source: RefNeurone::Interne {
+                etat: crate::genome::EtatInterne::ReputationGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 1.4,
+            actif: true,
+        });
+        g_obs.cables.push(crate::genome::CableGene {
+            source: RefNeurone::Interne {
+                etat: crate::genome::EtatInterne::ReputationDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 1.4,
+            actif: true,
+        });
+
+        let g_autre = Genome::immobile(&cfg.creatures);
+        let simuler = |rep: f32| {
+            let mut m = Monde::nouveau_avec_population(
+                cfg.clone(),
+                vec![(g_obs.clone(), 1), (g_autre.clone(), 1)],
+            )
+            .unwrap()
+            .0;
+            let budget = m.energie_totale_exacte();
+            let id_obs = m.creatures[0].id;
+            let id_autre = m.creatures[1].id;
+            // Partenaire placé 8 u devant-gauche (+30°).
+            m.teleporter_creature(id_obs, Vec2::new(45.0, 50.0), 0.0);
+            m.teleporter_creature(id_autre, Vec2::new(52.0, 54.0), std::f32::consts::PI);
+            assert!(m.enregistrer_interaction_sociale(id_obs, id_autre, rep, 0.9));
+            for _ in 0..90 {
+                m.pas();
+                assert_eq!(m.energie_totale_exacte(), budget);
+            }
+            (m.creatures[0].corps.position - m.creatures[1].corps.position).norme()
+        };
+
+        let dist_allie = simuler(0.85);
+        let dist_tricheur = simuler(-0.85);
+        assert!(
+            dist_tricheur - dist_allie > 3.0,
+            "2 câbles stéréo doivent suffire à approcher l'allié ({dist_allie:.2} u) et éviter le tricheur ({dist_tricheur:.2} u)"
+        );
+    }
+
+    #[test]
+    fn outils_stereo_guide_vers_pierre_et_casse_coque_avec_conservation_energie() {
+        let mut cfg = ConfigMonde {
+            graine: 17_402,
+            largeur: 100.0,
+            hauteur: 100.0,
+            energie_totale_max: 30_000.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..Default::default()
+        };
+        cfg.creatures.nombre = 0;
+        cfg.evolution.actif = false;
+        cfg.vie_interieure.actif = true;
+        cfg.outils.actif = true;
+        cfg.outils.perception_stereo = true;
+        cfg.outils.seuil_saisir = 0.35;
+        cfg.outils.seuil_frapper = 0.25;
+        cfg.outils.nombre_pierres = 0;
+        cfg.outils.nombre_coques = 0;
+        cfg.outils.debit_coques = 0.0;
+
+        // Guidage stéréo pur (sans aucun script) :
+        // OutilG/D → MotD/G (+1,8), CoqueG/D → MotD/G (+1,8), OutilG/D + PorteOutil → ActionOutil.
+        let mut g = Genome::immobile(&cfg.creatures);
+        g.biais_sorties = [0.25, 0.25];
+        g.biais_outil = -0.2;
+        for (src, dst, w) in [
+            (
+                RefNeurone::Interne {
+                    etat: crate::genome::EtatInterne::OutilGauche,
+                },
+                RefNeurone::Sortie { cote: Cote::Droite },
+                1.8,
+            ),
+            (
+                RefNeurone::Interne {
+                    etat: crate::genome::EtatInterne::OutilDroite,
+                },
+                RefNeurone::Sortie { cote: Cote::Gauche },
+                1.8,
+            ),
+            (
+                RefNeurone::Interne {
+                    etat: crate::genome::EtatInterne::CoqueGauche,
+                },
+                RefNeurone::Sortie { cote: Cote::Droite },
+                1.8,
+            ),
+            (
+                RefNeurone::Interne {
+                    etat: crate::genome::EtatInterne::CoqueDroite,
+                },
+                RefNeurone::Sortie { cote: Cote::Gauche },
+                1.8,
+            ),
+            (
+                RefNeurone::Interne {
+                    etat: crate::genome::EtatInterne::OutilGauche,
+                },
+                RefNeurone::ActionOutil,
+                1.2,
+            ),
+            (
+                RefNeurone::Interne {
+                    etat: crate::genome::EtatInterne::OutilDroite,
+                },
+                RefNeurone::ActionOutil,
+                1.2,
+            ),
+            (
+                RefNeurone::Interne {
+                    etat: crate::genome::EtatInterne::PorteOutil,
+                },
+                RefNeurone::ActionOutil,
+                1.2,
+            ),
+        ] {
+            g.cables.push(crate::genome::CableGene {
+                source: src,
+                cible: dst,
+                poids: w,
+                actif: true,
+            });
+        }
+
+        let mut m = Monde::nouveau_avec_population(cfg, vec![(g, 1)]).unwrap().0;
+        let budget = m.energie_totale_exacte();
+        let id_c = m.creatures[0].id;
+        m.teleporter_creature(id_c, Vec2::new(40.0, 50.0), 0.0);
+        // Pierre légèrement à gauche, coque dure à droite plus loin.
+        m.placer_objet_outil(Vec2::new(45.0, 52.0));
+        assert!(
+            m.placer_coque_dure(Vec2::new(52.0, 48.0), Energie::depuis_unites(55.0))
+                .is_some()
+        );
+        assert_eq!(m.energie_totale_exacte(), budget);
+
+        for _ in 0..300 {
+            m.pas();
+            assert_eq!(m.energie_totale_exacte(), budget);
+        }
+        assert_eq!(
+            m.coques_cassees(),
+            1,
+            "le guidage stéréo doit mener à la pierre puis casser la coque décalée"
+        );
     }
 }

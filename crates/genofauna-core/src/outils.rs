@@ -62,6 +62,16 @@ pub struct ConfigOutils {
     /// Délai minimal (secondes) entre deux actions saisie/lâcher pour éviter
     /// les oscillations instantanées.
     pub delai_action: f32,
+    /// Active la perception stéréo bilatérale des pierres et coques
+    /// (`OutilGauche`, `OutilDroite`, `CoqueGauche`, `CoqueDroite` ∈ `[0 ; 1]`,
+    /// étape 17c-stereo ; `false` par défaut → empreintes antérieures intactes).
+    pub perception_stereo: bool,
+    /// Seuil de `ActionOutil` pour saisir une pierre libre au contact
+    /// (défaut `SEUIL_SAISIR_OUTIL = 0,55`).
+    pub seuil_saisir: f32,
+    /// Seuil de `ActionOutil` pour frapper une coque dure avec la pierre portée
+    /// (défaut `SEUIL_FRAPPER_OUTIL = 0,45`).
+    pub seuil_frapper: f32,
 }
 
 impl Default for ConfigOutils {
@@ -77,6 +87,9 @@ impl Default for ConfigOutils {
             portee_perception: 28.0,
             cout_port_outil: 0.14,
             delai_action: 0.6,
+            perception_stereo: false,
+            seuil_saisir: SEUIL_SAISIR_OUTIL,
+            seuil_frapper: SEUIL_FRAPPER_OUTIL,
         }
     }
 }
@@ -103,14 +116,28 @@ impl ConfigOutils {
                 return Err(format!("{nom} doit être ≥ 0 ({val})"));
             }
         }
+        for (nom, val) in [
+            ("outils.seuil_saisir", self.seuil_saisir),
+            ("outils.seuil_frapper", self.seuil_frapper),
+        ] {
+            if !val.is_finite() || !(0.0..=1.0).contains(&val) {
+                return Err(format!("{nom} doit être dans [0 ; 1] ({val})"));
+            }
+        }
         Ok(())
     }
 
-    /// Entrées neuronales ajoutées (`3` si actif : `PorteOutil`, `CapOutil`,
-    /// `CapCoque` ; `0` sinon).
+    /// Entrées neuronales ajoutées (`3` si actif seul, `7` si
+    /// `actif && perception_stereo`, `0` sinon).
     #[inline]
     pub fn entrees_supplementaires(&self) -> usize {
-        if self.actif { 3 } else { 0 }
+        if !self.actif {
+            0
+        } else if self.perception_stereo {
+            7
+        } else {
+            3
+        }
     }
 
     /// Sorties neuronales ajoutées (`1` si actif : `ActionOutil` ; `0` sinon).
@@ -219,6 +246,98 @@ pub fn percevoir_outils(
     (porte_val, cap_outil, cap_coque)
 }
 
+/// Perception stéréo bilatérale des outils et coques (étape 17c-stereo) :
+/// renvoie `(porte, cap_outil, cap_coque, outil_g, outil_d, coque_g, coque_d)`.
+///
+/// Contrairement au seul sinus `cap_*` (qui s'annule droit devant), les paires
+/// `(outil_g, outil_d)` et `(coque_g, coque_d)` dans `[0 ; 1]` restent fortes
+/// droit devant (`prox × cos(±45°)`), éliminant toute ambiguïté entre « droit
+/// devant » et « absent ».
+#[allow(clippy::too_many_arguments)]
+pub fn percevoir_outils_stereo(
+    objets: &[ObjetOutil],
+    coques: &[CoqueDure],
+    pos: Vec2,
+    orientation: f32,
+    sin_ori: f32,
+    cos_ori: f32,
+    porte_deja: bool,
+    cfg: &ConfigOutils,
+) -> (f32, f32, f32, f32, f32, f32, f32) {
+    if !cfg.actif || cfg.portee_perception <= 0.0 {
+        return (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    }
+    const C45: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    let porte_val = if porte_deja { 1.0 } else { 0.0 };
+    let portee = cfg.portee_perception;
+    let r2_max = portee * portee;
+
+    let projeter = |cible: Vec2, d: f32| -> (f32, f32, f32) {
+        let prox = (1.0 - d / portee).clamp(0.25, 1.0);
+        let dx = cible.x - pos.x;
+        let dy = cible.y - pos.y;
+        let cap = ((dy.atan2(dx) - orientation).sin() * prox).clamp(-1.0, 1.0);
+        if d < 1e-6 {
+            return (cap, prox * C45, prox * C45);
+        }
+        let inv_d = 1.0 / d;
+        let nx = (dx * cos_ori + dy * sin_ori) * inv_d;
+        let ny = (-dx * sin_ori + dy * cos_ori) * inv_d;
+        let g = (prox * (nx * C45 + ny * C45).max(0.0)).clamp(0.0, 1.0);
+        let dr = (prox * (nx * C45 - ny * C45).max(0.0)).clamp(0.0, 1.0);
+        (cap, g, dr)
+    };
+
+    let (cap_outil, outil_g, outil_d) = if porte_deja || objets.is_empty() {
+        (0.0, 0.0, 0.0)
+    } else {
+        let mut best_d2 = r2_max;
+        let mut best_id = Identifiant::MAX;
+        let mut best_pos: Option<Vec2> = None;
+        for o in objets {
+            if o.porteur.is_some() {
+                continue;
+            }
+            let d2 = (o.position - pos).norme_carre();
+            if d2 < best_d2 || (d2 == best_d2 && o.id < best_id) {
+                best_d2 = d2;
+                best_id = o.id;
+                best_pos = Some(o.position);
+            }
+        }
+        if let Some(p) = best_pos {
+            projeter(p, best_d2.sqrt())
+        } else {
+            (0.0, 0.0, 0.0)
+        }
+    };
+
+    let (cap_coque, coque_g, coque_d) = if coques.is_empty() {
+        (0.0, 0.0, 0.0)
+    } else {
+        let mut best_d2 = r2_max;
+        let mut best_id = Identifiant::MAX;
+        let mut best_pos: Option<Vec2> = None;
+        for c in coques {
+            let d2 = (c.position - pos).norme_carre();
+            if d2 < best_d2 || (d2 == best_d2 && c.id < best_id) {
+                best_d2 = d2;
+                best_id = c.id;
+                best_pos = Some(c.position);
+            }
+        }
+        if let Some(p) = best_pos {
+            projeter(p, best_d2.sqrt())
+        } else {
+            (0.0, 0.0, 0.0)
+        }
+    };
+
+    (
+        porte_val, cap_outil, cap_coque, outil_g, outil_d, coque_g, coque_d,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,5 +387,47 @@ mod tests {
         assert_eq!(porte2, 1.0);
         assert_eq!(cap_o2, 0.0, "cap_outil nul quand on porte déjà une pierre");
         assert!(cap_c2 < -0.5);
+    }
+
+    #[test]
+    fn perception_outils_stereo_leve_ambiguite_droit_devant() {
+        let cfg = ConfigOutils {
+            actif: true,
+            perception_stereo: true,
+            portee_perception: 30.0,
+            ..Default::default()
+        };
+        assert_eq!(cfg.entrees_supplementaires(), 7);
+        let pierres = vec![ObjetOutil {
+            id: 1,
+            position: Vec2::new(54.0, 50.0), // pile droit devant
+            rayon: 0.75,
+            porteur: None,
+        }];
+        let coques = vec![CoqueDure {
+            id: 2,
+            position: Vec2::new(55.0, 45.0), // devant à droite
+            rayon: 1.15,
+            energie: Energie::depuis_unites(45.0),
+        }];
+        let (_, cap_o, _, og, od, cg, cd) = percevoir_outils_stereo(
+            &pierres,
+            &coques,
+            Vec2::new(50.0, 50.0),
+            0.0,
+            0.0,
+            1.0,
+            false,
+            &cfg,
+        );
+        assert!(cap_o.abs() < 1e-4, "cap_o vaut 0 droit devant");
+        assert!(
+            og > 0.5 && od > 0.5 && (og - od).abs() < 1e-4,
+            "droit devant : outil_g et outil_d doivent être tous deux forts ({og}, {od})"
+        );
+        assert!(
+            cd > 0.5 && cg < 0.05,
+            "coque devant-droite : coque_d fort et coque_g faible ({cg}, {cd})"
+        );
     }
 }
