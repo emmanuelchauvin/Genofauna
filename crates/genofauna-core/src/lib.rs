@@ -23,6 +23,7 @@ pub mod flore;
 pub mod genome;
 pub mod geometrie;
 pub mod grille;
+pub mod memoire_rapide;
 pub mod memoire_sociale;
 pub mod monde;
 pub mod mutation;
@@ -41,6 +42,7 @@ pub mod terrain;
 pub mod version;
 pub mod vol;
 
+pub use cerveau::PlasticiteLocale;
 pub use cognition::ConfigCognition;
 pub use config::{
     ConfigClimat, ConfigCreatures, ConfigEvolution, ConfigMonde, ConfigVieInterieure, ErreurConfig,
@@ -52,8 +54,9 @@ pub use ecologie::ConfigEcologie;
 pub use energie::Energie;
 pub use entites::Identifiant;
 pub use flore::{ConfigFlore, EtatFloreDynamique, MemoireDelta, SolVivant};
-pub use genome::{EtatInterne, Genome};
+pub use genome::{EtatInterne, Genome, ReglePlasticiteCable};
 pub use geometrie::Vec2;
+pub use memoire_rapide::{ConfigMemoireRapide, MemoireRapide, signature_individuelle};
 pub use memoire_sociale::{ConfigMemoireSociale, EntreeSociale, MemoireSociale};
 pub use monde::{
     BilanCreatures, EntreeArchive, Monde, RapportDemarrage, ReglesMeta, ReglesPoet, Statistiques,

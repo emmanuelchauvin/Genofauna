@@ -11,6 +11,9 @@ use crate::entites::Identifiant;
 use crate::flore::MemoireDelta;
 use crate::genome::{ErreurGenome, Genome};
 use crate::geometrie::Vec2;
+use crate::memoire_rapide::{
+    ConfigMemoireRapide, DIM_CLE_MEMOIRE, DIM_VAL_MEMOIRE, MemoireRapide, signature_individuelle,
+};
 use crate::memoire_sociale::{ConfigMemoireSociale, MemoireSociale};
 use crate::niche::ConfigNiche;
 use crate::organes::{PlanCorps, TypeOrgane};
@@ -174,6 +177,18 @@ pub struct Creature {
     pub action_outil: f32,
     /// Compte à rebours anti-oscillation (en pas) pour saisie/lâcher d'objet outil (étape 17c).
     pub cooldown_outil: u16,
+    /// Signature individuelle continue normalisée dans `[−1 ; +1]^3` (V2.2 — 18b),
+    /// dérivée déterministiquement de `id` (surchargeable en test OOD).
+    pub signature_individuelle: [f32; DIM_CLE_MEMOIRE],
+    /// Mémoire associative interne rapide (*Fast Weights*, V2.2 — 18b). `None` tant
+    /// que `[memoire_rapide]` est inactif (coût mémoire quasi nul en V1).
+    pub memoire_rapide: Option<Box<MemoireRapide>>,
+    /// Dernière signature individuelle perçue du voisin proche (V2.2 — 18b).
+    pub derniere_signature_vue: [f32; DIM_CLE_MEMOIRE],
+    /// Dernière sortie `MemoirePorte` dans `[0 ; 1]` (V2.2 — 18b).
+    pub action_memoire_porte: f32,
+    /// Dernières sorties centrées `MemoireValEcrire0/1` dans `[−1 ; +1]` (V2.2 — 18b).
+    pub action_memoire_val: [f32; DIM_VAL_MEMOIRE],
 }
 
 impl Creature {
@@ -388,7 +403,12 @@ impl Creature {
         outils: &ConfigOutils,
         generateur: Generateur,
     ) -> Result<Self, ErreurGenome> {
-        let phenotype = genome.phenotype_complet_outils(
+        Self::depuis_genome_complet_memoire_rapide(
+            id,
+            position,
+            orientation,
+            genome,
+            hasard,
             config,
             predation,
             vie_interieure,
@@ -397,6 +417,40 @@ impl Creature {
             culture,
             memoire_sociale,
             outils,
+            &ConfigMemoireRapide::default(),
+            generateur,
+        )
+    }
+
+    /// Construction complète d'une créature incluant `[memoire_rapide]` (V2.2 — étape 18b).
+    #[allow(clippy::too_many_arguments)]
+    pub fn depuis_genome_complet_memoire_rapide(
+        id: Identifiant,
+        position: Vec2,
+        orientation: f32,
+        genome: Genome,
+        hasard: bool,
+        config: &ConfigCreatures,
+        predation: &ConfigPredation,
+        vie_interieure: &ConfigVieInterieure,
+        social: &ConfigSocial,
+        niche: &ConfigNiche,
+        culture: &ConfigCulture,
+        memoire_sociale: &ConfigMemoireSociale,
+        outils: &ConfigOutils,
+        memoire_rapide: &ConfigMemoireRapide,
+        generateur: Generateur,
+    ) -> Result<Self, ErreurGenome> {
+        let phenotype = genome.phenotype_complet_memoire_rapide(
+            config,
+            predation,
+            vie_interieure,
+            social,
+            niche,
+            culture,
+            memoire_sociale,
+            outils,
+            memoire_rapide,
         )?;
         let plan = phenotype.plan;
         let mut corps = CorpsPhysique::new(position, phenotype.masse, phenotype.rayon);
@@ -408,7 +462,8 @@ impl Creature {
             + niche.entrees_supplementaires()
             + culture.entrees_supplementaires()
             + memoire_sociale.entrees_supplementaires()
-            + outils.entrees_supplementaires();
+            + outils.entrees_supplementaires()
+            + memoire_rapide.entrees_supplementaires();
         let entrees = vec![0.0; nb_entrees];
         let commandes = vec![
             0.0;
@@ -417,6 +472,7 @@ impl Creature {
                 + niche.sorties_supplementaires()
                 + culture.sorties_supplementaires()
                 + outils.sorties_supplementaires()
+                + memoire_rapide.sorties_supplementaires()
         ];
         let yeux_precalcules = plan
             .organes_de_type(TypeOrgane::Oeil)
@@ -501,6 +557,13 @@ impl Creature {
             objet_porte: None,
             action_outil: 0.0,
             cooldown_outil: 0,
+            signature_individuelle: signature_individuelle(id),
+            memoire_rapide: memoire_rapide
+                .actif
+                .then(|| Box::new(MemoireRapide::vide())),
+            derniere_signature_vue: [0.0; DIM_CLE_MEMOIRE],
+            action_memoire_porte: 0.0,
+            action_memoire_val: [0.0; DIM_VAL_MEMOIRE],
         })
     }
 

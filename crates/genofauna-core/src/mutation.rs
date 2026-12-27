@@ -34,15 +34,17 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rand::RngExt;
 
+use crate::cerveau::PlasticiteLocale;
 use crate::config::{ConfigClimat, ConfigEvolution, ConfigPredation, ConfigVieInterieure};
 use crate::culture::ConfigCulture;
 use crate::flore::ConfigFlore;
 use crate::genome::{
     ANGLE_OEIL_MAX, ANGLE_OEIL_MIN, CableGene, DEMI_ANGLE_MAX, DEMI_ANGLE_MIN, EtatInterne,
-    FORCE_MAX, FORCE_MIN, Genome, Machoire, NeuroneCache, PAIRES_YEUX_MAX, PORTEE_MAX, PORTEE_MIN,
-    PaireYeux, RAYON_MAX, RAYON_MIN, REGIME_MAX, REGIME_MIN, RefNeurone, TAILLE_MACHOIRE_MAX,
-    TAILLE_MACHOIRE_MIN,
+    FORCE_MAX, FORCE_MIN, Genome, MODULATEURS_INTERNES_MAX, Machoire, NeuroneCache,
+    PAIRES_YEUX_MAX, PORTEE_MAX, PORTEE_MIN, PaireYeux, RAYON_MAX, RAYON_MIN, REGIME_MAX,
+    REGIME_MIN, RefNeurone, ReglePlasticiteCable, TAILLE_MACHOIRE_MAX, TAILLE_MACHOIRE_MIN,
 };
+use crate::memoire_rapide::ConfigMemoireRapide;
 use crate::memoire_sociale::ConfigMemoireSociale;
 use crate::niche::ConfigNiche;
 use crate::outils::ConfigOutils;
@@ -84,6 +86,7 @@ pub fn muter_avec_internes(
         false,
         false,
         false,
+        false,
         g,
     );
 }
@@ -101,6 +104,7 @@ fn muter_noyau(
     avec_memoire_sociale_stereo: bool,
     avec_outils: bool,
     avec_outils_stereo: bool,
+    avec_memoire_rapide: bool,
     g: &mut Generateur,
 ) {
     perturber_corps(genome, e, g);
@@ -122,6 +126,17 @@ fn muter_noyau(
     }
     if avec_outils && tirer(g, e.proba_perturber_biais) {
         genome.biais_outil += gaussienne(g, e.ecart_type_biais);
+    }
+    if avec_memoire_rapide {
+        if tirer(g, e.proba_perturber_biais) {
+            genome.biais_memoire_porte += gaussienne(g, e.ecart_type_biais);
+        }
+        if tirer(g, e.proba_perturber_biais) {
+            genome.biais_memoire_val0 += gaussienne(g, e.ecart_type_biais);
+        }
+        if tirer(g, e.proba_perturber_biais) {
+            genome.biais_memoire_val1 += gaussienne(g, e.ecart_type_biais);
+        }
     }
     if v.memoire_recurrente {
         perturber_taus(genome, v, g);
@@ -152,6 +167,7 @@ fn muter_noyau(
                 avec_memoire_sociale_stereo,
                 avec_outils,
                 avec_outils_stereo,
+                avec_memoire_rapide,
                 g,
             );
         } else {
@@ -168,6 +184,7 @@ fn muter_noyau(
                 avec_memoire_sociale_stereo,
                 avec_outils,
                 avec_outils_stereo,
+                avec_memoire_rapide,
                 false,
                 g,
             );
@@ -358,6 +375,41 @@ pub fn muter_tout_outils(
     outils: &ConfigOutils,
     g: &mut Generateur,
 ) {
+    muter_tout_memoire_rapide(
+        genome,
+        e,
+        p,
+        v,
+        climat,
+        flore,
+        social,
+        niche,
+        culture,
+        memoire_sociale,
+        outils,
+        &ConfigMemoireRapide::default(),
+        g,
+    );
+}
+
+/// Mutation complète incluant `[memoire_rapide]` (V2.2 — étape 18b).
+/// Sans `[memoire_rapide]` actif, aucun tirage aléatoire supplémentaire n'est consommé.
+#[allow(clippy::too_many_arguments)]
+pub fn muter_tout_memoire_rapide(
+    genome: &mut Genome,
+    e: &ConfigEvolution,
+    p: &ConfigPredation,
+    v: &ConfigVieInterieure,
+    climat: &ConfigClimat,
+    flore: &ConfigFlore,
+    social: &ConfigSocial,
+    niche: &ConfigNiche,
+    culture: &ConfigCulture,
+    memoire_sociale: &ConfigMemoireSociale,
+    outils: &ConfigOutils,
+    memoire_rapide: &ConfigMemoireRapide,
+    g: &mut Generateur,
+) {
     muter_noyau(
         genome,
         e,
@@ -370,6 +422,7 @@ pub fn muter_tout_outils(
         memoire_sociale.perception_stereo,
         outils.actif,
         outils.perception_stereo,
+        memoire_rapide.actif,
         g,
     );
     if climat.duree_jour > 0.0 && tirer(g, climat.proba_perturber_vision_nocturne) {
@@ -380,6 +433,10 @@ pub fn muter_tout_outils(
     if memoire_sociale.actif && tirer(g, memoire_sociale.proba_perturber_memoire) {
         let bruit = gaussienne(g, memoire_sociale.ecart_type_memoire);
         genome.memoire_sociale = (genome.memoire_sociale + bruit).clamp(0.0, 1.0);
+    }
+    if memoire_rapide.actif && tirer(g, memoire_rapide.proba_perturber_capacite) {
+        let bruit = gaussienne(g, memoire_rapide.ecart_type_capacite);
+        genome.capacite_memoire_rapide = (genome.capacite_memoire_rapide + bruit).clamp(0.0, 1.0);
     }
 }
 
@@ -414,8 +471,11 @@ pub fn muter_vol(genome: &mut Genome, vol: &crate::vol::ConfigVol, g: &mut Gener
     }
 }
 
-/// Mute le gène `camouflage` (étape 10b) et `plasticite_hebb` (étape 11)
-/// lorsque les options correspondantes sont actives. Aucun tirage consommé sinon.
+/// Mute le gène `camouflage` (étape 10b), `plasticite_hebb` (étape 11) et
+/// la méta-plasticité locale V2.1 (étape 18a : règles ABCD par câble, traces
+/// d'éligibilité, borne de poids anti-saturation et neurones modulateurs
+/// internes) lorsque les options correspondantes sont actives. Aucun tirage
+/// consommé sinon.
 pub fn muter_cognition(
     genome: &mut Genome,
     cognition: &crate::cognition::ConfigCognition,
@@ -431,6 +491,110 @@ pub fn muter_cognition(
     {
         let bruit = gaussienne(g, cognition.ecart_type_hebb);
         genome.plasticite_hebb = (genome.plasticite_hebb + bruit).clamp(0.0, 1.0);
+    }
+    if cognition.actif && cognition.meta_plasticite_active {
+        muter_meta_plasticite(genome, cognition, g);
+    }
+}
+
+/// Mute les règles de plasticité locale hétérogène (V2.1 — Étape 18a) et les
+/// neurones cachés neuromodulateurs internes. Maintient `regles_plasticite`
+/// et `modulateurs_internes` triés, dédupliqués et cohérents avec le graphe.
+fn muter_meta_plasticite(
+    genome: &mut Genome,
+    cognition: &crate::cognition::ConfigCognition,
+    g: &mut Generateur,
+) {
+    // 1. Borne anti-saturation des poids synaptiques (évite qu'un câble ancien
+    //    dérivé à ±24 n'écrase toute nouvelle plasticité ou circuit émergent).
+    let w_max = cognition.poids_meta_max;
+    for c in &mut genome.cables {
+        c.poids = c.poids.clamp(-w_max, w_max);
+    }
+
+    // 2. Indexe les règles existantes par (source, cible) dans une BTreeMap
+    //    déterministe pour une mise à jour en O(log K).
+    let mut table: BTreeMap<(RefNeurone, RefNeurone), PlasticiteLocale> = genome
+        .regles_plasticite
+        .iter()
+        .map(|r| ((r.source, r.cible), r.plasticite))
+        .collect();
+
+    let mut cables_presents: BTreeSet<(RefNeurone, RefNeurone)> = BTreeSet::new();
+    for c in &genome.cables {
+        cables_presents.insert((c.source, c.cible));
+        if !c.actif {
+            continue;
+        }
+        if !tirer(g, cognition.proba_muter_plasticite_cable) {
+            continue;
+        }
+        let cle = (c.source, c.cible);
+        let entree = table.entry(cle).or_default();
+        if !entree.est_active() {
+            // Réveil d'une synapse jusque-là innée/figée : on lui donne un taux
+            // modéré et une règle ABCD initiale diversifiée (majoritairement hebbienne).
+            let u_eta: f32 = g.random();
+            let u_a: f32 = g.random();
+            let u_b: f32 = g.random();
+            let u_c: f32 = g.random();
+            let u_d: f32 = g.random();
+            let u_tau: f32 = g.random();
+            entree.eta = 0.10 + 0.45 * u_eta;
+            entree.a = -0.3 + 1.3 * u_a;
+            entree.b = (u_b * 2.0 - 1.0) * 0.35;
+            entree.c = (u_c * 2.0 - 1.0) * 0.35;
+            entree.d = (u_d * 2.0 - 1.0) * 0.25;
+            let log_min = cognition.tau_eligibilite_min.ln();
+            let log_max = cognition.tau_eligibilite_max.ln();
+            entree.tau_eligibilite = (log_min + u_tau * (log_max - log_min))
+                .exp()
+                .clamp(cognition.tau_eligibilite_min, cognition.tau_eligibilite_max);
+        } else {
+            // Perturbation douce d'une synapse déjà plastique (peut retomber à 0
+            // pour re-figer un circuit désormais stabilisé).
+            entree.eta = (entree.eta + gaussienne(g, 0.12)).clamp(0.0, 1.0);
+            entree.a = (entree.a + gaussienne(g, 0.18)).clamp(-1.0, 1.0);
+            entree.b = (entree.b + gaussienne(g, 0.12)).clamp(-1.0, 1.0);
+            entree.c = (entree.c + gaussienne(g, 0.12)).clamp(-1.0, 1.0);
+            entree.d = (entree.d + gaussienne(g, 0.10)).clamp(-1.0, 1.0);
+            let log_tau = entree.tau_eligibilite.max(0.05).ln() + gaussienne(g, 0.35);
+            entree.tau_eligibilite = log_tau
+                .exp()
+                .clamp(cognition.tau_eligibilite_min, cognition.tau_eligibilite_max);
+        }
+    }
+
+    // Purge les règles figées (`eta <= 1e-4`) ou orphelines, ordre déterministe garanti par BTreeMap.
+    genome.regles_plasticite = table
+        .into_iter()
+        .filter(|(cle, pl)| pl.est_active() && cables_presents.contains(cle))
+        .map(|((source, cible), plasticite)| ReglePlasticiteCable {
+            source,
+            cible,
+            plasticite,
+        })
+        .collect();
+
+    // 3. Neurones cachés neuromodulateurs internes (bascule on/off, max 2).
+    let ids_caches: BTreeSet<u32> = genome.neurones_caches.iter().map(|n| n.id).collect();
+    genome
+        .modulateurs_internes
+        .retain(|id| ids_caches.contains(id));
+    if !genome.neurones_caches.is_empty() && tirer(g, cognition.proba_basculer_modulateur) {
+        let rang = choisir(g, genome.neurones_caches.len());
+        let id_choisi = genome.neurones_caches[rang].id;
+        if let Some(pos) = genome
+            .modulateurs_internes
+            .iter()
+            .position(|&id| id == id_choisi)
+        {
+            genome.modulateurs_internes.remove(pos);
+        } else if genome.modulateurs_internes.len() < MODULATEURS_INTERNES_MAX {
+            genome.modulateurs_internes.push(id_choisi);
+            genome.modulateurs_internes.sort_unstable();
+            genome.modulateurs_internes.dedup();
+        }
     }
 }
 
@@ -601,6 +765,11 @@ pub fn retirer_paire_yeux(genome: &mut Genome, id: u32) {
     genome
         .cables
         .retain(|c| !matches!(c.source, RefNeurone::Entree { paire, .. } if paire == id));
+    if !genome.regles_plasticite.is_empty() {
+        genome
+            .regles_plasticite
+            .retain(|r| !matches!(r.source, RefNeurone::Entree { paire, .. } if paire == id));
+    }
 }
 
 /// 6. Relie deux neurones qui ne l'étaient pas (dans aucun sens), sans
@@ -662,6 +831,7 @@ pub fn ajouter_cable_ctrnn(
         false,
         false,
         false,
+        false,
         g,
     )
 }
@@ -682,6 +852,7 @@ fn ajouter_cable_ctrnn_culture(
     avec_memoire_sociale_stereo: bool,
     avec_outils: bool,
     avec_outils_stereo: bool,
+    avec_memoire_rapide: bool,
     g: &mut Generateur,
 ) -> bool {
     let caches = genome.caches();
@@ -706,7 +877,7 @@ fn ajouter_cable_ctrnn_culture(
         }
         return false;
     }
-    let mut sources = genome.entrees_avec_internes_outils(
+    let mut sources = genome.entrees_avec_internes_memoire_rapide(
         nombre_canaux,
         nb_internes,
         avec_niche,
@@ -716,6 +887,7 @@ fn ajouter_cable_ctrnn_culture(
         avec_memoire_sociale_stereo,
         avec_outils,
         avec_outils_stereo,
+        avec_memoire_rapide,
     );
     sources.extend(&caches);
     let mut cibles = caches;
@@ -732,6 +904,11 @@ fn ajouter_cable_ctrnn_culture(
     }
     if avec_outils {
         cibles.push(RefNeurone::ActionOutil);
+    }
+    if avec_memoire_rapide {
+        cibles.push(RefNeurone::MemoirePorte);
+        cibles.push(RefNeurone::MemoireValEcrire0);
+        cibles.push(RefNeurone::MemoireValEcrire1);
     }
     for _ in 0..ESSAIS_AJOUT_CABLE {
         let source = sources[choisir(g, sources.len())];
@@ -777,6 +954,7 @@ pub fn ajouter_cable_complet(
         false,
         false,
         false,
+        false,
         recurrent,
         g,
     )
@@ -796,11 +974,12 @@ fn ajouter_cable_complet_culture(
     avec_memoire_sociale_stereo: bool,
     avec_outils: bool,
     avec_outils_stereo: bool,
+    avec_memoire_rapide: bool,
     recurrent: bool,
     g: &mut Generateur,
 ) -> bool {
     let caches = genome.caches();
-    let mut sources = genome.entrees_avec_internes_outils(
+    let mut sources = genome.entrees_avec_internes_memoire_rapide(
         nombre_canaux,
         nb_internes,
         avec_niche,
@@ -810,6 +989,7 @@ fn ajouter_cable_complet_culture(
         avec_memoire_sociale_stereo,
         avec_outils,
         avec_outils_stereo,
+        avec_memoire_rapide,
     );
     sources.extend(&caches);
     let mut cibles = caches;
@@ -826,6 +1006,11 @@ fn ajouter_cable_complet_culture(
     }
     if avec_outils {
         cibles.push(RefNeurone::ActionOutil);
+    }
+    if avec_memoire_rapide {
+        cibles.push(RefNeurone::MemoirePorte);
+        cibles.push(RefNeurone::MemoireValEcrire0);
+        cibles.push(RefNeurone::MemoireValEcrire1);
     }
     // Cibles de chaque neurone (tous câbles), pour la recherche de cycle hors CTRNN.
     let mut suivants: BTreeMap<RefNeurone, Vec<RefNeurone>> = BTreeMap::new();
@@ -1087,6 +1272,22 @@ fn miroir_neurone(r: RefNeurone) -> (RefNeurone, f32) {
             },
             1.0,
         ),
+        RefNeurone::Interne {
+            etat: EtatInterne::MemoireGauche,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::MemoireDroite,
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::MemoireDroite,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::MemoireGauche,
+            },
+            1.0,
+        ),
         _ => (r, 1.0),
     }
 }
@@ -1113,6 +1314,8 @@ fn est_neurone_lateral_ou_directionnel(r: RefNeurone) -> bool {
                     | EtatInterne::OutilDroite
                     | EtatInterne::CoqueGauche
                     | EtatInterne::CoqueDroite
+                    | EtatInterne::MemoireGauche
+                    | EtatInterne::MemoireDroite
             }
     )
 }
@@ -1251,10 +1454,50 @@ pub fn symetriser_circuit(genome: &mut Genome, recurrent: bool, g: &mut Generate
             biais: orig.biais,
             tau: orig.tau,
         });
+        // Propager les règles de plasticité locale V2.1 au circuit miroir (si présentes).
+        if !genome.regles_plasticite.is_empty() {
+            let mut regles_ajoutees = Vec::new();
+            for nc in &nouveaux_cables {
+                let cle_orig = if nc.source == ref_miroir && nc.cible == ref_miroir {
+                    (ref_orig, ref_orig)
+                } else if nc.cible == ref_miroir {
+                    (miroir_neurone(nc.source).0, ref_orig)
+                } else {
+                    (ref_orig, miroir_neurone(nc.cible).0)
+                };
+                if let Some(r) = genome
+                    .regles_plasticite
+                    .iter()
+                    .find(|r| (r.source, r.cible) == cle_orig)
+                {
+                    regles_ajoutees.push(ReglePlasticiteCable {
+                        source: nc.source,
+                        cible: nc.cible,
+                        plasticite: r.plasticite,
+                    });
+                }
+            }
+            genome.regles_plasticite.extend(regles_ajoutees);
+        }
         genome.cables.extend(nouveaux_cables);
         true
     } else {
         let (src_m, dst_m, poids) = candidats_cables[choisir(g, candidats_cables.len())];
+        if !genome.regles_plasticite.is_empty() {
+            let cle_orig = (miroir_neurone(src_m).0, miroir_neurone(dst_m).0);
+            if let Some(r) = genome
+                .regles_plasticite
+                .iter()
+                .find(|r| (r.source, r.cible) == cle_orig)
+                .copied()
+            {
+                genome.regles_plasticite.push(ReglePlasticiteCable {
+                    source: src_m,
+                    cible: dst_m,
+                    plasticite: r.plasticite,
+                });
+            }
+        }
         genome.cables.push(CableGene {
             source: src_m,
             cible: dst_m,
@@ -1343,6 +1586,30 @@ pub fn dupliquer_module(genome: &mut Genome, recurrent: bool, g: &mut Generateur
         biais: biais_dup,
         tau: orig.tau,
     });
+    if !genome.regles_plasticite.is_empty() {
+        let mut regles_ajoutees = Vec::new();
+        for nc in &nouveaux_cables {
+            let cle_orig = if nc.source == ref_dup && nc.cible == ref_dup {
+                (ref_orig, ref_orig)
+            } else if nc.cible == ref_dup {
+                (nc.source, ref_orig)
+            } else {
+                (ref_orig, nc.cible)
+            };
+            if let Some(r) = genome
+                .regles_plasticite
+                .iter()
+                .find(|r| (r.source, r.cible) == cle_orig)
+            {
+                regles_ajoutees.push(ReglePlasticiteCable {
+                    source: nc.source,
+                    cible: nc.cible,
+                    plasticite: r.plasticite,
+                });
+            }
+        }
+        genome.regles_plasticite.extend(regles_ajoutees);
+    }
     genome.cables.extend(nouveaux_cables);
     true
 }
@@ -2031,5 +2298,68 @@ mod tests {
                 }
             && cb.cible == RefNeurone::Sortie { cote: Cote::Droite }
             && (cb.poids - 1.8).abs() < 1e-6));
+    }
+
+    #[test]
+    fn muter_cognition_meta_plasticite_borne_poids_et_maintient_genome_valide() {
+        let c = ConfigCreatures::default();
+        let mut genome = Genome::braitenberg(&c);
+        genome.neurones_caches.push(NeuroneCache {
+            id: 10,
+            biais: 0.0,
+            tau: 2.0,
+        });
+        genome.neurones_caches.push(NeuroneCache {
+            id: 11,
+            biais: 0.0,
+            tau: 5.0,
+        });
+        genome.prochain_id = 12;
+        // Injecter un poids explosif hérité (+24) pour vérifier le bornage anti-saturation.
+        genome.cables[0].poids = 24.5;
+
+        let cog = crate::cognition::ConfigCognition {
+            actif: true,
+            meta_plasticite_active: true,
+            poids_meta_max: 6.0,
+            proba_muter_plasticite_cable: 0.5,
+            proba_basculer_modulateur: 0.3,
+            ..crate::cognition::ConfigCognition::default()
+        };
+        let mut g = rng::creer(1801);
+        for _ in 0..80 {
+            muter_cognition(&mut genome, &cog, &mut g);
+            genome.valider().expect("génome V2.1 toujours valide");
+            assert!(
+                genome.cables.iter().all(|cb| cb.poids.abs() <= 6.0 + 1e-6),
+                "tous les poids doivent rester bornés par poids_meta_max"
+            );
+            assert!(genome.modulateurs_internes.len() <= MODULATEURS_INTERNES_MAX);
+        }
+        assert!(
+            !genome.regles_plasticite.is_empty(),
+            "des règles de plasticité locale doivent émerger par mutation"
+        );
+    }
+
+    #[test]
+    fn muter_cognition_meta_inactif_ne_consomme_aucun_tirage_supplementaire() {
+        let c = ConfigCreatures::default();
+        let mut g1 = Genome::braitenberg(&c);
+        let mut g2 = Genome::braitenberg(&c);
+        let cog = crate::cognition::ConfigCognition {
+            actif: true,
+            meta_plasticite_active: false,
+            ..crate::cognition::ConfigCognition::default()
+        };
+        let mut r1 = rng::creer(42);
+        let mut r2 = rng::creer(42);
+        muter_cognition(&mut g1, &cog, &mut r1);
+        // Même appel une deuxième fois pour vérifier que zéro tirage V2.1 n'est ajouté.
+        muter_cognition(&mut g2, &cog, &mut r2);
+        assert_eq!(g1, g2);
+        assert_eq!(r1.get_word_pos(), r2.get_word_pos());
+        assert!(g1.regles_plasticite.is_empty());
+        assert!(g1.modulateurs_internes.is_empty());
     }
 }

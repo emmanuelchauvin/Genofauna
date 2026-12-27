@@ -119,6 +119,10 @@ pub struct ConfigMonde {
     /// Objets manipulables & outils simples (section `[outils]`, étape 17c —
     /// Palier 3). Inactif par défaut.
     pub outils: crate::outils::ConfigOutils,
+    /// Mémoire associative interne rapide (*Fast Weights*) & signatures
+    /// individuelles perceptibles (section `[memoire_rapide]`, étape 18b — V2.2).
+    /// Inactif par défaut.
+    pub memoire_rapide: crate::memoire_rapide::ConfigMemoireRapide,
 }
 
 /// Cerveau des créatures créées au démarrage.
@@ -942,6 +946,7 @@ impl Default for ConfigMonde {
             culture: crate::culture::ConfigCulture::default(),
             memoire_sociale: crate::memoire_sociale::ConfigMemoireSociale::default(),
             outils: crate::outils::ConfigOutils::default(),
+            memoire_rapide: crate::memoire_rapide::ConfigMemoireRapide::default(),
         }
     }
 }
@@ -983,6 +988,7 @@ impl ConfigMonde {
             + self.niche.sorties_supplementaires()
             + self.culture.sorties_supplementaires()
             + self.outils.sorties_supplementaires()
+            + self.memoire_rapide.sorties_supplementaires()
     }
 
     /// Vérifie que la configuration est utilisable. Renvoie tous les
@@ -1141,6 +1147,9 @@ impl ConfigMonde {
             problemes.push(msg);
         }
         if let Err(msg) = self.outils.valider() {
+            problemes.push(msg);
+        }
+        if let Err(msg) = self.memoire_rapide.valider() {
             problemes.push(msg);
         }
 

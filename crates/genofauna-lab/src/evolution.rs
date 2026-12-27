@@ -1116,7 +1116,12 @@ fn juger(
     }
     let candidats: Vec<(String, Candidat)> = distincts
         .iter()
-        .map(|(provenance, genome)| (provenance.clone(), Candidat::Genome(genome.clone())))
+        .map(|(provenance, genome)| {
+            (
+                provenance.clone(),
+                Candidat::Genome(Box::new(genome.clone())),
+            )
+        })
         .collect();
     let lignes = comparer_candidats(config, pas, graines, chemin_config, &candidats)?;
     Ok(Jugement {
@@ -1940,7 +1945,12 @@ actif = true
         let entrees = lire_entrees(&dossier.join(fichier_population_heure(heure))).unwrap();
         let candidats: Vec<(String, Candidat)> = entrees
             .iter()
-            .map(|e| (e.id.to_string(), Candidat::Genome(e.genome.clone())))
+            .map(|e| {
+                (
+                    e.id.to_string(),
+                    Candidat::Genome(Box::new(e.genome.clone())),
+                )
+            })
             .collect();
         let lignes = comparer_candidats(&config, 30_000, 3, &chemin, &candidats).unwrap();
         // Chaque ligne compte le même nombre de créatures (20 clones × 3

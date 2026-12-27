@@ -18,6 +18,69 @@
 //! bornage dans `[0, 1]` pour une sortie. Sans neurone caché, c'est
 //! exactement le calcul de l'étape 3.
 
+use serde::{Deserialize, Serialize};
+
+/// Règle de plasticité synaptique locale hétérogène (V2.1 — Étape 18a).
+///
+/// Permet à chaque synapse de choisir librement d'être **innée et figée**
+/// (`eta == 0.0`, protégeant les réflexes vitaux) ou **plastique** (`eta > 0.0`)
+/// avec sa propre règle locale ABCD et sa propre constante de temps de trace
+/// d'éligibilité `tau_eligibilite` (reliant une action passée à une récompense
+/// ou un signal neuromodulateur survenant plusieurs secondes plus tard).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlasticiteLocale {
+    /// Taux d'apprentissage local dans `[0 ; 1]`. `0.0` = synapse figée.
+    pub eta: f32,
+    /// Coefficient de corrélation hebbienne (`pre × post`) dans `[−1 ; +1]`.
+    pub a: f32,
+    /// Coefficient pré-synaptique (`pre`) dans `[−1 ; +1]`.
+    pub b: f32,
+    /// Coefficient post-synaptique (`post`) dans `[−1 ; +1]`.
+    pub c: f32,
+    /// Terme constant modulé dans `[−1 ; +1]`.
+    pub d: f32,
+    /// Constante de temps de la trace d'éligibilité `e_ij` (secondes, `> 0`).
+    pub tau_eligibilite: f32,
+}
+
+impl Default for PlasticiteLocale {
+    fn default() -> Self {
+        Self {
+            eta: 0.0,
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 0.0,
+            tau_eligibilite: 3.0,
+        }
+    }
+}
+
+impl PlasticiteLocale {
+    /// Vrai si cette synapse est réellement plastique (`eta > 0`).
+    #[inline]
+    pub fn est_active(self) -> bool {
+        self.eta > 1e-4
+    }
+
+    /// Vérifie que tous les paramètres sont finis et dans leurs bornes.
+    pub fn est_valide(self) -> bool {
+        self.eta.is_finite()
+            && (0.0..=1.0).contains(&self.eta)
+            && self.a.is_finite()
+            && (-1.0..=1.0).contains(&self.a)
+            && self.b.is_finite()
+            && (-1.0..=1.0).contains(&self.b)
+            && self.c.is_finite()
+            && (-1.0..=1.0).contains(&self.c)
+            && self.d.is_finite()
+            && (-1.0..=1.0).contains(&self.d)
+            && self.tau_eligibilite.is_finite()
+            && self.tau_eligibilite > 0.0
+    }
+}
+
 /// Connexion pondérée entre deux neurones.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cable {
@@ -28,6 +91,23 @@ pub struct Cable {
     pub poids: f32,
     /// Un câble inactif ne compte pas dans l'évaluation.
     pub actif: bool,
+}
+
+/// État interne de méta-plasticité locale V2.1 (étape 18a), alloué uniquement
+/// lorsqu'un cerveau possède au moins une synapse plastique ou un neurone
+/// caché neuromodulateur interne (coût mémoire quasi nul en mode V1 : 8 octets).
+#[derive(Debug, Clone, PartialEq)]
+struct EtatMetaPlasticite {
+    /// Règles de plasticité locale par lien actif (parallèle à `liens`, vide si aucune).
+    plasticites: Vec<PlasticiteLocale>,
+    /// Traces d'éligibilité `e_ij(t)` par lien actif (parallèle à `liens`).
+    traces: Vec<f32>,
+    /// Indices `k` (dans `0..nombre_caches`) des neurones cachés modulateurs internes.
+    indices_modulateurs: Vec<usize>,
+    /// Somme précalculée des `eta` des liens actifs plastiques (coût métabolique).
+    somme_eta_plastique: f32,
+    /// Nombre précalculé de liens actifs réellement plastiques (`eta > 0`).
+    nb_synapses_plastiques: usize,
 }
 
 /// Réseau de neurones d'une créature.
@@ -56,6 +136,8 @@ pub struct Cerveau {
     /// Vrai en mode CTRNN récurrent (étape 7b : cycles autorisés entre
     /// neurones cachés, état continu persistant `h_i(t)`).
     recurrent: bool,
+    /// État optionnel de méta-plasticité locale V2.1 (`None` en mode V1).
+    meta: Option<Box<EtatMetaPlasticite>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -215,7 +297,206 @@ impl Cerveau {
             poids_initiaux,
             masque_entrees_lues,
             recurrent,
+            meta: None,
         })
+    }
+
+    /// Attache les règles de méta-plasticité locale (V2.1 — Étape 18a) et les
+    /// neurones cachés neuromodulateurs internes à un cerveau déjà construit.
+    ///
+    /// Les règles non plastiques (`eta == 0`) sont ignorées ; si aucune synapse
+    /// n'est plastique et aucun modulateur interne n'est présent, `self.meta`
+    /// reste `None` (coût nul en V1).
+    pub fn configurer_meta_plasticite(
+        &mut self,
+        regles: &[((usize, usize), PlasticiteLocale)],
+        mut indices_modulateurs: Vec<usize>,
+    ) {
+        indices_modulateurs.retain(|&k| k < self.nombre_caches);
+        indices_modulateurs.sort_unstable();
+        indices_modulateurs.dedup();
+
+        let a_une_plastique = regles.iter().any(|(_, p)| p.est_active()) && !self.liens.is_empty();
+        if !a_une_plastique && indices_modulateurs.is_empty() {
+            self.meta = None;
+            return;
+        }
+
+        let mut plasticites = Vec::new();
+        let mut traces = Vec::new();
+        let mut somme_eta = 0.0f32;
+        let mut nb_plast = 0usize;
+        if a_une_plastique {
+            let mut pl_vec = vec![PlasticiteLocale::default(); self.liens.len()];
+            for etape in &self.etapes {
+                let cible = etape.neurone;
+                for k in etape.debut..etape.fin {
+                    let source = self.liens[k].0;
+                    if let Some((_, pl)) = regles
+                        .iter()
+                        .find(|&&((s, c), p)| s == source && c == cible && p.est_active())
+                    {
+                        pl_vec[k] = *pl;
+                        somme_eta += pl.eta;
+                        nb_plast += 1;
+                    }
+                }
+            }
+            if nb_plast > 0 {
+                traces = vec![0.0; self.liens.len()];
+                plasticites = pl_vec;
+            }
+        }
+        if nb_plast == 0 && indices_modulateurs.is_empty() {
+            self.meta = None;
+        } else {
+            self.meta = Some(Box::new(EtatMetaPlasticite {
+                plasticites,
+                traces,
+                indices_modulateurs,
+                somme_eta_plastique: somme_eta,
+                nb_synapses_plastiques: nb_plast,
+            }));
+        }
+    }
+
+    /// Applique un pas de **méta-plasticité locale hétérogène (V2.1 — Étape 18a)** :
+    ///
+    /// 1. Calcule le signal neuromodulateur interne `M_int` comme la moyenne des
+    ///    états des neurones cachés modulateurs (`0.0` s'il n'y en a aucun) ;
+    /// 2. Combine `M_eff = clamp(neuromod_externe + poids_mod_interne × M_int, −1, 1)` ;
+    /// 3. Pour chaque synapse plastique (`eta > 0`), met à jour sa **trace
+    ///    d'éligibilité** `e_ij` selon la règle locale ABCD (`a·pre·post + b·pre + c·post + d`)
+    ///    et sa constante de temps `tau_eligibilite`, puis met à jour le poids `w_ij`
+    ///    proportionnellement à `M_eff × e_ij` avec rappel homéostatique lent vers
+    ///    `poids_initiaux` et stabilisation douce.
+    ///
+    /// Les synapses innées (`eta == 0`) ne sont jamais modifiées.
+    /// Renvoie le signal neuromodulateur interne `M_int` calculé à ce pas.
+    #[allow(clippy::too_many_arguments)]
+    pub fn appliquer_meta_plasticite(
+        &mut self,
+        valeurs: &[f32],
+        etats_caches: &[f32],
+        neuromod_externe: f32,
+        poids_mod_interne: f32,
+        taux_max: f32,
+        rappel: f32,
+        dt: f32,
+        poids_max: f32,
+        tau_min: f32,
+        tau_max: f32,
+    ) -> f32 {
+        const TRACE_MAX: f32 = 2.0;
+        const STAB_OJA: f32 = 0.05;
+
+        let nb_neurones = self.nombre_neurones();
+        let Some(meta) = self.meta.as_deref_mut() else {
+            return 0.0;
+        };
+
+        let mod_interne = if meta.indices_modulateurs.is_empty() || etats_caches.is_empty() {
+            0.0
+        } else {
+            let mut s = 0.0f32;
+            let mut n = 0usize;
+            for &k in &meta.indices_modulateurs {
+                if let Some(&h) = etats_caches.get(k) {
+                    s += h;
+                    n += 1;
+                }
+            }
+            if n > 0 { s / n as f32 } else { 0.0 }
+        };
+
+        if meta.nb_synapses_plastiques == 0
+            || meta.plasticites.len() != self.liens.len()
+            || valeurs.len() < nb_neurones
+            || dt <= 0.0
+        {
+            return mod_interne;
+        }
+
+        let mod_eff = (neuromod_externe + poids_mod_interne * mod_interne).clamp(-1.0, 1.0);
+        let mod_actif = mod_eff.abs() > 0.015;
+        let rappel_dt = rappel * dt;
+        let taux_dt = taux_max * dt;
+
+        for etape in &self.etapes {
+            let post = valeurs[etape.neurone];
+            let post2 = post * post;
+            for k in etape.debut..etape.fin {
+                let pl = meta.plasticites[k];
+                if !pl.est_active() {
+                    continue;
+                }
+                let (source, ref mut poids) = self.liens[k];
+                let pre = valeurs[source];
+                let h_local = pl.a * (pre * post) + pl.b * pre + pl.c * post + pl.d;
+                let tau_e = pl.tau_eligibilite.clamp(tau_min, tau_max);
+                let alpha_e = 1.0 - (-dt / tau_e).exp();
+                let trace = ((1.0 - alpha_e) * meta.traces[k] + alpha_e * h_local)
+                    .clamp(-TRACE_MAX, TRACE_MAX);
+                meta.traces[k] = trace;
+
+                let p_init = self.poids_initiaux[k];
+                let mut dw = rappel_dt * (p_init - *poids);
+                if mod_actif && taux_dt > 0.0 {
+                    dw += taux_dt * pl.eta * mod_eff * (trace - STAB_OJA * post2 * *poids);
+                }
+                *poids = (*poids + dw).clamp(-poids_max, poids_max);
+            }
+        }
+        mod_interne
+    }
+
+    /// Somme des taux `eta` des synapses réellement plastiques (coût métabolique V2.1).
+    #[inline]
+    pub fn somme_eta_plastique(&self) -> f32 {
+        self.meta.as_deref().map_or(0.0, |m| m.somme_eta_plastique)
+    }
+
+    /// Nombre de liens actifs réellement plastiques (`eta > 0`).
+    #[inline]
+    pub fn nombre_synapses_plastiques(&self) -> usize {
+        self.meta.as_deref().map_or(0, |m| m.nb_synapses_plastiques)
+    }
+
+    /// Nombre de neurones cachés neuromodulateurs internes actifs.
+    #[inline]
+    pub fn nombre_modulateurs_internes(&self) -> usize {
+        self.meta
+            .as_deref()
+            .map_or(0, |m| m.indices_modulateurs.len())
+    }
+
+    /// Constante de temps moyenne (en secondes) des traces d'éligibilité actives (`0` si aucune).
+    pub fn tau_eligibilite_moyen(&self) -> f32 {
+        let Some(meta) = self.meta.as_deref() else {
+            return 0.0;
+        };
+        if meta.nb_synapses_plastiques == 0 {
+            return 0.0;
+        }
+        let somme: f32 = meta
+            .plasticites
+            .iter()
+            .filter(|p| p.est_active())
+            .map(|p| p.tau_eligibilite)
+            .sum();
+        somme / meta.nb_synapses_plastiques as f32
+    }
+
+    /// Traces d'éligibilité courantes (parallèles aux liens actifs ; vide hors V2.1).
+    #[inline]
+    pub fn traces_eligibilite(&self) -> &[f32] {
+        self.meta.as_deref().map_or(&[], |m| &m.traces)
+    }
+
+    /// Liens actifs `(source, poids)` dans l'ordre d'évaluation (lecture seule).
+    #[inline]
+    pub fn liens_actifs(&self) -> &[(usize, f32)] {
+        &self.liens
     }
 
     /// Cerveau sans câble ni caché, de biais nuls : toutes les sorties valent 0.
@@ -721,6 +1002,151 @@ mod tests {
             sorties[0] > 0.8 && sorties[1] < 0.15,
             "l'imitation culturelle doit rapprocher les sorties du mentor (eu {:?})",
             sorties
+        );
+    }
+
+    #[test]
+    fn meta_plasticite_trace_eligibilite_renforce_action_passee_a_recompense_differee() {
+        // 2 entrées (0, 1), 2 sorties (2, 3), 0 caché.
+        // Lien 0→2 plastique (ABCD hebbien, trace tau=5 s) ; lien 1→3 inné figé (eta=0).
+        let mut c = Cerveau::nouveau_ctrnn(
+            2,
+            2,
+            0,
+            vec![
+                Cable {
+                    source: 0,
+                    cible: 2,
+                    poids: 0.4,
+                    actif: true,
+                },
+                Cable {
+                    source: 1,
+                    cible: 3,
+                    poids: 0.4,
+                    actif: true,
+                },
+            ],
+            vec![0.1, 0.1],
+        )
+        .unwrap();
+        let pl = PlasticiteLocale {
+            eta: 0.8,
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 0.0,
+            tau_eligibilite: 5.0,
+        };
+        c.configurer_meta_plasticite(&[((0, 2), pl)], Vec::new());
+        assert_eq!(c.nombre_synapses_plastiques(), 1);
+        assert!((c.somme_eta_plastique() - 0.8).abs() < 1e-6);
+
+        let dt = 1.0 / 30.0;
+        let mut sorties = [0.0; 2];
+        let mut vals = Vec::new();
+
+        // Phase 1 (1 s) : stimulus actif sur les deux entrées, AUCUNE récompense (M=0).
+        for _ in 0..30 {
+            c.evaluer_ctrnn_avec(&[1.0, 1.0], &mut sorties, &mut [], &[], &mut vals);
+            c.appliquer_meta_plasticite(&vals, &[], 0.0, 0.5, 0.4, 0.0, dt, 6.0, 0.5, 15.0);
+        }
+        let w_plast_avant = c.liens_actifs()[0].1;
+        let w_fige_avant = c.liens_actifs()[1].1;
+        assert!(
+            (w_plast_avant - 0.4).abs() < 1e-6,
+            "sans récompense, le poids plastique ne doit pas encore bouger"
+        );
+        assert!(
+            c.traces_eligibilite()[0] > 0.05,
+            "la trace d'éligibilité doit avoir accumulé la co-activité (eu {})",
+            c.traces_eligibilite()[0]
+        );
+
+        // Phase 2 (2 s) : silence sensoriel total (pre=0), toujours sans récompense.
+        for _ in 0..60 {
+            c.evaluer_ctrnn_avec(&[0.0, 0.0], &mut sorties, &mut [], &[], &mut vals);
+            c.appliquer_meta_plasticite(&vals, &[], 0.0, 0.5, 0.4, 0.0, dt, 6.0, 0.5, 15.0);
+        }
+        assert!(
+            c.traces_eligibilite()[0] > 0.02,
+            "la trace d'éligibilité doit persister 2 s après la fin du stimulus"
+        );
+
+        // Phase 3 (1 s) : stimulus TOUJOURS ÉTEINT, la récompense différée arrive (M=+1).
+        for _ in 0..30 {
+            c.evaluer_ctrnn_avec(&[0.0, 0.0], &mut sorties, &mut [], &[], &mut vals);
+            c.appliquer_meta_plasticite(&vals, &[], 1.0, 0.5, 0.4, 0.0, dt, 6.0, 0.5, 15.0);
+        }
+        let w_plast_apres = c.liens_actifs()[0].1;
+        let w_fige_apres = c.liens_actifs()[1].1;
+        assert!(
+            w_plast_apres > w_plast_avant + 0.01,
+            "la récompense différée doit renforcer la synapse plastique via sa trace ({w_plast_avant} → {w_plast_apres})"
+        );
+        assert_eq!(
+            w_fige_apres, w_fige_avant,
+            "la synapse innée figée (eta=0) ne doit jamais être modifiée"
+        );
+    }
+
+    #[test]
+    fn meta_plasticite_neuromodulateur_interne_pilote_apprentissage_sans_recompense_externe() {
+        // 2 entrées (0: stimulus, 1: déclencheur modulateur), 1 sortie (2), 1 caché (3 = modulateur).
+        let mut c = Cerveau::nouveau_ctrnn(
+            2,
+            1,
+            1,
+            vec![
+                Cable {
+                    source: 0,
+                    cible: 2,
+                    poids: 0.3,
+                    actif: true,
+                },
+                Cable {
+                    source: 1,
+                    cible: 3,
+                    poids: 2.0,
+                    actif: true,
+                },
+            ],
+            vec![0.1, 0.0],
+        )
+        .unwrap();
+        let pl = PlasticiteLocale {
+            eta: 0.9,
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 0.0,
+            tau_eligibilite: 1.0,
+        };
+        c.configurer_meta_plasticite(&[((0, 2), pl)], vec![0]);
+        assert_eq!(c.nombre_modulateurs_internes(), 1);
+
+        let dt = 1.0 / 30.0;
+        let mut sorties = [0.0; 1];
+        let mut etats = [0.0; 1];
+        let alphas = [0.5f32];
+        let mut vals = Vec::new();
+        let w0 = c.liens_actifs().iter().find(|&&(s, _)| s == 0).unwrap().1;
+
+        // Récompense externe = 0.0, mais le neurone caché modulateur (index 0) est activé par l'entrée 1 !
+        let mut mod_int = 0.0;
+        for _ in 0..45 {
+            c.evaluer_ctrnn_avec(&[1.0, 1.0], &mut sorties, &mut etats, &alphas, &mut vals);
+            mod_int =
+                c.appliquer_meta_plasticite(&vals, &etats, 0.0, 0.8, 0.4, 0.0, dt, 6.0, 0.5, 15.0);
+        }
+        let w1 = c.liens_actifs().iter().find(|&&(s, _)| s == 0).unwrap().1;
+        assert!(
+            mod_int > 0.5,
+            "le modulateur interne doit être actif (eu {mod_int})"
+        );
+        assert!(
+            w1 > w0 + 0.05,
+            "le modulateur interne seul doit renforcer la synapse plastique ({w0} → {w1})"
         );
     }
 }

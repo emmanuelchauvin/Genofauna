@@ -49,6 +49,7 @@ use crate::flore::{EtatFloreDynamique, RAYON_GRAINE_LOCALE, SolVivant};
 use crate::genome::{Classe, Cote, Genome, RefNeurone};
 use crate::geometrie::Vec2;
 use crate::grille::{EntreeCorps, GrilleGranulesSoA, GrillePlate, GrilleSpatiale};
+use crate::memoire_rapide::{DIM_CLE_MEMOIRE, normaliser_cle, percevoir_memoire_rapide};
 use crate::memoire_sociale::{
     percevoir_memoire_sociale_grille, percevoir_memoire_sociale_stereo_grille,
 };
@@ -515,7 +516,7 @@ impl Monde {
         }
         if let Err(erreur) = genome.valider() {
             problemes.push(format!("génome refusé : {erreur}"));
-        } else if let Err(erreur) = genome.cerveau_complet_outils(
+        } else if let Err(erreur) = genome.cerveau_complet_memoire_rapide(
             config.nombre_canaux(),
             config.vie_interieure.nombre_entrees(),
             config.social.actif,
@@ -526,6 +527,7 @@ impl Monde {
             config.memoire_sociale.perception_stereo,
             config.outils.actif,
             config.outils.perception_stereo,
+            config.memoire_rapide.actif,
             config.vie_interieure.memoire_recurrente,
         ) {
             let detail = if !config.predation.actif {
@@ -577,7 +579,7 @@ impl Monde {
         for (rang, (genome, _)) in population.iter().enumerate() {
             if let Err(erreur) = genome.valider() {
                 problemes.push(format!("génome {} refusé : {erreur}", rang + 1));
-            } else if let Err(erreur) = genome.cerveau_complet_outils(
+            } else if let Err(erreur) = genome.cerveau_complet_memoire_rapide(
                 config.nombre_canaux(),
                 config.vie_interieure.nombre_entrees(),
                 config.social.actif,
@@ -588,6 +590,7 @@ impl Monde {
                 config.memoire_sociale.perception_stereo,
                 config.outils.actif,
                 config.outils.perception_stereo,
+                config.memoire_rapide.actif,
                 config.vie_interieure.memoire_recurrente,
             ) {
                 let detail = if !config.predation.actif {
@@ -1541,6 +1544,57 @@ impl Monde {
                 e.ecrire_u64(u64::from(creature.cooldown_outil));
             }
         }
+        // Méta-plasticité locale V2.1 : seulement si actif (étape 18a).
+        if self.config.cognition.actif && self.config.cognition.meta_plasticite_active {
+            for creature in &self.creatures {
+                e.ecrire_f32(creature.neuromodulateur);
+                e.ecrire_u64(creature.genome.regles_plasticite.len() as u64);
+                for r in &creature.genome.regles_plasticite {
+                    e.ecrire_f32(r.plasticite.eta);
+                    e.ecrire_f32(r.plasticite.a);
+                    e.ecrire_f32(r.plasticite.b);
+                    e.ecrire_f32(r.plasticite.c);
+                    e.ecrire_f32(r.plasticite.d);
+                    e.ecrire_f32(r.plasticite.tau_eligibilite);
+                }
+                e.ecrire_u64(creature.genome.modulateurs_internes.len() as u64);
+                for &id_mod in &creature.genome.modulateurs_internes {
+                    e.ecrire_u64(u64::from(id_mod));
+                }
+                if let Pilote::Cerveau(cerveau) = &creature.pilote {
+                    for &(_, poids) in cerveau.liens_actifs() {
+                        e.ecrire_f32(poids);
+                    }
+                    for &trace in cerveau.traces_eligibilite() {
+                        e.ecrire_f32(trace);
+                    }
+                }
+            }
+        }
+        // Mémoire rapide V2.2 : seulement si actif (étape 18b).
+        if self.config.memoire_rapide.actif {
+            for creature in &self.creatures {
+                e.ecrire_f32(creature.genome.capacite_memoire_rapide);
+                e.ecrire_f32(creature.genome.biais_memoire_porte);
+                e.ecrire_f32(creature.genome.biais_memoire_val0);
+                e.ecrire_f32(creature.genome.biais_memoire_val1);
+                e.ecrire_f32(creature.neuromodulateur);
+                for &s in &creature.signature_individuelle {
+                    e.ecrire_f32(s);
+                }
+                if let Some(mr) = creature.memoire_rapide.as_deref() {
+                    for slot in mr.emplacements() {
+                        e.ecrire_f32(slot.force);
+                        for &c in &slot.cle {
+                            e.ecrire_f32(c);
+                        }
+                        for &v in &slot.valeur {
+                            e.ecrire_f32(v);
+                        }
+                    }
+                }
+            }
+        }
         e.valeur()
     }
 
@@ -1757,7 +1811,9 @@ impl Monde {
         }
         let mut apercus = std::mem::take(&mut self.tampon_apercus);
         apercus.clear();
-        if (self.config.predation.actif || self.config.memoire_sociale.actif)
+        if (self.config.predation.actif
+            || self.config.memoire_sociale.actif
+            || self.config.memoire_rapide.actif)
             && !self.grille_corps_a_jour
         {
             self.reconstruire_grille_corps();
@@ -1841,6 +1897,16 @@ impl Monde {
         let memoire_sociale_actif = memoire_sociale_cfg.actif;
         let outils_cfg = &self.config.outils;
         let outils_actif = outils_cfg.actif;
+        let memoire_rapide_cfg = &self.config.memoire_rapide;
+        let memoire_rapide_actif = memoire_rapide_cfg.actif;
+        let signatures_par_rang: Vec<[f32; DIM_CLE_MEMOIRE]> = if memoire_rapide_actif {
+            self.creatures
+                .iter()
+                .map(|c| c.signature_individuelle)
+                .collect()
+        } else {
+            Vec::new()
+        };
         if culture_actif && culture.portee_signal > 0.0 {
             self.grille_emetteurs.reconstruire(
                 0.0,
@@ -1867,6 +1933,8 @@ impl Monde {
         let idx_sortie_niche = 2 + usize::from(social_actif);
         let idx_sortie_signal_a = idx_sortie_niche + usize::from(niche_actif);
         let idx_sortie_outil = idx_sortie_signal_a + if culture_actif { 2 } else { 0 };
+        let idx_sortie_mem_rap = idx_sortie_outil + usize::from(outils_actif);
+        let signatures_ref = signatures_par_rang.as_slice();
         let nids_ref = self.nids.as_slice();
         let objets_ref = self.objets.as_slice();
         let coques_ref = self.coques.as_slice();
@@ -2280,9 +2348,40 @@ impl Monde {
                     creature.entrees[base_outils + 2] = cap_c;
                 }
             }
+            if memoire_rapide_actif {
+                let base_mr = base_niche
+                    + usize::from(niche_actif) * 3
+                    + culture.entrees_supplementaires()
+                    + memoire_sociale_cfg.entrees_supplementaires()
+                    + outils_cfg.entrees_supplementaires();
+                let perc = if let Some(mr) = creature.memoire_rapide.as_deref() {
+                    percevoir_memoire_rapide(
+                        creature.id,
+                        creature.corps.position,
+                        ori_corps,
+                        mr,
+                        grille_corps,
+                        signatures_ref,
+                        memoire_rapide_cfg,
+                    )
+                } else {
+                    crate::memoire_rapide::PerceptionMemoireRapide::default()
+                };
+                creature.derniere_signature_vue = perc.signature;
+                creature.entrees[base_mr] = perc.signature[0];
+                creature.entrees[base_mr + 1] = perc.signature[1];
+                creature.entrees[base_mr + 2] = perc.signature[2];
+                creature.entrees[base_mr + 3] = perc.valeur_lue[0];
+                creature.entrees[base_mr + 4] = perc.valeur_lue[1];
+                creature.entrees[base_mr + 5] = perc.confiance;
+                creature.entrees[base_mr + 6] = perc.memoire_gauche;
+                creature.entrees[base_mr + 7] = perc.memoire_droite;
+                creature.entrees[base_mr + 8] = creature.neuromodulateur.clamp(-1.0, 1.0);
+            }
 
             // --- Phase 3 : décision cérébrale (entrees encore chaud en cache L1) ---
             let hebb_actif = cognition.actif && cognition.plasticite_hebb_active;
+            let meta_actif = cognition.actif && cognition.meta_plasticite_active;
             match &mut creature.pilote {
                 Pilote::Cerveau(cerveau) => {
                     if cerveau.est_recurrent() {
@@ -2310,6 +2409,20 @@ impl Monde {
                             cognition.rappel_homeostatique * dt_pas,
                         );
                     }
+                    if meta_actif && cerveau.nombre_synapses_plastiques() > 0 {
+                        cerveau.appliquer_meta_plasticite(
+                            tampon,
+                            &creature.etats_caches,
+                            creature.neuromodulateur,
+                            cognition.poids_neuromod_interne,
+                            cognition.taux_meta_max,
+                            cognition.rappel_meta,
+                            dt_pas,
+                            cognition.poids_meta_max,
+                            cognition.tau_eligibilite_min,
+                            cognition.tau_eligibilite_max,
+                        );
+                    }
                 }
                 Pilote::Hasard => {
                     for commande in creature.commandes.iter_mut() {
@@ -2317,7 +2430,8 @@ impl Monde {
                     }
                 }
             }
-            if hebb_actif && creature.neuromodulateur != 0.0 {
+            if (hebb_actif || meta_actif || memoire_rapide_actif) && creature.neuromodulateur != 0.0
+            {
                 creature.neuromodulateur *= (-dt_pas / 1.5).exp();
                 if creature.neuromodulateur.abs() < 1e-4 {
                     creature.neuromodulateur = 0.0;
@@ -2351,6 +2465,42 @@ impl Monde {
                     .get(idx_sortie_outil)
                     .copied()
                     .unwrap_or(0.0);
+            }
+            if memoire_rapide_actif {
+                let porte = creature
+                    .commandes
+                    .get(idx_sortie_mem_rap)
+                    .copied()
+                    .unwrap_or(0.0);
+                let v0 = (creature
+                    .commandes
+                    .get(idx_sortie_mem_rap + 1)
+                    .copied()
+                    .unwrap_or(0.5)
+                    - 0.5)
+                    * 2.0;
+                let v1 = (creature
+                    .commandes
+                    .get(idx_sortie_mem_rap + 2)
+                    .copied()
+                    .unwrap_or(0.5)
+                    - 0.5)
+                    * 2.0;
+                creature.action_memoire_porte = porte;
+                creature.action_memoire_val = [v0, v1];
+                let cap_eff = memoire_rapide_cfg
+                    .emplacements_effectifs(creature.genome.capacite_memoire_rapide);
+                if let Some(mr) = creature.memoire_rapide.as_deref_mut() {
+                    mr.decliner(dt_pas, memoire_rapide_cfg.declin_par_s);
+                    mr.ecrire(
+                        creature.derniere_signature_vue,
+                        [v0, v1],
+                        porte,
+                        memoire_rapide_cfg.vitesse_ecriture,
+                        dt_pas,
+                        cap_eff,
+                    );
+                }
             }
         };
 
@@ -2397,7 +2547,9 @@ impl Monde {
         }
         let mut apercus = std::mem::take(&mut self.tampon_apercus);
         apercus.clear();
-        if (self.config.predation.actif || self.config.memoire_sociale.actif)
+        if (self.config.predation.actif
+            || self.config.memoire_sociale.actif
+            || self.config.memoire_rapide.actif)
             && !self.grille_corps_a_jour
         {
             self.reconstruire_grille_corps();
@@ -2764,12 +2916,16 @@ impl Monde {
         let niche_actif = self.config.niche.actif;
         let culture_actif = self.config.culture.actif;
         let outils_actif = self.config.outils.actif;
+        let memoire_rapide_cfg = &self.config.memoire_rapide;
+        let memoire_rapide_actif = memoire_rapide_cfg.actif;
         let idx_sortie_niche = 2 + usize::from(social_actif);
         let idx_sortie_signal_a = idx_sortie_niche + usize::from(niche_actif);
         let idx_sortie_outil = idx_sortie_signal_a + if culture_actif { 2 } else { 0 };
+        let idx_sortie_mem_rap = idx_sortie_outil + usize::from(outils_actif);
         let cognition = &self.config.cognition;
         let dt_pas = self.config.pas_de_temps;
         let hebb_actif = cognition.actif && cognition.plasticite_hebb_active;
+        let meta_actif = cognition.actif && cognition.meta_plasticite_active;
         let taux_hebb_pas = cognition.taux_hebb_max * dt_pas;
         let rappel_hebb_pas = cognition.rappel_homeostatique * dt_pas;
         let declin_neuromod = (-dt_pas / 1.5).exp();
@@ -2801,6 +2957,20 @@ impl Monde {
                             rappel_hebb_pas,
                         );
                     }
+                    if meta_actif && cerveau.nombre_synapses_plastiques() > 0 {
+                        cerveau.appliquer_meta_plasticite(
+                            tampon,
+                            &creature.etats_caches,
+                            creature.neuromodulateur,
+                            cognition.poids_neuromod_interne,
+                            cognition.taux_meta_max,
+                            cognition.rappel_meta,
+                            dt_pas,
+                            cognition.poids_meta_max,
+                            cognition.tau_eligibilite_min,
+                            cognition.tau_eligibilite_max,
+                        );
+                    }
                 }
                 Pilote::Hasard => {
                     for commande in creature.commandes.iter_mut() {
@@ -2808,7 +2978,8 @@ impl Monde {
                     }
                 }
             }
-            if hebb_actif && creature.neuromodulateur != 0.0 {
+            if (hebb_actif || meta_actif || memoire_rapide_actif) && creature.neuromodulateur != 0.0
+            {
                 creature.neuromodulateur *= declin_neuromod;
                 if creature.neuromodulateur.abs() < 1e-4 {
                     creature.neuromodulateur = 0.0;
@@ -2842,6 +3013,29 @@ impl Monde {
                     .get(idx_sortie_outil)
                     .copied()
                     .unwrap_or(0.0);
+            }
+            if memoire_rapide_actif {
+                let porte = creature
+                    .commandes
+                    .get(idx_sortie_mem_rap)
+                    .copied()
+                    .unwrap_or(0.0);
+                let v0 = (creature
+                    .commandes
+                    .get(idx_sortie_mem_rap + 1)
+                    .copied()
+                    .unwrap_or(0.5)
+                    - 0.5)
+                    * 2.0;
+                let v1 = (creature
+                    .commandes
+                    .get(idx_sortie_mem_rap + 2)
+                    .copied()
+                    .unwrap_or(0.5)
+                    - 0.5)
+                    * 2.0;
+                creature.action_memoire_porte = porte;
+                creature.action_memoire_val = [v0, v1];
             }
         };
         #[cfg(feature = "parallel")]
@@ -3289,8 +3483,8 @@ impl Monde {
                         if vie_active && degats > 0.0 {
                             creature.peur = 1.0;
                         }
-                        if self.config.cognition.actif
-                            && self.config.cognition.plasticite_hebb_active
+                        if self.config.cognition.neuromodulation_synaptique_active()
+                            || self.config.memoire_rapide.actif
                         {
                             creature.neuromodulateur = (creature.neuromodulateur - 0.85).max(-1.0);
                         }
@@ -3361,7 +3555,9 @@ impl Monde {
                     creature.energie += energie;
                     creature.granules_mangees += 1;
                     creature.energie_mangee += energie;
-                    if self.config.cognition.actif && self.config.cognition.plasticite_hebb_active {
+                    if self.config.cognition.neuromodulation_synaptique_active()
+                        || self.config.memoire_rapide.actif
+                    {
                         let boost = if est_fruit { 1.0 } else { 0.55 };
                         creature.neuromodulateur = (creature.neuromodulateur + boost).min(1.0);
                     }
@@ -3480,8 +3676,8 @@ impl Monde {
         let energie_nid_max = Energie::depuis_unites(cfg.energie_nid_max);
         let delta_construction = Energie::depuis_unites(cfg.debit_construction_nid * dt);
         let dist_min_nids = cfg.rayon_nid * 2.2;
-        let hebb_actif =
-            self.config.cognition.actif && self.config.cognition.plasticite_hebb_active;
+        let hebb_actif = self.config.cognition.neuromodulation_synaptique_active()
+            || self.config.memoire_rapide.actif;
         let vol_actif = self.config.vol.actif;
 
         // Dépôts à créer après la boucle sur les créatures.
@@ -4110,8 +4306,8 @@ impl Monde {
                                 cfg.capacite,
                             );
                         }
-                        if self.config.cognition.actif
-                            && self.config.cognition.plasticite_hebb_active
+                        if self.config.cognition.neuromodulation_synaptique_active()
+                            || self.config.memoire_rapide.actif
                         {
                             self.creatures[i].neuromodulateur =
                                 (self.creatures[i].neuromodulateur - 0.60).max(-1.0);
@@ -4148,6 +4344,45 @@ impl Monde {
             self.creatures[rang]
                 .memoire_sociale
                 .enregistrer_interaction(id_autre, delta_rep, delta_fam, cap);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Surcharge la signature individuelle continue d'une créature (normalisée,
+    /// utilisé par les tests de généralisation hors-distribution OOD V2.2).
+    pub fn definir_signature_creature(
+        &mut self,
+        id: Identifiant,
+        sig: [f32; DIM_CLE_MEMOIRE],
+    ) -> bool {
+        if let Ok(rang) = self.creatures.binary_search_by_key(&id, |c| c.id) {
+            self.creatures[rang].signature_individuelle = normaliser_cle(sig);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Efface la mémoire rapide (*Fast Weights*) d'une créature (ablation causale).
+    pub fn effacer_memoire_rapide_creature(&mut self, id: Identifiant) -> bool {
+        if let Ok(rang) = self.creatures.binary_search_by_key(&id, |c| c.id)
+            && let Some(mr) = self.creatures[rang].memoire_rapide.as_deref_mut()
+        {
+            mr.effacer();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Injecte directement un choc de valence interne (`neuromodulateur`) sur une
+    /// créature (utilisé par les protocoles contrôlés d'interaction positive/négative).
+    pub fn appliquer_valence_interne(&mut self, id: Identifiant, delta: f32) -> bool {
+        if let Ok(rang) = self.creatures.binary_search_by_key(&id, |c| c.id) {
+            self.creatures[rang].neuromodulateur =
+                (self.creatures[rang].neuromodulateur + delta).clamp(-1.0, 1.0);
             true
         } else {
             false
@@ -4215,8 +4450,8 @@ impl Monde {
         let delai_pas = (cfg.delai_action / self.config.pas_de_temps)
             .round()
             .max(1.0) as u16;
-        let hebb_actif =
-            self.config.cognition.actif && self.config.cognition.plasticite_hebb_active;
+        let hebb_actif = self.config.cognition.neuromodulation_synaptique_active()
+            || self.config.memoire_rapide.actif;
         let vol_actif = self.config.vol.actif;
 
         // 1. Apparition des pierres inertes (0 énergie) jusqu'à `nombre_pierres`.
@@ -4552,7 +4787,9 @@ impl Monde {
                 if self.config.vie_interieure.actif {
                     self.creatures[j].peur = 1.0;
                 }
-                if self.config.cognition.actif && self.config.cognition.plasticite_hebb_active {
+                if self.config.cognition.neuromodulation_synaptique_active()
+                    || self.config.memoire_rapide.actif
+                {
                     self.creatures[i].neuromodulateur =
                         (self.creatures[i].neuromodulateur + 0.75).min(1.0);
                     self.creatures[j].neuromodulateur =
@@ -4763,7 +5000,18 @@ impl Monde {
                 } else {
                     0.0
                 };
-                c_cam + c_hebb
+                let c_meta = if self.config.cognition.meta_plasticite_active {
+                    if let Pilote::Cerveau(cerveau) = &creature.pilote {
+                        self.config.cognition.cout_synapse_plastique * cerveau.somme_eta_plastique()
+                            + self.config.cognition.cout_neuromod_interne
+                                * cerveau.nombre_modulateurs_internes() as f32
+                    } else {
+                        0.0
+                    }
+                } else {
+                    0.0
+                };
+                c_cam + c_hebb + c_meta
             } else {
                 0.0
             };
@@ -4795,6 +5043,12 @@ impl Monde {
             } else {
                 0.0
             };
+            let cout_memoire_rapide = if self.config.memoire_rapide.actif {
+                self.config.memoire_rapide.cout_memoire_rapide
+                    * creature.genome.capacite_memoire_rapide
+            } else {
+                0.0
+            };
             let cout_total_par_s = cout_corps
                 + cout_carapace
                 + cout_vol
@@ -4809,6 +5063,7 @@ impl Monde {
                 + cout_signal
                 + cout_memoire_sociale
                 + cout_port_outil
+                + cout_memoire_rapide
                 // 0 sans prédation : `x + 0` vaut exactement `x`.
                 + creature.cout_machoire;
             let cout = Energie::depuis_unites(if facteur_modifie {
@@ -5044,7 +5299,7 @@ impl Monde {
             // avec son propre générateur.
             let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
             let mut genome = parent.genome.clone();
-            mutation::muter_tout_outils(
+            mutation::muter_tout_memoire_rapide(
                 &mut genome,
                 &self.config.evolution,
                 &self.config.predation,
@@ -5056,6 +5311,7 @@ impl Monde {
                 &self.config.culture,
                 &self.config.memoire_sociale,
                 &self.config.outils,
+                &self.config.memoire_rapide,
                 &mut generateur,
             );
             mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
@@ -5121,7 +5377,7 @@ impl Monde {
             );
             let cout_cerveau = self.prix_cerveau(&genome);
             let id = self.nouvel_identifiant();
-            let mut petit = Creature::depuis_genome_complet_outils(
+            let mut petit = Creature::depuis_genome_complet_memoire_rapide(
                 id,
                 position,
                 orientation,
@@ -5135,6 +5391,7 @@ impl Monde {
                 &self.config.culture,
                 &self.config.memoire_sociale,
                 &self.config.outils,
+                &self.config.memoire_rapide,
                 generateur,
             )
             .expect("une mutation garde le génome valide");
@@ -5253,7 +5510,7 @@ impl Monde {
                     a_plus_fort,
                     &mut generateur,
                 );
-                mutation::muter_tout_outils(
+                mutation::muter_tout_memoire_rapide(
                     &mut genome,
                     &self.config.evolution,
                     &self.config.predation,
@@ -5265,6 +5522,7 @@ impl Monde {
                     &self.config.culture,
                     &self.config.memoire_sociale,
                     &self.config.outils,
+                    &self.config.memoire_rapide,
                     &mut generateur,
                 );
                 mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
@@ -5335,7 +5593,7 @@ impl Monde {
                     + 1;
                 let cout_cerveau = self.prix_cerveau(&genome);
                 let id = self.nouvel_identifiant();
-                let mut petit = Creature::depuis_genome_complet_outils(
+                let mut petit = Creature::depuis_genome_complet_memoire_rapide(
                     id,
                     position,
                     orientation,
@@ -5349,6 +5607,7 @@ impl Monde {
                     &self.config.culture,
                     &self.config.memoire_sociale,
                     &self.config.outils,
+                    &self.config.memoire_rapide,
                     generateur,
                 )
                 .expect("un croisement NEAT muté garde le génome valide");
@@ -5396,7 +5655,7 @@ impl Monde {
                 // Repli asexué facultatif pour un fondateur ou une espèce rare isolée.
                 let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
                 let mut genome = self.creatures[i].genome.clone();
-                mutation::muter_tout_outils(
+                mutation::muter_tout_memoire_rapide(
                     &mut genome,
                     &self.config.evolution,
                     &self.config.predation,
@@ -5408,6 +5667,7 @@ impl Monde {
                     &self.config.culture,
                     &self.config.memoire_sociale,
                     &self.config.outils,
+                    &self.config.memoire_rapide,
                     &mut generateur,
                 );
                 mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
@@ -5466,7 +5726,7 @@ impl Monde {
                 );
                 let cout_cerveau = self.prix_cerveau(&genome);
                 let id = self.nouvel_identifiant();
-                let mut petit = Creature::depuis_genome_complet_outils(
+                let mut petit = Creature::depuis_genome_complet_memoire_rapide(
                     id,
                     position,
                     orientation,
@@ -5480,6 +5740,7 @@ impl Monde {
                     &self.config.culture,
                     &self.config.memoire_sociale,
                     &self.config.outils,
+                    &self.config.memoire_rapide,
                     generateur,
                 )
                 .expect("une mutation garde le génome valide");
@@ -5875,7 +6136,7 @@ impl Monde {
         }
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&genome);
-        let mut creature = Creature::depuis_genome_complet_outils(
+        let mut creature = Creature::depuis_genome_complet_memoire_rapide(
             id,
             position,
             orientation,
@@ -5889,6 +6150,7 @@ impl Monde {
             &self.config.culture,
             &self.config.memoire_sociale,
             &self.config.outils,
+            &self.config.memoire_rapide,
             rng::deriver(self.config.graine, id),
         )
         .expect("génome validé avant la création de la créature");
@@ -6317,7 +6579,7 @@ impl Monde {
             self.position_de_corps_au_hasard_pour(export.genome.rayon, export.genome.aquatique);
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&export.genome);
-        let mut creature = Creature::depuis_genome_complet_outils(
+        let mut creature = Creature::depuis_genome_complet_memoire_rapide(
             id,
             position,
             export.orientation,
@@ -6331,6 +6593,7 @@ impl Monde {
             &self.config.culture,
             &self.config.memoire_sociale,
             &self.config.outils,
+            &self.config.memoire_rapide,
             rng::deriver(self.config.graine, id),
         )
         .map_err(|e| format!("génome invalide : {e}"))?;
@@ -6484,7 +6747,7 @@ impl Monde {
         };
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&migrant.genome);
-        let Ok(mut creature) = Creature::depuis_genome_complet_outils(
+        let Ok(mut creature) = Creature::depuis_genome_complet_memoire_rapide(
             id,
             pos_effective,
             orientation,
@@ -6498,6 +6761,7 @@ impl Monde {
             &self.config.culture,
             &self.config.memoire_sociale,
             &self.config.outils,
+            &self.config.memoire_rapide,
             rng::deriver(self.config.graine, id),
         ) else {
             return Err(Box::new(migrant));
@@ -6681,6 +6945,15 @@ fn ecrire_ref_neurone(e: &mut Empreinte, r: RefNeurone) {
         }
         RefNeurone::ActionOutil => {
             e.ecrire_u64(8);
+        }
+        RefNeurone::MemoirePorte => {
+            e.ecrire_u64(9);
+        }
+        RefNeurone::MemoireValEcrire0 => {
+            e.ecrire_u64(10);
+        }
+        RefNeurone::MemoireValEcrire1 => {
+            e.ecrire_u64(11);
         }
     }
 }
@@ -12002,6 +12275,361 @@ mod tests {
             m.coques_cassees(),
             1,
             "le guidage stéréo doit mener à la pierre puis casser la coque décalée"
+        );
+    }
+
+    #[test]
+    fn meta_plasticite_v21_conserve_energie_determinisme_et_derive_synaptique() {
+        let faire_config = || {
+            let mut c = ConfigMonde {
+                graine: 1801,
+                largeur: 80.0,
+                hauteur: 80.0,
+                energie_totale_max: 60_000.0,
+                granules_initiales: 260,
+                debit_nourriture: 12.0,
+                ..ConfigMonde::default()
+            };
+            c.evolution.actif = true;
+            c.evolution.population_initiale = 18;
+            c.evolution.population_min = 6;
+            c.predation.actif = true;
+            c.vie_interieure.actif = true;
+            c.vie_interieure.memoire_recurrente = true;
+            c.cognition.actif = true;
+            c.cognition.plasticite_hebb_active = false;
+            c.cognition.meta_plasticite_active = true;
+            c.cognition.proba_muter_plasticite_cable = 0.45;
+            c.cognition.proba_basculer_modulateur = 0.20;
+            c.reproduction.actif = true;
+            c
+        };
+
+        // Créer une population de départ avec une synapse plastique + un caché modulateur
+        // pour vérifier l'apprentissage en vie, le coût énergétique exact et le déterminisme.
+        let cfg1 = faire_config();
+        let mut g = Genome::braitenberg(&cfg1.creatures);
+        g.neurones_caches.push(crate::genome::NeuroneCache {
+            id: 10,
+            biais: 0.2,
+            tau: 2.0,
+        });
+        g.prochain_id = 11;
+        g.cables.push(crate::genome::CableGene {
+            source: crate::genome::RefNeurone::Entree {
+                paire: 1,
+                cote: crate::genome::Cote::Gauche,
+                canal: 0,
+            },
+            cible: crate::genome::RefNeurone::Cache { id: 10 },
+            poids: 1.0,
+            actif: true,
+        });
+        g.regles_plasticite
+            .push(crate::genome::ReglePlasticiteCable {
+                source: g.cables[0].source,
+                cible: g.cables[0].cible,
+                plasticite: crate::cerveau::PlasticiteLocale {
+                    eta: 0.7,
+                    a: 1.0,
+                    b: 0.0,
+                    c: 0.0,
+                    d: 0.0,
+                    tau_eligibilite: 4.0,
+                },
+            });
+        g.modulateurs_internes.push(10);
+        g.valider().expect("génome V2.1 valide");
+
+        let mut m1 = Monde::nouveau_avec_population(cfg1, vec![(g.clone(), 16)])
+            .unwrap()
+            .0;
+        let mut m2 = Monde::nouveau_avec_population(faire_config(), vec![(g, 16)])
+            .unwrap()
+            .0;
+        let budget = m1.energie_totale_exacte();
+        assert_eq!(m1.empreinte(), m2.empreinte());
+
+        for _ in 0..900 {
+            m1.pas();
+            m2.pas();
+            assert_eq!(
+                m1.energie_totale_exacte(),
+                budget,
+                "l'énergie doit rester exacte au millième avec la méta-plasticité V2.1"
+            );
+        }
+        assert_eq!(
+            m1.empreinte(),
+            m2.empreinte(),
+            "la méta-plasticité V2.1 doit être 100 % déterministe bit à bit"
+        );
+        let modes = crate::telemetrie::calculer_modes(
+            m1.creatures(),
+            crate::telemetrie::SEUIL_PERSISTANCE_GEN,
+        );
+        assert!(
+            modes.derive_synaptique_moy > 1e-4,
+            "la dérive synaptique V2.1 doit être strictement positive (eu {})",
+            modes.derive_synaptique_moy
+        );
+        assert!(
+            modes.pct_synapses_plastiques > 0.0,
+            "la télémétrie doit refléter les synapses plastiques actives"
+        );
+    }
+
+    #[test]
+    fn memoire_rapide_v22_reussit_palier2_ood_sans_table_memoire_sociale() {
+        // Test de vérité scientifique V2.2 (SUBSTRAT-V2.md §3 Pilier 1.3) :
+        // `[memoire_sociale]` est TOTALEMENT DÉSACTIVÉ (zéro table sociale codée
+        // en dur dans le moteur). La créature dispose uniquement de `MemoireRapide`
+        // (*Fast Weights* clé→valeur neutre) et des signatures individuelles continues.
+        // On teste deux paires de signatures OOD permutées + ablation causale.
+        let faire_config = || {
+            let mut c = ConfigMonde {
+                graine: 1802,
+                largeur: 100.0,
+                hauteur: 100.0,
+                energie_totale_max: 40_000.0,
+                granules_initiales: 0,
+                debit_nourriture: 0.0,
+                ..ConfigMonde::default()
+            };
+            c.evolution.actif = false;
+            c.predation.actif = true;
+            c.vie_interieure.actif = true;
+            c.vie_interieure.memoire_recurrente = true;
+            c.memoire_sociale.actif = false;
+            c.memoire_rapide.actif = true;
+            c.memoire_rapide.portee_signature = 28.0;
+            c.memoire_rapide.declin_par_s = 0.001;
+            c.memoire_rapide.vitesse_ecriture = 6.0;
+            c
+        };
+
+        let cfg0 = faire_config();
+        let mut g = Genome::immobile(&cfg0.creatures);
+        g.capacite_memoire_rapide = 1.0;
+        g.biais_sorties = [0.35, 0.35];
+        g.biais_memoire_porte = 1.5; // fermée à V=0 (1.5 − 0.9 − 0.9 < 0), ouverte dès |V| fort (> 0.8)
+        // Deux neurones cachés asymétriques détectent |ValenceInterne| avec tanh :
+        // H10 s'active sur valence positive, H11 sur valence négative.
+        g.neurones_caches.push(crate::genome::NeuroneCache {
+            id: 10,
+            biais: -1.5,
+            tau: 0.05,
+        });
+        g.neurones_caches.push(crate::genome::NeuroneCache {
+            id: 11,
+            biais: -1.5,
+            tau: 0.05,
+        });
+        g.prochain_id = 12;
+        g.biais_memoire_val0 = 0.5; // centré à 0 ; ValenceInterne pousse vers 1 (+) ou 0 (−)
+        for (src, dst, w) in [
+            (
+                crate::genome::RefNeurone::Interne {
+                    etat: crate::genome::EtatInterne::ValenceInterne,
+                },
+                crate::genome::RefNeurone::Cache { id: 10 },
+                3.0,
+            ),
+            (
+                crate::genome::RefNeurone::Interne {
+                    etat: crate::genome::EtatInterne::ValenceInterne,
+                },
+                crate::genome::RefNeurone::Cache { id: 11 },
+                -3.0,
+            ),
+            (
+                crate::genome::RefNeurone::Cache { id: 10 },
+                crate::genome::RefNeurone::MemoirePorte,
+                1.0,
+            ),
+            (
+                crate::genome::RefNeurone::Cache { id: 11 },
+                crate::genome::RefNeurone::MemoirePorte,
+                1.0,
+            ),
+            (
+                crate::genome::RefNeurone::Interne {
+                    etat: crate::genome::EtatInterne::ValenceInterne,
+                },
+                crate::genome::RefNeurone::MemoireValEcrire0,
+                0.6,
+            ),
+            // Guidage bilatéral croisé sur la valeur rappelée : +approche, −évite.
+            (
+                crate::genome::RefNeurone::Interne {
+                    etat: crate::genome::EtatInterne::MemoireGauche,
+                },
+                crate::genome::RefNeurone::Sortie {
+                    cote: crate::genome::Cote::Droite,
+                },
+                2.5,
+            ),
+            (
+                crate::genome::RefNeurone::Interne {
+                    etat: crate::genome::EtatInterne::MemoireDroite,
+                },
+                crate::genome::RefNeurone::Sortie {
+                    cote: crate::genome::Cote::Gauche,
+                },
+                2.5,
+            ),
+            // Freiner / accélérer légèrement selon la valeur globale rappelée.
+            (
+                crate::genome::RefNeurone::Interne {
+                    etat: crate::genome::EtatInterne::MemoireGauche,
+                },
+                crate::genome::RefNeurone::Sortie {
+                    cote: crate::genome::Cote::Gauche,
+                },
+                -1.2,
+            ),
+            (
+                crate::genome::RefNeurone::Interne {
+                    etat: crate::genome::EtatInterne::MemoireDroite,
+                },
+                crate::genome::RefNeurone::Sortie {
+                    cote: crate::genome::Cote::Droite,
+                },
+                -1.2,
+            ),
+        ] {
+            g.cables.push(crate::genome::CableGene {
+                source: src,
+                cible: dst,
+                poids: w,
+                actif: true,
+            });
+        }
+        g.valider().expect("génome V2.2 valide");
+
+        let partenaire = Genome::immobile(&cfg0.creatures);
+
+        // Exécute le protocole OOD pour une paire de signatures arbitraires `(sig_allie, sig_tricheur)`.
+        let mesurer_ood = |sig_allie: [f32; 3], sig_tricheur: [f32; 3], ablation: bool| -> f32 {
+            let (mut monde, _) = Monde::nouveau_avec_population(
+                faire_config(),
+                vec![(g.clone(), 1), (partenaire.clone(), 1)],
+            )
+            .unwrap();
+            let id_obs = monde.creatures()[0].id;
+            let id_p = monde.creatures()[1].id;
+            let budget = monde.energie_totale_exacte();
+
+            // 1. Rencontre d'apprentissage avec l'allié (valence positive +0.9).
+            monde.definir_signature_creature(id_p, sig_allie);
+            monde.teleporter_creature(id_obs, Vec2::new(46.0, 50.0), 0.0);
+            monde.teleporter_creature(id_p, Vec2::new(54.0, 50.0), std::f32::consts::PI);
+            monde.appliquer_valence_interne(id_obs, 0.9);
+            for _ in 0..20 {
+                monde.pas();
+            }
+
+            // 2. Rencontre d'apprentissage avec le tricheur (valence négative −0.9).
+            monde.definir_signature_creature(id_p, sig_tricheur);
+            monde.teleporter_creature(id_obs, Vec2::new(46.0, 50.0), 0.0);
+            monde.teleporter_creature(id_p, Vec2::new(54.0, 50.0), std::f32::consts::PI);
+            monde.creatures[0].neuromodulateur = -0.9;
+            for _ in 0..20 {
+                monde.pas();
+            }
+            // Retour à une valence neutre (0.0) avant l'évaluation comportementale.
+            monde.creatures[0].neuromodulateur = 0.0;
+            if ablation {
+                assert!(monde.effacer_memoire_rapide_creature(id_obs));
+            }
+            assert_eq!(monde.energie_totale_exacte(), budget);
+
+            // 3. Évaluation contrôlée (partenaire décalé à +25° à 8 u) sur deux clones de l'état.
+            let mut m_allie = monde.clone();
+            let mut m_tricheur = monde;
+            let pos_part = Vec2::new(50.0 + 8.0 * 0.44f32.cos(), 50.0 + 8.0 * 0.44f32.sin());
+
+            m_allie.definir_signature_creature(id_p, sig_allie);
+            m_allie.teleporter_creature(id_obs, Vec2::new(50.0, 50.0), 0.0);
+            m_allie.teleporter_creature(id_p, pos_part, std::f32::consts::PI);
+
+            m_tricheur.definir_signature_creature(id_p, sig_tricheur);
+            m_tricheur.teleporter_creature(id_obs, Vec2::new(50.0, 50.0), 0.0);
+            m_tricheur.teleporter_creature(id_p, pos_part, std::f32::consts::PI);
+
+            let (mut s_a, mut s_t) = (0.0f32, 0.0f32);
+            for _ in 0..180 {
+                m_allie.pas();
+                m_tricheur.pas();
+                s_a += (m_allie.creatures()[0].corps.position
+                    - m_allie.creatures()[1].corps.position)
+                    .norme();
+                s_t += (m_tricheur.creatures()[0].corps.position
+                    - m_tricheur.creatures()[1].corps.position)
+                    .norme();
+            }
+            (s_t - s_a) / 180.0
+        };
+
+        // Manche OOD 1 : paire de signatures (X, Y)
+        let delta1 = mesurer_ood([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], false);
+        // Manche OOD 2 : signatures permutées et inédites (Z, −X)
+        let delta2 = mesurer_ood([0.0, 0.0, 1.0], [-1.0, 0.2, 0.0], false);
+        // Contrôle d'ablation causale : mémoire rapide effacée
+        let delta_abl = mesurer_ood([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], true);
+
+        assert!(
+            delta1 > 1.5,
+            "manche OOD 1 : la mémoire rapide doit différencier allié/tricheur (Δ={delta1:.2} u)"
+        );
+        assert!(
+            delta2 > 1.5,
+            "manche OOD 2 (permutée) : la généralisation OOD doit tenir (Δ={delta2:.2} u)"
+        );
+        assert!(
+            delta_abl.abs() < 1e-4,
+            "sous ablation de la mémoire rapide, l'écart doit être nul (eu {delta_abl:.4} u)"
+        );
+    }
+
+    #[test]
+    fn memoire_rapide_v22_conserve_energie_et_determinisme_en_evolution() {
+        let faire_config = || {
+            let mut c = ConfigMonde {
+                graine: 1803,
+                largeur: 80.0,
+                hauteur: 80.0,
+                energie_totale_max: 60_000.0,
+                granules_initiales: 260,
+                debit_nourriture: 12.0,
+                ..ConfigMonde::default()
+            };
+            c.evolution.actif = true;
+            c.evolution.population_initiale = 18;
+            c.evolution.population_min = 6;
+            c.predation.actif = true;
+            c.vie_interieure.actif = true;
+            c.vie_interieure.memoire_recurrente = true;
+            c.cognition.actif = true;
+            c.cognition.meta_plasticite_active = true;
+            c.reproduction.actif = true;
+            c.memoire_rapide.actif = true;
+            c
+        };
+
+        let mut m1 = Monde::nouveau(faire_config()).unwrap();
+        let mut m2 = Monde::nouveau(faire_config()).unwrap();
+        let budget = m1.energie_totale_exacte();
+        assert_eq!(m1.empreinte(), m2.empreinte());
+        for _ in 0..900 {
+            m1.pas();
+            m2.pas();
+            assert_eq!(m1.energie_totale_exacte(), budget);
+        }
+        assert_eq!(
+            m1.empreinte(),
+            m2.empreinte(),
+            "V2.1 + V2.2 doivent rester 100 % déterministes bit à bit"
         );
     }
 }

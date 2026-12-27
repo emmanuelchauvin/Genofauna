@@ -73,6 +73,33 @@ pub struct ConfigCognition {
     pub proba_perturber_hebb: f32,
     /// Écart-type gaussien de mutation de `Genome::plasticite_hebb`.
     pub ecart_type_hebb: f32,
+
+    // --- 5. Méta-plasticité locale hétérogène, traces d'éligibilité & neuromodulation interne (V2.1 — Étape 18a) ---
+    /// Active la méta-plasticité locale hétérogène (règles ABCD par câble,
+    /// traces d'éligibilité différées `e_ij` et neurones cachés neuromodulateurs
+    /// internes). Strictement opt-in (`false` par défaut → empreintes 1–17c intactes).
+    pub meta_plasticite_active: bool,
+    /// Vitesse maximale d'apprentissage synaptique local quand `eta = 1,0` (par s).
+    pub taux_meta_max: f32,
+    /// Constante de temps minimale des traces d'éligibilité (secondes).
+    pub tau_eligibilite_min: f32,
+    /// Constante de temps maximale des traces d'éligibilité (secondes).
+    pub tau_eligibilite_max: f32,
+    /// Rappel homéostatique lent vers les poids innés (par s).
+    pub rappel_meta: f32,
+    /// Borne maximale en valeur absolue des poids synaptiques en mode méta-plastique
+    /// (prévient la saturation motrice par dérive de poids non bornés ; `> 0`).
+    pub poids_meta_max: f32,
+    /// Coût métabolique continu par seconde et par unité d'`eta` plastique cumulée.
+    pub cout_synapse_plastique: f32,
+    /// Coût métabolique continu par seconde par neurone caché neuromodulateur interne.
+    pub cout_neuromod_interne: f32,
+    /// Poids du signal neuromodulateur interne émis par le cerveau dans `[0 ; 1]`.
+    pub poids_neuromod_interne: f32,
+    /// Probabilité de muter la règle de plasticité locale d'un câble actif à la naissance.
+    pub proba_muter_plasticite_cable: f32,
+    /// Probabilité de basculer le rôle neuromodulateur d'un neurone caché à la naissance.
+    pub proba_basculer_modulateur: f32,
 }
 
 impl Default for ConfigCognition {
@@ -97,6 +124,17 @@ impl Default for ConfigCognition {
             cout_plasticite_hebb: 0.20,
             proba_perturber_hebb: 0.12,
             ecart_type_hebb: 0.10,
+            meta_plasticite_active: false,
+            taux_meta_max: 0.25,
+            tau_eligibilite_min: 0.5,
+            tau_eligibilite_max: 15.0,
+            rappel_meta: 0.002,
+            poids_meta_max: 6.0,
+            cout_synapse_plastique: 0.003,
+            cout_neuromod_interne: 0.015,
+            poids_neuromod_interne: 0.50,
+            proba_muter_plasticite_cable: 0.12,
+            proba_basculer_modulateur: 0.04,
         }
     }
 }
@@ -166,7 +204,63 @@ impl ConfigCognition {
         {
             return Err("cognition.proba_perturber_hebb doit être dans [0 ; 1]".to_string());
         }
+        for (nom, val) in [
+            ("cognition.taux_meta_max", self.taux_meta_max),
+            ("cognition.rappel_meta", self.rappel_meta),
+            (
+                "cognition.cout_synapse_plastique",
+                self.cout_synapse_plastique,
+            ),
+            (
+                "cognition.cout_neuromod_interne",
+                self.cout_neuromod_interne,
+            ),
+        ] {
+            if !val.is_finite() || val < 0.0 {
+                return Err(format!("{nom} doit être ≥ 0 (valeur actuelle : {val})"));
+            }
+        }
+        if !self.tau_eligibilite_min.is_finite()
+            || !self.tau_eligibilite_max.is_finite()
+            || self.tau_eligibilite_min <= 0.0
+            || self.tau_eligibilite_max < self.tau_eligibilite_min
+        {
+            return Err(
+                "cognition.tau_eligibilite_min/max invalides (0 < min ≤ max requis)".to_string(),
+            );
+        }
+        if !self.poids_meta_max.is_finite() || self.poids_meta_max <= 0.0 {
+            return Err("cognition.poids_meta_max doit être strictement positif".to_string());
+        }
+        for (nom, val) in [
+            (
+                "cognition.poids_neuromod_interne",
+                self.poids_neuromod_interne,
+            ),
+            (
+                "cognition.proba_muter_plasticite_cable",
+                self.proba_muter_plasticite_cable,
+            ),
+            (
+                "cognition.proba_basculer_modulateur",
+                self.proba_basculer_modulateur,
+            ),
+        ] {
+            if !val.is_finite() || !(0.0..=1.0).contains(&val) {
+                return Err(format!(
+                    "{nom} doit être dans [0 ; 1] (valeur actuelle : {val})"
+                ));
+            }
+        }
         Ok(())
+    }
+
+    /// Indique si au moins une forme de plasticité synaptique neuromodulée
+    /// (Hebb globale étape 11 ou méta-plasticité locale V2.1 étape 18a) consomme
+    /// le signal `Creature::neuromodulateur`.
+    #[inline]
+    pub fn neuromodulation_synaptique_active(&self) -> bool {
+        self.actif && (self.plasticite_hebb_active || self.meta_plasticite_active)
     }
 
     /// Gain émotionnel appliqué aux neurones cachés CTRNN (`1.0` si inactif).

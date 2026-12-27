@@ -157,6 +157,17 @@ pub struct MetriquesModes {
     pub pct_signal_a: f32,
     /// Pourcentage de créatures vivantes émettant activement `SignalB` (étape 13).
     pub pct_signal_b: f32,
+    /// Part moyenne (%) de câbles actifs dotés d'une plasticité locale (V2.1 — étape 18a).
+    pub pct_synapses_plastiques: f32,
+    /// Constante de temps moyenne (s) des traces d'éligibilité actives (V2.1 — étape 18a).
+    pub tau_eligibilite_moy: f32,
+    /// Pourcentage de créatures vivantes possédant au moins 1 neurone caché
+    /// neuromodulateur interne (V2.1 — étape 18a).
+    pub pct_modulateurs_internes: f32,
+    /// Valeur moyenne du gène `capacite_memoire_rapide` (V2.2 — étape 18b).
+    pub capacite_memoire_rapide_moy: f32,
+    /// Nombre moyen d'emplacements occupés dans `MemoireRapide` (V2.2 — étape 18b).
+    pub slots_memoire_rapide_moy: f32,
 }
 
 fn entropie_shannon_bits(comptes: &BTreeMap<u32, u32>, total: u32) -> f32 {
@@ -311,6 +322,9 @@ fn metriques_cerveau_genome(g: &Genome) -> (u32, u32, u32) {
                 | RefNeurone::SignalA
                 | RefNeurone::SignalB
                 | RefNeurone::ActionOutil
+                | RefNeurone::MemoirePorte
+                | RefNeurone::MemoireValEcrire0
+                | RefNeurone::MemoireValEcrire1
         ) {
             let p = match c.source {
                 RefNeurone::Entree { .. } | RefNeurone::Interne { .. } => 1,
@@ -320,7 +334,10 @@ fn metriques_cerveau_genome(g: &Genome) -> (u32, u32, u32) {
                 | RefNeurone::Niche
                 | RefNeurone::SignalA
                 | RefNeurone::SignalB
-                | RefNeurone::ActionOutil => 1,
+                | RefNeurone::ActionOutil
+                | RefNeurone::MemoirePorte
+                | RefNeurone::MemoireValEcrire0
+                | RefNeurone::MemoireValEcrire1 => 1,
             };
             if p > profondeur {
                 profondeur = p;
@@ -357,6 +374,12 @@ pub fn calculer_modes(creatures: &[Creature], seuil_persistance_gen: u32) -> Met
     let mut somme_facultes = 0.0f64;
     let mut somme_hebb = 0.0f64;
     let mut somme_derive = 0.0f64;
+    let mut somme_pct_plast = 0.0f64;
+    let mut somme_tau_e = 0.0f64;
+    let mut nb_avec_tau_e = 0u32;
+    let mut nb_avec_mod_int = 0u32;
+    let mut somme_cap_mem_rap = 0.0f64;
+    let mut somme_slots_mem_rap = 0.0f64;
     let mut nb_porteurs = 0u32;
     let mut nb_signal_a = 0u32;
     let mut nb_signal_b = 0u32;
@@ -388,8 +411,22 @@ pub fn calculer_modes(creatures: &[Creature], seuil_persistance_gen: u32) -> Met
         somme_profondeur += f64::from(prof);
         somme_facultes += f64::from(fac);
         somme_hebb += f64::from(c.genome.plasticite_hebb);
+        somme_cap_mem_rap += f64::from(c.genome.capacite_memoire_rapide);
+        if let Some(mr) = c.memoire_rapide.as_deref() {
+            somme_slots_mem_rap += mr.nombre_occupes() as f64;
+        }
         if let crate::creature::Pilote::Cerveau(cerveau) = &c.pilote {
             somme_derive += f64::from(cerveau.derive_synaptique_moyenne());
+            let nb_liens = cerveau.liens_actifs().len();
+            let nb_plast = cerveau.nombre_synapses_plastiques();
+            if nb_liens > 0 && nb_plast > 0 {
+                somme_pct_plast += 100.0 * (nb_plast as f64) / (nb_liens as f64);
+                somme_tau_e += f64::from(cerveau.tau_eligibilite_moyen());
+                nb_avec_tau_e += 1;
+            }
+            if cerveau.nombre_modulateurs_internes() > 0 {
+                nb_avec_mod_int += 1;
+            }
         }
         if c.energie_transportee > crate::energie::Energie::ZERO {
             nb_porteurs += 1;
@@ -420,6 +457,15 @@ pub fn calculer_modes(creatures: &[Creature], seuil_persistance_gen: u32) -> Met
         pct_porteurs: (100.0 * f64::from(nb_porteurs) * inv_n) as f32,
         pct_signal_a: (100.0 * f64::from(nb_signal_a) * inv_n) as f32,
         pct_signal_b: (100.0 * f64::from(nb_signal_b) * inv_n) as f32,
+        pct_synapses_plastiques: (somme_pct_plast * inv_n) as f32,
+        tau_eligibilite_moy: if nb_avec_tau_e > 0 {
+            (somme_tau_e / f64::from(nb_avec_tau_e)) as f32
+        } else {
+            0.0
+        },
+        pct_modulateurs_internes: (100.0 * f64::from(nb_avec_mod_int) * inv_n) as f32,
+        capacite_memoire_rapide_moy: (somme_cap_mem_rap * inv_n) as f32,
+        slots_memoire_rapide_moy: (somme_slots_mem_rap * inv_n) as f32,
     }
 }
 

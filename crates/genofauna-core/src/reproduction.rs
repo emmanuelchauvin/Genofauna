@@ -15,9 +15,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 
+use crate::cerveau::PlasticiteLocale;
 use crate::creature::Creature;
 use crate::genome::{
-    CableGene, Cote, Genome, Machoire, Morphologie, NeuroneCache, PaireDeplaceurs, RefNeurone,
+    CableGene, Cote, Genome, MODULATEURS_INTERNES_MAX, Machoire, Morphologie, NeuroneCache,
+    PaireDeplaceurs, RefNeurone, ReglePlasticiteCable,
 };
 use crate::rng::Generateur;
 
@@ -121,6 +123,9 @@ enum CleNeurone {
     SignalA,
     SignalB,
     ActionOutil,
+    MemoirePorte,
+    MemoireValEcrire0,
+    MemoireValEcrire1,
     Cache(u32),
 }
 
@@ -139,6 +144,9 @@ impl CleNeurone {
             RefNeurone::SignalA => Self::SignalA,
             RefNeurone::SignalB => Self::SignalB,
             RefNeurone::ActionOutil => Self::ActionOutil,
+            RefNeurone::MemoirePorte => Self::MemoirePorte,
+            RefNeurone::MemoireValEcrire0 => Self::MemoireValEcrire0,
+            RefNeurone::MemoireValEcrire1 => Self::MemoireValEcrire1,
             RefNeurone::Cache { id } => Self::Cache(id),
         }
     }
@@ -432,6 +440,90 @@ pub fn croiser_genomes(
         },
     };
 
+    // 5 bis. Méta-plasticité locale V2.1 (étape 18a) : aucun tirage RNG si les
+    //        deux parents sont V1 (vecteurs vides → empreintes 10a–17c intactes).
+    let regles_plasticite =
+        if parent_a.regles_plasticite.is_empty() && parent_b.regles_plasticite.is_empty() {
+            Vec::new()
+        } else {
+            let cables_enfant: BTreeSet<(RefNeurone, RefNeurone)> =
+                cables.iter().map(|c| (c.source, c.cible)).collect();
+            let mut regles_faible: BTreeMap<(RefNeurone, RefNeurone), PlasticiteLocale> =
+                BTreeMap::new();
+            for r in &faible.regles_plasticite {
+                regles_faible.insert((r.source, r.cible), r.plasticite);
+            }
+            let mut fusion: BTreeMap<(RefNeurone, RefNeurone), PlasticiteLocale> = BTreeMap::new();
+            for r in &fort.regles_plasticite {
+                let cle = (r.source, r.cible);
+                if !cables_enfant.contains(&cle) {
+                    continue;
+                }
+                let pl = if let Some(pb) = regles_faible.get(&cle) {
+                    PlasticiteLocale {
+                        eta: croiser_f32(r.plasticite.eta, pb.eta, rng).clamp(0.0, 1.0),
+                        a: croiser_f32(r.plasticite.a, pb.a, rng).clamp(-1.0, 1.0),
+                        b: croiser_f32(r.plasticite.b, pb.b, rng).clamp(-1.0, 1.0),
+                        c: croiser_f32(r.plasticite.c, pb.c, rng).clamp(-1.0, 1.0),
+                        d: croiser_f32(r.plasticite.d, pb.d, rng).clamp(-1.0, 1.0),
+                        tau_eligibilite: croiser_f32(
+                            r.plasticite.tau_eligibilite,
+                            pb.tau_eligibilite,
+                            rng,
+                        )
+                        .max(0.1),
+                    }
+                } else {
+                    r.plasticite
+                };
+                if pl.est_active() {
+                    fusion.insert(cle, pl);
+                }
+            }
+            for r in &faible.regles_plasticite {
+                let cle = (r.source, r.cible);
+                if cables_enfant.contains(&cle)
+                    && !fusion.contains_key(&cle)
+                    && r.plasticite.est_active()
+                    && rng.random::<bool>()
+                {
+                    fusion.insert(cle, r.plasticite);
+                }
+            }
+            fusion
+                .into_iter()
+                .map(|((source, cible), plasticite)| ReglePlasticiteCable {
+                    source,
+                    cible,
+                    plasticite,
+                })
+                .collect()
+        };
+
+    let modulateurs_internes =
+        if parent_a.modulateurs_internes.is_empty() && parent_b.modulateurs_internes.is_empty() {
+            Vec::new()
+        } else {
+            let mut mods: Vec<u32> = fort
+                .modulateurs_internes
+                .iter()
+                .copied()
+                .filter(|id| caches_presents.contains(id))
+                .collect();
+            for &id in &faible.modulateurs_internes {
+                if mods.len() >= MODULATEURS_INTERNES_MAX {
+                    break;
+                }
+                if caches_presents.contains(&id) && !mods.contains(&id) && rng.random::<bool>() {
+                    mods.push(id);
+                }
+            }
+            mods.sort_unstable();
+            mods.dedup();
+            mods.truncate(MODULATEURS_INTERNES_MAX);
+            mods
+        };
+
     // 6. Prochain identifiant libre > tous les IDs présents
     let mut max_id = paire_deplaceurs.id;
     for p in &paires_yeux {
@@ -487,6 +579,56 @@ pub fn croiser_genomes(
             croiser_f32(parent_a.memoire_sociale, parent_b.memoire_sociale, rng).clamp(0.0, 1.0)
         },
         morphologie,
+        regles_plasticite,
+        modulateurs_internes,
+        capacite_memoire_rapide: if parent_a.capacite_memoire_rapide == 0.0
+            && parent_b.capacite_memoire_rapide == 0.0
+        {
+            0.0
+        } else {
+            croiser_f32(
+                parent_a.capacite_memoire_rapide,
+                parent_b.capacite_memoire_rapide,
+                rng,
+            )
+            .clamp(0.0, 1.0)
+        },
+        biais_memoire_porte: if parent_a.biais_memoire_porte == 0.0
+            && parent_b.biais_memoire_porte == 0.0
+        {
+            0.0
+        } else {
+            croiser_f32(
+                parent_a.biais_memoire_porte,
+                parent_b.biais_memoire_porte,
+                rng,
+            )
+            .clamp(-4.0, 4.0)
+        },
+        biais_memoire_val0: if parent_a.biais_memoire_val0 == 0.0
+            && parent_b.biais_memoire_val0 == 0.0
+        {
+            0.0
+        } else {
+            croiser_f32(
+                parent_a.biais_memoire_val0,
+                parent_b.biais_memoire_val0,
+                rng,
+            )
+            .clamp(-4.0, 4.0)
+        },
+        biais_memoire_val1: if parent_a.biais_memoire_val1 == 0.0
+            && parent_b.biais_memoire_val1 == 0.0
+        {
+            0.0
+        } else {
+            croiser_f32(
+                parent_a.biais_memoire_val1,
+                parent_b.biais_memoire_val1,
+                rng,
+            )
+            .clamp(-4.0, 4.0)
+        },
     }
 }
 

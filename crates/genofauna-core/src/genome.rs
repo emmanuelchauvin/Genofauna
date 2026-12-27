@@ -19,11 +19,12 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::cerveau::{Cable, Cerveau};
+use crate::cerveau::{Cable, Cerveau, PlasticiteLocale};
 use crate::config::{ConfigCreatures, ConfigPredation, ConfigVieInterieure, TypeCerveau};
 use crate::culture::ConfigCulture;
 use crate::energie::Energie;
 use crate::geometrie::Vec2;
+use crate::memoire_rapide::ConfigMemoireRapide;
 use crate::memoire_sociale::ConfigMemoireSociale;
 use crate::niche::ConfigNiche;
 use crate::organes::{Organe, PlanCorps};
@@ -221,6 +222,24 @@ pub enum EtatInterne {
     CoqueGauche,
     /// Proximité stéréo droite (`−45°`) de la coque dure la plus proche dans `[0 ; 1]` (étape 17c-stéréo).
     CoqueDroite,
+    /// Composante 0 de la signature individuelle continue du voisin proche dans `[−1 ; +1]` (V2.2 — 18b).
+    SignatureProche0,
+    /// Composante 1 de la signature individuelle continue du voisin proche dans `[−1 ; +1]` (V2.2 — 18b).
+    SignatureProche1,
+    /// Composante 2 de la signature individuelle continue du voisin proche dans `[−1 ; +1]` (V2.2 — 18b).
+    SignatureProche2,
+    /// Valeur associative 0 relue dans la mémoire rapide (*Fast Weights*) dans `[−1 ; +1]` (V2.2 — 18b).
+    MemoireVal0,
+    /// Valeur associative 1 relue dans la mémoire rapide (*Fast Weights*) dans `[−1 ; +1]` (V2.2 — 18b).
+    MemoireVal1,
+    /// Confiance / familiarité du rappel courant de mémoire rapide dans `[0 ; 1]` (V2.2 — 18b).
+    MemoireConfiance,
+    /// Projection stéréo gauche (`+45°`) de `MemoireVal0` vers le voisin proche dans `[−1 ; +1]` (V2.2 — 18b).
+    MemoireGauche,
+    /// Projection stéréo droite (`−45°`) de `MemoireVal0` vers le voisin proche dans `[−1 ; +1]` (V2.2 — 18b).
+    MemoireDroite,
+    /// Valence interne courante (`Creature::neuromodulateur ∈ [−1 ; +1]`, V2.2 — 18b).
+    ValenceInterne,
 }
 
 impl EtatInterne {
@@ -274,6 +293,19 @@ impl EtatInterne {
         EtatInterne::CoqueDroite,
     ];
 
+    /// Les neuf entrées internes neutres de la mémoire rapide (*Fast Weights*, V2.2 — étape 18b).
+    pub const TOUS_MEMOIRE_RAPIDE: [EtatInterne; 9] = [
+        EtatInterne::SignatureProche0,
+        EtatInterne::SignatureProche1,
+        EtatInterne::SignatureProche2,
+        EtatInterne::MemoireVal0,
+        EtatInterne::MemoireVal1,
+        EtatInterne::MemoireConfiance,
+        EtatInterne::MemoireGauche,
+        EtatInterne::MemoireDroite,
+        EtatInterne::ValenceInterne,
+    ];
+
     pub fn rang(self) -> usize {
         match self {
             EtatInterne::Faim => 0,
@@ -300,6 +332,15 @@ impl EtatInterne {
             EtatInterne::OutilDroite => 21,
             EtatInterne::CoqueGauche => 22,
             EtatInterne::CoqueDroite => 23,
+            EtatInterne::SignatureProche0 => 24,
+            EtatInterne::SignatureProche1 => 25,
+            EtatInterne::SignatureProche2 => 26,
+            EtatInterne::MemoireVal0 => 27,
+            EtatInterne::MemoireVal1 => 28,
+            EtatInterne::MemoireConfiance => 29,
+            EtatInterne::MemoireGauche => 30,
+            EtatInterne::MemoireDroite => 31,
+            EtatInterne::ValenceInterne => 32,
         }
     }
 }
@@ -324,8 +365,26 @@ pub enum RefNeurone {
     SignalB,
     /// Sortie : manipulation d'objet outil (saisie / frappe / lâcher, étape 17c).
     ActionOutil,
+    /// Sortie : porte d'écriture de la mémoire rapide (*Fast Weights*, V2.2 — 18b).
+    MemoirePorte,
+    /// Sortie : valeur 0 écrite en mémoire rapide (`2·s − 1 ∈ [−1 ; +1]`, V2.2 — 18b).
+    MemoireValEcrire0,
+    /// Sortie : valeur 1 écrite en mémoire rapide (`2·s − 1 ∈ [−1 ; +1]`, V2.2 — 18b).
+    MemoireValEcrire1,
     /// Neurone caché d'identifiant `id`.
     Cache { id: u32 },
+}
+
+/// Nombre maximal de neurones cachés neuromodulateurs internes par génome (V2.1).
+pub const MODULATEURS_INTERNES_MAX: usize = 2;
+
+/// Règle de plasticité synaptique locale attachée à un câble identifié par
+/// `(source, cible)` dans le génome (V2.1 — Étape 18a).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ReglePlasticiteCable {
+    pub source: RefNeurone,
+    pub cible: RefNeurone,
+    pub plasticite: PlasticiteLocale,
 }
 
 /// Un câble du génome.
@@ -600,6 +659,28 @@ pub struct Genome {
     /// cou, queue, bouche, peau et motifs). Sans effet sur la physique.
     #[serde(default)]
     pub morphologie: Morphologie,
+    /// Règles de plasticité synaptique locale hétérogène (V2.1 — Étape 18a) :
+    /// liste triée par `(source, cible)` des seuls câbles plastiques (`eta > 0`).
+    /// Vide pour tous les génomes V1 (rétrocompatibilité JSON totale).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub regles_plasticite: Vec<ReglePlasticiteCable>,
+    /// Identifiants triés des neurones cachés agissant comme neuromodulateurs
+    /// internes (V2.1 — Étape 18a, au plus `MODULATEURS_INTERNES_MAX`). Vide en V1.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modulateurs_internes: Vec<u32>,
+    /// Capacité évolutive de la mémoire rapide interne (*Fast Weights*, V2.2 —
+    /// Étape 18b) dans `[0 ; 1]` (`0` = inactif, `1` = `capacite_max` emplacements).
+    #[serde(default)]
+    pub capacite_memoire_rapide: f32,
+    /// Biais de la sortie `MemoirePorte` (V2.2 — Étape 18b ; `0.0` par défaut).
+    #[serde(default)]
+    pub biais_memoire_porte: f32,
+    /// Biais de la sortie `MemoireValEcrire0` (V2.2 — Étape 18b ; `0.0` par défaut).
+    #[serde(default)]
+    pub biais_memoire_val0: f32,
+    /// Biais de la sortie `MemoireValEcrire1` (V2.2 — Étape 18b ; `0.0` par défaut).
+    #[serde(default)]
+    pub biais_memoire_val1: f32,
 }
 
 /// Ce que donne un génome : le corps, le cerveau, et les grandeurs qui en
@@ -671,6 +752,12 @@ impl Genome {
             plasticite_hebb: 0.0,
             memoire_sociale: 0.0,
             morphologie: Morphologie::default(),
+            regles_plasticite: Vec::new(),
+            modulateurs_internes: Vec::new(),
+            capacite_memoire_rapide: 0.0,
+            biais_memoire_porte: 0.0,
+            biais_memoire_val0: 0.0,
+            biais_memoire_val1: 0.0,
         }
     }
 
@@ -776,6 +863,40 @@ impl Genome {
         avec_outils_stereo: bool,
         rang_cache: impl Fn(u32) -> Option<usize>,
     ) -> Option<usize> {
+        self.numero_avec_memoire_rapide(
+            r,
+            nombre_canaux,
+            nb_internes_vie,
+            avec_cri,
+            avec_niche,
+            avec_culture,
+            avec_stereo,
+            avec_memoire_sociale,
+            avec_memoire_sociale_stereo,
+            avec_outils,
+            avec_outils_stereo,
+            false,
+            rang_cache,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn numero_avec_memoire_rapide(
+        &self,
+        r: RefNeurone,
+        nombre_canaux: usize,
+        nb_internes_vie: usize,
+        avec_cri: bool,
+        avec_niche: bool,
+        avec_culture: bool,
+        avec_stereo: bool,
+        avec_memoire_sociale: bool,
+        avec_memoire_sociale_stereo: bool,
+        avec_outils: bool,
+        avec_outils_stereo: bool,
+        avec_memoire_rapide: bool,
+        rang_cache: impl Fn(u32) -> Option<usize>,
+    ) -> Option<usize> {
         let stereo = avec_culture && avec_stereo;
         let mem_soc_stereo = avec_memoire_sociale && avec_memoire_sociale_stereo;
         let outils_stereo = avec_outils && avec_outils_stereo;
@@ -802,18 +923,23 @@ impl Genome {
         } else {
             0
         };
-        let nb_internes = nb_internes_vie + nb_niche + nb_culture + nb_mem_soc + nb_outils;
+        let nb_mem_rap = if avec_memoire_rapide { 9 } else { 0 };
+        let nb_internes =
+            nb_internes_vie + nb_niche + nb_culture + nb_mem_soc + nb_outils + nb_mem_rap;
         let entrees = entrees_yeux + nb_internes;
         let nb_sorties = 2
             + usize::from(avec_cri)
             + usize::from(avec_niche)
             + if avec_culture { 2 } else { 0 }
-            + usize::from(avec_outils);
+            + usize::from(avec_outils)
+            + if avec_memoire_rapide { 3 } else { 0 };
         let base_culture_in = entrees_yeux + nb_internes_vie + nb_niche;
         let base_mem_soc_in = base_culture_in + nb_culture;
         let base_outils_in = base_mem_soc_in + nb_mem_soc;
+        let base_mem_rap_in = base_outils_in + nb_outils;
         let base_culture_out = entrees + 2 + usize::from(avec_cri) + usize::from(avec_niche);
         let base_outils_out = base_culture_out + if avec_culture { 2 } else { 0 };
+        let base_mem_rap_out = base_outils_out + usize::from(avec_outils);
         match r {
             RefNeurone::Entree { paire, cote, canal } => {
                 let rang = self.paires_yeux.iter().position(|p| p.id == paire)?;
@@ -847,6 +973,15 @@ impl Genome {
                 EtatInterne::OutilDroite => outils_stereo.then_some(base_outils_in + 4),
                 EtatInterne::CoqueGauche => outils_stereo.then_some(base_outils_in + 5),
                 EtatInterne::CoqueDroite => outils_stereo.then_some(base_outils_in + 6),
+                EtatInterne::SignatureProche0 => avec_memoire_rapide.then_some(base_mem_rap_in),
+                EtatInterne::SignatureProche1 => avec_memoire_rapide.then_some(base_mem_rap_in + 1),
+                EtatInterne::SignatureProche2 => avec_memoire_rapide.then_some(base_mem_rap_in + 2),
+                EtatInterne::MemoireVal0 => avec_memoire_rapide.then_some(base_mem_rap_in + 3),
+                EtatInterne::MemoireVal1 => avec_memoire_rapide.then_some(base_mem_rap_in + 4),
+                EtatInterne::MemoireConfiance => avec_memoire_rapide.then_some(base_mem_rap_in + 5),
+                EtatInterne::MemoireGauche => avec_memoire_rapide.then_some(base_mem_rap_in + 6),
+                EtatInterne::MemoireDroite => avec_memoire_rapide.then_some(base_mem_rap_in + 7),
+                EtatInterne::ValenceInterne => avec_memoire_rapide.then_some(base_mem_rap_in + 8),
             },
             RefNeurone::Sortie { cote } => Some(entrees + cote.rang()),
             RefNeurone::Cri => avec_cri.then_some(entrees + 2),
@@ -854,6 +989,9 @@ impl Genome {
             RefNeurone::SignalA => avec_culture.then_some(base_culture_out),
             RefNeurone::SignalB => avec_culture.then_some(base_culture_out + 1),
             RefNeurone::ActionOutil => avec_outils.then_some(base_outils_out),
+            RefNeurone::MemoirePorte => avec_memoire_rapide.then_some(base_mem_rap_out),
+            RefNeurone::MemoireValEcrire0 => avec_memoire_rapide.then_some(base_mem_rap_out + 1),
+            RefNeurone::MemoireValEcrire1 => avec_memoire_rapide.then_some(base_mem_rap_out + 2),
             RefNeurone::Cache { id } => Some(entrees + nb_sorties + rang_cache(id)?),
         }
     }
@@ -1000,6 +1138,35 @@ impl Genome {
         avec_outils: bool,
         avec_outils_stereo: bool,
     ) -> Vec<RefNeurone> {
+        self.entrees_avec_internes_memoire_rapide(
+            nombre_canaux,
+            nb_internes_vie,
+            avec_niche,
+            avec_culture,
+            avec_stereo,
+            avec_memoire_sociale,
+            avec_memoire_sociale_stereo,
+            avec_outils,
+            avec_outils_stereo,
+            false,
+        )
+    }
+
+    /// Toutes les références de neurones d'entrée incluant `[memoire_rapide]` (V2.2 — 18b).
+    #[allow(clippy::too_many_arguments)]
+    pub fn entrees_avec_internes_memoire_rapide(
+        &self,
+        nombre_canaux: usize,
+        nb_internes_vie: usize,
+        avec_niche: bool,
+        avec_culture: bool,
+        avec_stereo: bool,
+        avec_memoire_sociale: bool,
+        avec_memoire_sociale_stereo: bool,
+        avec_outils: bool,
+        avec_outils_stereo: bool,
+        avec_memoire_rapide: bool,
+    ) -> Vec<RefNeurone> {
         let stereo = avec_culture && avec_stereo;
         let mem_soc_stereo = avec_memoire_sociale && avec_memoire_sociale_stereo;
         let outils_stereo = avec_outils && avec_outils_stereo;
@@ -1024,8 +1191,13 @@ impl Genome {
         } else {
             0
         };
-        let nb_internes =
-            nb_internes_vie + if avec_niche { 3 } else { 0 } + nb_culture + nb_mem_soc + nb_outils;
+        let nb_mem_rap = if avec_memoire_rapide { 9 } else { 0 };
+        let nb_internes = nb_internes_vie
+            + if avec_niche { 3 } else { 0 }
+            + nb_culture
+            + nb_mem_soc
+            + nb_outils
+            + nb_mem_rap;
         let mut refs =
             Vec::with_capacity(self.nombre_entrees_avec_internes(nombre_canaux, nb_internes));
         for paire in &self.paires_yeux {
@@ -1075,6 +1247,11 @@ impl Genome {
                 for etat in EtatInterne::TOUS_OUTILS_STEREO {
                     refs.push(RefNeurone::Interne { etat });
                 }
+            }
+        }
+        if avec_memoire_rapide {
+            for etat in EtatInterne::TOUS_MEMOIRE_RAPIDE {
+                refs.push(RefNeurone::Interne { etat });
             }
         }
         refs
@@ -1238,6 +1415,39 @@ impl Genome {
         avec_outils_stereo: bool,
         recurrent: bool,
     ) -> Result<Cerveau, ErreurGenome> {
+        self.cerveau_complet_memoire_rapide(
+            nombre_canaux,
+            nb_internes_vie,
+            avec_cri,
+            avec_niche,
+            avec_culture,
+            avec_stereo,
+            avec_memoire_sociale,
+            avec_memoire_sociale_stereo,
+            avec_outils,
+            avec_outils_stereo,
+            false,
+            recurrent,
+        )
+    }
+
+    /// Le cerveau complet décrit par le génome, incluant `[memoire_rapide]` (V2.2 — 18b).
+    #[allow(clippy::too_many_arguments)]
+    pub fn cerveau_complet_memoire_rapide(
+        &self,
+        nombre_canaux: usize,
+        nb_internes_vie: usize,
+        avec_cri: bool,
+        avec_niche: bool,
+        avec_culture: bool,
+        avec_stereo: bool,
+        avec_memoire_sociale: bool,
+        avec_memoire_sociale_stereo: bool,
+        avec_outils: bool,
+        avec_outils_stereo: bool,
+        avec_memoire_rapide: bool,
+        recurrent: bool,
+    ) -> Result<Cerveau, ErreurGenome> {
         let stereo = avec_culture && avec_stereo;
         let mem_soc_stereo = avec_memoire_sociale && avec_memoire_sociale_stereo;
         let outils_stereo = avec_outils && avec_outils_stereo;
@@ -1262,13 +1472,19 @@ impl Genome {
         } else {
             0
         };
-        let nb_internes =
-            nb_internes_vie + if avec_niche { 3 } else { 0 } + nb_culture + nb_mem_soc + nb_outils;
+        let nb_mem_rap = if avec_memoire_rapide { 9 } else { 0 };
+        let nb_internes = nb_internes_vie
+            + if avec_niche { 3 } else { 0 }
+            + nb_culture
+            + nb_mem_soc
+            + nb_outils
+            + nb_mem_rap;
         let nb_sorties = 2
             + usize::from(avec_cri)
             + usize::from(avec_niche)
             + if avec_culture { 2 } else { 0 }
-            + usize::from(avec_outils);
+            + usize::from(avec_outils)
+            + if avec_memoire_rapide { 3 } else { 0 };
         let rangs: BTreeMap<u32, usize> = self
             .neurones_caches
             .iter()
@@ -1276,7 +1492,7 @@ impl Genome {
             .map(|(rang, n)| (n.id, rang))
             .collect();
         let numero = |r| {
-            self.numero_avec_outils(
+            self.numero_avec_memoire_rapide(
                 r,
                 nombre_canaux,
                 nb_internes_vie,
@@ -1288,6 +1504,7 @@ impl Genome {
                 avec_memoire_sociale_stereo,
                 avec_outils,
                 avec_outils_stereo,
+                avec_memoire_rapide,
                 |id| rangs.get(&id).copied(),
             )
         };
@@ -1321,9 +1538,14 @@ impl Genome {
         if avec_outils {
             biais.push(self.biais_outil);
         }
+        if avec_memoire_rapide {
+            biais.push(self.biais_memoire_porte);
+            biais.push(self.biais_memoire_val0);
+            biais.push(self.biais_memoire_val1);
+        }
         biais.extend(self.neurones_caches.iter().map(|n| n.biais));
         let nb_entrees = self.nombre_entrees_avec_internes(nombre_canaux, nb_internes);
-        let resultat = if recurrent {
+        let mut cerveau = if recurrent {
             Cerveau::nouveau_ctrnn(
                 nb_entrees,
                 nb_sorties,
@@ -1339,8 +1561,27 @@ impl Genome {
                 cables,
                 biais,
             )
-        };
-        resultat.map_err(|e| ErreurGenome(e.0))
+        }
+        .map_err(|e| ErreurGenome(e.0))?;
+
+        if !self.regles_plasticite.is_empty() || !self.modulateurs_internes.is_empty() {
+            let mut regles_idx = Vec::with_capacity(self.regles_plasticite.len());
+            for r in &self.regles_plasticite {
+                if r.plasticite.est_active()
+                    && let (Some(s), Some(c)) = (numero(r.source), numero(r.cible))
+                {
+                    regles_idx.push(((s, c), r.plasticite));
+                }
+            }
+            let mut mods_idx = Vec::with_capacity(self.modulateurs_internes.len());
+            for &id in &self.modulateurs_internes {
+                if let Some(&rang) = rangs.get(&id) {
+                    mods_idx.push(rang);
+                }
+            }
+            cerveau.configurer_meta_plasticite(&regles_idx, mods_idx);
+        }
+        Ok(cerveau)
     }
 
     /// Le cerveau complet décrit par le génome, incluant `[social]`, `[niche]`,
@@ -1584,9 +1825,36 @@ impl Genome {
         memoire_sociale: &ConfigMemoireSociale,
         outils: &ConfigOutils,
     ) -> Result<Phenotype, ErreurGenome> {
+        self.phenotype_complet_memoire_rapide(
+            c,
+            predation,
+            vie_interieure,
+            social,
+            niche,
+            culture,
+            memoire_sociale,
+            outils,
+            &ConfigMemoireRapide::default(),
+        )
+    }
+
+    /// Phénotype complet incluant `[memoire_rapide]` (V2.2 — étape 18b).
+    #[allow(clippy::too_many_arguments)]
+    pub fn phenotype_complet_memoire_rapide(
+        &self,
+        c: &ConfigCreatures,
+        predation: &ConfigPredation,
+        vie_interieure: &ConfigVieInterieure,
+        social: &ConfigSocial,
+        niche: &ConfigNiche,
+        culture: &ConfigCulture,
+        memoire_sociale: &ConfigMemoireSociale,
+        outils: &ConfigOutils,
+        memoire_rapide: &ConfigMemoireRapide,
+    ) -> Result<Phenotype, ErreurGenome> {
         let nombre_canaux =
             predation.nombre_canaux() + usize::from(social.actif && predation.actif);
-        let cerveau = self.cerveau_complet_outils(
+        let cerveau = self.cerveau_complet_memoire_rapide(
             nombre_canaux,
             vie_interieure.nombre_entrees(),
             social.actif,
@@ -1597,6 +1865,7 @@ impl Genome {
             memoire_sociale.perception_stereo,
             outils.actif,
             outils.perception_stereo,
+            memoire_rapide.actif,
             vie_interieure.memoire_recurrente,
         )?;
         let facteur = self.facteur_taille(c);
@@ -1705,6 +1974,12 @@ impl Genome {
         dans("aquatique", self.aquatique, 0.0, 1.0);
         dans("vol", self.vol, 0.0, 1.0);
         dans(
+            "capacite_memoire_rapide",
+            self.capacite_memoire_rapide,
+            0.0,
+            1.0,
+        );
+        dans(
             "morphologie.elancement",
             self.morphologie.elancement,
             0.0,
@@ -1752,6 +2027,9 @@ impl Genome {
             .chain(std::iter::once(&self.biais_signal_a))
             .chain(std::iter::once(&self.biais_signal_b))
             .chain(std::iter::once(&self.biais_outil))
+            .chain(std::iter::once(&self.biais_memoire_porte))
+            .chain(std::iter::once(&self.biais_memoire_val0))
+            .chain(std::iter::once(&self.biais_memoire_val1))
             .chain(self.neurones_caches.iter().map(|n| &n.biais));
         if biais
             .chain(self.cables.iter().map(|c| &c.poids))
@@ -1765,6 +2043,19 @@ impl Genome {
             .any(|n| !n.tau.is_finite() || n.tau < 0.0)
         {
             problemes.push("constante de temps tau invalide (négative ou non finie)".to_string());
+        }
+        if self
+            .regles_plasticite
+            .iter()
+            .any(|r| !r.plasticite.est_valide())
+        {
+            problemes.push("règle de plasticité locale hors bornes ou non finie".to_string());
+        }
+        if self.modulateurs_internes.len() > MODULATEURS_INTERNES_MAX {
+            problemes.push(format!(
+                "trop de modulateurs internes ({} > {MODULATEURS_INTERNES_MAX})",
+                self.modulateurs_internes.len()
+            ));
         }
         let mut ids: Vec<u32> = self
             .paires_yeux
@@ -1790,9 +2081,10 @@ impl Genome {
         // de perception + 3 états internes + 3 sorties + récurrence CTRNN) ;
         // un monde qui n'active pas ces options refusera un câble correspondant
         // à la construction.
-        if let Err(e) = self.cerveau_complet_outils(
+        if let Err(e) = self.cerveau_complet_memoire_rapide(
             CANAUX_SOCIAUX.len(),
             EtatInterne::TOUS.len(),
+            true,
             true,
             true,
             true,

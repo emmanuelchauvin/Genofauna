@@ -1291,7 +1291,7 @@ enum Candidat {
     /// Un des trois cerveaux de l'étape 3.
     Cerveau(TypeCerveau),
     /// Des clones d'un génome, sans reproduction ni mutation.
-    Genome(Genome),
+    Genome(Box<Genome>),
 }
 
 impl Candidat {
@@ -1303,7 +1303,7 @@ impl Candidat {
                 config.creatures.cerveau = *cerveau;
                 creer_monde(config, chemin)
             }
-            Candidat::Genome(genome) => Monde::nouveau_avec_genome(config, genome.clone())
+            Candidat::Genome(genome) => Monde::nouveau_avec_genome(config, (**genome).clone())
                 .map(|(monde, _)| monde)
                 .map_err(|erreur| {
                     format!(
@@ -1448,7 +1448,10 @@ fn lancer_comparaison(
     let mut candidats = les_trois_cerveaux();
     for (numero, fichier) in fichiers_genomes.iter().enumerate() {
         let genome = evolution::lire_genome(fichier)?;
-        candidats.push((format!("génome {}", numero + 1), Candidat::Genome(genome)));
+        candidats.push((
+            format!("génome {}", numero + 1),
+            Candidat::Genome(Box::new(genome)),
+        ));
     }
     println!(
         "Comparaison des cerveaux : {} créatures, graines 1 à {graines}, {pas} pas au plus ({:.0} s simulées), {} fils",
@@ -2214,7 +2217,7 @@ machoire = 1",
         let config = charger_config(&chemin_comparaison()).unwrap();
         let mut candidats = les_trois_cerveaux();
         let genome = Genome::braitenberg(&config.creatures);
-        candidats.push(("génome 1".to_string(), Candidat::Genome(genome)));
+        candidats.push(("génome 1".to_string(), Candidat::Genome(Box::new(genome))));
         let lignes =
             comparer_candidats(&config, 2000, 2, &chemin_comparaison(), &candidats).unwrap();
         assert_eq!(lignes.len(), 4);
