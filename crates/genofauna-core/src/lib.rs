@@ -28,6 +28,7 @@ pub mod memoire_sociale;
 pub mod monde;
 pub mod mutation;
 pub mod niche;
+pub mod objets_physiques;
 pub mod obstacles;
 pub mod organes;
 pub mod outils;
@@ -63,6 +64,7 @@ pub use monde::{
     StatistiquesCognition, StatistiquesEvolution,
 };
 pub use niche::{ConfigNiche, Nid};
+pub use objets_physiques::{ConfigObjetsPhysiques, ObjetPhysique};
 pub use outils::{ConfigOutils, CoqueDure, ObjetOutil};
 pub use reproduction::ConfigReproduction;
 pub use social::ConfigSocial;

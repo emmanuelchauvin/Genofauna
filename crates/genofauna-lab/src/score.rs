@@ -26,6 +26,7 @@ use crate::palier1::{
 };
 use crate::palier2::evaluer_memoire_sociale_genome;
 use crate::palier3::evaluer_outil_genome;
+use crate::palier4::evaluer_cooperation_genome;
 use crate::playback::{
     ResultatPlaybackBiome, analyser_biome_playback, charger_population_dossier_ilot,
 };
@@ -123,6 +124,15 @@ pub struct DetailEpreuvesIg {
     /// Vrai si le verrou causal Palier 3 (volet outil + Palier 2) est validé.
     #[serde(default)]
     pub palier3_valide: bool,
+    /// Score causal normalisé `[0 ; 1]` de l'épreuve Palier 4 (coopération OOD, étape 18c).
+    #[serde(default)]
+    pub score_coop_causal: f32,
+    /// Taux de fracture coopérative en duo en épreuve Palier 4 (`[0 ; 1]`).
+    #[serde(default)]
+    pub taux_fracture_coop: f32,
+    /// Vrai si le verrou causal Palier 4 (volet coopération + Palier 3) est validé.
+    #[serde(default)]
+    pub palier4_valide: bool,
     /// Télémétrie informative uniquement (0 pt dans le calcul de l'`IG`).
     pub cables_actifs: usize,
     /// Télémétrie informative uniquement (0 pt dans le calcul de l'`IG`).
@@ -250,21 +260,29 @@ pub fn calculer_ig_depuis_epreuves(ep: &DetailEpreuvesIg) -> (u32, u8, u32, u32,
                 .clamp(0.0, 100.0),
         };
         (ig, 2, maitrise, pre_emergence, radar)
-    } else {
+    } else if !ep.palier4_valide {
         // Tranche Palier 3 : 3 000..=3 999 IG (500 maîtrise P3 + 499 pré-émergence P4).
         let surperf_ratio = ((ep.ratio_survie - 1.0) / 5.0).clamp(0.0, 1.0) as f32;
         let p3_outil = ep.score_outil_causal.clamp(0.0, 1.0) * 240.0;
         let p3_cassage = ep.taux_cassage_outil.clamp(0.0, 1.0) * 120.0;
         let p3_socle = (ep.score_social_causal.clamp(0.0, 1.0) * 0.5 + surperf_ratio * 0.5) * 140.0;
         let maitrise = (p3_outil + p3_cassage + p3_socle).round().clamp(0.0, 500.0) as u32;
-        let pre_emergence = 0u32; // Pré-émergence P4 (coopération à rôles différenciés, étape 17d).
+        let pre_emergence = (ep.score_coop_causal.clamp(0.0, 1.0) * 499.0)
+            .round()
+            .clamp(0.0, 499.0) as u32;
         let ig = 3_000 + maitrise + pre_emergence;
 
         let radar = RadarSixAxes {
             eco: ((0.65 + 0.35 * surperf_ratio) * 100.0).clamp(0.0, 100.0),
             adapt: ((0.6 * adapt_norm + 0.4 * niche_norm) * 100.0).clamp(0.0, 100.0),
             comm: ((0.75 + 0.25 * (ep.cic_bits / 1.2).clamp(0.0, 1.0)) * 100.0).clamp(0.0, 100.0),
-            soc: ((0.70 + 0.30 * ep.score_social_causal.clamp(0.0, 1.0)) * 100.0).clamp(0.0, 100.0),
+            soc: ((0.70
+                + 0.30
+                    * ep.score_social_causal
+                        .max(ep.score_coop_causal)
+                        .clamp(0.0, 1.0))
+                * 100.0)
+                .clamp(0.0, 100.0),
             outil: ((0.65 + 0.35 * ep.score_outil_causal.clamp(0.0, 1.0)) * 100.0)
                 .clamp(0.0, 100.0),
             cult: ((0.55 + 0.25 * relais_norm + 0.20 * ep.score_outil_causal.clamp(0.0, 1.0))
@@ -272,6 +290,28 @@ pub fn calculer_ig_depuis_epreuves(ep: &DetailEpreuvesIg) -> (u32, u8, u32, u32,
                 .clamp(0.0, 100.0),
         };
         (ig, 3, maitrise, pre_emergence, radar)
+    } else {
+        // Tranche Palier 4 : 4 000..=4 999 IG (500 maîtrise P4 + 499 pré-émergence P5).
+        let surperf_ratio = ((ep.ratio_survie - 1.0) / 5.0).clamp(0.0, 1.0) as f32;
+        let p4_coop = ep.score_coop_causal.clamp(0.0, 1.0) * 260.0;
+        let p4_fract = ep.taux_fracture_coop.clamp(0.0, 1.0) * 120.0;
+        let p4_socle = (ep.score_outil_causal.clamp(0.0, 1.0) * 0.5 + surperf_ratio * 0.5) * 120.0;
+        let maitrise = (p4_coop + p4_fract + p4_socle).round().clamp(0.0, 500.0) as u32;
+        let pre_emergence = 0u32; // Pré-émergence P5 (cliquet culturel, étape 19).
+        let ig = 4_000 + maitrise + pre_emergence;
+
+        let radar = RadarSixAxes {
+            eco: ((0.70 + 0.30 * surperf_ratio) * 100.0).clamp(0.0, 100.0),
+            adapt: ((0.65 + 0.35 * adapt_norm) * 100.0).clamp(0.0, 100.0),
+            comm: ((0.80 + 0.20 * (ep.cic_bits / 1.2).clamp(0.0, 1.0)) * 100.0).clamp(0.0, 100.0),
+            soc: ((0.80 + 0.20 * ep.score_coop_causal.clamp(0.0, 1.0)) * 100.0).clamp(0.0, 100.0),
+            outil: ((0.75 + 0.25 * ep.score_outil_causal.clamp(0.0, 1.0)) * 100.0)
+                .clamp(0.0, 100.0),
+            cult: ((0.60 + 0.25 * relais_norm + 0.15 * ep.score_coop_causal.clamp(0.0, 1.0))
+                * 100.0)
+                .clamp(0.0, 100.0),
+        };
+        (ig, 4, maitrise, pre_emergence, radar)
     }
 }
 
@@ -707,6 +747,12 @@ fn evaluer_score_depuis_playbacks(
         crate::palier3::RapportPalier3::default()
     };
     let palier3_valide = palier2_valide && p3.palier3_outil_valide;
+    let p4 = if premier.config.objets_physiques.actif {
+        evaluer_cooperation_genome(&premier.config, proie_candidat, source, 4)
+    } else {
+        crate::palier4::RapportPalier4::default()
+    };
+    let palier4_valide = palier3_valide && p4.palier4_coop_valide;
 
     let epreuves = DetailEpreuvesIg {
         survie_candidat_s: survie_cand,
@@ -732,6 +778,9 @@ fn evaluer_score_depuis_playbacks(
         score_outil_causal: p3.score_outil_causal,
         taux_cassage_outil: p3.taux_cassage,
         palier3_valide,
+        score_coop_causal: p4.score_coop_causal,
+        taux_fracture_coop: p4.taux_fracture_duo,
+        palier4_valide,
         cables_actifs: proie_candidat.nombre_cables_actifs(),
         neurones_caches: proie_candidat.neurones_caches.len(),
     };

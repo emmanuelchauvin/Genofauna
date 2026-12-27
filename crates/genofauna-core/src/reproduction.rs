@@ -126,6 +126,9 @@ enum CleNeurone {
     MemoirePorte,
     MemoireValEcrire0,
     MemoireValEcrire1,
+    Prehension,
+    Impulsion,
+    Liaison,
     Cache(u32),
 }
 
@@ -147,6 +150,9 @@ impl CleNeurone {
             RefNeurone::MemoirePorte => Self::MemoirePorte,
             RefNeurone::MemoireValEcrire0 => Self::MemoireValEcrire0,
             RefNeurone::MemoireValEcrire1 => Self::MemoireValEcrire1,
+            RefNeurone::Prehension => Self::Prehension,
+            RefNeurone::Impulsion => Self::Impulsion,
+            RefNeurone::Liaison => Self::Liaison,
             RefNeurone::Cache { id } => Self::Cache(id),
         }
     }
@@ -628,6 +634,21 @@ pub fn croiser_genomes(
                 rng,
             )
             .clamp(-4.0, 4.0)
+        },
+        biais_prehension: if parent_a.biais_prehension == 0.0 && parent_b.biais_prehension == 0.0 {
+            0.0
+        } else {
+            croiser_f32(parent_a.biais_prehension, parent_b.biais_prehension, rng).clamp(-4.0, 4.0)
+        },
+        biais_impulsion: if parent_a.biais_impulsion == 0.0 && parent_b.biais_impulsion == 0.0 {
+            0.0
+        } else {
+            croiser_f32(parent_a.biais_impulsion, parent_b.biais_impulsion, rng).clamp(-4.0, 4.0)
+        },
+        biais_liaison: if parent_a.biais_liaison == 0.0 && parent_b.biais_liaison == 0.0 {
+            0.0
+        } else {
+            croiser_f32(parent_a.biais_liaison, parent_b.biais_liaison, rng).clamp(-4.0, 4.0)
         },
     }
 }

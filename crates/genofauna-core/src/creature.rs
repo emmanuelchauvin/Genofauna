@@ -16,6 +16,7 @@ use crate::memoire_rapide::{
 };
 use crate::memoire_sociale::{ConfigMemoireSociale, MemoireSociale};
 use crate::niche::ConfigNiche;
+use crate::objets_physiques::ConfigObjetsPhysiques;
 use crate::organes::{PlanCorps, TypeOrgane};
 use crate::outils::ConfigOutils;
 use crate::perception::OeilPrecalcule;
@@ -189,6 +190,16 @@ pub struct Creature {
     pub action_memoire_porte: f32,
     /// Dernières sorties centrées `MemoireValEcrire0/1` dans `[−1 ; +1]` (V2.2 — 18b).
     pub action_memoire_val: [f32; DIM_VAL_MEMOIRE],
+    /// Identifiant de l'`ObjetPhysique` actuellement saisi (`None` si mains libres, V2.3 — 18c).
+    pub objet_physique_porte: Option<Identifiant>,
+    /// Dernières commandes `[Prehension, Impulsion, Liaison]` dans `[0 ; 1]` (V2.3 — 18c).
+    pub action_prehension: f32,
+    pub action_impulsion: f32,
+    pub action_liaison: f32,
+    /// Compte à rebours anti-oscillation (en pas) pour saisie/relâchement/liaison (V2.3 — 18c).
+    pub cooldown_objet_phys: u16,
+    /// Qualité d'abri thermique fournie par des objets physiques ancrés/liés `[0 ; 1]` (V2.3 — 18c).
+    pub abri_objet_phys: f32,
 }
 
 impl Creature {
@@ -441,7 +452,12 @@ impl Creature {
         memoire_rapide: &ConfigMemoireRapide,
         generateur: Generateur,
     ) -> Result<Self, ErreurGenome> {
-        let phenotype = genome.phenotype_complet_memoire_rapide(
+        Self::depuis_genome_complet_v2(
+            id,
+            position,
+            orientation,
+            genome,
+            hasard,
             config,
             predation,
             vie_interieure,
@@ -451,6 +467,42 @@ impl Creature {
             memoire_sociale,
             outils,
             memoire_rapide,
+            &ConfigObjetsPhysiques::default(),
+            generateur,
+        )
+    }
+
+    /// Construction complète V2 d'une créature incluant `[objets_physiques]` (V2.3 — étape 18c).
+    #[allow(clippy::too_many_arguments)]
+    pub fn depuis_genome_complet_v2(
+        id: Identifiant,
+        position: Vec2,
+        orientation: f32,
+        genome: Genome,
+        hasard: bool,
+        config: &ConfigCreatures,
+        predation: &ConfigPredation,
+        vie_interieure: &ConfigVieInterieure,
+        social: &ConfigSocial,
+        niche: &ConfigNiche,
+        culture: &ConfigCulture,
+        memoire_sociale: &ConfigMemoireSociale,
+        outils: &ConfigOutils,
+        memoire_rapide: &ConfigMemoireRapide,
+        objets_physiques: &ConfigObjetsPhysiques,
+        generateur: Generateur,
+    ) -> Result<Self, ErreurGenome> {
+        let phenotype = genome.phenotype_complet_v2(
+            config,
+            predation,
+            vie_interieure,
+            social,
+            niche,
+            culture,
+            memoire_sociale,
+            outils,
+            memoire_rapide,
+            objets_physiques,
         )?;
         let plan = phenotype.plan;
         let mut corps = CorpsPhysique::new(position, phenotype.masse, phenotype.rayon);
@@ -463,7 +515,8 @@ impl Creature {
             + culture.entrees_supplementaires()
             + memoire_sociale.entrees_supplementaires()
             + outils.entrees_supplementaires()
-            + memoire_rapide.entrees_supplementaires();
+            + memoire_rapide.entrees_supplementaires()
+            + objets_physiques.entrees_supplementaires();
         let entrees = vec![0.0; nb_entrees];
         let commandes = vec![
             0.0;
@@ -473,6 +526,7 @@ impl Creature {
                 + culture.sorties_supplementaires()
                 + outils.sorties_supplementaires()
                 + memoire_rapide.sorties_supplementaires()
+                + objets_physiques.sorties_supplementaires()
         ];
         let yeux_precalcules = plan
             .organes_de_type(TypeOrgane::Oeil)
@@ -564,6 +618,12 @@ impl Creature {
             derniere_signature_vue: [0.0; DIM_CLE_MEMOIRE],
             action_memoire_porte: 0.0,
             action_memoire_val: [0.0; DIM_VAL_MEMOIRE],
+            objet_physique_porte: None,
+            action_prehension: 0.0,
+            action_impulsion: 0.0,
+            action_liaison: 0.0,
+            cooldown_objet_phys: 0,
+            abri_objet_phys: 0.0,
         })
     }
 

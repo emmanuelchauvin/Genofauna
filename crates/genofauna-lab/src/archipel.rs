@@ -85,6 +85,8 @@ struct ConfigArchipelToml {
     #[serde(default)]
     memoire_rapide: Option<genofauna_core::ConfigMemoireRapide>,
     #[serde(default)]
+    objets_physiques: Option<genofauna_core::ConfigObjetsPhysiques>,
+    #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
     duree_carcasse: Option<f32>,
@@ -170,6 +172,8 @@ struct ConfigIlotToml {
     outils: Option<genofauna_core::ConfigOutils>,
     #[serde(default)]
     memoire_rapide: Option<genofauna_core::ConfigMemoireRapide>,
+    #[serde(default)]
+    objets_physiques: Option<genofauna_core::ConfigObjetsPhysiques>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -341,6 +345,12 @@ pub(crate) fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, S
         }
         if let Some(mr) = entree.memoire_rapide {
             cfg.memoire_rapide = mr;
+        }
+        if let Some(ref op) = brut.objets_physiques {
+            cfg.objets_physiques = op.clone();
+        }
+        if let Some(op) = entree.objets_physiques {
+            cfg.objets_physiques = op;
         }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;

@@ -50,6 +50,7 @@ mod meta;
 mod palier1;
 mod palier2;
 mod palier3;
+mod palier4;
 mod playback;
 mod poet;
 mod predation;
@@ -371,6 +372,21 @@ enum Commande {
         #[arg(long)]
         genome: PathBuf,
         /// Nombre de graines / orientations déterministes (défaut : 4).
+        #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u64).range(1..))]
+        graines: u64,
+        /// Fichier JSON optionnel où écrire le rapport complet.
+        #[arg(long)]
+        sortie: Option<PathBuf>,
+    },
+    /// Épreuve causale « Palier 4 — Coopération à rôles différenciés (OOD) » (étape 18c).
+    Palier4 {
+        /// Configuration de l'archipel (TOML).
+        #[arg(long, default_value = "config/etape18c-v23-physique.toml")]
+        config: PathBuf,
+        /// Génome candidat à évaluer (JSON).
+        #[arg(long)]
+        genome: PathBuf,
+        /// Nombre de graines / orientations OOD déterministes (défaut : 4).
         #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u64).range(1..))]
         graines: u64,
         /// Fichier JSON optionnel où écrire le rapport complet.
@@ -1691,6 +1707,18 @@ fn main() -> ExitCode {
             graines,
             sortie,
         } => palier3::commande_palier3(&palier3::OptionsPalier3 {
+            config,
+            genome,
+            graines,
+            sortie,
+        })
+        .map(|_| true),
+        Commande::Palier4 {
+            config,
+            genome,
+            graines,
+            sortie,
+        } => palier4::commande_palier4(&palier4::OptionsPalier4 {
             config,
             genome,
             graines,

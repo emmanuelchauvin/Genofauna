@@ -55,6 +55,10 @@ use crate::memoire_sociale::{
 };
 use crate::mutation;
 use crate::niche::{Nid, SEUIL_CONSTRUIRE_NID, SEUIL_TRANSPORT, percevoir_nids_allies};
+use crate::objets_physiques::{
+    ObjetPhysique, SEUIL_RELACHEMENT_DEFAUT, abri_thermique_objets, percevoir_objets_physiques,
+    repousser_corps_des_objets,
+};
 use crate::obstacles::{Rectangle, obstacles_des_fourres, repousser_des_obstacles};
 use crate::organes::{TypeOrgane, produit_vectoriel};
 use crate::outils::{
@@ -472,6 +476,15 @@ pub struct Monde {
     accumulateur_coques: f32,
     /// Nombre cumulé de coques dures brisées à l'aide d'une pierre (télémétrie).
     coques_cassees: u64,
+    /// Entités physiques combinatoires unifiées (V2.3 — étape 18c).
+    objets_physiques: Vec<ObjetPhysique>,
+    /// Accumulateurs de repousse des objets moyens et lourds coopératifs.
+    accumulateur_obj_moyens: f32,
+    accumulateur_obj_lourds: f32,
+    /// Compteurs cumulatifs de télémétrie physique V2.3 (hors empreinte).
+    objets_fractures: u64,
+    objets_fractures_coop: u64,
+    objets_lies: u64,
 }
 
 impl Monde {
@@ -516,20 +529,21 @@ impl Monde {
         }
         if let Err(erreur) = genome.valider() {
             problemes.push(format!("génome refusé : {erreur}"));
-        } else if let Err(erreur) = genome.cerveau_complet_memoire_rapide(
-            config.nombre_canaux(),
-            config.vie_interieure.nombre_entrees(),
-            config.social.actif,
-            config.niche.actif,
-            config.culture.actif,
-            config.culture.audition_stereo,
-            config.memoire_sociale.actif,
-            config.memoire_sociale.perception_stereo,
-            config.outils.actif,
-            config.outils.perception_stereo,
-            config.memoire_rapide.actif,
-            config.vie_interieure.memoire_recurrente,
-        ) {
+        } else if let Err(erreur) = genome.cerveau_avec_options(crate::genome::OptionsCerveau {
+            nombre_canaux: config.nombre_canaux(),
+            nb_internes_vie: config.vie_interieure.nombre_entrees(),
+            avec_cri: config.social.actif,
+            avec_niche: config.niche.actif,
+            avec_culture: config.culture.actif,
+            avec_stereo: config.culture.audition_stereo,
+            avec_memoire_sociale: config.memoire_sociale.actif,
+            avec_memoire_sociale_stereo: config.memoire_sociale.perception_stereo,
+            avec_outils: config.outils.actif,
+            avec_outils_stereo: config.outils.perception_stereo,
+            avec_memoire_rapide: config.memoire_rapide.actif,
+            avec_objets_physiques: config.objets_physiques.actif,
+            recurrent: config.vie_interieure.memoire_recurrente,
+        }) {
             let detail = if !config.predation.actif {
                 "dans un monde sans prédation (section [predation], actif = false)"
             } else if !config.vie_interieure.actif {
@@ -579,20 +593,21 @@ impl Monde {
         for (rang, (genome, _)) in population.iter().enumerate() {
             if let Err(erreur) = genome.valider() {
                 problemes.push(format!("génome {} refusé : {erreur}", rang + 1));
-            } else if let Err(erreur) = genome.cerveau_complet_memoire_rapide(
-                config.nombre_canaux(),
-                config.vie_interieure.nombre_entrees(),
-                config.social.actif,
-                config.niche.actif,
-                config.culture.actif,
-                config.culture.audition_stereo,
-                config.memoire_sociale.actif,
-                config.memoire_sociale.perception_stereo,
-                config.outils.actif,
-                config.outils.perception_stereo,
-                config.memoire_rapide.actif,
-                config.vie_interieure.memoire_recurrente,
-            ) {
+            } else if let Err(erreur) = genome.cerveau_avec_options(crate::genome::OptionsCerveau {
+                nombre_canaux: config.nombre_canaux(),
+                nb_internes_vie: config.vie_interieure.nombre_entrees(),
+                avec_cri: config.social.actif,
+                avec_niche: config.niche.actif,
+                avec_culture: config.culture.actif,
+                avec_stereo: config.culture.audition_stereo,
+                avec_memoire_sociale: config.memoire_sociale.actif,
+                avec_memoire_sociale_stereo: config.memoire_sociale.perception_stereo,
+                avec_outils: config.outils.actif,
+                avec_outils_stereo: config.outils.perception_stereo,
+                avec_memoire_rapide: config.memoire_rapide.actif,
+                avec_objets_physiques: config.objets_physiques.actif,
+                recurrent: config.vie_interieure.memoire_recurrente,
+            }) {
                 let detail = if !config.predation.actif {
                     "dans un monde sans prédation (section [predation], actif = false)"
                 } else if !config.vie_interieure.actif {
@@ -709,6 +724,12 @@ impl Monde {
             coques: Vec::new(),
             accumulateur_coques: 0.0,
             coques_cassees: 0,
+            objets_physiques: Vec::new(),
+            accumulateur_obj_moyens: 0.0,
+            accumulateur_obj_lourds: 0.0,
+            objets_fractures: 0,
+            objets_fractures_coop: 0,
+            objets_lies: 0,
             config,
         };
 
@@ -830,6 +851,9 @@ impl Monde {
         }
         if self.config.outils.actif {
             self.appliquer_outils(dt); // 9 quinquies (étape 17c : pierres & coques dures)
+        }
+        if self.config.objets_physiques.actif {
+            self.appliquer_objets_physiques(dt); // 9 sexies (V2.3 — 18c : physique combinatoire unifiée)
         }
         self.depenses(dt); // 10
         if self.config.croissance.active() {
@@ -1100,7 +1124,46 @@ impl Monde {
         let creatures: Energie = self.creatures.iter().map(Creature::energie_totale).sum();
         let nids: Energie = self.nids.iter().map(|n| n.energie_structure).sum();
         let coques: Energie = self.coques.iter().map(|c| c.energie).sum();
-        granules + creatures + nids + coques + self.reservoir
+        let obj_phys: Energie = self
+            .objets_physiques
+            .iter()
+            .map(ObjetPhysique::energie_totale)
+            .sum();
+        granules + creatures + nids + coques + obj_phys + self.reservoir
+    }
+
+    /// Objets physiques combinatoires unifiés présents dans le monde (V2.3 — 18c).
+    pub fn objets_physiques(&self) -> &[ObjetPhysique] {
+        &self.objets_physiques
+    }
+
+    /// Nombre cumulé d'objets physiques fracturés (télémétrie V2.3 — 18c).
+    pub fn objets_fractures(&self) -> u64 {
+        self.objets_fractures
+    }
+
+    /// Nombre cumulé d'objets lourds fracturés par coopération (télémétrie Palier 4).
+    pub fn objets_fractures_coop(&self) -> u64 {
+        self.objets_fractures_coop
+    }
+
+    /// Nombre cumulé de liaisons/ancrages physiques réalisés (télémétrie V2.3 — 18c).
+    pub fn objets_lies(&self) -> u64 {
+        self.objets_lies
+    }
+
+    /// Place un [`ObjetPhysique`] arbitraire dans le monde en prélevant exactement
+    /// son `energie_interne + energie_liaison` dans le réservoir (conservation exacte).
+    pub fn placer_objet_physique(&mut self, mut obj: ObjetPhysique) -> Option<Identifiant> {
+        let cout = obj.energie_totale();
+        if self.reservoir < cout {
+            return None;
+        }
+        self.reservoir -= cout;
+        let id = self.nouvel_identifiant();
+        obj.id = id;
+        self.objets_physiques.push(obj);
+        Some(id)
     }
 
     /// Objets outils (pierres) présents dans le monde (étape 17c).
@@ -1598,6 +1661,29 @@ impl Monde {
                 }
             }
         }
+        // Physique combinatoire unifiée V2.3 : seulement si actif (étape 18c).
+        if self.config.objets_physiques.actif {
+            for creature in &self.creatures {
+                e.ecrire_f32(creature.genome.biais_prehension);
+                e.ecrire_f32(creature.genome.biais_impulsion);
+                e.ecrire_f32(creature.genome.biais_liaison);
+                e.ecrire_u64(creature.objet_physique_porte.unwrap_or(0));
+            }
+            e.ecrire_u64(self.objets_physiques.len() as u64);
+            for obj in &self.objets_physiques {
+                e.ecrire_u64(obj.id);
+                e.ecrire_f32(obj.position.x);
+                e.ecrire_f32(obj.position.y);
+                e.ecrire_f32(obj.vitesse.x);
+                e.ecrire_f32(obj.vitesse.y);
+                e.ecrire_f32(obj.masse);
+                e.ecrire_f32(obj.integrite);
+                e.ecrire_i64(obj.energie_interne.milliemes());
+                e.ecrire_i64(obj.energie_liaison.milliemes());
+                e.ecrire_u64(obj.porteur.unwrap_or(0));
+                e.ecrire_u64(obj.lie_a.unwrap_or(0));
+            }
+        }
         e.valeur()
     }
 
@@ -1902,6 +1988,8 @@ impl Monde {
         let outils_actif = outils_cfg.actif;
         let memoire_rapide_cfg = &self.config.memoire_rapide;
         let memoire_rapide_actif = memoire_rapide_cfg.actif;
+        let objets_phys_cfg = &self.config.objets_physiques;
+        let objets_phys_actif = objets_phys_cfg.actif;
         let signatures_par_rang: Vec<[f32; DIM_CLE_MEMOIRE]> = if memoire_rapide_actif {
             self.creatures
                 .iter()
@@ -1937,10 +2025,12 @@ impl Monde {
         let idx_sortie_signal_a = idx_sortie_niche + usize::from(niche_actif);
         let idx_sortie_outil = idx_sortie_signal_a + if culture_actif { 2 } else { 0 };
         let idx_sortie_mem_rap = idx_sortie_outil + usize::from(outils_actif);
+        let idx_sortie_obj_phys = idx_sortie_mem_rap + if memoire_rapide_actif { 3 } else { 0 };
         let signatures_ref = signatures_par_rang.as_slice();
         let nids_ref = self.nids.as_slice();
         let objets_ref = self.objets.as_slice();
         let coques_ref = self.coques.as_slice();
+        let objets_phys_ref = self.objets_physiques.as_slice();
         let grille_emetteurs = &self.grille_emetteurs;
         let grille_granules = &self.grille_granules_vue;
         let grille_corps = &self.grille_corps;
@@ -2381,6 +2471,27 @@ impl Monde {
                 creature.entrees[base_mr + 7] = perc.memoire_droite;
                 creature.entrees[base_mr + 8] = creature.neuromodulateur.clamp(-1.0, 1.0);
             }
+            if objets_phys_actif {
+                let base_op = base_niche
+                    + usize::from(niche_actif) * 3
+                    + culture.entrees_supplementaires()
+                    + memoire_sociale_cfg.entrees_supplementaires()
+                    + outils_cfg.entrees_supplementaires()
+                    + memoire_rapide_cfg.entrees_supplementaires();
+                let vals = percevoir_objets_physiques(
+                    objets_phys_ref,
+                    creature.corps.position,
+                    ori_corps,
+                    creature.objet_physique_porte,
+                    objets_phys_cfg,
+                );
+                creature.entrees[base_op..base_op + 8].copy_from_slice(&vals);
+                creature.abri_objet_phys = abri_thermique_objets(
+                    objets_phys_ref,
+                    creature.corps.position,
+                    objets_phys_cfg,
+                );
+            }
 
             // --- Phase 3 : décision cérébrale (entrees encore chaud en cache L1) ---
             let hebb_actif = cognition.actif && cognition.plasticite_hebb_active;
@@ -2504,6 +2615,23 @@ impl Monde {
                         cap_eff,
                     );
                 }
+            }
+            if objets_phys_actif {
+                creature.action_prehension = creature
+                    .commandes
+                    .get(idx_sortie_obj_phys)
+                    .copied()
+                    .unwrap_or(0.0);
+                creature.action_impulsion = creature
+                    .commandes
+                    .get(idx_sortie_obj_phys + 1)
+                    .copied()
+                    .unwrap_or(0.0);
+                creature.action_liaison = creature
+                    .commandes
+                    .get(idx_sortie_obj_phys + 2)
+                    .copied()
+                    .unwrap_or(0.0);
             }
         };
 
@@ -2921,10 +3049,12 @@ impl Monde {
         let outils_actif = self.config.outils.actif;
         let memoire_rapide_cfg = &self.config.memoire_rapide;
         let memoire_rapide_actif = memoire_rapide_cfg.actif;
+        let objets_phys_actif = self.config.objets_physiques.actif;
         let idx_sortie_niche = 2 + usize::from(social_actif);
         let idx_sortie_signal_a = idx_sortie_niche + usize::from(niche_actif);
         let idx_sortie_outil = idx_sortie_signal_a + if culture_actif { 2 } else { 0 };
         let idx_sortie_mem_rap = idx_sortie_outil + usize::from(outils_actif);
+        let idx_sortie_obj_phys = idx_sortie_mem_rap + if memoire_rapide_actif { 3 } else { 0 };
         let cognition = &self.config.cognition;
         let dt_pas = self.config.pas_de_temps;
         let hebb_actif = cognition.actif && cognition.plasticite_hebb_active;
@@ -3039,6 +3169,23 @@ impl Monde {
                     * 2.0;
                 creature.action_memoire_porte = porte;
                 creature.action_memoire_val = [v0, v1];
+            }
+            if objets_phys_actif {
+                creature.action_prehension = creature
+                    .commandes
+                    .get(idx_sortie_obj_phys)
+                    .copied()
+                    .unwrap_or(0.0);
+                creature.action_impulsion = creature
+                    .commandes
+                    .get(idx_sortie_obj_phys + 1)
+                    .copied()
+                    .unwrap_or(0.0);
+                creature.action_liaison = creature
+                    .commandes
+                    .get(idx_sortie_obj_phys + 2)
+                    .copied()
+                    .unwrap_or(0.0);
             }
         };
         #[cfg(feature = "parallel")]
@@ -3180,6 +3327,14 @@ impl Monde {
             }
             if !vol_actif || cr.hauteur_vol <= 1.0 {
                 repousser_des_obstacles(&mut cr.corps, &self.obstacles, c.restitution_murs);
+                if c.objets_physiques.actif && !self.objets_physiques.is_empty() {
+                    repousser_corps_des_objets(
+                        &mut cr.corps,
+                        &self.objets_physiques,
+                        cr.objet_physique_porte,
+                        c.restitution_murs,
+                    );
+                }
                 if let Some(t) = terrain {
                     t.contraindre_corps_pour(
                         &mut cr.corps,
@@ -4641,6 +4796,389 @@ impl Monde {
         }
     }
 
+    /// 9 sexies. Physique combinatoire unifiée (`ObjetPhysique`, V2.3 — étape 18c) :
+    /// préhension, impulsion vectorielle (poussée/percussion solo & coopérative),
+    /// liaison/ancrage avec abri thermique et fracture en conservation exacte `Energie(i64)`.
+    fn appliquer_objets_physiques(&mut self, dt: f32) {
+        let cfg = self.config.objets_physiques.clone();
+        let delai_pas = (cfg.delai_action / self.config.pas_de_temps)
+            .round()
+            .max(1.0) as u16;
+        let valence_active = self.config.cognition.neuromodulation_synaptique_active()
+            || self.config.memoire_rapide.actif;
+        let vol_actif = self.config.vol.actif;
+
+        // 1. Maintien / apparition des objets légers, moyens et lourds coopératifs.
+        let mut nb_legers = 0usize;
+        let mut nb_moyens = 0usize;
+        let mut nb_lourds = 0usize;
+        for obj in &self.objets_physiques {
+            if obj.masse > cfg.masse_solo_max {
+                nb_lourds += 1;
+            } else if obj.energie_interne > Energie::ZERO {
+                nb_moyens += 1;
+            } else {
+                nb_legers += 1;
+            }
+        }
+        while nb_legers < cfg.nombre_legers {
+            let pos = self.position_de_corps_au_hasard(0.75);
+            let id = self.nouvel_identifiant();
+            self.objets_physiques.push(ObjetPhysique::leger(id, pos));
+            nb_legers += 1;
+        }
+        let e_moy = Energie::depuis_unites(cfg.energie_objet_moyen);
+        if cfg.nombre_moyens > 0 && nb_moyens < cfg.nombre_moyens && cfg.debit_moyens > 0.0 {
+            if self.nombre_de_pas == 0 {
+                while nb_moyens < cfg.nombre_moyens && self.reservoir >= e_moy {
+                    let pos = self.position_de_corps_au_hasard(1.15);
+                    if self
+                        .placer_objet_physique(ObjetPhysique::moyen_energetique(0, pos, e_moy))
+                        .is_some()
+                    {
+                        nb_moyens += 1;
+                    } else {
+                        break;
+                    }
+                }
+            } else {
+                self.accumulateur_obj_moyens =
+                    (self.accumulateur_obj_moyens + cfg.debit_moyens * dt).min(1.0);
+                while self.accumulateur_obj_moyens >= 1.0
+                    && nb_moyens < cfg.nombre_moyens
+                    && self.reservoir >= e_moy
+                {
+                    let pos = self.position_de_corps_au_hasard(1.15);
+                    if self
+                        .placer_objet_physique(ObjetPhysique::moyen_energetique(0, pos, e_moy))
+                        .is_some()
+                    {
+                        self.accumulateur_obj_moyens -= 1.0;
+                        nb_moyens += 1;
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+        let e_lourd = Energie::depuis_unites(cfg.energie_objet_lourd);
+        if cfg.nombre_lourds > 0 && nb_lourds < cfg.nombre_lourds && cfg.debit_lourds > 0.0 {
+            if self.nombre_de_pas == 0 {
+                while nb_lourds < cfg.nombre_lourds && self.reservoir >= e_lourd {
+                    let pos = self.position_de_corps_au_hasard(1.75);
+                    if self
+                        .placer_objet_physique(ObjetPhysique::lourd_cooperatif(0, pos, e_lourd))
+                        .is_some()
+                    {
+                        nb_lourds += 1;
+                    } else {
+                        break;
+                    }
+                }
+            } else {
+                self.accumulateur_obj_lourds =
+                    (self.accumulateur_obj_lourds + cfg.debit_lourds * dt).min(1.0);
+                while self.accumulateur_obj_lourds >= 1.0
+                    && nb_lourds < cfg.nombre_lourds
+                    && self.reservoir >= e_lourd
+                {
+                    let pos = self.position_de_corps_au_hasard(1.75);
+                    if self
+                        .placer_objet_physique(ObjetPhysique::lourd_cooperatif(0, pos, e_lourd))
+                        .is_some()
+                    {
+                        self.accumulateur_obj_lourds -= 1.0;
+                        nb_lourds += 1;
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 2. Remise à zéro des cumuls transitoires & érosion exacte des liaisons vers le réservoir.
+        let erosion_pas = Energie::depuis_unites(cfg.erosion_liaison_par_s * dt);
+        for obj in &mut self.objets_physiques {
+            obj.impulsion_pas = Vec2::ZERO;
+            obj.impact_pas = 0.0;
+            obj.nb_acteurs_pas = 0;
+            if obj.energie_liaison > Energie::ZERO && erosion_pas > Energie::ZERO {
+                let erod = erosion_pas.min(obj.energie_liaison);
+                obj.energie_liaison -= erod;
+                self.reservoir += erod;
+                if obj.energie_liaison <= Energie::ZERO {
+                    obj.ancre = false;
+                    obj.lie_a = None;
+                }
+            }
+        }
+
+        // 3. Actions génériques des créatures : Prehension, Impulsion, Liaison.
+        let cout_liaison_e = Energie::depuis_unites(cfg.cout_liaison);
+        for i in 0..self.creatures.len() {
+            if self.creatures[i].morte {
+                continue;
+            }
+            if self.creatures[i].cooldown_objet_phys > 0 {
+                self.creatures[i].cooldown_objet_phys -= 1;
+            }
+            if vol_actif && self.creatures[i].hauteur_vol > crate::vol::HAUTEUR_CONTACT_VOL {
+                continue;
+            }
+            let pos_c = self.creatures[i].corps.position;
+            let r_c = self.creatures[i].corps.rayon;
+            let ori = self.creatures[i].corps.orientation;
+            let dir = Vec2::new(ori.cos(), ori.sin());
+            let id_c = self.creatures[i].id;
+            let act_preh = self.creatures[i].action_prehension;
+            let act_imp = self.creatures[i].action_impulsion;
+            let act_lia = self.creatures[i].action_liaison;
+            let force_c = self.creatures[i].genome.paire_deplaceurs.force;
+
+            // 3a. Préhension / transport / relâchement.
+            let mut masse_portee = 0.0f32;
+            let mut pos_outil = pos_c;
+            if let Some(id_obj) = self.creatures[i].objet_physique_porte {
+                if let Some(obj) = self.objets_physiques.iter_mut().find(|o| o.id == id_obj) {
+                    let r_o = obj.rayon;
+                    let p_o = Vec2::new(
+                        (pos_c.x + dir.x * (r_c + r_o)).clamp(r_o, self.config.largeur - r_o),
+                        (pos_c.y + dir.y * (r_c + r_o)).clamp(r_o, self.config.hauteur - r_o),
+                    );
+                    obj.position = p_o;
+                    obj.vitesse = Vec2::ZERO;
+                    masse_portee = obj.masse;
+                    pos_outil = p_o;
+                    if act_preh < SEUIL_RELACHEMENT_DEFAUT
+                        && self.creatures[i].cooldown_objet_phys == 0
+                    {
+                        obj.porteur = None;
+                        self.creatures[i].objet_physique_porte = None;
+                        self.creatures[i].cooldown_objet_phys = delai_pas;
+                        masse_portee = 0.0;
+                    }
+                } else {
+                    self.creatures[i].objet_physique_porte = None;
+                }
+            } else if act_preh >= cfg.seuil_prehension && self.creatures[i].cooldown_objet_phys == 0
+            {
+                let mut meilleur: Option<(usize, f32)> = None;
+                for (idx_o, obj) in self.objets_physiques.iter().enumerate() {
+                    if obj.porteur.is_some() || obj.ancre || obj.masse > cfg.masse_portage_max {
+                        continue;
+                    }
+                    let r_saisie = r_c + obj.rayon + 1.5;
+                    let d2 = (obj.position - pos_c).norme_carre();
+                    if d2 <= r_saisie * r_saisie && meilleur.is_none_or(|(_, best)| d2 < best) {
+                        meilleur = Some((idx_o, d2));
+                    }
+                }
+                if let Some((idx_o, _)) = meilleur {
+                    self.objets_physiques[idx_o].porteur = Some(id_c);
+                    self.objets_physiques[idx_o].vitesse = Vec2::ZERO;
+                    let id_obj = self.objets_physiques[idx_o].id;
+                    masse_portee = self.objets_physiques[idx_o].masse;
+                    pos_outil = self.objets_physiques[idx_o].position;
+                    self.creatures[i].objet_physique_porte = Some(id_obj);
+                    self.creatures[i].cooldown_objet_phys = delai_pas;
+                }
+            }
+
+            // 3b. Impulsion vectorielle (poussée & percussion cinétique solo ou coopérative).
+            if act_imp >= cfg.seuil_impulsion {
+                let mut cible: Option<(usize, f32)> = None;
+                let id_porte = self.creatures[i].objet_physique_porte;
+                for (idx_o, obj) in self.objets_physiques.iter().enumerate() {
+                    if obj.porteur.is_some() || Some(obj.id) == id_porte {
+                        continue;
+                    }
+                    let r_contact = r_c + obj.rayon + 2.0;
+                    let d2_c = (obj.position - pos_c).norme_carre();
+                    let d2_o = (obj.position - pos_outil).norme_carre();
+                    let d2 = d2_c.min(d2_o);
+                    if d2 <= r_contact * r_contact && cible.is_none_or(|(_, best)| d2 < best) {
+                        cible = Some((idx_o, d2));
+                    }
+                }
+                if let Some((idx_o, _)) = cible {
+                    let cout_imp = Energie::depuis_unites(cfg.cout_impulsion * act_imp * dt);
+                    let preleve = cout_imp.min(self.creatures[i].energie);
+                    self.creatures[i].energie -= preleve;
+                    self.reservoir += preleve;
+                    if preleve > Energie::ZERO {
+                        let f_poussee = act_imp * (0.95 + 0.15 * force_c);
+                        // Sans outil : 0,65 (< dureté 0,85 moyenne, < 1,85 lourde).
+                        // Avec outil léger (masse 1,0) : 1,35 (> 0,85 moyenne, < 1,85 lourde).
+                        // 2 acteurs (ex. 1 outil + 1 pousseur = 2,00 > 1,85) → fracture coopérative !
+                        let impact = if masse_portee > 0.0 {
+                            act_imp * (0.65 + 0.70 * masse_portee.min(2.0))
+                        } else {
+                            act_imp * 0.65
+                        };
+                        let obj = &mut self.objets_physiques[idx_o];
+                        obj.impulsion_pas += dir * f_poussee;
+                        obj.impact_pas += impact;
+                        obj.nb_acteurs_pas = obj.nb_acteurs_pas.saturating_add(1);
+                    }
+                }
+            }
+
+            // 3c. Liaison / ancrage physique (abris thermiques & barricades sans règle dédiée).
+            if act_lia >= cfg.seuil_liaison
+                && self.creatures[i].cooldown_objet_phys == 0
+                && cout_liaison_e > Energie::ZERO
+                && self.creatures[i].energie > cout_liaison_e
+            {
+                let id_porte = self.creatures[i].objet_physique_porte;
+                let mut cible_lia: Option<(usize, f32)> = None;
+                for (idx_o, obj) in self.objets_physiques.iter().enumerate() {
+                    if obj.porteur.is_some() || Some(obj.id) == id_porte {
+                        continue;
+                    }
+                    if obj.ancre && obj.energie_liaison >= cout_liaison_e {
+                        continue;
+                    }
+                    let r_contact = r_c + obj.rayon + 2.0;
+                    let d2 = (obj.position - pos_c).norme_carre();
+                    if d2 <= r_contact * r_contact && cible_lia.is_none_or(|(_, best)| d2 < best) {
+                        cible_lia = Some((idx_o, d2));
+                    }
+                }
+                if let Some((idx_o, _)) = cible_lia {
+                    let pos_o = self.objets_physiques[idx_o].position;
+                    let id_o = self.objets_physiques[idx_o].id;
+                    let r_lia2 = cfg.portee_liaison * cfg.portee_liaison;
+                    let voisin_id = self
+                        .objets_physiques
+                        .iter()
+                        .filter(|o| {
+                            o.id != id_o
+                                && o.porteur.is_none()
+                                && (o.position - pos_o).norme_carre() <= r_lia2
+                        })
+                        .min_by(|a, b| {
+                            (a.position - pos_o)
+                                .norme_carre()
+                                .total_cmp(&(b.position - pos_o).norme_carre())
+                                .then_with(|| a.id.cmp(&b.id))
+                        })
+                        .map(|o| o.id);
+
+                    self.creatures[i].energie -= cout_liaison_e;
+                    let obj = &mut self.objets_physiques[idx_o];
+                    obj.energie_liaison += cout_liaison_e;
+                    obj.ancre = true;
+                    obj.vitesse = Vec2::ZERO;
+                    if voisin_id.is_some() {
+                        obj.lie_a = voisin_id;
+                    }
+                    self.objets_lies += 1;
+                    self.creatures[i].cooldown_objet_phys = delai_pas;
+                }
+            }
+        }
+
+        // 4. Intégration de la physique des objets (friction statique, glissement, fracture).
+        let amort = (-cfg.amortissement_vitesse * dt).exp();
+        let l_monde = self.config.largeur;
+        let h_monde = self.config.hauteur;
+        let mut fractures: Vec<(usize, Vec2, Energie, Energie, bool)> = Vec::new();
+
+        for (idx_o, obj) in self.objets_physiques.iter_mut().enumerate() {
+            if obj.porteur.is_some() {
+                continue;
+            }
+            if !obj.ancre {
+                let f_norm = obj.impulsion_pas.norme();
+                let f_fric = cfg.friction_statique * obj.masse;
+                if f_norm > f_fric && f_norm > 1e-6 {
+                    let f_net = obj.impulsion_pas * ((f_norm - f_fric) / f_norm);
+                    obj.vitesse += f_net * (dt * 12.0 / obj.masse.max(0.25));
+                }
+                if obj.vitesse.norme_carre() > 1e-8 {
+                    obj.position += obj.vitesse * dt;
+                    let r = obj.rayon;
+                    if obj.position.x < r {
+                        obj.position.x = r;
+                        obj.vitesse.x = obj.vitesse.x.abs() * 0.3;
+                    } else if obj.position.x > l_monde - r {
+                        obj.position.x = l_monde - r;
+                        obj.vitesse.x = -obj.vitesse.x.abs() * 0.3;
+                    }
+                    if obj.position.y < r {
+                        obj.position.y = r;
+                        obj.vitesse.y = obj.vitesse.y.abs() * 0.3;
+                    } else if obj.position.y > h_monde - r {
+                        obj.position.y = h_monde - r;
+                        obj.vitesse.y = -obj.vitesse.y.abs() * 0.3;
+                    }
+                    obj.vitesse = obj.vitesse * amort;
+                    if obj.vitesse.norme_carre() < 1e-6 {
+                        obj.vitesse = Vec2::ZERO;
+                    }
+                }
+            }
+            if obj.impact_pas > obj.durete {
+                let degats = (obj.impact_pas - obj.durete) * dt * 2.2;
+                obj.integrite = (obj.integrite - degats).max(0.0);
+                if obj.integrite <= 0.0 && (obj.energie_interne > Energie::ZERO || obj.durete < 4.5)
+                {
+                    let est_coop = obj.nb_acteurs_pas >= 2 || obj.masse > cfg.masse_solo_max;
+                    fractures.push((
+                        idx_o,
+                        obj.position,
+                        obj.energie_interne,
+                        obj.energie_liaison,
+                        est_coop,
+                    ));
+                }
+            }
+        }
+
+        // Retrait des objets fracturés (ordre décroissant) + libération exacte d'énergie.
+        if !fractures.is_empty() {
+            let marge = self.config.rayon_granule;
+            for (idx_o, pos_f, e_int, e_lia, est_coop) in fractures.into_iter().rev() {
+                self.objets_physiques.remove(idx_o);
+                self.reservoir += e_lia;
+                self.objets_fractures += 1;
+                if est_coop {
+                    self.objets_fractures_coop += 1;
+                }
+                if e_int > Energie::ZERO {
+                    let total_m = e_int.milliemes();
+                    let part = total_m / 4;
+                    let reste = total_m - part * 4;
+                    let offsets = [
+                        Vec2::new(0.8, 0.5),
+                        Vec2::new(-0.8, 0.5),
+                        Vec2::new(0.8, -0.5),
+                        Vec2::new(-0.8, -0.5),
+                    ];
+                    for (k, off) in offsets.into_iter().enumerate() {
+                        let m = if k == 0 { part + reste } else { part };
+                        if m <= 0 {
+                            continue;
+                        }
+                        let p = Vec2::new(
+                            (pos_f.x + off.x).clamp(marge, l_monde - marge),
+                            (pos_f.y + off.y).clamp(marge, h_monde - marge),
+                        );
+                        self.creer_granule_complete(p, OrigineGranule::Repousse, 0, Energie(m));
+                    }
+                }
+                if valence_active {
+                    let r_rew2 = 6.0 * 6.0;
+                    for c in &mut self.creatures {
+                        if !c.morte && (c.corps.position - pos_f).norme_carre() <= r_rew2 {
+                            c.neuromodulateur = (c.neuromodulateur + 0.55).min(1.0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn morsures(&mut self, dt: f32) {
         // Les corps ont pu bouger pendant les collisions : grille à jour.
         if !self.grille_corps_a_jour {
@@ -4960,11 +5498,18 @@ impl Monde {
                     facteur_modifie = true;
                 }
             }
-            let facteur_abri_froid = if self.config.niche.actif && creature.abri_nid > 0.0 {
+            let mut facteur_abri_froid = if self.config.niche.actif && creature.abri_nid > 0.0 {
                 (1.0 - self.config.niche.reduction_froid_nid * creature.abri_nid).clamp(0.05, 1.0)
             } else {
                 1.0
             };
+            if self.config.objets_physiques.actif && creature.abri_objet_phys > 0.0 {
+                let f_obj = (1.0
+                    - self.config.objets_physiques.reduction_froid_liaison
+                        * creature.abri_objet_phys)
+                    .clamp(0.05, 1.0);
+                facteur_abri_froid = facteur_abri_froid.min(f_obj);
+            }
             let mut cout_corps = if cout_froid_nord > 0.0 {
                 let nord = (creature.corps.position.y * inv_hauteur).clamp(0.0, 1.0);
                 let r = creature.genome.rayon;
@@ -5068,6 +5613,18 @@ impl Monde {
             } else {
                 0.0
             };
+            let cout_port_obj_phys = if self.config.objets_physiques.actif
+                && let Some(id_op) = creature.objet_physique_porte
+            {
+                let masse = self
+                    .objets_physiques
+                    .iter()
+                    .find(|o| o.id == id_op)
+                    .map_or(1.0, |o| o.masse);
+                self.config.objets_physiques.cout_portage_par_masse * masse
+            } else {
+                0.0
+            };
             let cout_total_par_s = cout_corps
                 + cout_carapace
                 + cout_vol
@@ -5083,6 +5640,7 @@ impl Monde {
                 + cout_memoire_sociale
                 + cout_port_outil
                 + cout_memoire_rapide
+                + cout_port_obj_phys
                 // 0 sans prédation : `x + 0` vaut exactement `x`.
                 + creature.cout_machoire;
             let cout = Energie::depuis_unites(if facteur_modifie {
@@ -5225,6 +5783,13 @@ impl Monde {
                 obj.porteur = None;
                 obj.position = centre;
             }
+            let obj_phys_lache = creature.objet_physique_porte.take();
+            if let Some(id_obj) = obj_phys_lache
+                && let Some(obj) = self.objets_physiques.iter_mut().find(|o| o.id == id_obj)
+            {
+                obj.porteur = None;
+                obj.position = centre;
+            }
             self.noter(|| mort);
             if let Some(entree) = entree {
                 self.archiver(entree);
@@ -5318,7 +5883,7 @@ impl Monde {
             // avec son propre générateur.
             let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
             let mut genome = parent.genome.clone();
-            mutation::muter_tout_memoire_rapide(
+            mutation::muter_tout_v2(
                 &mut genome,
                 &self.config.evolution,
                 &self.config.predation,
@@ -5331,6 +5896,7 @@ impl Monde {
                 &self.config.memoire_sociale,
                 &self.config.outils,
                 &self.config.memoire_rapide,
+                &self.config.objets_physiques,
                 &mut generateur,
             );
             mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
@@ -5396,7 +5962,7 @@ impl Monde {
             );
             let cout_cerveau = self.prix_cerveau(&genome);
             let id = self.nouvel_identifiant();
-            let mut petit = Creature::depuis_genome_complet_memoire_rapide(
+            let mut petit = Creature::depuis_genome_complet_v2(
                 id,
                 position,
                 orientation,
@@ -5411,6 +5977,7 @@ impl Monde {
                 &self.config.memoire_sociale,
                 &self.config.outils,
                 &self.config.memoire_rapide,
+                &self.config.objets_physiques,
                 generateur,
             )
             .expect("une mutation garde le génome valide");
@@ -5529,7 +6096,7 @@ impl Monde {
                     a_plus_fort,
                     &mut generateur,
                 );
-                mutation::muter_tout_memoire_rapide(
+                mutation::muter_tout_v2(
                     &mut genome,
                     &self.config.evolution,
                     &self.config.predation,
@@ -5542,6 +6109,7 @@ impl Monde {
                     &self.config.memoire_sociale,
                     &self.config.outils,
                     &self.config.memoire_rapide,
+                    &self.config.objets_physiques,
                     &mut generateur,
                 );
                 mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
@@ -5612,7 +6180,7 @@ impl Monde {
                     + 1;
                 let cout_cerveau = self.prix_cerveau(&genome);
                 let id = self.nouvel_identifiant();
-                let mut petit = Creature::depuis_genome_complet_memoire_rapide(
+                let mut petit = Creature::depuis_genome_complet_v2(
                     id,
                     position,
                     orientation,
@@ -5627,6 +6195,7 @@ impl Monde {
                     &self.config.memoire_sociale,
                     &self.config.outils,
                     &self.config.memoire_rapide,
+                    &self.config.objets_physiques,
                     generateur,
                 )
                 .expect("un croisement NEAT muté garde le génome valide");
@@ -5674,7 +6243,7 @@ impl Monde {
                 // Repli asexué facultatif pour un fondateur ou une espèce rare isolée.
                 let mut generateur = rng::deriver(self.config.graine, self.prochain_id);
                 let mut genome = self.creatures[i].genome.clone();
-                mutation::muter_tout_memoire_rapide(
+                mutation::muter_tout_v2(
                     &mut genome,
                     &self.config.evolution,
                     &self.config.predation,
@@ -5687,6 +6256,7 @@ impl Monde {
                     &self.config.memoire_sociale,
                     &self.config.outils,
                     &self.config.memoire_rapide,
+                    &self.config.objets_physiques,
                     &mut generateur,
                 );
                 mutation::muter_aquatique(&mut genome, &self.config.terrain, &mut generateur);
@@ -5745,7 +6315,7 @@ impl Monde {
                 );
                 let cout_cerveau = self.prix_cerveau(&genome);
                 let id = self.nouvel_identifiant();
-                let mut petit = Creature::depuis_genome_complet_memoire_rapide(
+                let mut petit = Creature::depuis_genome_complet_v2(
                     id,
                     position,
                     orientation,
@@ -5760,6 +6330,7 @@ impl Monde {
                     &self.config.memoire_sociale,
                     &self.config.outils,
                     &self.config.memoire_rapide,
+                    &self.config.objets_physiques,
                     generateur,
                 )
                 .expect("une mutation garde le génome valide");
@@ -6155,7 +6726,7 @@ impl Monde {
         }
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&genome);
-        let mut creature = Creature::depuis_genome_complet_memoire_rapide(
+        let mut creature = Creature::depuis_genome_complet_v2(
             id,
             position,
             orientation,
@@ -6170,6 +6741,7 @@ impl Monde {
             &self.config.memoire_sociale,
             &self.config.outils,
             &self.config.memoire_rapide,
+            &self.config.objets_physiques,
             rng::deriver(self.config.graine, id),
         )
         .expect("génome validé avant la création de la créature");
@@ -6598,7 +7170,7 @@ impl Monde {
             self.position_de_corps_au_hasard_pour(export.genome.rayon, export.genome.aquatique);
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&export.genome);
-        let mut creature = Creature::depuis_genome_complet_memoire_rapide(
+        let mut creature = Creature::depuis_genome_complet_v2(
             id,
             position,
             export.orientation,
@@ -6613,6 +7185,7 @@ impl Monde {
             &self.config.memoire_sociale,
             &self.config.outils,
             &self.config.memoire_rapide,
+            &self.config.objets_physiques,
             rng::deriver(self.config.graine, id),
         )
         .map_err(|e| format!("génome invalide : {e}"))?;
@@ -6723,6 +7296,12 @@ impl Monde {
                     obj.porteur = None;
                     obj.position = pos;
                 }
+                if let Some(id_obj) = creature.objet_physique_porte.take()
+                    && let Some(obj) = self.objets_physiques.iter_mut().find(|o| o.id == id_obj)
+                {
+                    obj.porteur = None;
+                    obj.position = pos;
+                }
                 creature.morte = true;
                 self.morts_en_attente = true;
                 extraits.push(MigrantExtrait {
@@ -6766,7 +7345,7 @@ impl Monde {
         };
         let id = self.nouvel_identifiant();
         let cout_cerveau = self.prix_cerveau(&migrant.genome);
-        let Ok(mut creature) = Creature::depuis_genome_complet_memoire_rapide(
+        let Ok(mut creature) = Creature::depuis_genome_complet_v2(
             id,
             pos_effective,
             orientation,
@@ -6781,6 +7360,7 @@ impl Monde {
             &self.config.memoire_sociale,
             &self.config.outils,
             &self.config.memoire_rapide,
+            &self.config.objets_physiques,
             rng::deriver(self.config.graine, id),
         ) else {
             return Err(Box::new(migrant));
@@ -6973,6 +7553,15 @@ fn ecrire_ref_neurone(e: &mut Empreinte, r: RefNeurone) {
         }
         RefNeurone::MemoireValEcrire1 => {
             e.ecrire_u64(11);
+        }
+        RefNeurone::Prehension => {
+            e.ecrire_u64(12);
+        }
+        RefNeurone::Impulsion => {
+            e.ecrire_u64(13);
+        }
+        RefNeurone::Liaison => {
+            e.ecrire_u64(14);
         }
     }
 }
@@ -12649,6 +13238,148 @@ mod tests {
             m1.empreinte(),
             m2.empreinte(),
             "V2.1 + V2.2 doivent rester 100 % déterministes bit à bit"
+        );
+    }
+
+    #[test]
+    fn objets_physiques_v23_verrou_cooperatif_solo_echoue_et_duo_fracture_energie_exacte() {
+        let faire_config = || {
+            let mut c = ConfigMonde {
+                graine: 18_301,
+                largeur: 80.0,
+                hauteur: 80.0,
+                energie_totale_max: 40_000.0,
+                granules_initiales: 0,
+                debit_nourriture: 0.0,
+                ..ConfigMonde::default()
+            };
+            c.creatures.nombre = 0;
+            c.evolution.actif = false;
+            c.objets_physiques.actif = true;
+            c.objets_physiques.nombre_legers = 0;
+            c.objets_physiques.nombre_moyens = 0;
+            c.objets_physiques.nombre_lourds = 0;
+            c
+        };
+
+        let cfg0 = faire_config();
+        // Génome témoin qui saisit un objet léger proche (`biais_prehension = 1.0`)
+        // et applique une impulsion soutenue (`biais_impulsion = 1.0`).
+        let mut g_acteur = Genome::immobile(&cfg0.creatures);
+        g_acteur.biais_prehension = 1.0;
+        g_acteur.biais_impulsion = 1.0;
+
+        // 1. Créature isolée avec objet léger face à un objet lourd coopératif : échoue.
+        let (mut m_solo, _) =
+            Monde::nouveau_avec_population(faire_config(), vec![(g_acteur.clone(), 1)]).unwrap();
+        let budget_solo = m_solo.energie_totale_exacte();
+        let id_c0 = m_solo.creatures()[0].id;
+        m_solo.teleporter_creature(id_c0, Vec2::new(37.2, 40.0), 0.0);
+        m_solo
+            .placer_objet_physique(ObjetPhysique::leger(0, Vec2::new(38.0, 40.0)))
+            .unwrap();
+        let id_lourd_s = m_solo
+            .placer_objet_physique(ObjetPhysique::lourd_cooperatif(
+                0,
+                Vec2::new(40.0, 40.0),
+                Energie::depuis_unites(160.0),
+            ))
+            .unwrap();
+        for _ in 0..180 {
+            m_solo.pas();
+            assert_eq!(m_solo.energie_totale_exacte(), budget_solo);
+        }
+        assert_eq!(
+            m_solo.objets_fractures(),
+            0,
+            "une créature seule même armée ne doit pas fracturer un objet lourd coopératif"
+        );
+        let obj_s = m_solo
+            .objets_physiques()
+            .iter()
+            .find(|o| o.id == id_lourd_s)
+            .expect("l'objet lourd doit rester intact en solo");
+        assert!(
+            (obj_s.position - Vec2::new(40.0, 40.0)).norme() < 1e-4,
+            "une créature seule ne doit pas déplacer un objet lourd"
+        );
+
+        // 2. Duo coopératif (1 porteur d'objet léger + 1 pousseur) : déplace ET fracture !
+        let mut g_pousseur = Genome::immobile(&cfg0.creatures);
+        g_pousseur.biais_impulsion = 1.0;
+        let (mut m_duo, _) =
+            Monde::nouveau_avec_population(faire_config(), vec![(g_acteur, 1), (g_pousseur, 1)])
+                .unwrap();
+        let budget_duo = m_duo.energie_totale_exacte();
+        let id_a = m_duo.creatures()[0].id;
+        let id_b = m_duo.creatures()[1].id;
+        m_duo.teleporter_creature(id_a, Vec2::new(37.2, 39.2), 0.0);
+        m_duo.teleporter_creature(id_b, Vec2::new(37.2, 40.8), 0.0);
+        m_duo
+            .placer_objet_physique(ObjetPhysique::leger(0, Vec2::new(37.9, 39.2)))
+            .unwrap();
+        m_duo
+            .placer_objet_physique(ObjetPhysique::lourd_cooperatif(
+                0,
+                Vec2::new(40.0, 40.0),
+                Energie::depuis_unites(160.0),
+            ))
+            .unwrap();
+        for _ in 0..180 {
+            m_duo.pas();
+            assert_eq!(m_duo.energie_totale_exacte(), budget_duo);
+        }
+        assert_eq!(
+            m_duo.objets_fractures_coop(),
+            1,
+            "le duo coopératif doit fracturer l'objet lourd"
+        );
+        assert!(
+            m_duo.granules().len() >= 4,
+            "la fracture doit libérer les granules comestibles exactes"
+        );
+    }
+
+    #[test]
+    fn objets_physiques_v23_liaison_abri_et_determinisme_evolution() {
+        let faire_config = || {
+            let mut c = ConfigMonde {
+                graine: 18_302,
+                largeur: 80.0,
+                hauteur: 80.0,
+                energie_totale_max: 60_000.0,
+                granules_initiales: 220,
+                debit_nourriture: 10.0,
+                ..ConfigMonde::default()
+            };
+            c.evolution.actif = true;
+            c.evolution.population_initiale = 16;
+            c.evolution.population_min = 6;
+            c.predation.actif = true;
+            c.vie_interieure.actif = true;
+            c.vie_interieure.memoire_recurrente = true;
+            c.cognition.actif = true;
+            c.cognition.meta_plasticite_active = true;
+            c.memoire_rapide.actif = true;
+            c.objets_physiques.actif = true;
+            c.objets_physiques.nombre_legers = 8;
+            c.objets_physiques.nombre_moyens = 6;
+            c.objets_physiques.nombre_lourds = 4;
+            c
+        };
+
+        let mut m1 = Monde::nouveau(faire_config()).unwrap();
+        let mut m2 = Monde::nouveau(faire_config()).unwrap();
+        let budget = m1.energie_totale_exacte();
+        for _ in 0..600 {
+            m1.pas();
+            m2.pas();
+            assert_eq!(m1.energie_totale_exacte(), budget);
+        }
+        assert_eq!(
+            m1.empreinte(),
+            m2.empreinte(),
+            "V2.1 + V2.2 + V2.3 doivent rester 100 % déterministes bit à bit"
         );
     }
 }

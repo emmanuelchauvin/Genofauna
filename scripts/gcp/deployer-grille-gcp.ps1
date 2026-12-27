@@ -89,7 +89,7 @@ if (-not $fwExiste) {
 $startupScript = "scripts\gcp\bootstrap-linux.sh"
 $imageFlags = @("--image-family=ubuntu-2404-lts-amd64", "--image-project=ubuntu-os-cloud")
 
-Write-Host "[5/6] Déploiement du Worker A (europe-west1-b) pour compiler le binaire + lancer 2 nœuds..." -ForegroundColor Cyan
+Write-Host "[5/6] Deploiement du relais + Worker A (europe-west1-b) pour compiler le binaire + lancer 2 noeuds..." -ForegroundColor Cyan
 # On démarre d'abord le relais (il attendra ou compilera) : pour éviter de compiler sur e2-micro (1 Go RAM),
 # on crée d'abord le relais mais on lui donne 2 Go swap ou on lance Worker A 90s avant le relais.
 # Ici : Worker A (8 vCPUs / 16 Go RAM) compile le binaire en ~90s et le publie dans gs://$Bucket/bin/genofauna-lab !
@@ -108,7 +108,7 @@ Write-Host "  IP interne VPC du relais : $relaisIp" -ForegroundColor Green
 
 Write-Host "[6/6] Déploiement des 3 Workers Spot (24 vCPUs répartis sur 3 régions EU)..." -ForegroundColor Cyan
 
-# Worker A : europe-west1-b (Belgique) -> compile le binaire une fois (gf_builder=true) + lance 2 nœuds (4 + 4 = 8 vCPUs)
+# Worker A : europe-west1-b (Belgique) -> compile le binaire une fois (gf_builder=true) + lance 2 noeuds (4 + 4 = 8 vCPUs)
 gcloud compute instances create genofauna-worker-eu1 `
     --zone=europe-west1-b `
     --machine-type=$MachineWorker `
@@ -119,7 +119,7 @@ gcloud compute instances create genofauna-worker-eu1 `
     --metadata="gf_role=worker-dual,gf_builder=true,gf_bucket=$Bucket,gf_run_tag=$RunTag,gf_relais_ip=$relaisIp,gf_duree_sec=$dureeSec,gf_config_a=$ConfigEquilibre,gf_config_b=$ConfigPression,gf_graine_a=0,gf_graine_b=500,gf_noeud_base=eu1-p23" `
     --metadata-from-file="startup-script=$startupScript"
 
-# Worker B : europe-west4-a (Pays-Bas) -> 2 nœuds unifiés P2+P3 (4 + 4 = 8 vCPUs)
+# Worker B : europe-west4-a (Pays-Bas) -> 2 noeuds unifies P2+P3 (4 + 4 = 8 vCPUs)
 gcloud compute instances create genofauna-worker-eu4 `
     --zone=europe-west4-a `
     --machine-type=$MachineWorker `

@@ -123,6 +123,9 @@ pub struct ConfigMonde {
     /// individuelles perceptibles (section `[memoire_rapide]`, étape 18b — V2.2).
     /// Inactif par défaut.
     pub memoire_rapide: crate::memoire_rapide::ConfigMemoireRapide,
+    /// Physique combinatoire unifiée (`ObjetPhysique` + `Prehension`/`Impulsion`/
+    /// `Liaison`, section `[objets_physiques]`, étape 18c — V2.3). Inactif par défaut.
+    pub objets_physiques: crate::objets_physiques::ConfigObjetsPhysiques,
 }
 
 /// Cerveau des créatures créées au démarrage.
@@ -947,6 +950,7 @@ impl Default for ConfigMonde {
             memoire_sociale: crate::memoire_sociale::ConfigMemoireSociale::default(),
             outils: crate::outils::ConfigOutils::default(),
             memoire_rapide: crate::memoire_rapide::ConfigMemoireRapide::default(),
+            objets_physiques: crate::objets_physiques::ConfigObjetsPhysiques::default(),
         }
     }
 }
@@ -989,6 +993,7 @@ impl ConfigMonde {
             + self.culture.sorties_supplementaires()
             + self.outils.sorties_supplementaires()
             + self.memoire_rapide.sorties_supplementaires()
+            + self.objets_physiques.sorties_supplementaires()
     }
 
     /// Vérifie que la configuration est utilisable. Renvoie tous les
@@ -1150,6 +1155,9 @@ impl ConfigMonde {
             problemes.push(msg);
         }
         if let Err(msg) = self.memoire_rapide.valider() {
+            problemes.push(msg);
+        }
+        if let Err(msg) = self.objets_physiques.valider() {
             problemes.push(msg);
         }
 

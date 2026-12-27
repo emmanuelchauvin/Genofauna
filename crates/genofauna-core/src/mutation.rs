@@ -40,13 +40,14 @@ use crate::culture::ConfigCulture;
 use crate::flore::ConfigFlore;
 use crate::genome::{
     ANGLE_OEIL_MAX, ANGLE_OEIL_MIN, CableGene, DEMI_ANGLE_MAX, DEMI_ANGLE_MIN, EtatInterne,
-    FORCE_MAX, FORCE_MIN, Genome, MODULATEURS_INTERNES_MAX, Machoire, NeuroneCache,
+    FORCE_MAX, FORCE_MIN, Genome, MODULATEURS_INTERNES_MAX, Machoire, NeuroneCache, OptionsCerveau,
     PAIRES_YEUX_MAX, PORTEE_MAX, PORTEE_MIN, PaireYeux, RAYON_MAX, RAYON_MIN, REGIME_MAX,
     REGIME_MIN, RefNeurone, ReglePlasticiteCable, TAILLE_MACHOIRE_MAX, TAILLE_MACHOIRE_MIN,
 };
 use crate::memoire_rapide::ConfigMemoireRapide;
 use crate::memoire_sociale::ConfigMemoireSociale;
 use crate::niche::ConfigNiche;
+use crate::objets_physiques::ConfigObjetsPhysiques;
 use crate::outils::ConfigOutils;
 use crate::rng::{Generateur, gaussienne, tirer, uniforme};
 use crate::social::ConfigSocial;
@@ -87,6 +88,7 @@ pub fn muter_avec_internes(
         false,
         false,
         false,
+        false,
         g,
     );
 }
@@ -105,6 +107,7 @@ fn muter_noyau(
     avec_outils: bool,
     avec_outils_stereo: bool,
     avec_memoire_rapide: bool,
+    avec_objets_physiques: bool,
     g: &mut Generateur,
 ) {
     perturber_corps(genome, e, g);
@@ -138,6 +141,17 @@ fn muter_noyau(
             genome.biais_memoire_val1 += gaussienne(g, e.ecart_type_biais);
         }
     }
+    if avec_objets_physiques {
+        if tirer(g, e.proba_perturber_biais) {
+            genome.biais_prehension += gaussienne(g, e.ecart_type_biais);
+        }
+        if tirer(g, e.proba_perturber_biais) {
+            genome.biais_impulsion += gaussienne(g, e.ecart_type_biais);
+        }
+        if tirer(g, e.proba_perturber_biais) {
+            genome.biais_liaison += gaussienne(g, e.ecart_type_biais);
+        }
+    }
     if v.memoire_recurrente {
         perturber_taus(genome, v, g);
     }
@@ -150,44 +164,33 @@ fn muter_noyau(
         retirer_paire_yeux(genome, id);
     }
     let nombre_canaux = p.nombre_canaux() + usize::from(social.actif && p.actif);
+    let opt_cerveau = OptionsCerveau {
+        nombre_canaux,
+        nb_internes_vie: v.nombre_entrees(),
+        avec_cri: social.actif,
+        avec_niche: niche.actif,
+        avec_culture: culture.actif,
+        avec_stereo: culture.audition_stereo,
+        avec_memoire_sociale,
+        avec_memoire_sociale_stereo,
+        avec_outils,
+        avec_outils_stereo,
+        avec_memoire_rapide,
+        avec_objets_physiques,
+        recurrent: v.memoire_recurrente,
+    };
     if tirer(g, e.proba_ajouter_cable) {
         if v.memoire_recurrente {
-            ajouter_cable_ctrnn_culture(
+            ajouter_cable_ctrnn_options(
                 genome,
                 e.poids_nouveau_cable_max,
                 v.poids_initial_recurrent_max,
                 v.proba_cable_recurrent,
-                nombre_canaux,
-                v.nombre_entrees(),
-                social.actif,
-                niche.actif,
-                culture.actif,
-                culture.audition_stereo,
-                avec_memoire_sociale,
-                avec_memoire_sociale_stereo,
-                avec_outils,
-                avec_outils_stereo,
-                avec_memoire_rapide,
+                opt_cerveau,
                 g,
             );
         } else {
-            ajouter_cable_complet_culture(
-                genome,
-                e.poids_nouveau_cable_max,
-                nombre_canaux,
-                v.nombre_entrees(),
-                social.actif,
-                niche.actif,
-                culture.actif,
-                culture.audition_stereo,
-                avec_memoire_sociale,
-                avec_memoire_sociale_stereo,
-                avec_outils,
-                avec_outils_stereo,
-                avec_memoire_rapide,
-                false,
-                g,
-            );
+            ajouter_cable_complet_options(genome, e.poids_nouveau_cable_max, opt_cerveau, g);
         }
     }
     if tirer(g, e.proba_desactiver_cable) {
@@ -410,6 +413,43 @@ pub fn muter_tout_memoire_rapide(
     memoire_rapide: &ConfigMemoireRapide,
     g: &mut Generateur,
 ) {
+    muter_tout_v2(
+        genome,
+        e,
+        p,
+        v,
+        climat,
+        flore,
+        social,
+        niche,
+        culture,
+        memoire_sociale,
+        outils,
+        memoire_rapide,
+        &ConfigObjetsPhysiques::default(),
+        g,
+    );
+}
+
+/// Mutation complète V2 incluant `[objets_physiques]` (V2.3 — étape 18c).
+/// Aucun tirage aléatoire supplémentaire n'est consommé lorsque le module est inactif.
+#[allow(clippy::too_many_arguments)]
+pub fn muter_tout_v2(
+    genome: &mut Genome,
+    e: &ConfigEvolution,
+    p: &ConfigPredation,
+    v: &ConfigVieInterieure,
+    climat: &ConfigClimat,
+    flore: &ConfigFlore,
+    social: &ConfigSocial,
+    niche: &ConfigNiche,
+    culture: &ConfigCulture,
+    memoire_sociale: &ConfigMemoireSociale,
+    outils: &ConfigOutils,
+    memoire_rapide: &ConfigMemoireRapide,
+    objets_physiques: &ConfigObjetsPhysiques,
+    g: &mut Generateur,
+) {
     muter_noyau(
         genome,
         e,
@@ -423,6 +463,7 @@ pub fn muter_tout_memoire_rapide(
         outils.actif,
         outils.perception_stereo,
         memoire_rapide.actif,
+        objets_physiques.actif,
         g,
     );
     if climat.duree_jour > 0.0 && tirer(g, climat.proba_perturber_vision_nocturne) {
@@ -816,43 +857,27 @@ pub fn ajouter_cable_ctrnn(
     nb_internes: usize,
     g: &mut Generateur,
 ) -> bool {
-    ajouter_cable_ctrnn_culture(
+    ajouter_cable_ctrnn_options(
         genome,
         poids_max,
         poids_recurrent_max,
         proba_cable_recurrent,
-        nombre_canaux,
-        nb_internes,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
+        OptionsCerveau {
+            nombre_canaux,
+            nb_internes_vie: nb_internes,
+            recurrent: true,
+            ..OptionsCerveau::default()
+        },
         g,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn ajouter_cable_ctrnn_culture(
+fn ajouter_cable_ctrnn_options(
     genome: &mut Genome,
     poids_max: f32,
     poids_recurrent_max: f32,
     proba_cable_recurrent: f32,
-    nombre_canaux: usize,
-    nb_internes: usize,
-    avec_cri: bool,
-    avec_niche: bool,
-    avec_culture: bool,
-    avec_stereo: bool,
-    avec_memoire_sociale: bool,
-    avec_memoire_sociale_stereo: bool,
-    avec_outils: bool,
-    avec_outils_stereo: bool,
-    avec_memoire_rapide: bool,
+    opt: OptionsCerveau,
     g: &mut Generateur,
 ) -> bool {
     let caches = genome.caches();
@@ -877,38 +902,32 @@ fn ajouter_cable_ctrnn_culture(
         }
         return false;
     }
-    let mut sources = genome.entrees_avec_internes_memoire_rapide(
-        nombre_canaux,
-        nb_internes,
-        avec_niche,
-        avec_culture,
-        avec_stereo,
-        avec_memoire_sociale,
-        avec_memoire_sociale_stereo,
-        avec_outils,
-        avec_outils_stereo,
-        avec_memoire_rapide,
-    );
+    let mut sources = genome.entrees_avec_options(opt);
     sources.extend(&caches);
     let mut cibles = caches;
     cibles.extend(Genome::sorties());
-    if avec_cri {
+    if opt.avec_cri {
         cibles.push(RefNeurone::Cri);
     }
-    if avec_niche {
+    if opt.avec_niche {
         cibles.push(RefNeurone::Niche);
     }
-    if avec_culture {
+    if opt.avec_culture {
         cibles.push(RefNeurone::SignalA);
         cibles.push(RefNeurone::SignalB);
     }
-    if avec_outils {
+    if opt.avec_outils {
         cibles.push(RefNeurone::ActionOutil);
     }
-    if avec_memoire_rapide {
+    if opt.avec_memoire_rapide {
         cibles.push(RefNeurone::MemoirePorte);
         cibles.push(RefNeurone::MemoireValEcrire0);
         cibles.push(RefNeurone::MemoireValEcrire1);
+    }
+    if opt.avec_objets_physiques {
+        cibles.push(RefNeurone::Prehension);
+        cibles.push(RefNeurone::Impulsion);
+        cibles.push(RefNeurone::Liaison);
     }
     for _ in 0..ESSAIS_AJOUT_CABLE {
         let source = sources[choisir(g, sources.len())];
@@ -941,77 +960,54 @@ pub fn ajouter_cable_complet(
     recurrent: bool,
     g: &mut Generateur,
 ) -> bool {
-    ajouter_cable_complet_culture(
+    ajouter_cable_complet_options(
         genome,
         poids_max,
-        nombre_canaux,
-        nb_internes,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        recurrent,
+        OptionsCerveau {
+            nombre_canaux,
+            nb_internes_vie: nb_internes,
+            recurrent,
+            ..OptionsCerveau::default()
+        },
         g,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn ajouter_cable_complet_culture(
+fn ajouter_cable_complet_options(
     genome: &mut Genome,
     poids_max: f32,
-    nombre_canaux: usize,
-    nb_internes: usize,
-    avec_cri: bool,
-    avec_niche: bool,
-    avec_culture: bool,
-    avec_stereo: bool,
-    avec_memoire_sociale: bool,
-    avec_memoire_sociale_stereo: bool,
-    avec_outils: bool,
-    avec_outils_stereo: bool,
-    avec_memoire_rapide: bool,
-    recurrent: bool,
+    opt: OptionsCerveau,
     g: &mut Generateur,
 ) -> bool {
     let caches = genome.caches();
-    let mut sources = genome.entrees_avec_internes_memoire_rapide(
-        nombre_canaux,
-        nb_internes,
-        avec_niche,
-        avec_culture,
-        avec_stereo,
-        avec_memoire_sociale,
-        avec_memoire_sociale_stereo,
-        avec_outils,
-        avec_outils_stereo,
-        avec_memoire_rapide,
-    );
+    let mut sources = genome.entrees_avec_options(opt);
     sources.extend(&caches);
     let mut cibles = caches;
     cibles.extend(Genome::sorties());
-    if avec_cri {
+    if opt.avec_cri {
         cibles.push(RefNeurone::Cri);
     }
-    if avec_niche {
+    if opt.avec_niche {
         cibles.push(RefNeurone::Niche);
     }
-    if avec_culture {
+    if opt.avec_culture {
         cibles.push(RefNeurone::SignalA);
         cibles.push(RefNeurone::SignalB);
     }
-    if avec_outils {
+    if opt.avec_outils {
         cibles.push(RefNeurone::ActionOutil);
     }
-    if avec_memoire_rapide {
+    if opt.avec_memoire_rapide {
         cibles.push(RefNeurone::MemoirePorte);
         cibles.push(RefNeurone::MemoireValEcrire0);
         cibles.push(RefNeurone::MemoireValEcrire1);
     }
+    if opt.avec_objets_physiques {
+        cibles.push(RefNeurone::Prehension);
+        cibles.push(RefNeurone::Impulsion);
+        cibles.push(RefNeurone::Liaison);
+    }
+    let recurrent = opt.recurrent;
     // Cibles de chaque neurone (tous câbles), pour la recherche de cycle hors CTRNN.
     let mut suivants: BTreeMap<RefNeurone, Vec<RefNeurone>> = BTreeMap::new();
     let mut relies: BTreeSet<(RefNeurone, RefNeurone)> = BTreeSet::new();
@@ -1288,6 +1284,38 @@ fn miroir_neurone(r: RefNeurone) -> (RefNeurone, f32) {
             },
             1.0,
         ),
+        RefNeurone::Interne {
+            etat: EtatInterne::ObjPhysGauche,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::ObjPhysDroite,
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::ObjPhysDroite,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::ObjPhysGauche,
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::ObjLourdGauche,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::ObjLourdDroite,
+            },
+            1.0,
+        ),
+        RefNeurone::Interne {
+            etat: EtatInterne::ObjLourdDroite,
+        } => (
+            RefNeurone::Interne {
+                etat: EtatInterne::ObjLourdGauche,
+            },
+            1.0,
+        ),
         _ => (r, 1.0),
     }
 }
@@ -1316,6 +1344,10 @@ fn est_neurone_lateral_ou_directionnel(r: RefNeurone) -> bool {
                     | EtatInterne::CoqueDroite
                     | EtatInterne::MemoireGauche
                     | EtatInterne::MemoireDroite
+                    | EtatInterne::ObjPhysGauche
+                    | EtatInterne::ObjPhysDroite
+                    | EtatInterne::ObjLourdGauche
+                    | EtatInterne::ObjLourdDroite
             }
     )
 }
