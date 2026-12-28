@@ -2708,15 +2708,30 @@ impl Monde {
                     .emplacements_effectifs(creature.genome.capacite_memoire_rapide);
                 if let Some(mr) = creature.memoire_rapide.as_deref_mut() {
                     mr.decliner(dt_pas, memoire_rapide_cfg.declin_par_s);
-                    mr.ecrire_modulee(
-                        creature.derniere_signature_vue,
-                        [v0, v1],
-                        porte,
-                        memoire_rapide_cfg.vitesse_ecriture,
-                        dt_pas,
-                        cap_eff,
-                        memoire_rapide_cfg.ecriture_modulee_par_saillance,
-                    );
+                    if memoire_rapide_cfg.ecriture_par_neuromodulateur {
+                        let m = creature.neuromodulateur.clamp(-1.0, 1.0);
+                        if m.abs() > crate::memoire_rapide::SEUIL_SAILLANCE_ECRITURE {
+                            mr.ecrire_modulee(
+                                creature.derniere_signature_vue,
+                                [m, v1],
+                                1.0,
+                                memoire_rapide_cfg.vitesse_ecriture,
+                                dt_pas,
+                                cap_eff,
+                                true,
+                            );
+                        }
+                    } else {
+                        mr.ecrire_modulee(
+                            creature.derniere_signature_vue,
+                            [v0, v1],
+                            porte,
+                            memoire_rapide_cfg.vitesse_ecriture,
+                            dt_pas,
+                            cap_eff,
+                            memoire_rapide_cfg.ecriture_modulee_par_saillance,
+                        );
+                    }
                 }
             }
             if objets_phys_actif {

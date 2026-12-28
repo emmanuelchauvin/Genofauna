@@ -71,6 +71,12 @@ pub struct ConfigMemoireRapide {
     /// indépendant de sa `signature_individuelle` — zéro règle codée dans
     /// `MemoireRapide`.
     pub ecologie_sociale_repetee: bool,
+    /// Couple directement le signal biologique `neuromodulateur` (`M(t)`) comme
+    /// 3ᵉ facteur d'écriture de `MemoireRapide` (V2.2c — 100 % opt-in, `false`
+    /// par défaut pour préserver les empreintes `1–19b`). Exact analogue de la
+    /// plasticité V2.1 `Δw ∝ M(t) · e_ij(t)` : zéro règle sociale codée en dur,
+    /// mais supprime le goulot de co-découverte `ValenceInterne → MemoireValEcrire0`.
+    pub ecriture_par_neuromodulateur: bool,
 }
 
 impl Default for ConfigMemoireRapide {
@@ -87,6 +93,7 @@ impl Default for ConfigMemoireRapide {
             ecriture_modulee_par_saillance: false,
             encodage_valeur_centre: false,
             ecologie_sociale_repetee: false,
+            ecriture_par_neuromodulateur: false,
         }
     }
 }
@@ -697,5 +704,12 @@ mod tests {
                 "corrélation trop forte sur axe {k} entre signature et tempérament : {diff:.3}"
             );
         }
+    }
+
+    #[test]
+    fn ecriture_par_neuromodulateur_defaut_inactif_et_valide() {
+        let c = ConfigMemoireRapide::default();
+        assert!(!c.ecriture_par_neuromodulateur);
+        assert_eq!(c.valider(), Ok(()));
     }
 }

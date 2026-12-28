@@ -15,6 +15,7 @@ param(
     [string]$ConfigEquilibre = "config/etape17b-palier2-social.toml",
     [string]$ConfigPression = "config/etape17c-paliers23.toml",
     [string]$MachineWorker = "c2d-highcpu-8",
+    [string]$PopMode = "full",
     [switch]$SecRunDry
 )
 
@@ -116,7 +117,7 @@ gcloud compute instances create genofauna-worker-eu1 `
     --boot-disk-size=30GB --boot-disk-type=pd-balanced `
     --scopes=storage-rw `
     @imageFlags `
-    --metadata="gf_role=worker-dual,gf_builder=true,gf_bucket=$Bucket,gf_run_tag=$RunTag,gf_relais_ip=$relaisIp,gf_duree_sec=$dureeSec,gf_config_a=$ConfigEquilibre,gf_config_b=$ConfigPression,gf_graine_a=0,gf_graine_b=500,gf_noeud_base=eu1-p23" `
+    --metadata="gf_role=worker-dual,gf_builder=true,gf_bucket=$Bucket,gf_run_tag=$RunTag,gf_relais_ip=$relaisIp,gf_duree_sec=$dureeSec,gf_config_a=$ConfigEquilibre,gf_config_b=$ConfigPression,gf_graine_a=0,gf_graine_b=500,gf_noeud_base=eu1-p23,gf_pop_mode=$PopMode" `
     --metadata-from-file="startup-script=$startupScript"
 
 # Worker B : europe-west4-a (Pays-Bas) -> 2 noeuds unifies P2+P3 (4 + 4 = 8 vCPUs)
@@ -127,7 +128,7 @@ gcloud compute instances create genofauna-worker-eu4 `
     --boot-disk-size=30GB --boot-disk-type=pd-balanced `
     --scopes=storage-rw `
     @imageFlags `
-    --metadata="gf_role=worker-dual,gf_bucket=$Bucket,gf_run_tag=$RunTag,gf_relais_ip=$relaisIp,gf_duree_sec=$dureeSec,gf_config_a=$ConfigPression,gf_config_b=$ConfigPression,gf_graine_a=1000,gf_graine_b=1500,gf_noeud_base=eu4-p23" `
+    --metadata="gf_role=worker-dual,gf_bucket=$Bucket,gf_run_tag=$RunTag,gf_relais_ip=$relaisIp,gf_duree_sec=$dureeSec,gf_config_a=$ConfigPression,gf_config_b=$ConfigPression,gf_graine_a=1000,gf_graine_b=1500,gf_noeud_base=eu4-p23,gf_pop_mode=$PopMode" `
     --metadata-from-file="startup-script=$startupScript"
 
 # Worker C : europe-west1-c (Belgique) -> POET 8 niches (8/8 vCPUs) connecté au relais
@@ -138,7 +139,7 @@ gcloud compute instances create genofauna-worker-poet `
     --boot-disk-size=30GB --boot-disk-type=pd-balanced `
     --scopes=storage-rw `
     @imageFlags `
-    --metadata="gf_role=worker-poet,gf_bucket=$Bucket,gf_run_tag=$RunTag,gf_relais_ip=$relaisIp,gf_config_a=$ConfigPression,gf_graine_a=2400,gf_poet_iters=$poetIters,gf_poet_horizon=600,gf_noeud_base=eu1c-poet" `
+    --metadata="gf_role=worker-poet,gf_bucket=$Bucket,gf_run_tag=$RunTag,gf_relais_ip=$relaisIp,gf_config_a=$ConfigPression,gf_graine_a=2400,gf_poet_iters=$poetIters,gf_poet_horizon=600,gf_noeud_base=eu1c-poet,gf_pop_mode=$PopMode" `
     --metadata-from-file="startup-script=$startupScript"
 
 Write-Host ""

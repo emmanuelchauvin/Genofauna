@@ -89,6 +89,8 @@ fn config_epreuve_palier2(base: &ConfigMonde, graine: u64, mode_v22: bool) -> Co
         cfg.memoire_rapide.ecriture_modulee_par_saillance =
             base.memoire_rapide.ecriture_modulee_par_saillance;
         cfg.memoire_rapide.encodage_valeur_centre = base.memoire_rapide.encodage_valeur_centre;
+        cfg.memoire_rapide.ecriture_par_neuromodulateur =
+            base.memoire_rapide.ecriture_par_neuromodulateur;
     } else {
         cfg.memoire_sociale.actif = true;
         cfg.memoire_sociale.portee_reconnaissance = 25.0;
@@ -838,6 +840,75 @@ mod tests {
         assert!(
             r.palier2_social_valide,
             "verdict P2 V2.2b attendu valide : {r:?}"
+        );
+    }
+
+    #[test]
+    fn genome_temoin_v22c_neuromod_valide_palier2_ood_sans_cable_ecriture() {
+        let mut cfg = ConfigMonde::default();
+        cfg.memoire_rapide.actif = true;
+        cfg.memoire_rapide.ecriture_modulee_par_saillance = true;
+        cfg.memoire_rapide.encodage_valeur_centre = true;
+        cfg.memoire_rapide.ecriture_par_neuromodulateur = true;
+        cfg.memoire_sociale.actif = false;
+
+        // V2.2c : ZÉRO neurone caché, ZÉRO câble d'écriture, biais_memoire_porte = 0.0 !
+        // Seule la paire stéréo de lecture `MemoireGauche/Droite → Sortie` suffit.
+        let mut g = Genome::immobile(&cfg.creatures);
+        g.memoire_sociale = 0.0;
+        g.capacite_memoire_rapide = 0.6;
+        g.biais_sorties = [0.40, 0.40];
+        g.biais_memoire_porte = 0.0;
+        g.biais_memoire_val0 = 0.0;
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 2.5,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 2.5,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: -1.2,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: -1.2,
+            actif: true,
+        });
+
+        let r = evaluer_memoire_sociale_genome(&cfg, &g, "temoin-v22c-neuromod", 4);
+        assert!(r.via_memoire_rapide_ood);
+        assert!(
+            r.delta_distance >= SEUIL_DELTA_DISTANCE_PALIER2,
+            "delta V2.2c attendu ≥ {:.2}, eu {:.2}",
+            SEUIL_DELTA_DISTANCE_PALIER2,
+            r.delta_distance
+        );
+        assert!(
+            r.chute_ablation_pct >= 99.0,
+            "ablation V2.2c attendue ≥ 99 %, eu {:.1} %",
+            r.chute_ablation_pct
+        );
+        assert!(
+            r.palier2_social_valide,
+            "verdict P2 V2.2c attendu valide : {r:?}"
         );
     }
 }

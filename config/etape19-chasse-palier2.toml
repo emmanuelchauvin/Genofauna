@@ -155,6 +155,7 @@ ecart_type_capacite = 0.14
 ecriture_modulee_par_saillance = true
 encodage_valeur_centre = true
 ecologie_sociale_repetee = true
+ecriture_par_neuromodulateur = true
 
 [outils]
 actif = false

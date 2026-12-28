@@ -24,7 +24,7 @@ NOEUD_BASE="$(meta gf_noeud_base gcp-worker)"
 POET_ITERS="$(meta gf_poet_iters 80)"
 POET_HORIZON="$(meta gf_poet_horizon 600)"
 RUN_TAG="$(meta gf_run_tag default)"
-
+POP_MODE="$(meta gf_pop_mode full)"
 BUILDER="$(meta gf_builder false)"
 
 WORKDIR="/opt/genofauna"
@@ -69,19 +69,43 @@ else
   echo "[OK] Binaire reçu depuis GCS."
 fi
 
-POP_ARGS=(
-  --population-depart "genomes/champion-palier1-14e.json:90"
-  --population-depart "genomes/champion-outils-palier3-18ab.json:40"
-  --population-depart "genomes/champion-coop-palier4-18v2.json:40"
-  --population-depart "genomes/herbivore-terrestre-10.json:25"
-  --population-depart "genomes/oiseau-10.json:20"
-  --population-depart "genomes/poisson-10.json:20"
-  --population-depart "genomes/camoufle-10.json:12"
-  --population-depart "genomes/venimeux-10.json:12"
-  --population-depart "genomes/omnivore-10.json:15"
-  --population-depart "genomes/carnivore-meute-10.json:24"
-  --population-depart "genomes/requin-10.json:10"
-)
+if [ "${POP_MODE}" = "p2" ]; then
+  POP_ARGS=(
+    --population-depart "genomes/champion-palier1-14e.json:80"
+    --population-depart "genomes/predateur-5c.json:10"
+  )
+  POET_POP_ARGS=(
+    --population-depart "genomes/champion-palier1-14e.json:70"
+    --population-depart "genomes/predateur-5c.json:10"
+  )
+else
+  POP_ARGS=(
+    --population-depart "genomes/champion-palier1-14e.json:90"
+    --population-depart "genomes/champion-outils-palier3-18ab.json:40"
+    --population-depart "genomes/champion-coop-palier4-18v2.json:40"
+    --population-depart "genomes/herbivore-terrestre-10.json:25"
+    --population-depart "genomes/oiseau-10.json:20"
+    --population-depart "genomes/poisson-10.json:20"
+    --population-depart "genomes/camoufle-10.json:12"
+    --population-depart "genomes/venimeux-10.json:12"
+    --population-depart "genomes/omnivore-10.json:15"
+    --population-depart "genomes/carnivore-meute-10.json:24"
+    --population-depart "genomes/requin-10.json:10"
+  )
+  POET_POP_ARGS=(
+    --population-depart "genomes/champion-palier1-14e.json:45"
+    --population-depart "genomes/champion-outils-palier3-18ab.json:25"
+    --population-depart "genomes/champion-coop-palier4-18v2.json:25"
+    --population-depart "genomes/herbivore-terrestre-10.json:15"
+    --population-depart "genomes/oiseau-10.json:15"
+    --population-depart "genomes/poisson-10.json:15"
+    --population-depart "genomes/camoufle-10.json:10"
+    --population-depart "genomes/venimeux-10.json:10"
+    --population-depart "genomes/omnivore-10.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:20"
+    --population-depart "genomes/requin-10.json:10"
+  )
+fi
 
 # 2. Rôle Relais HTTP+JSON (e2-micro Always Free).
 if [ "${ROLE}" = "relais" ]; then
@@ -171,17 +195,7 @@ elif [ "${ROLE}" = "worker-poet" ]; then
     --relais "http://${RELAIS_IP}:7878" \
     --noeud-id "${NOEUD_BASE}" \
     --sortie "${OUT_P}" \
-    --population-depart "genomes/champion-palier1-14e.json:45" \
-    --population-depart "genomes/champion-outils-palier3-18ab.json:25" \
-    --population-depart "genomes/champion-coop-palier4-18v2.json:25" \
-    --population-depart "genomes/herbivore-terrestre-10.json:15" \
-    --population-depart "genomes/oiseau-10.json:15" \
-    --population-depart "genomes/poisson-10.json:15" \
-    --population-depart "genomes/camoufle-10.json:10" \
-    --population-depart "genomes/venimeux-10.json:10" \
-    --population-depart "genomes/omnivore-10.json:10" \
-    --population-depart "genomes/carnivore-meute-10.json:20" \
-    --population-depart "genomes/requin-10.json:10" \
+    "${POET_POP_ARGS[@]}" \
     > "${OUT_P}/poet.log" 2>&1 || true
 fi
 
