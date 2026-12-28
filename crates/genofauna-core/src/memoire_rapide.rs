@@ -30,6 +30,10 @@ pub const EMPLACEMENTS_MEMOIRE_MAX: usize = 8;
 
 /// Seuil minimal de la sortie cérébrale `MemoirePorte` pour déclencher une écriture.
 pub const SEUIL_PORTE_ECRITURE: f32 = 0.25;
+/// Zone morte de saillance `max(|v0|, |v1|)` en mode `ecriture_modulee_par_saillance`
+/// (analogue V2.2b de la plasticité à trois facteurs V2.1 : une valeur neutre
+/// `[0, 0]` n'efface jamais un souvenir déjà gravé lorsque la porte reste ouverte).
+pub const SEUIL_SAILLANCE_ECRITURE: f32 = 0.10;
 
 /// Paramètres de la mémoire rapide (*Fast Weights*) et des signatures
 /// individuelles (section `[memoire_rapide]`, inactif par défaut).
@@ -53,6 +57,11 @@ pub struct ConfigMemoireRapide {
     pub proba_perturber_capacite: f32,
     /// Écart-type gaussien de mutation de `Genome::capacite_memoire_rapide`.
     pub ecart_type_capacite: f32,
+    /// Active l'écriture modulée par la saillance de la valeur (`max(|v0|, |v1|)`,
+    /// V2.2b — 100 % opt-in, `false` par défaut pour préserver les empreintes 1–18).
+    /// Empêche une porte restée ouverte au repos (`v ≈ [0, 0]`) d'effacer un
+    /// souvenir existant, comme la modulation `M(t)` en plasticité V2.1.
+    pub ecriture_modulee_par_saillance: bool,
 }
 
 impl Default for ConfigMemoireRapide {
@@ -66,6 +75,7 @@ impl Default for ConfigMemoireRapide {
             cout_memoire_rapide: 0.03,
             proba_perturber_capacite: 0.12,
             ecart_type_capacite: 0.10,
+            ecriture_modulee_par_saillance: false,
         }
     }
 }
@@ -302,6 +312,24 @@ impl MemoireRapide {
         dt: f32,
         capacite: usize,
     ) -> bool {
+        self.ecrire_modulee(cle, valeur, porte, vitesse_ecriture, dt, capacite, false)
+    }
+
+    /// Variante opt-in (V2.2b) de [`Self::ecrire`] : si `par_saillance` vaut `true`,
+    /// l'intensité d'écriture est multipliée par la saillance normalisée de la
+    /// valeur `max(|v0|, |v1|)` hors de la zone morte [`SEUIL_SAILLANCE_ECRITURE`],
+    /// empêchant une valeur neutre au repos d'écraser un souvenir existant.
+    #[allow(clippy::too_many_arguments)]
+    pub fn ecrire_modulee(
+        &mut self,
+        cle: [f32; DIM_CLE_MEMOIRE],
+        valeur: [f32; DIM_VAL_MEMOIRE],
+        porte: f32,
+        vitesse_ecriture: f32,
+        dt: f32,
+        capacite: usize,
+        par_saillance: bool,
+    ) -> bool {
         const SEUIL_MEME_CLE: f32 = 0.80;
 
         let cap = capacite.min(EMPLACEMENTS_MEMOIRE_MAX);
@@ -314,8 +342,23 @@ impl MemoireRapide {
         }
         let k_norm = normaliser_cle(cle);
         let v_bornee = [valeur[0].clamp(-1.0, 1.0), valeur[1].clamp(-1.0, 1.0)];
-        let intensite =
+        let intensite_porte =
             ((porte - SEUIL_PORTE_ECRITURE) / (1.0 - SEUIL_PORTE_ECRITURE)).clamp(0.0, 1.0);
+        let intensite = if par_saillance {
+            let saillance = v_bornee[0].abs().max(v_bornee[1].abs());
+            if saillance <= SEUIL_SAILLANCE_ECRITURE {
+                return false;
+            }
+            let saillance_norm = ((saillance - SEUIL_SAILLANCE_ECRITURE)
+                / (1.0 - SEUIL_SAILLANCE_ECRITURE))
+                .clamp(0.0, 1.0);
+            intensite_porte * saillance_norm
+        } else {
+            intensite_porte
+        };
+        if intensite <= 1e-4 {
+            return false;
+        }
         let alpha = (1.0 - (-vitesse_ecriture * intensite * dt).exp()).clamp(0.05, 1.0);
 
         // 1. Chercher un emplacement existant proche de cette clé.
@@ -560,5 +603,40 @@ mod tests {
         let n1 = (s1[0] * s1[0] + s1[1] * s1[1] + s1[2] * s1[2]).sqrt();
         assert!((n1 - 1.0).abs() < 1e-5);
         assert!(produit_scalaire(s1, s2).abs() < 0.99);
+    }
+
+    #[test]
+    fn ecriture_modulee_par_saillance_preserve_le_souvenir_au_repos() {
+        let mut mem_classique = MemoireRapide::vide();
+        let mut mem_saillance = MemoireRapide::vide();
+        let cle = normaliser_cle([1.0, 0.0, 0.0]);
+
+        assert!(mem_classique.ecrire_modulee(cle, [-0.85, 0.0], 0.9, 5.0, 0.5, 6, false));
+        assert!(mem_saillance.ecrire_modulee(cle, [-0.85, 0.0], 0.9, 5.0, 0.5, 6, true));
+
+        // 60 pas au repos avec porte restée ouverte et valeur neutre [0, 0].
+        for _ in 0..60 {
+            mem_classique.ecrire_modulee(cle, [0.0, 0.0], 0.6, 4.0, 1.0 / 30.0, 6, false);
+            assert!(!mem_saillance.ecrire_modulee(cle, [0.0, 0.0], 0.6, 4.0, 1.0 / 30.0, 6, true));
+        }
+
+        let (vc, _) = mem_classique.lire(cle);
+        let (vs, cs) = mem_saillance.lire(cle);
+        assert!(
+            vc[0].abs() < 0.05,
+            "le mode classique doit effacer vers 0, eu {vc:?}"
+        );
+        assert!(
+            vs[0] < -0.55 && cs > 0.65,
+            "le mode saillance doit préserver le souvenir, eu {vs:?} / {cs}"
+        );
+
+        // Une nouvelle valeur saillante opposée met bien à jour le souvenir.
+        assert!(mem_saillance.ecrire_modulee(cle, [0.9, 0.0], 0.9, 6.0, 1.0, 6, true));
+        let (vs2, _) = mem_saillance.lire(cle);
+        assert!(
+            vs2[0] > 0.6,
+            "un événement saillant opposé doit inverser le souvenir, eu {vs2:?}"
+        );
     }
 }

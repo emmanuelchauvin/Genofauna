@@ -2707,13 +2707,14 @@ impl Monde {
                     .emplacements_effectifs(creature.genome.capacite_memoire_rapide);
                 if let Some(mr) = creature.memoire_rapide.as_deref_mut() {
                     mr.decliner(dt_pas, memoire_rapide_cfg.declin_par_s);
-                    mr.ecrire(
+                    mr.ecrire_modulee(
                         creature.derniere_signature_vue,
                         [v0, v1],
                         porte,
                         memoire_rapide_cfg.vitesse_ecriture,
                         dt_pas,
                         cap_eff,
+                        memoire_rapide_cfg.ecriture_modulee_par_saillance,
                     );
                 }
             }

@@ -86,6 +86,8 @@ fn config_epreuve_palier2(base: &ConfigMonde, graine: u64, mode_v22: bool) -> Co
         cfg.memoire_rapide.portee_signature = 28.0;
         cfg.memoire_rapide.declin_par_s = 0.001;
         cfg.memoire_rapide.vitesse_ecriture = 6.0;
+        cfg.memoire_rapide.ecriture_modulee_par_saillance =
+            base.memoire_rapide.ecriture_modulee_par_saillance;
     } else {
         cfg.memoire_sociale.actif = true;
         cfg.memoire_sociale.portee_reconnaissance = 25.0;
@@ -300,23 +302,28 @@ fn evaluer_memoire_rapide_ood(
         let angle = (i as f32) * std::f32::consts::FRAC_PI_2;
         let dec = if i % 2 == 0 { 0.40 } else { -0.40 };
         let (sa, st) = PAIRES_OOD[(i as usize) % PAIRES_OOD.len()];
-        let Some(((da, ca), (dt, ct))) =
-            simuler_rencontre_v22_ood(cfg_base, genome, graine, angle, dec, sa, st, false)
-        else {
-            continue;
-        };
-        let Some(((da_ab, ca_ab), (dt_ab, ct_ab))) =
-            simuler_rencontre_v22_ood(cfg_base, genome, graine, angle, dec, sa, st, true)
-        else {
-            continue;
-        };
-        let l1: f32 = (0..4).map(|k| (ca[k] - ct[k]).abs()).sum();
-        let l1_ab: f32 = (0..4).map(|k| (ca_ab[k] - ct_ab[k]).abs()).sum();
-        sum_da += da;
-        sum_dt += dt;
-        sum_l1 += l1;
-        sum_abl += (dt_ab - da_ab).abs() + l1_ab;
-        valides += 1;
+        // Contre-balancement exact `(sa, st)` ET `(st, sa)` sur chaque graine :
+        // `E[sig_tricheur - sig_allie] = [0, 0, 0]`, rendant mathématiquement
+        // impossible tout faux positif par réflexe direct sur `SignatureProche0..2`.
+        for (k_a, k_t) in [(sa, st), (st, sa)] {
+            let Some(((da, ca), (dt, ct))) =
+                simuler_rencontre_v22_ood(cfg_base, genome, graine, angle, dec, k_a, k_t, false)
+            else {
+                continue;
+            };
+            let Some(((da_ab, ca_ab), (dt_ab, ct_ab))) =
+                simuler_rencontre_v22_ood(cfg_base, genome, graine, angle, dec, k_a, k_t, true)
+            else {
+                continue;
+            };
+            let l1: f32 = (0..4).map(|k| (ca[k] - ct[k]).abs()).sum();
+            let l1_ab: f32 = (0..4).map(|k| (ca_ab[k] - ct_ab[k]).abs()).sum();
+            sum_da += da;
+            sum_dt += dt;
+            sum_l1 += l1;
+            sum_abl += (dt_ab - da_ab).abs() + l1_ab;
+            valides += 1;
+        }
     }
 
     if valides == 0 {
@@ -707,6 +714,53 @@ mod tests {
         assert!(
             r.palier2_social_valide,
             "verdict P2 OOD attendu valide : {r:?}"
+        );
+    }
+
+    #[test]
+    fn reflexe_direct_signature_ne_peut_pas_tricher_en_palier2_ood() {
+        let mut cfg = ConfigMonde::default();
+        cfg.memoire_rapide.actif = true;
+        cfg.memoire_rapide.ecriture_modulee_par_saillance = true;
+        cfg.memoire_sociale.actif = false;
+
+        // Reproduit le raccourci réflexe observé sur `foret_v5 #2821638` :
+        // câblage direct massif `SignatureProche1 → moteurs` sans `MemoireRapide`.
+        let mut g = Genome::immobile(&cfg.creatures);
+        g.memoire_sociale = 0.0;
+        g.capacite_memoire_rapide = 0.5;
+        g.biais_sorties = [0.30, 0.30];
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::SignatureProche1,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: -3.45,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::SignatureProche1,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 2.30,
+            actif: true,
+        });
+
+        let r = evaluer_memoire_sociale_genome(&cfg, &g, "tricheur-reflexe-sig1", 4);
+        assert!(
+            r.delta_distance.abs() < 0.05,
+            "le contre-balancement OOD doit annuler le réflexe direct, eu Δd = {:.3}",
+            r.delta_distance
+        );
+        assert!(
+            r.chute_ablation_pct < 1.0,
+            "l'ablation de MemoireRapide ne doit pas faire chuter un réflexe direct, eu {:.1} %",
+            r.chute_ablation_pct
+        );
+        assert!(
+            !r.palier2_social_valide,
+            "un réflexe direct sur SignatureProche1 ne doit jamais valider Palier 2"
         );
     }
 }
