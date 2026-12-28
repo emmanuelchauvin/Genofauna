@@ -87,3 +87,32 @@ Commande de reproduction exacte (3 secondes sur tout PC) :
 ```bash
 cargo run --release -p genofauna-lab -- palier4 --config config/etape18d-substrat-v2-complet.toml --genome genomes/champion-coop-palier4-18v2.json --graines 10
 ```
+
+---
+
+## 4. Méga-Run de nuit adaptatif (`meganuit18-20261227`) — Substrat V2 complet + Option A/B (`1 248` heures-îlots)
+
+Campagne nocturne de `72 h` simulées × `4` nœuds grille (`1 152` h-îlots) + `72` itérations POET × `8` niches (`96` h-îlots) = **`1 248` heures-îlots** exécutée sur Google Cloud (`24 vCPUs Spot`, `0` préemption Spot, suppression vérifiée des 4 VM temporaires → `0 USD` résiduel, seul `genofauna-relais-public` conservé), amorcée conjointement avec nos **3 champions 100 % évolués** (`champion-palier1-14e` + `champion-outils-palier3-18ab` + `champion-coop-palier4-18v2`) et la pression sociale P2 renforcée (`config/etape18-nuit-adaptatif.toml`).
+
+### 4.1 Bilan global (`5 / 5` énergie exacte)
+
+| Nœud (`72 h` / `72` it.) | Config | Population finale | Complexité MODES moy. | Nouvelles innovations Bedau | Migrations reçues *(refusées)* | Adoption V2.1 / V2.2 / V2.3 / V2.4 | Énergie exacte |
+|---|---|---:|---:|---:|---:|---|:---:|
+| `eu1-p23-1` | `18d` complet | `979` | `276,2` | `43 818` | `1 684` (`0`) | `87–96 %` / `63–89 %` / `77–93 %` / `77–96 %` | **OK** |
+| `eu1-p23-2` | `18-nuit` | `975` | `375,8` | `42 000` | `1 682` (`0`) | `90–96 %` / `76–93 %` / `86–93 %` / `86–96 %` | **OK** |
+| `eu4-p23-1` | `18-nuit` | `765` | **`436,1`** | `41 411` | `1 706` (`0`) | `86–93 %` / `83–90 %` / `79–90 %` / `75–93 %` | **OK** |
+| `eu4-p23-2` | `18-nuit` | `892` | `422,1` | `41 793` | `1 678` (`0`) | `86–94 %` / `69–88 %` / `83–93 %` / `83–94 %` | **OK** |
+| `eu1c-poet` *(8 niches)* | `18-nuit` | `747` | **pic `870,1` *(record)*** | — | — | `83–95 %` / `51–89 %` / `60–92 %` / `62–95 %` | **OK** |
+| **Total** | — | **`4 358`** | **record `870,1`** | **`169 022`** | **`6 750` (`0`)** | **Câbles maîtrisés `73–118`** | **`5 / 5` OK** |
+
+### 4.2 Enseignements majeurs et intégrité anti-triche
+
+1. **Nouveaux records absolus POET** : `max_complexite_eff = 870,1` (ancien record `753,7`) et **`max_im_bits = 1,019 bit`** (premier franchissement de `1,0 bit` d'information mutuelle en POET, ancien record `0,972 bit`).
+2. **Confirmation indépendante du Palier 4 (coopération sur objet lourd OOD) sur la Grille** : `eu1-p23-2 / polaire #19484501` (gén. `1 424`) valide **`genofauna-lab palier4 --graines 10`** à **`100 %` duo, `0 %` solo, `0 %` partenaire figé, `100,0 %` chute d'ablation, `160,0 u` mangées vs `0,0 u` → `82,1 / 100 VALIDÉ ✓`** — prouvant que la coopération sur objet lourd émerge de manière reproductible dans un deuxième biome (`polaire`) et un second Méga-Run indépendant.
+3. **Progression nette de la pré-émergence Palier 2 *Fast Weights* et validation de l'anti-triche OOD** :
+   - Sur la grille, les 4 nœuds progressent tous en pré-émergence P2 (`P2 soc = 0,11` à `0,36`, `Δd = +0,24 u` sur `eu4-p23-1`, contre `0,00–0,07` sur `mega18v2`), et `eu1-p23-1` atteint `693 IG` (`survie 532,8 s = ×4,20`, `0 %` tuées, `+6,6 s` ablation plasticité).
+   - En POET (`foret_v5 #2821638`, gén. `884`), un candidat atteint `Δd = +1,11 u` sur `10` graines (`+2,80 u` sur 4 graines, `L1 = 0,500`) et câble spontanément `obsissuevalence → memoirevalecrire0`, `fatigue → memoireporte` et `memoiregauche/droite → moteurs`, **mais notre ablation causale de `MemoireRapide` détecte honnêtement un biais réflexe direct sur `SignatureProche1` (`Δ_ablation = 6,35 u`, chute `0 %`) et refuse à juste titre la validation Palier 2**.
+4. **Conclusion scientifique globale de l'Étape 18** :
+   - **Substrat évolutif V2 (`18a–18d`) validé de bout en bout** sur `> 2 566` heures-îlots cumulées (`mega18ab` + `mega18v2` + `meganuit18`, `377 969` nouvelles innovations Bedau, `100 %` énergie exacte).
+   - **Évolution arborescente confirmée** : 3 capacités distinctes sont désormais validées par pure évolution en généralisation OOD (**Palier 1 vocal `1 439 IG`**, **Palier 3 outils simples `100,0 / 100`**, **Palier 4 coopération sur objet lourd `82,9 / 100` et `82,1 / 100`**), tandis que le **Palier 2 spatial *Fast Weights* (`Δd ≥ 1,50 u` avec chute ablation `≥ 80 %`)** et la **réunion cumulative `P1 + P2 + P3 + P4` dans un génome unique** restent les objectifs prioritaires pour faire monter le record cumulatif officiel **`1 439 IG`**.
+
