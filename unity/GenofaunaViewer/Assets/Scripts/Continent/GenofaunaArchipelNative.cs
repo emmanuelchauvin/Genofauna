@@ -331,6 +331,8 @@ namespace Genofauna.Continent
         public float[] biais_sorties;
         public float[] entrees;
         public float[] commandes;
+        public string[] noms_entrees_internes;
+        public string[] noms_sorties;
         public DetailOrgane[] organes;
         public DetailNeuroneCache[] neurones_caches;
         public DetailCable[] cables;

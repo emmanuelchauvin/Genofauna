@@ -1,5 +1,7 @@
 // Composants vectoriels UI Toolkit (Painter2D) pour la Grande Grille Citoyenne :
 // - `JaugeIgVE` : jauge officielle de l'Indice Genofauna (`IG 0 → 10 000+`, 10 Paliers)
+//   + jalons dorés pour les capacités OOD isolées débloquées sur le Substrat V2
+// - `BadgesPaliersVE` : rangée compacte de badges par palier (P1, P2, P3, P4)
 // - `RadarSixAxesVE` : radar cognitif à 6 axes (`Éco, Adapt, Comm, Soc, Outil, Cult`)
 
 using UnityEngine;
@@ -11,9 +13,15 @@ namespace Genofauna.Planete3D
     {
         private uint igScore = 1439;
         private int palierAtteint = 1;
+        // Badges isolés OOD vérifiés (Substrat V2 : P1 Vocal, P3 Outils 100/100, P4 Coop 82.9/100).
+        private readonly bool[] badgesOod = new bool[10];
 
         public JaugeIgVE()
         {
+            badgesOod[0] = true;
+            badgesOod[1] = true;
+            badgesOod[3] = true;
+            badgesOod[4] = true;
             style.height = 38f;
             style.minHeight = 38f;
             pickingMode = PickingMode.Ignore;
@@ -24,6 +32,15 @@ namespace Genofauna.Planete3D
         {
             igScore = ig;
             palierAtteint = Mathf.Clamp(palier, 0, 9);
+            MarkDirtyRepaint();
+        }
+
+        public void DefinirBadgesOod(bool p1, bool p2, bool p3, bool p4)
+        {
+            badgesOod[1] = p1;
+            badgesOod[2] = p2;
+            badgesOod[3] = p3;
+            badgesOod[4] = p4;
             MarkDirtyRepaint();
         }
 
@@ -66,17 +83,98 @@ namespace Genofauna.Planete3D
             p.Fill();
 
             // Jalons des 10 Paliers (0..9 : Horizon Proto-Humain).
+            // Vert émeraude = palier cumulatif atteint ; Or = badge OOD isolé validé (Substrat V2).
             for (int k = 0; k <= 10; k++)
             {
                 float x = w * (k / 10f);
                 bool atteint = k <= palierAtteint;
-                p.strokeColor = atteint ? new Color(0.32f, 0.96f, 0.66f, 0.95f) : new Color(0.32f, 0.42f, 0.54f, 0.65f);
-                p.lineWidth = k == 9 || k == 10 ? 2f : 1.2f;
+                bool oodSeul = !atteint && k < badgesOod.Length && badgesOod[k];
+                p.strokeColor = atteint
+                    ? new Color(0.32f, 0.96f, 0.66f, 0.95f)
+                    : (oodSeul ? new Color(1.0f, 0.80f, 0.24f, 0.95f) : new Color(0.32f, 0.42f, 0.54f, 0.65f));
+                p.lineWidth = (k == 9 || k == 10 || oodSeul) ? 2f : 1.2f;
                 p.BeginPath();
                 p.MoveTo(new Vector2(x, barY - 3f));
                 p.LineTo(new Vector2(x, barY + barH + 7f));
                 p.Stroke();
+
+                if (oodSeul)
+                {
+                    p.fillColor = new Color(1.0f, 0.80f, 0.24f, 0.95f);
+                    p.BeginPath();
+                    p.Arc(new Vector2(x, barY + barH + 7f), 3.2f, 0f, 360f);
+                    p.Fill();
+                }
             }
+        }
+    }
+
+    /// <summary>
+    /// Rangée compacte des badges isolés par palier (Substrat V2), affichée en
+    /// complément de la jauge cumulative `IG` sans diluer le score global.
+    /// </summary>
+    public sealed class BadgesPaliersVE : VisualElement
+    {
+        private readonly Label[] pilules = new Label[4];
+
+        public BadgesPaliersVE()
+        {
+            style.flexDirection = FlexDirection.Row;
+            style.flexWrap = Wrap.Wrap;
+            style.marginTop = 2f;
+            style.marginBottom = 6f;
+            pickingMode = PickingMode.Ignore;
+
+            for (int i = 0; i < 4; i++)
+            {
+                var l = new Label { pickingMode = PickingMode.Ignore };
+                l.style.fontSize = 9;
+                l.style.unityFontStyleAndWeight = FontStyle.Bold;
+                l.style.paddingLeft = 6f;
+                l.style.paddingRight = 6f;
+                l.style.paddingTop = 2f;
+                l.style.paddingBottom = 2f;
+                l.style.marginRight = 4f;
+                l.style.marginBottom = 3f;
+                l.style.borderTopLeftRadius = 8f;
+                l.style.borderTopRightRadius = 8f;
+                l.style.borderBottomLeftRadius = 8f;
+                l.style.borderBottomRightRadius = 8f;
+                l.style.borderTopWidth = 1f;
+                l.style.borderBottomWidth = 1f;
+                l.style.borderLeftWidth = 1f;
+                l.style.borderRightWidth = 1f;
+                Add(l);
+                pilules[i] = l;
+            }
+            DefinirBadges(true, false, true, true, false);
+        }
+
+        public void DefinirBadges(bool p1, bool p2, bool p3, bool p4, bool en)
+        {
+            AppliquerPilule(0, en ? (p1 ? "P1 Vocal ✓" : "P1 Vocal ·") : (p1 ? "P1 Vocal ✓" : "P1 Vocal ·"), p1, false);
+            AppliquerPilule(1, en ? (p2 ? "P2 Soc ✓" : "P2 Soc ~") : (p2 ? "P2 Soc ✓" : "P2 Soc ~"), p2, !p2);
+            AppliquerPilule(2, en ? (p3 ? "P3 Tool ✓ 100" : "P3 Tool ·") : (p3 ? "P3 Outil ✓ 100" : "P3 Outil ·"), p3, false);
+            AppliquerPilule(3, en ? (p4 ? "P4 Coop ✓ 83" : "P4 Coop ·") : (p4 ? "P4 Coop ✓ 83" : "P4 Coop ·"), p4, false);
+        }
+
+        private void AppliquerPilule(int idx, string texte, bool valide, bool preEmergence)
+        {
+            Label l = pilules[idx];
+            l.text = texte;
+            Color bord = valide
+                ? new Color(0.22f, 0.86f, 0.52f, 0.80f)
+                : (preEmergence ? new Color(0.22f, 0.78f, 0.96f, 0.70f) : new Color(0.28f, 0.36f, 0.46f, 0.55f));
+            l.style.backgroundColor = valide
+                ? new Color(0.10f, 0.34f, 0.24f, 0.85f)
+                : (preEmergence ? new Color(0.09f, 0.24f, 0.36f, 0.80f) : new Color(0.08f, 0.11f, 0.16f, 0.75f));
+            l.style.color = valide
+                ? new Color(0.32f, 0.96f, 0.66f, 1f)
+                : (preEmergence ? new Color(0.42f, 0.86f, 1f, 1f) : new Color(0.58f, 0.66f, 0.74f, 1f));
+            l.style.borderTopColor = bord;
+            l.style.borderBottomColor = bord;
+            l.style.borderLeftColor = bord;
+            l.style.borderRightColor = bord;
         }
     }
 

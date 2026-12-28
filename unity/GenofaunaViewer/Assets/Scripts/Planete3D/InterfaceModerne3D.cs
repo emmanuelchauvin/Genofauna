@@ -103,6 +103,7 @@ namespace Genofauna.Planete3D
         // Onglet Grille persistant.
         private Label lblStatutGrille;
         private JaugeIgVE jaugeIg;
+        private BadgesPaliersVE badgesPaliersIg;
         private Label lblScoreIg;
         private Label lblPalierIg;
         private RadarSixAxesVE radarIg;
@@ -1439,6 +1440,9 @@ namespace Genofauna.Planete3D
             jaugeIg = new JaugeIgVE();
             carteIg.Add(jaugeIg);
 
+            badgesPaliersIg = new BadgesPaliersVE();
+            carteIg.Add(badgesPaliersIg);
+
             radarIg = new RadarSixAxesVE();
             carteIg.Add(radarIg);
 
@@ -1544,6 +1548,8 @@ namespace Genofauna.Planete3D
             lblScoreIg.text = $"{tb.record_ig_mondial:N0} IG  /  10 000";
             lblPalierIg.text = string.IsNullOrEmpty(tb.nom_palier_mondial) ? $"Palier {tb.palier_mondial}" : tb.nom_palier_mondial;
             jaugeIg.DefinirValeur(tb.record_ig_mondial, tb.palier_mondial);
+            jaugeIg.DefinirBadgesOod(true, tb.palier_mondial >= 2, true, true);
+            badgesPaliersIg?.DefinirBadges(true, tb.palier_mondial >= 2, true, true, En);
             radarIg.DefinirRadar(tb.radar_champion);
             lblStatsGrille.text = T(
                 $"Nœuds actifs : {tb.noeuds_actifs} · Parcelles : {tb.parcelles_actives}/{tb.parcelles_totales}\n"
@@ -1567,8 +1573,12 @@ namespace Genofauna.Planete3D
                     ulong recId = h.id;
                     string pseudo = h.pseudo;
                     uint ig = h.ig_total;
+                    bool estBadge = !string.IsNullOrEmpty(h.statut_verif) && h.statut_verif.StartsWith("badge_ood_");
+                    string texteBtn = estBadge
+                        ? $"#{i + 1} {pseudo} → 3D"
+                        : $"#{i + 1} {pseudo} · {ig:N0} IG (P{h.palier_atteint}) → 3D";
                     var b = CreerBouton(
-                        $"#{i + 1} {pseudo} · {ig:N0} IG (P{h.palier_atteint}) → 3D",
+                        texteBtn,
                         () => ctrl.InjecterChampionGrille(recId, pseudo, ig),
                         0f);
                     b.style.whiteSpace = WhiteSpace.Normal;

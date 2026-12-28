@@ -699,6 +699,58 @@ code { background: rgba(56, 189, 248, 0.14); color: var(--cyan); padding: 1px 5p
 .tag-ref { background: rgba(245, 197, 66, 0.16); color: var(--gold); border: 1px solid rgba(245, 197, 66, 0.4); }
 .tag-live { background: rgba(16, 185, 129, 0.16); color: var(--emerald); border: 1px solid rgba(16, 185, 129, 0.4); }
 
+.ood-badges-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--input-bg);
+  border: 1px solid var(--card-border);
+}
+.ood-badges-box .eyebrow { margin-bottom: 6px; }
+.ood-badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ood-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  color: var(--muted);
+}
+.ood-pill.ok {
+  border-color: rgba(16, 185, 129, 0.55);
+  background: rgba(16, 185, 129, 0.14);
+  color: var(--emerald);
+}
+.ood-pill.wip {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--cyan);
+}
+.thermo-step.ood-unlocked {
+  border-color: rgba(245, 197, 66, 0.55);
+  background: rgba(245, 197, 66, 0.08);
+}
+.step-ood-tag {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  background: rgba(245, 197, 66, 0.18);
+  color: var(--gold);
+  border: 1px solid rgba(245, 197, 66, 0.42);
+  vertical-align: middle;
+}
+
 .repro-card { margin-top: 18px; }
 .repro-card h3 { margin: 2px 0 6px; font-size: 1.08rem; }
 .repro-card p { margin: 0 0 8px; }

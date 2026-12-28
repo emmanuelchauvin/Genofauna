@@ -344,7 +344,11 @@ struct ConfigArchipelToml {
     #[serde(default)]
     memoire_sociale: Option<genofauna_core::ConfigMemoireSociale>,
     #[serde(default)]
+    memoire_rapide: Option<genofauna_core::ConfigMemoireRapide>,
+    #[serde(default)]
     outils: Option<genofauna_core::ConfigOutils>,
+    #[serde(default)]
+    objets_physiques: Option<genofauna_core::ConfigObjetsPhysiques>,
     #[serde(default)]
     energie_max_creature: Option<f32>,
     #[serde(default)]
@@ -426,7 +430,11 @@ struct ConfigIlotToml {
     #[serde(default)]
     memoire_sociale: Option<genofauna_core::ConfigMemoireSociale>,
     #[serde(default)]
+    memoire_rapide: Option<genofauna_core::ConfigMemoireRapide>,
+    #[serde(default)]
     outils: Option<genofauna_core::ConfigOutils>,
+    #[serde(default)]
+    objets_physiques: Option<genofauna_core::ConfigObjetsPhysiques>,
     #[serde(default)]
     liens: Vec<ConfigLienFrontiere>,
 }
@@ -591,11 +599,23 @@ fn charger_config_archipel(chemin: &Path) -> Result<ConfigArchipel, String> {
         if let Some(ms) = item.memoire_sociale {
             cfg.memoire_sociale = ms;
         }
+        if let Some(ref mr) = brut.memoire_rapide {
+            cfg.memoire_rapide = mr.clone();
+        }
+        if let Some(mr) = item.memoire_rapide {
+            cfg.memoire_rapide = mr;
+        }
         if let Some(ref ou) = brut.outils {
             cfg.outils = ou.clone();
         }
         if let Some(ou) = item.outils {
             cfg.outils = ou;
+        }
+        if let Some(ref op) = brut.objets_physiques {
+            cfg.objets_physiques = op.clone();
+        }
+        if let Some(op) = item.objets_physiques {
+            cfg.objets_physiques = op;
         }
         if let Some(v) = brut.energie_max_creature {
             cfg.creatures.energie_max = v;
@@ -799,9 +819,86 @@ struct DetailCreatureJson {
     biais_sorties: [f32; 2],
     entrees: Vec<f32>,
     commandes: Vec<f32>,
+    noms_entrees_internes: Vec<&'static str>,
+    noms_sorties: Vec<&'static str>,
     organes: Vec<DetailOrgane>,
     neurones_caches: Vec<DetailNeuroneCache>,
     cables: Vec<DetailCable>,
+}
+
+/// Construit les libellés courts exacts des entrées internes actives dans
+/// l'ordre canonique de `Genome::index_neurone` (Étapes 7a à 18d).
+fn noms_entrees_internes_detail(cfg: &ConfigMonde) -> Vec<&'static str> {
+    let mut noms = Vec::with_capacity(48);
+    if cfg.vie_interieure.actif {
+        noms.extend_from_slice(&["Faim", "Peur", "Fatig."]);
+    }
+    if cfg.niche.actif {
+        noms.extend_from_slice(&["Transp.", "Abri", "CapNid"]);
+    }
+    if cfg.culture.actif {
+        noms.extend_from_slice(&["EcA", "EcB", "CapS"]);
+        if cfg.culture.audition_stereo {
+            noms.extend_from_slice(&["EcAG", "EcAD", "EcBG", "EcBD"]);
+        }
+        if cfg.culture.spectre_vocal_actif {
+            noms.extend_from_slice(&["Voc0G", "Voc0D", "Voc1G", "Voc1D", "Voc2G", "Voc2D"]);
+        }
+        if cfg.culture.observation_comportementale {
+            noms.extend_from_slice(&["ObsPort", "ObsImp", "ObsVoc", "ObsVal"]);
+        }
+    }
+    if cfg.memoire_sociale.actif {
+        noms.extend_from_slice(&["Rep", "Fam"]);
+        if cfg.memoire_sociale.perception_stereo {
+            noms.extend_from_slice(&["RepG", "RepD"]);
+        }
+    }
+    if cfg.outils.actif {
+        noms.extend_from_slice(&["PortOut", "CapOut", "CapCoq"]);
+        if cfg.outils.perception_stereo {
+            noms.extend_from_slice(&["OutG", "OutD", "CoqG", "CoqD"]);
+        }
+    }
+    if cfg.memoire_rapide.actif {
+        noms.extend_from_slice(&[
+            "Sig0", "Sig1", "Sig2", "MemV0", "MemV1", "MemCf", "MemG", "MemD", "Val",
+        ]);
+    }
+    if cfg.objets_physiques.actif {
+        noms.extend_from_slice(&[
+            "ObjG", "ObjD", "ObjLG", "ObjLD", "PortObj", "Masse", "Durete", "ObjE",
+        ]);
+    }
+    noms
+}
+
+/// Construit les libellés courts exacts des sorties neuronales actives dans
+/// l'ordre canonique de `Genome::index_neurone` (Étapes 3 à 18d).
+fn noms_sorties_detail(cfg: &ConfigMonde) -> Vec<&'static str> {
+    let mut noms = vec!["Mot G", "Mot D"];
+    if cfg.social.actif {
+        noms.push("Cri");
+    }
+    if cfg.niche.actif {
+        noms.push("Niche");
+    }
+    if cfg.culture.actif {
+        noms.extend_from_slice(&["SigA", "SigB"]);
+        if cfg.culture.spectre_vocal_actif {
+            noms.extend_from_slice(&["Voc0", "Voc1", "Voc2"]);
+        }
+    }
+    if cfg.outils.actif {
+        noms.push("Outil");
+    }
+    if cfg.memoire_rapide.actif {
+        noms.extend_from_slice(&["MemP", "MemW0", "MemW1"]);
+    }
+    if cfg.objets_physiques.actif {
+        noms.extend_from_slice(&["Preh", "Imp", "Liais"]);
+    }
+    noms
 }
 
 fn construire_detail_creature(
@@ -821,7 +918,9 @@ fn construire_detail_creature(
         + cfg.niche.entrees_supplementaires()
         + cfg.culture.entrees_supplementaires()
         + cfg.memoire_sociale.entrees_supplementaires()
-        + cfg.outils.entrees_supplementaires();
+        + cfg.outils.entrees_supplementaires()
+        + cfg.memoire_rapide.entrees_supplementaires()
+        + cfg.objets_physiques.entrees_supplementaires();
     let nb_yeux = creature.plan.nombre(TypeOrgane::Oeil);
     let nb_entrees_yeux = nb_yeux * nb_canaux;
     let nb_entrees = nb_entrees_yeux + nb_internes;
@@ -970,6 +1069,8 @@ fn construire_detail_creature(
         biais_sorties: creature.genome.biais_sorties,
         entrees,
         commandes: creature.commandes.clone(),
+        noms_entrees_internes: noms_entrees_internes_detail(cfg),
+        noms_sorties: noms_sorties_detail(cfg),
         organes,
         neurones_caches,
         cables,
@@ -2554,5 +2655,46 @@ mod tests {
             );
             gf_archipel_detruire(a);
         }
+    }
+
+    #[test]
+    fn ffi_charge_config_substrat_v2_et_aligne_libelles_cerveau() {
+        let racine = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let chemin = racine
+            .join("config")
+            .join("etape18d-substrat-v2-complet.toml");
+        let cfg = charger_config_archipel(&chemin).expect("chargement config V2 complet");
+        let m_cfg = &cfg.ilots[0].config;
+        assert!(m_cfg.cognition.meta_plasticite_active);
+        assert!(m_cfg.memoire_rapide.actif);
+        assert!(m_cfg.objets_physiques.actif);
+        assert!(m_cfg.culture.spectre_vocal_actif);
+        assert!(m_cfg.culture.observation_comportementale);
+
+        let nb_internes_attendu = m_cfg.vie_interieure.nombre_entrees()
+            + m_cfg.niche.entrees_supplementaires()
+            + m_cfg.culture.entrees_supplementaires()
+            + m_cfg.memoire_sociale.entrees_supplementaires()
+            + m_cfg.outils.entrees_supplementaires()
+            + m_cfg.memoire_rapide.entrees_supplementaires()
+            + m_cfg.objets_physiques.entrees_supplementaires();
+        let noms_in = noms_entrees_internes_detail(m_cfg);
+        assert_eq!(noms_in.len(), nb_internes_attendu);
+        assert!(
+            noms_in.contains(&"MemG") && noms_in.contains(&"ObjLG") && noms_in.contains(&"Voc2D")
+        );
+
+        let noms_out = noms_sorties_detail(m_cfg);
+        assert!(
+            noms_out.contains(&"Outil")
+                && noms_out.contains(&"MemP")
+                && noms_out.contains(&"Preh")
+                && noms_out.contains(&"Voc2")
+        );
     }
 }

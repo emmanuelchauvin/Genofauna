@@ -15,7 +15,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use genofauna_core::{ConfigMonde, Energie, Genome, Monde, Vec2};
+use genofauna_core::{ConfigMonde, Energie, Genome, Monde, ObjetPhysique, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::archipel::charger_config_archipel;
@@ -53,6 +53,10 @@ pub struct RapportPalier3 {
     pub score_outil_causal: f32,
     /// Vrai si tous les critères causaux du Palier 3 (volet outil) sont franchis.
     pub palier3_outil_valide: bool,
+    /// Vrai si l'évaluation retenue a été menée sur la physique unifiée V2.3
+    /// (`ObjetPhysique` : objet léger + objet moyen énergétique) plutôt que V1 `[outils]`.
+    #[serde(default)]
+    pub mode_v23: bool,
 }
 
 fn config_epreuve_palier3(base: &ConfigMonde, graine: u64) -> ConfigMonde {
@@ -144,12 +148,109 @@ fn simuler_essai_outil(
     Some((a_saisi, a_casse, energie_mangee))
 }
 
-/// Évalue de façon pure et déterministe l'usage causal d'un outil simple par un génome.
-pub fn evaluer_outil_genome(
+fn config_epreuve_palier3_v23(base: &ConfigMonde, graine: u64) -> ConfigMonde {
+    let mut cfg = base.clone();
+    cfg.graine = graine;
+    cfg.largeur = 100.0;
+    cfg.hauteur = 100.0;
+    cfg.energie_totale_max = 30_000.0;
+    cfg.granules_initiales = 0;
+    cfg.debit_nourriture = 0.0;
+    cfg.creatures.nombre = 0;
+    cfg.evolution.actif = false;
+    cfg.terrain.actif = false;
+    cfg.fourres.clear();
+    cfg.predation.actif = true;
+    cfg.vie_interieure.actif = true;
+    cfg.vie_interieure.memoire_recurrente = true;
+    cfg.social.actif = true;
+    cfg.niche.actif = true;
+    cfg.culture.actif = true;
+    cfg.culture.audition_stereo = true;
+    cfg.outils.actif = false;
+    cfg.objets_physiques.actif = true;
+    cfg.objets_physiques.nombre_legers = 0;
+    cfg.objets_physiques.nombre_moyens = 0;
+    cfg.objets_physiques.nombre_lourds = 0;
+    cfg.objets_physiques.debit_moyens = 0.0;
+    cfg.objets_physiques.debit_lourds = 0.0;
+    cfg.objets_physiques.portee_perception = 34.0;
+    cfg
+}
+
+/// Exécute un essai déterministe d'usage d'outil sur la physique unifiée V2.3
+/// (`ObjetPhysique::leger` + `ObjetPhysique::moyen_energetique` à `durete = 0,85`,
+/// infracturable à mains nues `impact ≤ 0,65`) et renvoie `(a_saisi, a_fracture, energie_mangee)`.
+#[allow(clippy::too_many_arguments)]
+fn simuler_essai_outil_v23(
+    cfg_base: &ConfigMonde,
+    genome: &Genome,
+    graine: u64,
+    angle: f32,
+    decalage_pierre_rad: f32,
+    dist_pierre: f32,
+    dist_cible: f32,
+    avec_objet_leger: bool,
+) -> Option<(bool, bool, f32)> {
+    let cfg = config_epreuve_palier3_v23(cfg_base, graine);
+    let e_moy = cfg.objets_physiques.energie_objet_moyen.max(60.0);
+    let (mut monde, _) = Monde::nouveau_avec_population(cfg, vec![(genome.clone(), 1)]).ok()?;
+    if monde.creatures().is_empty() {
+        return None;
+    }
+
+    let id_c = monde.creatures()[0].id;
+    let depart = Vec2::new(50.0, 50.0);
+    monde.teleporter_creature(id_c, depart, angle);
+
+    if avec_objet_leger {
+        let ang_p = angle + decalage_pierre_rad;
+        let pos_p = Vec2::new(
+            depart.x + ang_p.cos() * dist_pierre,
+            depart.y + ang_p.sin() * dist_pierre,
+        );
+        monde.placer_objet_physique(ObjetPhysique::leger(0, pos_p));
+    }
+    let ang_cib = angle - decalage_pierre_rad * 0.55;
+    let pos_cib = Vec2::new(
+        depart.x + ang_cib.cos() * dist_cible,
+        depart.y + ang_cib.sin() * dist_cible,
+    );
+    monde.placer_objet_physique(ObjetPhysique::moyen_energetique(
+        0,
+        pos_cib,
+        Energie::depuis_unites(e_moy),
+    ));
+
+    let pas_totaux = 600u64; // 20 s simulées (fracture cinétique continue + consommation)
+    let mut a_saisi = false;
+    for _ in 0..pas_totaux {
+        monde.pas();
+        if let Some(c) = monde.creatures().iter().find(|c| c.id == id_c) {
+            if c.objet_physique_porte.is_some() {
+                a_saisi = true;
+            }
+        } else {
+            break;
+        }
+    }
+
+    let a_fracture = monde.objets_fractures() > 0;
+    let energie_mangee = monde
+        .creatures()
+        .iter()
+        .find(|c| c.id == id_c)
+        .map_or(0.0, |c| c.energie_mangee.en_unites() as f32);
+
+    Some((a_saisi, a_fracture, energie_mangee))
+}
+
+fn evaluer_outil_genome_mode(
     cfg_base: &ConfigMonde,
     genome: &Genome,
     source: &str,
     graines: u64,
+    mode_v23: bool,
 ) -> RapportPalier3 {
     let nb = graines.max(1);
     let mut n_saisi = 0u64;
@@ -159,10 +260,14 @@ pub fn evaluer_outil_genome(
     let mut valides = 0u64;
 
     for k in 0..nb {
-        let graine = 27_300 + k * 97;
+        let graine = if mode_v23 {
+            28_300 + k * 97
+        } else {
+            27_300 + k * 97
+        };
         let angle = (k as f32) * std::f32::consts::FRAC_PI_2;
         // Généralisation OOD : varie l'angle (±0,22 / ±0,36 rad) et les distances
-        // pierre/coque entre les manches pour éliminer toute trajectoire réflexe fixe.
+        // outil/cible entre les manches pour éliminer toute trajectoire réflexe fixe.
         let dec = match k % 4 {
             0 => 0.22,
             1 => -0.22,
@@ -171,14 +276,20 @@ pub fn evaluer_outil_genome(
         };
         let dist_p = if k % 2 == 0 { 5.0 } else { 6.2 };
         let dist_c = if k % 3 == 0 { 11.5 } else { 13.0 };
-        let Some((saisi, casse, e_avec)) =
+        let res_avec = if mode_v23 {
+            simuler_essai_outil_v23(cfg_base, genome, graine, angle, dec, dist_p, dist_c, true)
+        } else {
             simuler_essai_outil(cfg_base, genome, graine, angle, dec, dist_p, dist_c, true)
-        else {
+        };
+        let Some((saisi, casse, e_avec)) = res_avec else {
             continue;
         };
-        let Some((_, _, e_sans)) =
+        let res_sans = if mode_v23 {
+            simuler_essai_outil_v23(cfg_base, genome, graine, angle, dec, dist_p, dist_c, false)
+        } else {
             simuler_essai_outil(cfg_base, genome, graine, angle, dec, dist_p, dist_c, false)
-        else {
+        };
+        let Some((_, _, e_sans)) = res_sans else {
             continue;
         };
         if saisi {
@@ -195,6 +306,7 @@ pub fn evaluer_outil_genome(
     if valides == 0 {
         return RapportPalier3 {
             source: source.to_string(),
+            mode_v23,
             ..Default::default()
         };
     }
@@ -206,7 +318,7 @@ pub fn evaluer_outil_genome(
     let energie_gagnee_sans = sum_sans * inv;
     let gain_net_outil = (energie_gagnee_avec - energie_gagnee_sans).max(0.0);
 
-    // Anti-triche absolu : aucune énergie ne peut provenir du contrôle sans pierre.
+    // Anti-triche absolu : aucune énergie ne peut provenir du contrôle sans outil.
     let controle_propre = energie_gagnee_sans <= 0.1;
     let score_outil_causal = if !controle_propre {
         0.0
@@ -230,6 +342,36 @@ pub fn evaluer_outil_genome(
         gain_net_outil,
         score_outil_causal,
         palier3_outil_valide,
+        mode_v23,
+    }
+}
+
+/// Évalue de façon pure et déterministe l'usage causal d'un outil simple par un génome.
+///
+/// Supporte le mode V1 `[outils]` (pierre + coque dure) **et** la physique combinatoire
+/// unifiée V2.3 `[objets_physiques]` (`ObjetPhysique::leger` + `ObjetPhysique::moyen_energetique`).
+/// Lorsque les deux sont actifs dans `cfg_base`, les deux protocoles OOD sont évalués et
+/// le meilleur résultat causal est retenu (comme `palier2.rs` pour V1 / V2.2).
+pub fn evaluer_outil_genome(
+    cfg_base: &ConfigMonde,
+    genome: &Genome,
+    source: &str,
+    graines: u64,
+) -> RapportPalier3 {
+    let tester_v23 = cfg_base.objets_physiques.actif;
+    let tester_v1 = cfg_base.outils.actif || !tester_v23;
+    match (tester_v1, tester_v23) {
+        (true, false) => evaluer_outil_genome_mode(cfg_base, genome, source, graines, false),
+        (false, true) => evaluer_outil_genome_mode(cfg_base, genome, source, graines, true),
+        (true, true) => {
+            let r_v1 = evaluer_outil_genome_mode(cfg_base, genome, source, graines, false);
+            let r_v23 = evaluer_outil_genome_mode(cfg_base, genome, source, graines, true);
+            let v23_mieux = (r_v23.palier3_outil_valide && !r_v1.palier3_outil_valide)
+                || (r_v23.palier3_outil_valide == r_v1.palier3_outil_valide
+                    && r_v23.score_outil_causal > r_v1.score_outil_causal + 1e-4);
+            if v23_mieux { r_v23 } else { r_v1 }
+        }
+        (false, false) => evaluer_outil_genome_mode(cfg_base, genome, source, graines, false),
     }
 }
 
@@ -262,7 +404,12 @@ pub fn commande_palier3(opt: &OptionsPalier3) -> Result<(), String> {
     }
 
     println!(
-        "=== ÉPREUVE PALIER 3 (OUTILS SIMPLES) — {} ===",
+        "=== ÉPREUVE PALIER 3 (OUTILS SIMPLES{}) — {} ===",
+        if rapport.mode_v23 {
+            " · Physique V2.3 ObjetPhysique"
+        } else {
+            ""
+        },
         rapport.source
     );
     println!(
@@ -352,5 +499,57 @@ mod tests {
         assert_eq!(r.energie_gagnee_sans, 0.0);
         assert!(r.gain_net_outil >= 15.0);
         assert!(r.score_outil_causal >= 0.80);
+    }
+
+    #[test]
+    fn genome_temoin_v23_valide_palier3_ood_sans_module_outils() {
+        let mut cfg = ConfigMonde::default();
+        cfg.outils.actif = false;
+        cfg.objets_physiques.actif = true;
+        let mut g = Genome::braitenberg(&cfg.creatures);
+        g.biais_sorties = [0.35, 0.35];
+        g.biais_prehension = 0.90;
+        g.biais_impulsion = 0.95;
+        // Guidage stéréo purement V2.3 vers l'objet léger puis vers l'objet moyen énergétique,
+        // et virage franc vers les granules libérées après fracture.
+        for (oeil, cote) in [(Cote::Gauche, Cote::Gauche), (Cote::Droite, Cote::Droite)] {
+            g.cables.push(CableGene {
+                source: RefNeurone::Entree {
+                    paire: 1,
+                    cote: oeil,
+                    canal: 0,
+                },
+                cible: RefNeurone::Sortie { cote },
+                poids: -1.2,
+                actif: true,
+            });
+        }
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjPhysGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 1.8,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjPhysDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 1.8,
+            actif: true,
+        });
+
+        let r = evaluer_outil_genome(&cfg, &g, "temoin_outil_v23", 4);
+        assert!(r.mode_v23, "doit évaluer le protocole physique unifié V2.3");
+        assert!(
+            r.palier3_outil_valide,
+            "le génome témoin V2.3 doit valider Palier 3 OOD sans [outils] : {r:?}"
+        );
+        assert!(r.taux_saisie >= 0.75);
+        assert!(r.taux_cassage >= 0.75);
+        assert_eq!(r.energie_gagnee_sans, 0.0);
+        assert!(r.gain_net_outil >= 15.0);
     }
 }

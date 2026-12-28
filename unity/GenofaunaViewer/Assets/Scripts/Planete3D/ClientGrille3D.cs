@@ -216,17 +216,17 @@ namespace Genofauna.Planete3D
                 parcelles_actives = 0,
                 parcelles_totales = 96,
                 migrants_en_file = 0,
-                echanges_totaux = 11760,
-                heures_simulees_totales = 640.7,
-                bedau_innovations_totales = 622257,
-                records_verifies = 1,
+                echanges_totaux = 26800,
+                heures_simulees_totales = 6238.7,
+                bedau_innovations_totales = 1302897,
+                records_verifies = 3,
                 records_rejetes = 0,
                 hall_of_fame = new[]
                 {
                     new EntreeHallOfFameGrille
                     {
                         id = 0,
-                        pseudo = "Genofauna-Ref",
+                        pseudo = "Genofauna-Ref (P1 Cumul.)",
                         noeud_id = "mega-run-14e",
                         parcelle_id = 0,
                         generation = 142,
@@ -238,9 +238,47 @@ namespace Genofauna.Planete3D
                         radar = new RadarSixAxesGrille { eco = 98.5f, adapt = 72.0f, comm = 86.2f, soc = 18.0f, outil = 24.0f, cult = 58.0f },
                         cic_bits = 1.006f,
                         ratio_survie = 5.92,
-                        cables_actifs = 41,
-                        neurones_caches = 12,
+                        cables_actifs = 100,
+                        neurones_caches = 24,
                         statut_verif = "reference_locale",
+                    },
+                    new EntreeHallOfFameGrille
+                    {
+                        id = 999003,
+                        pseudo = "Genofauna-V2 (Badge P3 Outils 100/100)",
+                        noeud_id = "mega18ab-foret",
+                        parcelle_id = 1,
+                        generation = 957,
+                        temps_simule_s = 144000.0,
+                        ig_total = 100,
+                        palier_atteint = 3,
+                        nom_palier = "Badge OOD Palier 3 — Outils simples (100/100)",
+                        empreinte_genome = "champion-outils-palier3-18ab",
+                        radar = new RadarSixAxesGrille { eco = 92.0f, adapt = 76.0f, comm = 30.0f, soc = 25.0f, outil = 100.0f, cult = 30.0f },
+                        cic_bits = 0.0f,
+                        ratio_survie = 3.60,
+                        cables_actifs = 148,
+                        neurones_caches = 40,
+                        statut_verif = "badge_ood_p3",
+                    },
+                    new EntreeHallOfFameGrille
+                    {
+                        id = 999004,
+                        pseudo = "Genofauna-V2 (Badge P4 Coop 82.9/100)",
+                        noeud_id = "mega18v2-poet-foret",
+                        parcelle_id = 2,
+                        generation = 464,
+                        temps_simule_s = 129600.0,
+                        ig_total = 83,
+                        palier_atteint = 4,
+                        nom_palier = "Badge OOD Palier 4 — Coopération (82.9/100)",
+                        empreinte_genome = "champion-coop-palier4-18v2",
+                        radar = new RadarSixAxesGrille { eco = 80.0f, adapt = 74.0f, comm = 35.0f, soc = 83.0f, outil = 70.0f, cult = 35.0f },
+                        cic_bits = 0.0f,
+                        ratio_survie = 2.80,
+                        cables_actifs = 118,
+                        neurones_caches = 32,
+                        statut_verif = "badge_ood_p4",
                     }
                 },
                 parcelles = Array.Empty<EtatParcelleGrille>(),
@@ -309,18 +347,24 @@ namespace Genofauna.Planete3D
         }
 
         /// <summary>
-        /// Télécharge le génome JSON d'un record du Hall of Fame (ou lit le champion
-        /// local de référence si `recordId == 0`) et invoque le rappel.
+        /// Télécharge le génome JSON d'un record du Hall of Fame (ou lit un champion
+        /// local de référence : `0` = P1 14e, `999003` = P3 Outils, `999004` = P4 Coop)
+        /// et invoque le rappel.
         /// </summary>
         public void TelechargerGenomeRecord(ulong recordId, Action<string, string> surTermine)
         {
-            if (recordId == 0)
+            string fichierLocal = recordId == 0
+                ? "champion-palier1-14e.json"
+                : (recordId == 999003
+                    ? "champion-outils-palier3-18ab.json"
+                    : (recordId == 999004 ? "champion-coop-palier4-18v2.json" : null));
+            if (fichierLocal != null)
             {
-                string local = Path.Combine(racineDepot, "genomes", "champion-palier1-14e.json");
+                string local = Path.Combine(racineDepot, "genomes", fichierLocal);
                 if (File.Exists(local))
                     surTermine?.Invoke(File.ReadAllText(local), null);
                 else
-                    surTermine?.Invoke(null, "Fichier champion-palier1-14e.json introuvable.");
+                    surTermine?.Invoke(null, $"Fichier {fichierLocal} introuvable.");
                 return;
             }
             StartCoroutine(TelechargerGenomeCoroutine(recordId, surTermine));

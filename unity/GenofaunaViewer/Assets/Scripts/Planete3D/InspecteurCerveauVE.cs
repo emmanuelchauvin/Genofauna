@@ -215,7 +215,7 @@ namespace Genofauna.Planete3D
             {
                 int k = idx - nE;
                 float v = (detail.commandes != null && k < detail.commandes.Length) ? detail.commandes[k] : 0f;
-                return $"Sortie [{NomSortie(k)}] · cmd={v:0.00} · {deg} câbles";
+                return $"Sortie [{NomSortie(detail, k)}] · cmd={v:0.00} · {deg} câbles";
             }
             int kc = idx - nE - nS;
             if (detail.neurones_caches != null && kc >= 0 && kc < detail.neurones_caches.Length)
@@ -443,7 +443,7 @@ namespace Genofauna.Planete3D
             for (int k = 0; k < nS; k++)
             {
                 int idx = nE + k;
-                PlacerEtiquette(ref u, positionsEcran[idx] + new Vector2(11f, -7f), 42f, NomSortie(k), TextAnchor.MiddleLeft, new Color(0.62f, 0.96f, 0.92f));
+                PlacerEtiquette(ref u, positionsEcran[idx] + new Vector2(11f, -7f), 46f, NomSortie(detail, k), TextAnchor.MiddleLeft, new Color(0.62f, 0.96f, 0.92f));
             }
             if (nC <= 24 || zoom >= 1.3f)
             {
@@ -488,6 +488,13 @@ namespace Genofauna.Planete3D
                 etiquettesPool[i].style.display = DisplayStyle.None;
         }
 
+        public static string NomSortie(DetailCreature d, int k)
+        {
+            if (d != null && d.noms_sorties != null && k >= 0 && k < d.noms_sorties.Length && !string.IsNullOrEmpty(d.noms_sorties[k]))
+                return d.noms_sorties[k];
+            return NomSortie(k);
+        }
+
         public static string NomSortie(int k)
         {
             switch (k)
@@ -498,6 +505,16 @@ namespace Genofauna.Planete3D
                 case 3: return "Niche";
                 case 4: return "SigA";
                 case 5: return "SigB";
+                case 6: return "Voc0";
+                case 7: return "Voc1";
+                case 8: return "Voc2";
+                case 9: return "Outil";
+                case 10: return "MemP";
+                case 11: return "MemW0";
+                case 12: return "MemW1";
+                case 13: return "Preh";
+                case 14: return "Imp";
+                case 15: return "Liais";
                 default: return $"S{k}";
             }
         }
@@ -515,7 +532,10 @@ namespace Genofauna.Planete3D
             int nYeux = d.nb_yeux * d.nb_canaux;
             if (idx >= nYeux)
             {
-                switch (idx - nYeux)
+                int offset = idx - nYeux;
+                if (d.noms_entrees_internes != null && offset >= 0 && offset < d.noms_entrees_internes.Length && !string.IsNullOrEmpty(d.noms_entrees_internes[offset]))
+                    return d.noms_entrees_internes[offset];
+                switch (offset)
                 {
                     case 0: return "Faim";
                     case 1: return "Peur";
@@ -530,7 +550,35 @@ namespace Genofauna.Planete3D
                     case 10: return "EcAD";
                     case 11: return "EcBG";
                     case 12: return "EcBD";
-                    default: return $"Int{idx - nYeux}";
+                    case 13: return "Rep";
+                    case 14: return "Fam";
+                    case 15: return "RepG";
+                    case 16: return "RepD";
+                    case 17: return "PortOut";
+                    case 18: return "CapOut";
+                    case 19: return "CapCoq";
+                    case 20: return "OutG";
+                    case 21: return "OutD";
+                    case 22: return "CoqG";
+                    case 23: return "CoqD";
+                    case 24: return "Sig0";
+                    case 25: return "Sig1";
+                    case 26: return "Sig2";
+                    case 27: return "MemV0";
+                    case 28: return "MemV1";
+                    case 29: return "MemCf";
+                    case 30: return "MemG";
+                    case 31: return "MemD";
+                    case 32: return "Val";
+                    case 33: return "ObjG";
+                    case 34: return "ObjD";
+                    case 35: return "ObjLG";
+                    case 36: return "ObjLD";
+                    case 37: return "PortObj";
+                    case 38: return "Masse";
+                    case 39: return "Durete";
+                    case 40: return "ObjE";
+                    default: return $"Int{offset}";
                 }
             }
             int oeil = idx / Math.Max(1, d.nb_canaux);

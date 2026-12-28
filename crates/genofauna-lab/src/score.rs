@@ -139,6 +139,35 @@ pub struct DetailEpreuvesIg {
     pub neurones_caches: usize,
 }
 
+/// Suivi parallèle des capacités cognitives validées **isolément** par palier
+/// (évolution arborescente du Substrat V2) sans jamais diluer le verrou cumulatif
+/// de l'Indice Genofauna (`ig_total`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BadgesPaliers {
+    /// Palier 1 (survie + communication causale stéréo) validé isolément.
+    pub p1_comm: bool,
+    /// Palier 2 (mémoire sociale ou Fast Weights OOD + ablation) validé isolément.
+    pub p2_social: bool,
+    /// Palier 3 (outils simples V1 ou ObjetPhysique V2.3 OOD + ablation) validé isolément.
+    pub p3_outil: bool,
+    /// Palier 4 (coopération sur objet lourd V2.3 OOD + double ablation) validé isolément.
+    pub p4_coop: bool,
+}
+
+impl BadgesPaliers {
+    /// Résumé lisible en une ligne pour les journaux CLI (`P1:✓ · P2:· · P3:✓ · P4:·`).
+    pub fn resume_court(&self) -> String {
+        let m = |ok: bool| if ok { "✓" } else { "·" };
+        format!(
+            "P1 vocal {} · P2 social {} · P3 outil {} · P4 coop {}",
+            m(self.p1_comm),
+            m(self.p2_social),
+            m(self.p3_outil),
+            m(self.p4_coop),
+        )
+    }
+}
+
 /// Rapport officiel sérialisable de l'Indice Genofauna (`IG`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RapportScoreIg {
@@ -153,6 +182,9 @@ pub struct RapportScoreIg {
     pub points_pre_emergence: u32,
     pub progres_palier_pct: f32,
     pub radar: RadarSixAxes,
+    /// Badges de capacités validées isolément en OOD (complémentaire à `ig_total` cumulatif).
+    #[serde(default)]
+    pub badges_paliers: BadgesPaliers,
     pub epreuves: DetailEpreuvesIg,
 }
 
@@ -741,7 +773,7 @@ fn evaluer_score_depuis_playbacks(
         crate::palier2::RapportPalier2::default()
     };
     let palier2_valide = palier1_valide && p2.palier2_social_valide;
-    let p3 = if premier.config.outils.actif {
+    let p3 = if premier.config.outils.actif || premier.config.objets_physiques.actif {
         evaluer_outil_genome(&premier.config, proie_candidat, source, 4)
     } else {
         crate::palier3::RapportPalier3::default()
@@ -753,6 +785,12 @@ fn evaluer_score_depuis_playbacks(
         crate::palier4::RapportPalier4::default()
     };
     let palier4_valide = palier3_valide && p4.palier4_coop_valide;
+    let badges_paliers = BadgesPaliers {
+        p1_comm: palier1_valide,
+        p2_social: p2.palier2_social_valide,
+        p3_outil: p3.palier3_outil_valide,
+        p4_coop: p4.palier4_coop_valide,
+    };
 
     let epreuves = DetailEpreuvesIg {
         survie_candidat_s: survie_cand,
@@ -801,6 +839,7 @@ fn evaluer_score_depuis_playbacks(
         points_pre_emergence,
         progres_palier_pct,
         radar,
+        badges_paliers,
         epreuves,
     })
 }
@@ -924,6 +963,12 @@ pub fn commande_score(opt: &OptionsScore) -> Result<(), String> {
         rapport.radar.soc,
         rapport.radar.outil,
         rapport.radar.cult,
+    );
+    println!(
+        "  Badges isolés  : {}  |  P4 coop {:.2} (frac. {:.0}%)",
+        rapport.badges_paliers.resume_court(),
+        rapport.epreuves.score_coop_causal,
+        rapport.epreuves.taux_fracture_coop * 100.0,
     );
     println!(
         "  Épreuves       : survie {:.1} s (×{:.2}, tuées {:.1} %, ablation plast. {:+.1} s) | CIC {:.3} b | diff {:.1} pts | dir A={:+.3} B={:+.3} | relais {:.3} | P2 soc {:.2} (Δd {:+.2}u) | P3 outil {:.2} (cass. {:.0}%)",
@@ -1096,5 +1141,39 @@ mod tests {
         assert_eq!(p3, 3);
         assert!((3_000..=3_999).contains(&ig_p3));
         assert!(r3.outil >= 85.0);
+    }
+
+    #[test]
+    fn badges_isoles_ne_diluent_pas_verrou_cumulatif_ig() {
+        let specialiste_p3_p4 = DetailEpreuvesIg {
+            survie_candidat_s: 520.0,
+            survie_etalon_s: 100.0,
+            ratio_survie: 5.2,
+            palier1_valide: false,
+            palier2_valide: false,
+            palier3_valide: false,
+            palier4_valide: false,
+            score_outil_causal: 1.0,
+            taux_cassage_outil: 1.0,
+            score_coop_causal: 0.83,
+            taux_fracture_coop: 1.0,
+            ..Default::default()
+        };
+        let (ig, palier, _, _, _) = calculer_ig_depuis_epreuves(&specialiste_p3_p4);
+        assert_eq!(palier, 0);
+        assert!(
+            ig <= 999,
+            "un spécialiste P3/P4 sans P1 ne doit pas franchir 1 000 IG cumulatif ({ig})"
+        );
+        let badges = BadgesPaliers {
+            p1_comm: false,
+            p2_social: false,
+            p3_outil: true,
+            p4_coop: true,
+        };
+        assert_eq!(
+            badges.resume_court(),
+            "P1 vocal · · P2 social · · P3 outil ✓ · P4 coop ✓"
+        );
     }
 }
