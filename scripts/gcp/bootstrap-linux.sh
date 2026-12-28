@@ -78,6 +78,23 @@ if [ "${POP_MODE}" = "p2" ]; then
     --population-depart "genomes/champion-palier1-14e.json:70"
     --population-depart "genomes/predateur-5c.json:10"
   )
+elif [ "${POP_MODE}" = "unif" ]; then
+  POP_ARGS=(
+    --population-depart "genomes/champion-palier1-14e.json:50"
+    --population-depart "genomes/champion-social-palier2-19c.json:50"
+    --population-depart "genomes/champion-outils-palier3-18ab.json:50"
+    --population-depart "genomes/champion-coop-palier4-18v2.json:50"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:12"
+  )
+  POET_POP_ARGS=(
+    --population-depart "genomes/champion-palier1-14e.json:40"
+    --population-depart "genomes/champion-social-palier2-19c.json:40"
+    --population-depart "genomes/champion-outils-palier3-18ab.json:40"
+    --population-depart "genomes/champion-coop-palier4-18v2.json:40"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
 else
   POP_ARGS=(
     --population-depart "genomes/champion-palier1-14e.json:90"

@@ -296,11 +296,18 @@ pub fn analyser_biome_playback(
     let mut sum_l1 = [0.0f64; 5];
 
     let nb_culture_in = cfg.culture.entrees_supplementaires();
+    let nb_apres_culture = cfg.memoire_sociale.entrees_supplementaires()
+        + cfg.outils.entrees_supplementaires()
+        + cfg.memoire_rapide.entrees_supplementaires()
+        + cfg.objets_physiques.entrees_supplementaires();
     for c in creatures {
         if c.morte {
             continue;
         }
-        let base_culture = c.entrees.len().saturating_sub(nb_culture_in);
+        let base_culture = c
+            .entrees
+            .len()
+            .saturating_sub(nb_culture_in + nb_apres_culture);
         let base_out = simuler_cerveau_playback(c, &cfg, base_culture, 0.0, 0.0, 0.0);
         // Condition 0 = Silence : par définition delta nul → classe 0 (Neutre).
         table_cic[0][0] += 1;
@@ -638,5 +645,51 @@ mod tests {
         );
         assert!(ev.directionnel_a < -0.10, "A doit repousser ({ev:?})");
         assert!(ev.directionnel_b > 0.10, "B doit attirer ({ev:?})");
+    }
+
+    #[test]
+    fn playback_localise_culture_exactement_avec_substrat_v2_actif() {
+        use genofauna_core::genome::{CableGene, Cote, EtatInterne, RefNeurone};
+        let mut cfg = ConfigMonde {
+            largeur: 80.0,
+            hauteur: 80.0,
+            ..Default::default()
+        };
+        cfg.creatures.nombre = 0;
+        cfg.culture.actif = true;
+        cfg.culture.audition_stereo = true;
+        cfg.culture.spectre_vocal_actif = true;
+        cfg.culture.observation_comportementale = true;
+        // Active les modules situés APRÈS `culture` dans `creature.entrees`.
+        cfg.memoire_rapide.actif = true;
+        cfg.outils.actif = true;
+        cfg.objets_physiques.actif = true;
+
+        let mut g = Genome::immobile(&cfg.creatures);
+        g.biais_sorties = [0.2, 0.2];
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::EcouteBGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 1.5,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::EcouteBDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 1.5,
+            actif: true,
+        });
+
+        let b = analyser_biome_playback("v2_culture", cfg, vec![(g, 8)], 2.0)
+            .expect("playback V2 doit réussir");
+        assert!(
+            b.cic_bits > 0.20,
+            "avec V2 actif, l'audition stéréo doit encore recevoir le stimulus, obtenu CIC={:.3}",
+            b.cic_bits
+        );
     }
 }

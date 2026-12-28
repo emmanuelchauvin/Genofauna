@@ -71,4 +71,10 @@ cargo run --release -p genofauna-lab -- palier2 --config config/etape19-chasse-p
   - **`P2 Social Fast Weights ✓`** (**`67,3 / 100`, `Δd = +4,99 u`, `100 %` ablation** — [`genomes/champion-social-palier2-19c.json`](../genomes/champion-social-palier2-19c.json))
   - **`P3 Outils simples ✓`** (`100,0 / 100` — [`genomes/champion-outils-palier3-18ab.json`](../genomes/champion-outils-palier3-18ab.json))
   - **`P4 Coopération sur objet lourd ✓`** (`82,9 / 100` — [`genomes/champion-coop-palier4-18v2.json`](../genomes/champion-coop-palier4-18v2.json))
-- **Record cumulatif `IG` (verrou strict `0 → k` sur un même génome)** : **`1 439 IG` (Palier 1)** jusqu'à l'**unification cumulative `P1 + P2 + P3 + P4`** (prochain grand objectif de l'Étape 19).
+- **Record cumulatif `IG` (verrou strict `0 → k` sur un même génome)** : **`2 348 IG` (Palier 2 cumulatif : `P1 vocal ✓ · P2 social ✓`)** sur [`genomes/champion-social-palier2-19c.json`](../genomes/champion-social-palier2-19c.json) ! *(Découvert le 2026-12-28 après correction du bug d'indexation `base_culture` dans `crates/genofauna-lab/src/playback.rs` qui masquait `CIC`/`dir A/B` sur les configs Substrat V2 : `2 348 IG` sur `config/etape19-chasse-palier2.toml` avec `CIC 0,783 b`, `diff 85,4 pts`, `dir B = −0,393`, `relais 0,571`, `P2 soc 0,67`, `Δd +4,99 u`, empreinte `226e316b38e2f951` ; et `2 345 IG` sur `config/etape19d-unification-p1234.toml` avec `CIC 0,976 b`, `diff 96,9 pts`, `dir B = −0,371`, `relais 0,758`. Ancien record : `1 439 IG` sur `champion-palier1-14e.json`.)*
+- Prochaine étape : **unification cumulative `P1 + P2 + P3 + P4`** (`3 000–4 999 IG`) via `config/etape19d-unification-p1234.toml` (`seuil_speciation = 3,50`, `poids_ecologie = 0,8`, `POP_MODE=unif`).
+
+### Commande de reproduction du record cumulatif `2 348 IG`
+```bash
+cargo run --release -p genofauna-lab -- score --config config/etape19-chasse-palier2.toml --genome genomes/champion-social-palier2-19c.json --graines-fuite 10
+```

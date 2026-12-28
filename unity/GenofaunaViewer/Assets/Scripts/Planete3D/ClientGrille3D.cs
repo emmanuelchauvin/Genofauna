@@ -190,7 +190,7 @@ namespace Genofauna.Planete3D
         }
 
         /// <summary>
-        /// Instantané officiel de référence (Palier 1 atteint à 1 439 IG) affiché
+        /// Instantané officiel de référence (Palier 2 cumulatif atteint à 2 348 IG) affiché
         /// lorsqu'aucun relais distant n'est connecté.
         /// </summary>
         public static TableauDeBordGrille CreerSnapshotReference()
@@ -200,29 +200,48 @@ namespace Genofauna.Planete3D
                 version_protocole = 2,
                 version_moteur = "0.1.0",
                 mode_public = false,
-                record_ig_mondial = 1439,
-                palier_mondial = 1,
-                nom_palier_mondial = "Palier 1 — Communication causale",
+                record_ig_mondial = 2348,
+                palier_mondial = 2,
+                nom_palier_mondial = "Palier 2 — Mémoire sociale (P1+P2)",
                 radar_champion = new RadarSixAxesGrille
                 {
-                    eco = 98.5f,
-                    adapt = 72.0f,
-                    comm = 86.2f,
-                    soc = 18.0f,
-                    outil = 24.0f,
-                    cult = 58.0f,
+                    eco = 64.0f,
+                    adapt = 58.0f,
+                    comm = 90.0f,
+                    soc = 89.0f,
+                    outil = 0.0f,
+                    cult = 93.0f,
                 },
                 noeuds_actifs = 0,
                 parcelles_actives = 0,
                 parcelles_totales = 96,
                 migrants_en_file = 0,
                 echanges_totaux = 26800,
-                heures_simulees_totales = 6238.7,
+                heures_simulees_totales = 7538.7,
                 bedau_innovations_totales = 1302897,
-                records_verifies = 3,
+                records_verifies = 4,
                 records_rejetes = 0,
                 hall_of_fame = new[]
                 {
+                    new EntreeHallOfFameGrille
+                    {
+                        id = 999002,
+                        pseudo = "Genofauna-V2 (P1+P2 Cumul. · 2 348 IG)",
+                        noeud_id = "p2v22c-poet-foret",
+                        parcelle_id = 0,
+                        generation = 4,
+                        temps_simule_s = 126000.0,
+                        ig_total = 2348,
+                        palier_atteint = 2,
+                        nom_palier = "Palier 2 — Mémoire sociale (P1+P2, Δd +4.99 u)",
+                        empreinte_genome = "champion-social-palier2-19c",
+                        radar = new RadarSixAxesGrille { eco = 64.0f, adapt = 58.0f, comm = 90.0f, soc = 89.0f, outil = 0.0f, cult = 93.0f },
+                        cic_bits = 0.783f,
+                        ratio_survie = 1.53,
+                        cables_actifs = 174,
+                        neurones_caches = 40,
+                        statut_verif = "reference_p2_cumulatif",
+                    },
                     new EntreeHallOfFameGrille
                     {
                         id = 0,
@@ -241,25 +260,6 @@ namespace Genofauna.Planete3D
                         cables_actifs = 100,
                         neurones_caches = 24,
                         statut_verif = "reference_locale",
-                    },
-                    new EntreeHallOfFameGrille
-                    {
-                        id = 999002,
-                        pseudo = "Genofauna-V2 (Badge P2 Social 67.3/100)",
-                        noeud_id = "p2v22c-poet-foret",
-                        parcelle_id = 0,
-                        generation = 4,
-                        temps_simule_s = 126000.0,
-                        ig_total = 67,
-                        palier_atteint = 2,
-                        nom_palier = "Badge OOD Palier 2 — Fast Weights (67.3/100, +4.99 u)",
-                        empreinte_genome = "champion-social-palier2-19c",
-                        radar = new RadarSixAxesGrille { eco = 23.0f, adapt = 58.0f, comm = 21.0f, soc = 67.3f, outil = 0.0f, cult = 7.0f },
-                        cic_bits = 0.064f,
-                        ratio_survie = 1.53,
-                        cables_actifs = 174,
-                        neurones_caches = 40,
-                        statut_verif = "badge_ood_p2",
                     },
                     new EntreeHallOfFameGrille
                     {
