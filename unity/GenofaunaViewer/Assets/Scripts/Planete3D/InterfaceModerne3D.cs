@@ -1550,8 +1550,8 @@ namespace Genofauna.Planete3D
             lblScoreIg.text = $"{tb.record_ig_mondial:N0} IG  /  10 000";
             lblPalierIg.text = string.IsNullOrEmpty(tb.nom_palier_mondial) ? $"Palier {tb.palier_mondial}" : tb.nom_palier_mondial;
             jaugeIg.DefinirValeur(tb.record_ig_mondial, tb.palier_mondial);
-            jaugeIg.DefinirBadgesOod(true, tb.palier_mondial >= 2, true, true);
-            badgesPaliersIg?.DefinirBadges(true, tb.palier_mondial >= 2, true, true, En);
+            jaugeIg.DefinirBadgesOod(true, true, true, true);
+            badgesPaliersIg?.DefinirBadges(true, true, true, true, En);
             radarIg.DefinirRadar(tb.radar_champion);
             lblStatsGrille.text = T(
                 $"Nœuds actifs : {tb.noeuds_actifs} · Parcelles : {tb.parcelles_actives}/{tb.parcelles_totales}\n"

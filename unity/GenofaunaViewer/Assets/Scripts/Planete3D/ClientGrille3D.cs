@@ -244,6 +244,25 @@ namespace Genofauna.Planete3D
                     },
                     new EntreeHallOfFameGrille
                     {
+                        id = 999002,
+                        pseudo = "Genofauna-V2 (Badge P2 Social 67.3/100)",
+                        noeud_id = "p2v22c-poet-foret",
+                        parcelle_id = 0,
+                        generation = 4,
+                        temps_simule_s = 126000.0,
+                        ig_total = 67,
+                        palier_atteint = 2,
+                        nom_palier = "Badge OOD Palier 2 — Fast Weights (67.3/100, +4.99 u)",
+                        empreinte_genome = "champion-social-palier2-19c",
+                        radar = new RadarSixAxesGrille { eco = 23.0f, adapt = 58.0f, comm = 21.0f, soc = 67.3f, outil = 0.0f, cult = 7.0f },
+                        cic_bits = 0.064f,
+                        ratio_survie = 1.53,
+                        cables_actifs = 174,
+                        neurones_caches = 40,
+                        statut_verif = "badge_ood_p2",
+                    },
+                    new EntreeHallOfFameGrille
+                    {
                         id = 999003,
                         pseudo = "Genofauna-V2 (Badge P3 Outils 100/100)",
                         noeud_id = "mega18ab-foret",
@@ -348,16 +367,18 @@ namespace Genofauna.Planete3D
 
         /// <summary>
         /// Télécharge le génome JSON d'un record du Hall of Fame (ou lit un champion
-        /// local de référence : `0` = P1 14e, `999003` = P3 Outils, `999004` = P4 Coop)
+        /// local de référence : `0` = P1 14e, `999002` = P2 Social, `999003` = P3 Outils, `999004` = P4 Coop)
         /// et invoque le rappel.
         /// </summary>
         public void TelechargerGenomeRecord(ulong recordId, Action<string, string> surTermine)
         {
             string fichierLocal = recordId == 0
                 ? "champion-palier1-14e.json"
-                : (recordId == 999003
-                    ? "champion-outils-palier3-18ab.json"
-                    : (recordId == 999004 ? "champion-coop-palier4-18v2.json" : null));
+                : (recordId == 999002
+                    ? "champion-social-palier2-19c.json"
+                    : (recordId == 999003
+                        ? "champion-outils-palier3-18ab.json"
+                        : (recordId == 999004 ? "champion-coop-palier4-18v2.json" : null)));
             if (fichierLocal != null)
             {
                 string local = Path.Combine(racineDepot, "genomes", fichierLocal);

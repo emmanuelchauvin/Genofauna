@@ -13,13 +13,14 @@ namespace Genofauna.Planete3D
     {
         private uint igScore = 1439;
         private int palierAtteint = 1;
-        // Badges isolés OOD vérifiés (Substrat V2 : P1 Vocal, P3 Outils 100/100, P4 Coop 82.9/100).
+        // Badges isolés OOD vérifiés (Substrat V2 : 4/4 P1 Vocal, P2 Social 67.3/100, P3 Outils 100/100, P4 Coop 82.9/100).
         private readonly bool[] badgesOod = new bool[10];
 
         public JaugeIgVE()
         {
             badgesOod[0] = true;
             badgesOod[1] = true;
+            badgesOod[2] = true;
             badgesOod[3] = true;
             badgesOod[4] = true;
             style.height = 38f;
@@ -147,13 +148,13 @@ namespace Genofauna.Planete3D
                 Add(l);
                 pilules[i] = l;
             }
-            DefinirBadges(true, false, true, true, false);
+            DefinirBadges(true, true, true, true, false);
         }
 
         public void DefinirBadges(bool p1, bool p2, bool p3, bool p4, bool en)
         {
             AppliquerPilule(0, en ? (p1 ? "P1 Vocal ✓" : "P1 Vocal ·") : (p1 ? "P1 Vocal ✓" : "P1 Vocal ·"), p1, false);
-            AppliquerPilule(1, en ? (p2 ? "P2 Soc ✓" : "P2 Soc ~") : (p2 ? "P2 Soc ✓" : "P2 Soc ~"), p2, !p2);
+            AppliquerPilule(1, en ? (p2 ? "P2 Soc ✓ 67" : "P2 Soc ~") : (p2 ? "P2 Soc ✓ 67" : "P2 Soc ~"), p2, !p2);
             AppliquerPilule(2, en ? (p3 ? "P3 Tool ✓ 100" : "P3 Tool ·") : (p3 ? "P3 Outil ✓ 100" : "P3 Outil ·"), p3, false);
             AppliquerPilule(3, en ? (p4 ? "P4 Coop ✓ 83" : "P4 Coop ·") : (p4 ? "P4 Coop ✓ 83" : "P4 Coop ·"), p4, false);
         }
