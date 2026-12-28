@@ -853,9 +853,10 @@ impl Monde {
         }
         if self.config.memoire_sociale.actif
             || (self.config.memoire_rapide.actif
-                && self.config.memoire_sociale.kleptoparasitisme_actif)
+                && (self.config.memoire_sociale.kleptoparasitisme_actif
+                    || self.config.memoire_rapide.ecologie_sociale_repetee))
         {
-            self.appliquer_memoire_sociale(dt); // 9 quater (étapes 17b/18b : mémoire sociale & dilemme kleptoparasite)
+            self.appliquer_memoire_sociale(dt); // 9 quater (étapes 17b/18b/19b : mémoire sociale, kleptoparasitisme & jeu social répété)
         }
         if self.config.outils.actif {
             self.appliquer_outils(dt); // 9 quinquies (étape 17c : pierres & coques dures)
@@ -4595,6 +4596,76 @@ impl Monde {
         }
         self.tampon_voisins_rangs = voisins;
 
+        // 3. Étape 19b : jeu écologique répété (mutualisme vs parasitisme) pour V2.2b Fast Weights.
+        // Tempérament indépendant de `signature_individuelle(id)`, conservation exacte `Energie(i64)`.
+        if self.config.memoire_rapide.actif && self.config.memoire_rapide.ecologie_sociale_repetee {
+            const PORTEE_COOP: f32 = 14.0;
+            const PORTEE_PARASITE: f32 = 10.0;
+            const PORTEE_COOP2: f32 = PORTEE_COOP * PORTEE_COOP;
+            const PORTEE_PARASITE2: f32 = PORTEE_PARASITE * PORTEE_PARASITE;
+            const REDUCTION_METABO_COOP: f32 = 0.30;
+            let tribut_max = Energie::depuis_unites(1.5);
+            let mut voisins = std::mem::take(&mut self.tampon_voisins_rangs);
+
+            for c in &mut self.creatures {
+                c.bonus_cooperateur_social = 0.0;
+            }
+            for i in 0..n {
+                if self.creatures[i].morte {
+                    continue;
+                }
+                let pos_i = self.creatures[i].corps.position;
+                let id_i = self.creatures[i].id;
+                self.grille_corps
+                    .voisins_rangs_dans(pos_i, PORTEE_COOP, &mut voisins);
+
+                let mut meilleur: Option<(f32, Identifiant, usize)> = None;
+                for &(id_autre, rang_autre) in &voisins {
+                    if rang_autre == u32::MAX || id_autre == id_i {
+                        continue;
+                    }
+                    let j = rang_autre as usize;
+                    if j == i || j >= n || self.creatures[j].morte {
+                        continue;
+                    }
+                    let d2 = (self.creatures[j].corps.position - pos_i).norme_carre();
+                    if d2 > PORTEE_COOP2 {
+                        continue;
+                    }
+                    let remplace = match meilleur {
+                        None => true,
+                        Some((d2_m, id_m, _)) => {
+                            d2 < d2_m - 1e-6 || ((d2 - d2_m).abs() <= 1e-6 && id_autre < id_m)
+                        }
+                    };
+                    if remplace {
+                        meilleur = Some((d2, id_autre, j));
+                    }
+                }
+
+                if let Some((d2, id_autre, j)) = meilleur {
+                    if crate::memoire_rapide::est_cooperateur_social(id_autre) {
+                        self.creatures[i].bonus_cooperateur_social = REDUCTION_METABO_COOP;
+                        self.creatures[i].neuromodulateur =
+                            (self.creatures[i].neuromodulateur + 0.75).min(1.0);
+                    } else if d2 <= PORTEE_PARASITE2 {
+                        let place = (self.energie_max_creature - self.creatures[j].energie)
+                            .max(Energie::ZERO);
+                        let pris = tribut_max.min(self.creatures[i].energie).min(place);
+                        if pris > Energie::ZERO {
+                            self.creatures[i].energie -= pris;
+                            self.creatures[i].bilan.perdu_morsures += pris;
+                            self.creatures[j].energie += pris;
+                            self.creatures[j].bilan.gagne_proies += pris;
+                        }
+                        self.creatures[i].neuromodulateur =
+                            (self.creatures[i].neuromodulateur - 0.85).max(-1.0);
+                    }
+                }
+            }
+            self.tampon_voisins_rangs = voisins;
+        }
+
         for (pos_v, id_vol, id_vic, esp_v, fond_v, classe_v) in vols_temoins {
             self.propager_trahison_temoins(pos_v, id_vol, id_vic, esp_v, fond_v, classe_v, 0.65);
         }
@@ -5609,6 +5680,13 @@ impl Monde {
                         1.0 + surcout_trich * (-creature.reputation_proche).clamp(0.0, 1.0);
                     facteur_modifie = true;
                 }
+            }
+            if self.config.memoire_rapide.actif
+                && self.config.memoire_rapide.ecologie_sociale_repetee
+                && creature.bonus_cooperateur_social > 0.0
+            {
+                facteur_depense *= (1.0 - creature.bonus_cooperateur_social).clamp(0.5, 1.0);
+                facteur_modifie = true;
             }
             let mut facteur_abri_froid = if self.config.niche.actif && creature.abri_nid > 0.0 {
                 (1.0 - self.config.niche.reduction_froid_nid * creature.abri_nid).clamp(0.05, 1.0)

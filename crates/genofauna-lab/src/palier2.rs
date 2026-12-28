@@ -88,6 +88,7 @@ fn config_epreuve_palier2(base: &ConfigMonde, graine: u64, mode_v22: bool) -> Co
         cfg.memoire_rapide.vitesse_ecriture = 6.0;
         cfg.memoire_rapide.ecriture_modulee_par_saillance =
             base.memoire_rapide.ecriture_modulee_par_saillance;
+        cfg.memoire_rapide.encodage_valeur_centre = base.memoire_rapide.encodage_valeur_centre;
     } else {
         cfg.memoire_sociale.actif = true;
         cfg.memoire_sociale.portee_reconnaissance = 25.0;
@@ -761,6 +762,82 @@ mod tests {
         assert!(
             !r.palier2_social_valide,
             "un réflexe direct sur SignatureProche1 ne doit jamais valider Palier 2"
+        );
+    }
+
+    #[test]
+    fn genome_temoin_v22b_encodage_centre_valide_palier2_ood_sans_porte_abs() {
+        let mut cfg = ConfigMonde::default();
+        cfg.memoire_rapide.actif = true;
+        cfg.memoire_rapide.ecriture_modulee_par_saillance = true;
+        cfg.memoire_rapide.encodage_valeur_centre = true;
+        cfg.memoire_sociale.actif = false;
+
+        // Circuit minimaliste (5 câbles, ZÉRO neurone caché, biais_memoire_val0 = 0.0 !)
+        // rendu possible par V2.2b (saillance + encodage centré).
+        let mut g = Genome::immobile(&cfg.creatures);
+        g.memoire_sociale = 0.0;
+        g.capacite_memoire_rapide = 1.0;
+        g.biais_sorties = [0.40, 0.40];
+        g.biais_memoire_porte = 0.75; // reste ouverte : V2.2b empêche l'auto-effacement !
+        g.biais_memoire_val0 = 0.0; // centré sur 0.0 grâce à encodage_valeur_centre !
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ValenceInterne,
+            },
+            cible: RefNeurone::MemoireValEcrire0,
+            poids: 0.65,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 2.5,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 2.5,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: -1.2,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: -1.2,
+            actif: true,
+        });
+
+        let r = evaluer_memoire_sociale_genome(&cfg, &g, "temoin-v22b-centre", 4);
+        assert!(r.via_memoire_rapide_ood);
+        assert!(
+            r.delta_distance >= SEUIL_DELTA_DISTANCE_PALIER2,
+            "delta V2.2b attendu ≥ {:.2}, eu {:.2}",
+            SEUIL_DELTA_DISTANCE_PALIER2,
+            r.delta_distance
+        );
+        assert!(
+            r.chute_ablation_pct >= 99.0,
+            "ablation V2.2b attendue ≥ 99 %, eu {:.1} %",
+            r.chute_ablation_pct
+        );
+        assert!(
+            r.palier2_social_valide,
+            "verdict P2 V2.2b attendu valide : {r:?}"
         );
     }
 }

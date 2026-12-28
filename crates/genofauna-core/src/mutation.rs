@@ -488,6 +488,10 @@ pub fn muter_tout_v2(
         let bruit = gaussienne(g, memoire_rapide.ecart_type_capacite);
         genome.capacite_memoire_rapide = (genome.capacite_memoire_rapide + bruit).clamp(0.0, 1.0);
     }
+    if memoire_rapide.actif && memoire_rapide.encodage_valeur_centre {
+        genome.biais_memoire_val0 = genome.biais_memoire_val0.clamp(-0.9, 0.9);
+        genome.biais_memoire_val1 = genome.biais_memoire_val1.clamp(-0.9, 0.9);
+    }
 }
 
 /// Mute le gène de plasticité associative DeltaNet lorsque `[flore]` est actif

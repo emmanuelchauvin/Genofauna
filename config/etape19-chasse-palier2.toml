@@ -153,6 +153,8 @@ cout_memoire_rapide = 0.015
 proba_perturber_capacite = 0.18
 ecart_type_capacite = 0.14
 ecriture_modulee_par_saillance = true
+encodage_valeur_centre = true
+ecologie_sociale_repetee = true
 
 [outils]
 actif = false

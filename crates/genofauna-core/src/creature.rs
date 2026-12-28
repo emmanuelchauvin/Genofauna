@@ -202,6 +202,9 @@ pub struct Creature {
     pub abri_objet_phys: f32,
     /// Intensités des 3 bandes vocales continues `[0 ; 1]^3` (V2.4 — 18d).
     pub bandes_vocales: [f32; crate::culture::NB_BANDES_VOCALES],
+    /// Bonus métabolique temporaire conféré par un coopérateur proche en mode
+    /// `memoire_rapide.ecologie_sociale_repetee` (Étape 19b, `0.0` par défaut).
+    pub bonus_cooperateur_social: f32,
 }
 
 impl Creature {
@@ -494,7 +497,7 @@ impl Creature {
         objets_physiques: &ConfigObjetsPhysiques,
         generateur: Generateur,
     ) -> Result<Self, ErreurGenome> {
-        let phenotype = genome.phenotype_complet_v2(
+        let mut phenotype = genome.phenotype_complet_v2(
             config,
             predation,
             vie_interieure,
@@ -507,6 +510,17 @@ impl Creature {
             objets_physiques,
         )?;
         let plan = phenotype.plan;
+        if memoire_rapide.actif && memoire_rapide.encodage_valeur_centre {
+            let idx_mr_out = plan.nombre(TypeOrgane::Deplaceur)
+                + social.sorties_supplementaires()
+                + niche.sorties_supplementaires()
+                + culture.sorties_supplementaires()
+                + outils.sorties_supplementaires();
+            if idx_mr_out + 2 < phenotype.cerveau.biais.len() {
+                phenotype.cerveau.biais[idx_mr_out + 1] += 0.5;
+                phenotype.cerveau.biais[idx_mr_out + 2] += 0.5;
+            }
+        }
         let mut corps = CorpsPhysique::new(position, phenotype.masse, phenotype.rayon);
         corps.orientation = orientation;
         let nombre_canaux =
@@ -627,6 +641,7 @@ impl Creature {
             cooldown_objet_phys: 0,
             abri_objet_phys: 0.0,
             bandes_vocales: [0.0; crate::culture::NB_BANDES_VOCALES],
+            bonus_cooperateur_social: 0.0,
         })
     }
 

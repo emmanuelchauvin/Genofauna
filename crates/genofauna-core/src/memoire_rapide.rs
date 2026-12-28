@@ -62,6 +62,15 @@ pub struct ConfigMemoireRapide {
     /// Empêche une porte restée ouverte au repos (`v ≈ [0, 0]`) d'effacer un
     /// souvenir existant, comme la modulation `M(t)` en plasticité V2.1.
     pub ecriture_modulee_par_saillance: bool,
+    /// Centre les sorties `MemoireValEcrire0/1` au phénotype (`+0,5` avant bornage
+    /// `[0, 1]`, V2.2b — opt-in) afin que `biais = 0,0 ⇒ v = 0,0` (neutre) au lieu
+    /// de `−1,0` saturé, et borne les mutations des biais dans `[−0,9 ; +0,9]`.
+    pub encodage_valeur_centre: bool,
+    /// Active l'écologie sociale répétée (mutualisme vs parasitisme, 100 % opt-in,
+    /// V2.2b) : chaque individu possède un tempérament stable statistiquement
+    /// indépendant de sa `signature_individuelle` — zéro règle codée dans
+    /// `MemoireRapide`.
+    pub ecologie_sociale_repetee: bool,
 }
 
 impl Default for ConfigMemoireRapide {
@@ -76,6 +85,8 @@ impl Default for ConfigMemoireRapide {
             proba_perturber_capacite: 0.12,
             ecart_type_capacite: 0.10,
             ecriture_modulee_par_saillance: false,
+            encodage_valeur_centre: false,
+            ecologie_sociale_repetee: false,
         }
     }
 }
@@ -164,6 +175,21 @@ pub fn signature_individuelle(id: Identifiant) -> [f32; DIM_CLE_MEMOIRE] {
     };
     let v = [next_u(), next_u(), next_u()];
     normaliser_cle(v)
+}
+
+/// Tempérament social binaire stable d'un individu pour le jeu écologique répété
+/// (`ecologie_sociale_repetee`, Étape 19b) : `true` = coopérateur/allié fiable,
+/// `false` = parasite/tricheur. Dérivé d'un flux *splitmix64* **indépendant** de
+/// [`signature_individuelle`] afin qu'aucun réflexe direct sur `SignatureProche0..2`
+/// ne puisse prédire le tempérament.
+#[inline]
+pub fn est_cooperateur_social(id: Identifiant) -> bool {
+    let mut x = id
+        .wrapping_mul(0xD1B5_4A32_D192_ED03)
+        .wrapping_add(0x517C_C1B7_2722_0A95);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((x ^ (x >> 31)) & 1) == 0
 }
 
 /// Normalise une clé 3D sur la sphère unité (renvoie `[1, 0, 0]` si quasi nulle).
@@ -638,5 +664,38 @@ mod tests {
             vs2[0] > 0.6,
             "un événement saillant opposé doit inverser le souvenir, eu {vs2:?}"
         );
+    }
+
+    #[test]
+    fn temperament_social_equilibre_et_independant_de_la_signature() {
+        let mut coop = 0usize;
+        let mut sum_coop = [0.0f64; 3];
+        let mut sum_par = [0.0f64; 3];
+        let mut n_par = 0usize;
+        for id in 1..=2000u64 {
+            let s = signature_individuelle(id);
+            if est_cooperateur_social(id) {
+                coop += 1;
+                for k in 0..3 {
+                    sum_coop[k] += f64::from(s[k]);
+                }
+            } else {
+                n_par += 1;
+                for k in 0..3 {
+                    sum_par[k] += f64::from(s[k]);
+                }
+            }
+        }
+        assert!(
+            (880..=1120).contains(&coop),
+            "répartition attendue proche de 50/50, eu {coop}/2000"
+        );
+        for k in 0..3 {
+            let diff = (sum_coop[k] / coop as f64 - sum_par[k] / n_par as f64).abs();
+            assert!(
+                diff < 0.08,
+                "corrélation trop forte sur axe {k} entre signature et tempérament : {diff:.3}"
+            );
+        }
     }
 }
