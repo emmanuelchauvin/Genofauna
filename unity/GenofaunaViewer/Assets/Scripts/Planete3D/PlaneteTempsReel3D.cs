@@ -252,6 +252,8 @@ namespace Genofauna.Planete3D
 
         public void ChargerModePalier1() => ChargerChampionPalier1();
 
+        public void ChargerModePalier34() => ChargerVitrinePalier34();
+
         public void ChargerModeDepartNeuf() =>
             ChargerMonde(modeGrandsEspaces, false, modeFloreDelta, modeSocialMeutes, modeAquatique, modeOiseaux, modeGlobe, modePlanete96);
 
@@ -836,6 +838,51 @@ namespace Genofauna.Planete3D
             AfficherMessage("★ Champion Palier 1 (14e Stéréo) chargé · 1 439 IG · CIC 1,006 bit · Survie ×5,92.", false);
         }
 
+        private void ChargerVitrinePalier34()
+        {
+            archipel?.Dispose();
+            archipel = null;
+            Deselectionner();
+            parcelleSelectionnee96 = -1;
+            accumulateurPas = 0.0;
+            migrationsSession = 0;
+            modeGrandsEspaces = true;
+            modePlanete96 = false;
+            modeGlobe = false;
+            modePalier1 = false;
+            modeOiseaux = true;
+            modeAquatique = true;
+            modeSocialMeutes = true;
+            modeFloreDelta = true;
+
+            string configToml = Path.Combine(racineDepot, "config", "etape18d-substrat-v2-complet.toml");
+            const string specV2 =
+                "genomes/champion-outils-palier3-18ab.json:45;"
+                + "genomes/champion-coop-palier4-18v2.json:45;"
+                + "genomes/champion-palier1-14e.json:30;"
+                + "genomes/carnivore-meute-10.json:12;"
+                + "genomes/herbivore-terrestre-10.json:20";
+
+            archipel = ArchipelNatif.Creer(configToml, null, specV2, out string erreur);
+            if (archipel == null)
+            {
+                AfficherMessage("Erreur chargement Vitrine P3/P4 V2 : " + erreur, true);
+                ilots = null;
+                terrain3D?.Effacer();
+                monde3D?.Effacer();
+                return;
+            }
+
+            InitialiserStructuresIlots(false);
+            LireEtatComplet(true);
+            CadrerContinent(true);
+
+            if (ilots.Length > 0 && ilots[0].NbCreatures > 0)
+                Selectionner(0, ilots[0].Creatures[0].Id, true);
+
+            AfficherMessage("◆ Vitrine Substrat V2 (P3 Outils 100/100 + P4 Coop 82,9/100) chargée.", false);
+        }
+
         private void InitialiserStructuresIlots(bool planete96)
         {
             int n = archipel.NombreIlots;
@@ -873,6 +920,7 @@ namespace Genofauna.Planete3D
                 if (lireGranules) il.NbGranules = archipel.LireGranules(i, ref il.Granules);
                 il.NbEssaims = archipel.LireEssaims(i, ref il.Essaims);
                 il.NbNids = archipel.LireNids(i, ref il.Nids);
+                il.NbObjetsPhysiques = archipel.LireObjetsPhysiques(i, ref il.ObjetsPhysiques);
                 if (lireSol) archipel.LireSolVivant(i, ref il.SolVivant, out il.SolVivantResolution);
                 liensTampon[i] = il.Liens;
                 nbLiensTampon[i] = il.NbLiens;

@@ -31,8 +31,13 @@ New-Item -ItemType Directory -Path (Join-Path $dest "genomes") | Out-Null
 Copy-Item $exe (Join-Path $dest "genofauna-lab.exe") -Force
 Copy-Item "config\etape14e-stereo.toml" (Join-Path $dest "config\") -Force
 Copy-Item "config\etape14a-modulaire.toml" (Join-Path $dest "config\") -Force
+Copy-Item "config\etape18d-substrat-v2-complet.toml" (Join-Path $dest "config\") -Force
 Copy-Item "config\climat-grand-equilibre-filet-nuit.toml" (Join-Path $dest "config\") -Force
+Copy-Item "config\climat-pression-p23.toml" (Join-Path $dest "config\") -Force
 Copy-Item "genomes\etalon-palier1.json" (Join-Path $dest "genomes\") -Force
+Copy-Item "genomes\champion-palier1-14e.json" (Join-Path $dest "genomes\") -Force
+Copy-Item "genomes\champion-outils-palier3-18ab.json" (Join-Path $dest "genomes\") -Force
+Copy-Item "genomes\champion-coop-palier4-18v2.json" (Join-Path $dest "genomes\") -Force
 Copy-Item "genomes\carnivore-meute-10.json" (Join-Path $dest "genomes\") -Force
 
 $bat = @"

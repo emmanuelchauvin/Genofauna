@@ -309,6 +309,30 @@ pub struct GfNid {
     pub depots_caches: u32,
 }
 
+/// Instantané plat d'un objet physique unifié V2.3 (`ObjetPhysique`) ou d'un
+/// outil/coque V1 (`ObjetOutil` / `CoqueDure`) pour le rendu 3D temps réel.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GfObjetPhysique {
+    pub id: u64,
+    pub porteur_id: u64,
+    pub lie_a_id: u64,
+    pub x: f32,
+    pub y: f32,
+    pub altitude: f32,
+    pub rayon: f32,
+    pub masse: f32,
+    pub durete: f32,
+    pub integrite: f32,
+    pub energie_interne: f32,
+    pub energie_liaison: f32,
+    /// `0` = V2.3 `ObjetPhysique`, `1` = V1 pierre (`ObjetOutil`), `2` = V1 coque (`CoqueDure`).
+    pub genre: u8,
+    pub ancre: u8,
+    pub bloquant: u8,
+    pub _pad: u8,
+}
+
 // ---------------------------------------------------------------------------
 // Chargement TOML d'un archipel (même schéma que `genofauna-lab`)
 // ---------------------------------------------------------------------------
@@ -1992,6 +2016,111 @@ pub unsafe extern "C" fn gf_archipel_nids_ilot(
     .unwrap_or(-1)
 }
 
+/// Copie les objets physiques V2.3 (`ObjetPhysique`) et les éventuels outils/coques
+/// V1 (`ObjetOutil` / `CoqueDure`) d'un îlot pour le rendu 3D temps réel.
+///
+/// # Safety
+/// `archipel` doit être valide (ou nul).
+/// `sortie` doit être nul ou contenir au moins `capacite` `GfObjetPhysique`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gf_archipel_objets_physiques_ilot(
+    archipel: *const ArchipelFfi,
+    rang_ilot: u32,
+    sortie: *mut GfObjetPhysique,
+    capacite: u32,
+) -> i32 {
+    if archipel.is_null() {
+        return -1;
+    }
+    let etat = unsafe { &*archipel };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(ilot) = etat.archipel.ilots.get(rang_ilot as usize) else {
+            return -1;
+        };
+        let objs = ilot.monde.objets_physiques();
+        let pierres = ilot.monde.objets_outils();
+        let coques = ilot.monde.coques_dures();
+        let total = objs.len() + pierres.len() + coques.len();
+        let Ok(n) = i32::try_from(total) else {
+            return -1;
+        };
+        if sortie.is_null() || (capacite as usize) < total {
+            return n;
+        }
+        let mut idx = 0usize;
+        for o in objs {
+            let item = GfObjetPhysique {
+                id: o.id,
+                porteur_id: o.porteur.unwrap_or(0),
+                lie_a_id: o.lie_a.unwrap_or(0),
+                x: o.position.x,
+                y: o.position.y,
+                altitude: ilot.monde.altitude(o.position),
+                rayon: o.rayon,
+                masse: o.masse,
+                durete: o.durete,
+                integrite: o.integrite,
+                energie_interne: o.energie_interne.en_unites() as f32,
+                energie_liaison: o.energie_liaison.en_unites() as f32,
+                genre: 0,
+                ancre: u8::from(o.ancre),
+                bloquant: u8::from(o.bloquant),
+                _pad: 0,
+            };
+            unsafe { *sortie.add(idx) = item };
+            idx += 1;
+        }
+        let r_pierre = ilot.monde.config().outils.rayon_pierre;
+        for p in pierres {
+            let item = GfObjetPhysique {
+                id: p.id,
+                porteur_id: p.porteur.unwrap_or(0),
+                lie_a_id: 0,
+                x: p.position.x,
+                y: p.position.y,
+                altitude: ilot.monde.altitude(p.position),
+                rayon: r_pierre,
+                masse: 1.0,
+                durete: 5.0,
+                integrite: 1.0,
+                energie_interne: 0.0,
+                energie_liaison: 0.0,
+                genre: 1,
+                ancre: 0,
+                bloquant: 0,
+                _pad: 0,
+            };
+            unsafe { *sortie.add(idx) = item };
+            idx += 1;
+        }
+        let r_coque = ilot.monde.config().outils.rayon_coque;
+        for c in coques {
+            let item = GfObjetPhysique {
+                id: c.id,
+                porteur_id: 0,
+                lie_a_id: 0,
+                x: c.position.x,
+                y: c.position.y,
+                altitude: ilot.monde.altitude(c.position),
+                rayon: r_coque,
+                masse: 2.5,
+                durete: 0.85,
+                integrite: 1.0,
+                energie_interne: c.energie.en_unites() as f32,
+                energie_liaison: 0.0,
+                genre: 2,
+                ancre: 0,
+                bloquant: 0,
+                _pad: 0,
+            };
+            unsafe { *sortie.add(idx) = item };
+            idx += 1;
+        }
+        n
+    }))
+    .unwrap_or(-1)
+}
+
 /// Détail temps réel complet (organes, cônes de vue, vie intérieure, cerveau
 /// CTRNN vivant) d'une créature sélectionnée, sérialisé en JSON UTF-8.
 /// Renvoie la taille en octets (ou `-1` si introuvable).
@@ -2696,5 +2825,23 @@ mod tests {
                 && noms_out.contains(&"Preh")
                 && noms_out.contains(&"Voc2")
         );
+
+        unsafe {
+            assert_eq!(
+                gf_archipel_objets_physiques_ilot(std::ptr::null(), 0, std::ptr::null_mut(), 0),
+                -1
+            );
+            let chemin_c = CString::new(chemin.to_string_lossy().as_bytes()).unwrap();
+            let a = gf_archipel_creer(chemin_c.as_ptr(), std::ptr::null(), std::ptr::null());
+            assert!(!a.is_null(), "création archipel V2 échouée");
+            let _ = gf_archipel_avancer(a, 5);
+            let n = gf_archipel_objets_physiques_ilot(a, 0, std::ptr::null_mut(), 0);
+            assert!(n > 0, "attendu des objets physiques/outils en V2, eu {n}");
+            let mut buf = vec![GfObjetPhysique::default(); n as usize];
+            let lu = gf_archipel_objets_physiques_ilot(a, 0, buf.as_mut_ptr(), n as u32);
+            assert_eq!(lu, n);
+            assert!(buf.iter().any(|o| o.genre == 0 && o.masse >= 7.0));
+            gf_archipel_detruire(a);
+        }
     }
 }

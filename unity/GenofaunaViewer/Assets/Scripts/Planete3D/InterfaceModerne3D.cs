@@ -490,8 +490,10 @@ namespace Genofauna.Planete3D
 
             btnPlanete96 = CreerBouton(T("Planète 96", "Planet 96"), () => ctrl.ChargerModePlanete96(), 78f);
             btnPalier1 = CreerBouton(T("★ Palier 1", "★ Tier 1"), () => ctrl.ChargerModePalier1(), 74f);
+            var btnP34 = CreerBouton(T("◆ P3/P4 V2", "◆ T3/T4 V2"), () => ctrl.ChargerModePalier34(), 78f);
             barreHaut.Add(btnPlanete96);
             barreHaut.Add(btnPalier1);
+            barreHaut.Add(btnP34);
             barreHaut.Add(CreerBouton(T("Départ 0", "Reset 0"), () => ctrl.ChargerModeDepartNeuf(), 62f));
             barreHaut.Add(CreerBouton(T("Sauver", "Save"), () => ctrl.SauvegarderPartie(), 52f));
 

@@ -197,6 +197,27 @@ namespace Genofauna.Continent
         public uint DepotsCaches;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GfObjetPhysique
+    {
+        public ulong Id;
+        public ulong PorteurId;
+        public ulong LieAId;
+        public float X;
+        public float Y;
+        public float Altitude;
+        public float Rayon;
+        public float Masse;
+        public float Durete;
+        public float Integrite;
+        public float EnergieInterne;
+        public float EnergieLiaison;
+        public byte Genre; // 0 = V2.3 ObjetPhysique, 1 = V1 pierre, 2 = V1 coque
+        public byte Ancre;
+        public byte Bloquant;
+        public byte _pad;
+    }
+
     /// <summary>Carte d'altitude 3D et de fertilité d'un îlot, lue une fois depuis le cœur Rust.</summary>
     public sealed class TerrainIlot
     {
@@ -399,6 +420,9 @@ namespace Genofauna.Continent
         private static extern int gf_archipel_nids_ilot(IntPtr archipel, uint rangIlot, [Out] GfNid[] sortie, uint capacite);
 
         [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int gf_archipel_objets_physiques_ilot(IntPtr archipel, uint rangIlot, [Out] GfObjetPhysique[] sortie, uint capacite);
+
+        [DllImport(Bibliotheque, CallingConvention = CallingConvention.Cdecl)]
         private static extern int gf_archipel_sol_vivant_ilot(
             IntPtr archipel, uint rangIlot, float[] sortie, uint capacite, out uint outResolution);
 
@@ -536,6 +560,16 @@ namespace Genofauna.Continent
             if (n <= 0) return 0;
             if (tampon == null || tampon.Length < n) tampon = new GfNid[Math.Max(n + 8, 48)];
             int lu = gf_archipel_nids_ilot(poignee, (uint)rang, tampon, (uint)tampon.Length);
+            return Math.Max(0, lu);
+        }
+
+        public int LireObjetsPhysiques(int rang, ref GfObjetPhysique[] tampon)
+        {
+            if (poignee == IntPtr.Zero) return 0;
+            int n = gf_archipel_objets_physiques_ilot(poignee, (uint)rang, null, 0);
+            if (n <= 0) return 0;
+            if (tampon == null || tampon.Length < n) tampon = new GfObjetPhysique[Math.Max(n + 16, 128)];
+            int lu = gf_archipel_objets_physiques_ilot(poignee, (uint)rang, tampon, (uint)tampon.Length);
             return Math.Max(0, lu);
         }
 

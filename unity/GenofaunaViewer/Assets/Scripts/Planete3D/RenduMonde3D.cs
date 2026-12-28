@@ -41,6 +41,8 @@ namespace Genofauna.Planete3D
         public int NbEssaims;
         public GfNid[] Nids;
         public int NbNids;
+        public GfObjetPhysique[] ObjetsPhysiques;
+        public int NbObjetsPhysiques;
         public float[] SolVivant;
         public int SolVivantResolution;
         public TerrainIlot Terrain;
@@ -591,6 +593,22 @@ namespace Genofauna.Planete3D
                     }
                 }
 
+                // 2 quater. Objets physiques unifiés V2.3 & outils/coques V1 (Étapes 17c & 18c).
+                if (ilot.ObjetsPhysiques != null && ilot.NbObjetsPhysiques > 0)
+                {
+                    for (int k = 0; k < ilot.NbObjetsPhysiques; k++)
+                    {
+                        GfObjetPhysique obj = ilot.ObjetsPhysiques[k];
+                        terrain3D.ConvertirVersMonde3D(r, obj.X, obj.Y, obj.Altitude,
+                            out Vector3 posO, out Vector3 estO, out Vector3 nordO, out Vector3 hautO);
+                        if (modeSphere && (hautO.x * posCamera.x + hautO.y * posCamera.y + hautO.z * posCamera.z < seuilHorizonGran))
+                            continue;
+                        float d2 = (posO - posCamera).sqrMagnitude;
+                        if (d2 > 340f * 340f) continue;
+                        DessinerObjetPhysique3D(posO, estO, nordO, hautO, in obj, d2 < 140f * 140f);
+                    }
+                }
+
                 // 3. Créatures 3D articulées avec LOD automatique.
                 float seuilLodMacroSq = seuilLodMacro * seuilLodMacro;
                 for (int k = 0; k < ilot.NbCreatures; k++)
@@ -747,6 +765,68 @@ namespace Genofauna.Planete3D
             // Halo territorial discret au sol montrant le rayon d'abri du nid.
             AjouterAnneauSurcouche(pos + haut * 0.09f, est, nord, nid.Rayon * 0.92f, nid.Rayon,
                 new Color(cEsp.r, cEsp.g, cEsp.b, 0.14f + 0.18f * integ));
+        }
+
+        private void DessinerObjetPhysique3D(
+            Vector3 pos, Vector3 est, Vector3 nord, Vector3 haut, in GfObjetPhysique obj, bool proche)
+        {
+            float r = Mathf.Clamp(obj.Rayon * 0.72f, 0.45f, 2.2f);
+            float integ = Mathf.Clamp01(obj.Integrite);
+            bool porte = obj.PorteurId != 0;
+            bool ancre = obj.Ancre != 0;
+            Vector3 centre = pos + haut * (porte ? (r * 0.95f + 0.45f) : (r * 0.46f));
+
+            if (obj.Genre == 1 || (obj.Genre == 0 && obj.Masse <= 2.0f))
+            {
+                // Objet léger portable (pierre / outil simple) : galet gris chaud facetté.
+                Color cRoche = porte ? new Color(0.84f, 0.76f, 0.56f) : new Color(0.58f, 0.60f, 0.64f);
+                AjouterEllipsoide3D(centre, nord, haut, est, r * 1.05f, r * 0.65f, r * 0.88f,
+                    Color.Lerp(cRoche, Color.white, 0.18f), cRoche, cRoche * 0.55f,
+                    porte ? 0.25f : 0.02f, 0.55f);
+                if (porte)
+                {
+                    AjouterAnneauSurcouche(pos + haut * 0.12f, est, nord, r * 0.9f, r * 1.35f,
+                        new Color(1.0f, 0.82f, 0.24f, 0.45f));
+                }
+            }
+            else if (obj.Genre == 2 || (obj.EnergieInterne > 0f && obj.Masse <= 4.5f))
+            {
+                // Coque dure / bloc moyen énergétique fracturable à l'outil : ambre doré cristallin.
+                Color cCoque = Color.Lerp(new Color(0.45f, 0.28f, 0.12f), new Color(0.95f, 0.68f, 0.20f), integ);
+                AjouterEllipsoide3D(centre, nord, haut, est, r * 1.1f, r * 0.88f, r * 1.05f,
+                    Color.Lerp(cCoque, Color.white, 0.26f), cCoque, cCoque * 0.52f,
+                    0.18f * integ, 0.78f);
+                if (proche)
+                {
+                    AjouterEllipsoide3D(centre + haut * (r * 0.45f), nord, haut, est, r * 0.55f, r * 0.42f, r * 0.55f,
+                        new Color(1.0f, 0.90f, 0.52f), new Color(0.96f, 0.72f, 0.22f), cCoque * 0.7f,
+                        0.32f * integ, 0.92f);
+                }
+            }
+            else
+            {
+                // Bloc lourd coopératif (V2.3, masse > masse_solo_max) : monolithe ardoise + veines d'énergie.
+                Color cBloc = ancre
+                    ? new Color(0.28f, 0.50f, 0.58f)
+                    : Color.Lerp(new Color(0.26f, 0.24f, 0.28f), new Color(0.42f, 0.46f, 0.54f), integ);
+                AjouterEllipsoide3D(centre, nord, haut, est, r * 1.18f, r * 0.95f, r * 1.12f,
+                    Color.Lerp(cBloc, Color.white, 0.14f), cBloc, cBloc * 0.50f,
+                    0.04f, 0.62f);
+                if (obj.EnergieInterne > 0f && integ > 0.05f)
+                {
+                    Color cVeine = ancre ? new Color(0.24f, 0.92f, 0.98f) : new Color(1.0f, 0.72f, 0.22f);
+                    AjouterEllipsoide3D(centre + haut * (r * 0.55f), nord, haut, est, r * 0.52f, r * 0.32f, r * 0.52f,
+                        Color.Lerp(cVeine, Color.white, 0.3f), cVeine, cVeine * 0.6f,
+                        0.36f * integ, 0.95f);
+                }
+            }
+
+            if (ancre)
+            {
+                // Abri thermique créé par liaison/ancrage d'un objet (V2.3).
+                AjouterAnneauSurcouche(pos + haut * 0.08f, est, nord, r * 1.15f, r * 2.2f,
+                    new Color(0.24f, 0.88f, 0.98f, 0.26f));
+            }
         }
 
         private void DessinerCreatureArticulee3D(

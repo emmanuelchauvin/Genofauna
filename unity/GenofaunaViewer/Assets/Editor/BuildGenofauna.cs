@@ -45,7 +45,7 @@ namespace Genofauna.Editor
 
             PlayerSettings.companyName = "Genofauna";
             PlayerSettings.productName = "Genofauna";
-            PlayerSettings.bundleVersion = "0.16.0";
+            PlayerSettings.bundleVersion = "0.18.0";
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.defaultScreenWidth = 1600;
             PlayerSettings.defaultScreenHeight = 900;
@@ -81,16 +81,16 @@ namespace Genofauna.Editor
             }
 
             string lisezMoi =
-                "GENOFAUNA 0.16 — Écosystème évolutif 3D & Grande Grille Citoyenne\n" +
-                "=================================================================\n\n" +
+                "GENOFAUNA 0.18 — Substrat Évolutif V2, Badges OOD & Grande Grille Citoyenne\n" +
+                "============================================================================\n\n" +
                 $"Lancement : lancez {nomBinaire}.\n\n" +
-                "Nouveautés Étape 16 :\n" +
-                "- Interface moderne 100 % UI Toolkit (hors IMGUI)\n" +
-                "- Inspecteur cérébral CTRNN vectoriel zoomable / panable (plein écran ⛶)\n" +
-                "- Connexion live à la Grande Grille Citoyenne (Jauge IG 0 → 10 000, Radar 6 axes,\n" +
-                "  Hall of Fame injectable en 1 clic dans la 3D et mode « Contribuer » intégré)\n" +
-                "- Rendu 3D comportemental : ondes stéréo SigA/SigB, nids abrités, caches,\n" +
-                "  plasticité Hebb, chasse en meute et carte thermique du sol vivant\n\n" +
+                "Nouveautés v0.18 (Étapes 17 & 18) :\n" +
+                "- Substrat évolutif V2 complet (V2.1 méta-plasticité ABCD, V2.2 Fast Weights,\n" +
+                "  V2.3 physique combinatoire ObjetPhysique, V2.4 spectre vocal 3 bandes & modularité)\n" +
+                "- Rendu 3D des outils, coques énergétiques et blocs lourds coopératifs (V2.3)\n" +
+                "- Vitrine dédiée « ◆ P3/P4 V2 » (Palier 3 Outils 100/100 + Palier 4 Coop 82,9/100)\n" +
+                "- Badges OOD par palier dans la jauge IG et libellés complets dans l'inspecteur cérébral\n" +
+                "- Hall of Fame local enrichi avec les champions P1, P3 et P4 injectables en 1 clic\n\n" +
                 "Commandes :\n" +
                 "- Clic gauche : inspecter une créature, une plante ou une parcelle\n" +
                 "- Clic droit maintenu : pivoter la caméra 3D · Molette : zoomer\n" +
