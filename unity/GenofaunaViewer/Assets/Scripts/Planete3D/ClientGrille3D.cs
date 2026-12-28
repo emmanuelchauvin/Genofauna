@@ -217,7 +217,7 @@ namespace Genofauna.Planete3D
                 parcelles_totales = 96,
                 migrants_en_file = 0,
                 echanges_totaux = 26800,
-                heures_simulees_totales = 7538.7,
+                heures_simulees_totales = 7989.4,
                 bedau_innovations_totales = 1302897,
                 records_verifies = 4,
                 records_rejetes = 0,
