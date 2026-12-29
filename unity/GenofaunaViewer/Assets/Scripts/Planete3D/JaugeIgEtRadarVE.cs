@@ -11,8 +11,8 @@ namespace Genofauna.Planete3D
 {
     public sealed class JaugeIgVE : VisualElement
     {
-        private uint igScore = 2348;
-        private int palierAtteint = 2;
+        private uint igScore = 3396;
+        private int palierAtteint = 3;
         // Badges isolés OOD vérifiés (Substrat V2 : 4/4 P1 Vocal, P2 Social 67.3/100, P3 Outils 100/100, P4 Coop 82.9/100).
         private readonly bool[] badgesOod = new bool[10];
 

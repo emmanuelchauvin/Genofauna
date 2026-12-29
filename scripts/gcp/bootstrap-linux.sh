@@ -95,6 +95,40 @@ elif [ "${POP_MODE}" = "unif" ]; then
     --population-depart "genomes/predateur-5c.json:10"
     --population-depart "genomes/carnivore-meute-10.json:10"
   )
+elif [ "${POP_MODE}" = "unif19e" ]; then
+  POP_ARGS=(
+    --population-depart "genomes/champion-social-palier2-19c.json:35"
+    --population-depart "genomes/champion-social-palier2-19c-b.json:25"
+    --population-depart "genomes/champion-social-palier2-19c-c.json:25"
+    --population-depart "genomes/champion-outils-palier3-18ab.json:50"
+    --population-depart "genomes/champion-coop-palier4-18v2.json:50"
+    --population-depart "genomes/predateur-5c.json:12"
+    --population-depart "genomes/carnivore-meute-10.json:13"
+  )
+  POET_POP_ARGS=(
+    --population-depart "genomes/champion-social-palier2-19c.json:30"
+    --population-depart "genomes/champion-social-palier2-19c-b.json:20"
+    --population-depart "genomes/champion-social-palier2-19c-c.json:20"
+    --population-depart "genomes/champion-outils-palier3-18ab.json:45"
+    --population-depart "genomes/champion-coop-palier4-18v2.json:45"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
+elif [ "${POP_MODE}" = "unif19f" ]; then
+  POP_ARGS=(
+    --population-depart "genomes/champion-palier3-cumul-19e.json:60"
+    --population-depart "genomes/champion-palier3-cumul-19e-b.json:45"
+    --population-depart "genomes/champion-coop-palier4-18v2.json:80"
+    --population-depart "genomes/predateur-5c.json:12"
+    --population-depart "genomes/carnivore-meute-10.json:13"
+  )
+  POET_POP_ARGS=(
+    --population-depart "genomes/champion-palier3-cumul-19e.json:50"
+    --population-depart "genomes/champion-palier3-cumul-19e-b.json:35"
+    --population-depart "genomes/champion-coop-palier4-18v2.json:75"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
 else
   POP_ARGS=(
     --population-depart "genomes/champion-palier1-14e.json:90"

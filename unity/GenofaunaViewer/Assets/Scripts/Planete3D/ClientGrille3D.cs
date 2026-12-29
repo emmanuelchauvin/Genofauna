@@ -190,7 +190,7 @@ namespace Genofauna.Planete3D
         }
 
         /// <summary>
-        /// Instantané officiel de référence (Palier 2 cumulatif atteint à 2 348 IG) affiché
+        /// Instantané officiel de référence (Palier 3 cumulatif atteint à 3 396 IG) affiché
         /// lorsqu'aucun relais distant n'est connecté.
         /// </summary>
         public static TableauDeBordGrille CreerSnapshotReference()
@@ -200,29 +200,48 @@ namespace Genofauna.Planete3D
                 version_protocole = 2,
                 version_moteur = "0.1.0",
                 mode_public = false,
-                record_ig_mondial = 2348,
-                palier_mondial = 2,
-                nom_palier_mondial = "Palier 2 — Mémoire sociale (P1+P2)",
+                record_ig_mondial = 3396,
+                palier_mondial = 3,
+                nom_palier_mondial = "Palier 3 — Outils simples (P1+P2+P3)",
                 radar_champion = new RadarSixAxesGrille
                 {
-                    eco = 64.0f,
-                    adapt = 58.0f,
-                    comm = 90.0f,
-                    soc = 89.0f,
-                    outil = 0.0f,
-                    cult = 93.0f,
+                    eco = 70.0f,
+                    adapt = 54.0f,
+                    comm = 96.0f,
+                    soc = 82.0f,
+                    outil = 100.0f,
+                    cult = 100.0f,
                 },
                 noeuds_actifs = 0,
                 parcelles_actives = 0,
                 parcelles_totales = 96,
                 migrants_en_file = 0,
-                echanges_totaux = 26800,
-                heures_simulees_totales = 7989.4,
-                bedau_innovations_totales = 1302897,
-                records_verifies = 4,
+                echanges_totaux = 33798,
+                heures_simulees_totales = 9224.4,
+                bedau_innovations_totales = 1387840,
+                records_verifies = 5,
                 records_rejetes = 0,
                 hall_of_fame = new[]
                 {
+                    new EntreeHallOfFameGrille
+                    {
+                        id = 999005,
+                        pseudo = "Genofauna-V2 (P1+P2+P3 Cumul. · 3 396 IG)",
+                        noeud_id = "unif19e-eu4-savane",
+                        parcelle_id = 0,
+                        generation = 8448,
+                        temps_simule_s = 270000.0,
+                        ig_total = 3396,
+                        palier_atteint = 3,
+                        nom_palier = "Palier 3 — Outils simples (P1+P2+P3, 100 % cass.)",
+                        empreinte_genome = "champion-palier3-cumul-19e",
+                        radar = new RadarSixAxesGrille { eco = 70.0f, adapt = 54.0f, comm = 96.0f, soc = 82.0f, outil = 100.0f, cult = 100.0f },
+                        cic_bits = 1.030f,
+                        ratio_survie = 1.65,
+                        cables_actifs = 201,
+                        neurones_caches = 51,
+                        statut_verif = "reference_p3_cumulatif",
+                    },
                     new EntreeHallOfFameGrille
                     {
                         id = 999002,
@@ -367,18 +386,20 @@ namespace Genofauna.Planete3D
 
         /// <summary>
         /// Télécharge le génome JSON d'un record du Hall of Fame (ou lit un champion
-        /// local de référence : `0` = P1 14e, `999002` = P2 Social, `999003` = P3 Outils, `999004` = P4 Coop)
+        /// local de référence : `0` = P1 14e, `999002` = P2 Social, `999003` = P3 Outils, `999004` = P4 Coop, `999005` = P3 Cumul. 19e)
         /// et invoque le rappel.
         /// </summary>
         public void TelechargerGenomeRecord(ulong recordId, Action<string, string> surTermine)
         {
             string fichierLocal = recordId == 0
                 ? "champion-palier1-14e.json"
-                : (recordId == 999002
-                    ? "champion-social-palier2-19c.json"
-                    : (recordId == 999003
-                        ? "champion-outils-palier3-18ab.json"
-                        : (recordId == 999004 ? "champion-coop-palier4-18v2.json" : null)));
+                : (recordId == 999005
+                    ? "champion-palier3-cumul-19e.json"
+                    : (recordId == 999002
+                        ? "champion-social-palier2-19c.json"
+                        : (recordId == 999003
+                            ? "champion-outils-palier3-18ab.json"
+                            : (recordId == 999004 ? "champion-coop-palier4-18v2.json" : null))));
             if (fichierLocal != null)
             {
                 string local = Path.Combine(racineDepot, "genomes", fichierLocal);

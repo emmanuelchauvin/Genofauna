@@ -509,7 +509,7 @@ namespace Genofauna.Planete3D
 
             barreHaut.Add(CreerSeparateurVertical());
 
-            btnPiluleIg = CreerBouton("○ IG 2 348 · P2", () => SelectionnerOngletGauche(3), 116f);
+            btnPiluleIg = CreerBouton("○ IG 3 396 · P3", () => SelectionnerOngletGauche(3), 116f);
             btnPiluleIg.style.backgroundColor = new Color(0.08f, 0.25f, 0.36f, 0.96f);
             btnPiluleIg.style.color = ColAccentCyan;
             AppliquerBordure(btnPiluleIg, new Color(0.22f, 0.74f, 0.94f, 0.85f));
@@ -914,7 +914,7 @@ namespace Genofauna.Planete3D
             sous.style.marginBottom = 10f;
             carte.Add(sous);
 
-            lblAccueilGrille = CreerLabel(T("Record mondial vérifié : 2 348 IG · Palier 2 — Mémoire sociale (P1+P2)", "Verified World Record: 2,348 IG · Tier 2 — Social Memory (P1+P2)"), 12, false, ColAccentOr);
+            lblAccueilGrille = CreerLabel(T("Record mondial vérifié : 3 396 IG · Palier 3 — Outils simples (P1+P2+P3)", "Verified World Record: 3,396 IG · Tier 3 — Simple Tools (P1+P2+P3)"), 12, false, ColAccentOr);
             lblAccueilGrille.style.unityTextAlign = TextAnchor.MiddleCenter;
             lblAccueilGrille.style.marginBottom = 16f;
             carte.Add(lblAccueilGrille);
@@ -1432,11 +1432,11 @@ namespace Genofauna.Planete3D
             lblStatutGrille.style.whiteSpace = WhiteSpace.Normal;
             carteIg.Add(lblStatutGrille);
 
-            lblScoreIg = CreerLabel("2 348 IG", 20, true, ColAccentOr);
+            lblScoreIg = CreerLabel("3 396 IG", 20, true, ColAccentOr);
             lblScoreIg.style.marginTop = 4f;
             carteIg.Add(lblScoreIg);
 
-            lblPalierIg = CreerLabel(T("Palier 2 — Mémoire sociale (P1+P2)", "Tier 2 — Social Memory (P1+P2)"), 10, false, ColAccentVert);
+            lblPalierIg = CreerLabel(T("Palier 3 — Outils simples (P1+P2+P3)", "Tier 3 — Simple Tools (P1+P2+P3)"), 10, false, ColAccentVert);
             carteIg.Add(lblPalierIg);
 
             jaugeIg = new JaugeIgVE();

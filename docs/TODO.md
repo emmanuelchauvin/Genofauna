@@ -1,10 +1,10 @@
 # Genofauna — Active TODO List
 
-*Last updated: December 29, 2026 (Cumulative Tier 2 **`2,348 IG` (`P1+P2`)** + **4/4 isolated OOD badges**, `unif19d-20261228` complete at `0 €` residual, `7,989.4` total island-hours, pushed `bcaa99d`)*
+*Last updated: December 29, 2026 (**Cumulative Tier 3 `3,396 IG` (`P1+P2+P3`)** achieved by 100% pure evolution on `unif19e-20261229`, `~1,235` island-h at `0 €` residual, **`~9,224` total island-hours**)*
 
 ---
 
-## Completed Milestones (Steps 16 → 19d)
+## Completed Milestones (Steps 16 → 19e)
 - ✅ **Website live at [https://genofauna.com](https://genofauna.com)** (`0 €/mo`, Cloudflare Workers Static Assets, English default + FR toggle, Light/Dark, vertical 10-Tier `IG` Thermometer now updated to **`2,348 IG` / `23.48%`**, interactive 3D Gallery, 1-click downloads).
 - ✅ **Public Citizen Compute Grid Relay live at [https://grid.genofauna.com](https://grid.genofauna.com)** (`0 €/mo`, GCP Always Free `e2-micro` `35.206.124.154`, Caddy HTTPS, CORS enabled). *(All temporary Spot worker VMs deleted → `0 €` residual.)*
 - ✅ **GitHub Release `v0.18.0` published** ([emmanuelchauvin/Genofauna](https://github.com/emmanuelchauvin/Genofauna), `AGPLNC-1.0`, `GfObjetPhysique` FFI, 3D V2.3 rendering, `◆ P3/P4 V2` showcase, bundled worker V2).
@@ -31,27 +31,28 @@
     - `P3 outil = 0.62 (50%)` inside `[1234]` (`eu4-p23-2/polaire #6913850`) and `P4 coop = 0.83 (100% duo)` (`savane_n0 #1293814`).
     - **Key finding for 19e:** `seuil_speciation = 3.50` caused total panmixia — over `~3,000` generations pure foraging survival (`500.5 s`, `×5.15`, `CIC = 0`) swamped `P1`/`P2` (though `253` `P1B+P2mo` hybrids existed at `t = 2 h`).
   - Docs (`DECISIONS.md`, `PREUVES-ETAPE-19a-PALIER2.md`, `ROADMAP.md`, `ROADMAP.fr.md`, `README.md`), Web (`web/index.html`, `web/app.js`), and Unity (`ClientGrille3D.cs`, `JaugeIgEtRadarVE.cs`, `InterfaceModerne3D.cs`) updated to **`2,348 IG` / `7,989.4` island-h** and pushed (`6f9e122`, `bcaa99d`).
+- ✅ **Step 19e (`unif19e-20261229`, Cumulative Tier 3 **`3,396 IG` (`P1+P2+P3`)** — [`PREUVES-ETAPE-19e-PALIER3-CUMUL.md`](PREUVES-ETAPE-19e-PALIER3-CUMUL.md))**:
+  - Archived `P1+P2` siblings (`champion-social-palier2-19c{-b,-c}.json`), created `config/etape19e-unification-niches.toml` (`seuil_speciation = 2.0`, 4 specialized niches `savane→P1`, `foret→P2`, `polaire→P3`, `aride→P4`, `seuil_elagage_bloat = 175`), and added `POP_MODE=unif19e`.
+  - GCP Spot `unif19e-20261229` (`~1,235` island-h, `0` preemptions, `0` refused migrations, `5/5` exact energy `OK`, `179,973` local migrations, `6,998` Grid exchanges, `84,943` Bedau innovations, all temp VMs deleted → `0 €` residual, `genofauna-relais-public` kept):
+    - **Panmixia eliminated:** `3.0–3.75` active species/island at `t = 75 h`, `[1234]` wiring peaked at **`44.3%`** (`t = 74 h`), grid avg complexity **`775.6–904.7`**.
+    - **Double all-time POET record:** **`max_complexite_eff = 1,181.2`** *(prev. `992.0`)* & **`max_im_bits = 1.323 bit`** *(prev. `1.019 bit`)*.
+    - **🎉 Cumulative Tier 3 achieved (`7` lineages `3,328–3,396 IG`, `5/5` verified on `10/10` OOD seeds):**
+      - [`genomes/champion-palier3-cumul-19e.json`](../genomes/champion-palier3-cumul-19e.json) (`#25740409`, gen. `8,448`): **`3,396 IG`** (`P1 ✓ CIC 1.030 b / 100 pts / relais 1.000` · `P2 ✓ 10g: 53.5/100, Δd +2.68 u, 100% abl.` · `P3 ✓ 10g: 97.0/100, 100% grab/crack, +27.0 u vs 0.0 u`).
+      - [`genomes/champion-palier3-cumul-19e-b.json`](../genomes/champion-palier3-cumul-19e-b.json) (`#25742281`, gen. `8,449`): **`3,391 IG`** (`×2.03` survival, `P2 10g: +2.75 u / 100%`, `P3 10g: 98.5/100`).
+      - Plus `#25742284` (`3,384 IG`), `#25743195` (`3,370 IG`, `P2 0.79 / +4.55 u`), `#25742821` (`3,368 IG`, `0%` killed), `#25745697` (`3,334 IG`, `CIC 1.215 b`), `#25744643` (`3,328 IG`, `×2.39`).
 
 ---
 
 ## Next Up (Start Here in New Session)
 
-### 1. Step 19e — Cumulative Unification **`P1+P2+P3+P4` → `3,000–4,999 IG`**
-- [ ] **Create `config/etape19e-unification-niches.toml`** (fix the panmixia found in `unif19d`):
-  - **Moderate speciation threshold:** `seuil_speciation = 1.8–2.2` (prevents gene swamping while still allowing periodic NEAT hybridization).
-  - **Per-island ecological specialization** so each cognitive trait stays strongly adaptive rather than drifting to zero:
-    - `savane` → vocal alarm (`P1`, strong predator pressure),
-    - `foret` → social memory (`P2`, repeated cooperator/parasite dilemma),
-    - `polaire` → tools (`P3`, scarcer free food / richer hard shells),
-    - `aride` → heavy-object cooperation (`P4`, richer heavy objects).
-  - **Seed `POP_MODE=unif19e`** directly from the **3 verified `P1+P2` cumulative champions** (`#1394532` `2,348 IG`, `#1396279` `2,231 IG`, `#1394367` `2,187 IG` — archive the latter two in `genomes/` or keep `champion-social-palier2-19c.json`) + `champion-outils-palier3-18ab.json` + `champion-coop-palier4-18v2.json` + `predateur-5c.json`.
-  - **Consider protecting/preserving `P1+P2+P3+P4` hybrids in POET** (check `verifier_critere_minimal` so `MC viable` is not `0/8` when species count drops).
-- [ ] **Run GCP Spot `unif19e`** (`24` vCPUs Spot `c2d-highcpu-8`, `~20–30 h` simulated), scan BOTH final populations AND intermediate `2 h – 12 h` checkpoints using `scan_unif_fast.py` / `scan_checkpoints_unif.py`, verify exact `score --graines-fuite 10`, delete all temp VMs (`0 €` residual).
-- [ ] **Update `genofauna.com` & Unity** if cumulative `IG` jumps past `2,348 IG` (`3,000+` / `4,000+ IG`).
+### 1. Step 19f — Cumulative Unification **`P1+P2+P3+P4` → `4,000–4,999 IG`**
+- [x] **Created & smoke-tested `config/etape19f-unification-p4.toml`** + **`POP_MODE=unif19f`** (`seuil_speciation = 2.2`, `seuil_elagage_bloat = 230`, `aride` P4 turbo `56` heavy × `320 u`, `polaire` P3+P4; `1,800 s` smoke-test `4258c94d9f3eac1e`, exact energy OK, `34.2%` `[1234]` in `polaire` at `30 min`).
+- [x] **Updated Web (`genofauna.com`), Roadmaps (`ROADMAP.md`, `ROADMAP.fr.md`, `README.md`) & Unity** to **`3,396 IG` (Cumulative Tier 3 / `33.96%` thermometer, `9,224.4` island-h, `1,387,840` Bedau)**.
+- [ ] **Launch GCP Spot `unif19f`** (`powershell -ExecutionPolicy Bypass -File scripts\gcp\deployer-grille-gcp.ps1 -ProjectId genofauna -RunTag unif19f-20261229 -DureeHeures 75 -ConfigEquilibre config/etape19f-unification-p4.toml -ConfigPression config/etape19f-unification-p4.toml -PopMode unif19f`), scan checkpoints + finals for `4,000+ IG`, delete temp VMs (`0 €` residual).
 
 ### 2. Quick Checks & Packaging
-- [ ] **Verify live deploy of `genofauna.com`**: confirm Cloudflare Workers auto-deployed commit `bcaa99d` (showing **`2,348 IG` / `23.48%` thermometer**, `7,989.4 h`, `+194.5 s` ablation); otherwise run `npx wrangler login` + `npx wrangler deploy`.
-- [ ] **Refresh Unity build / GitHub Release** *(optional, after 19e or for `2,348 IG`)*: rebuild `Genofauna-Windows-x64.zip` so the standalone client reflects the updated `2,348 IG` defaults (`ClientGrille3D.cs`, `JaugeIgEtRadarVE.cs`, `InterfaceModerne3D.cs`).
+- [ ] **Verify live deploy of `genofauna.com`**: confirm Cloudflare Workers auto-deployed the **`3,396 IG` / `33.96%` thermometer** update (`9,224.4 h`, `1,387,840` Bedau); otherwise run `npx wrangler login` + `npx wrangler deploy`.
+- [ ] **Refresh Unity build / GitHub Release** *(optional, after 19f or for `3,396 IG`)*: rebuild `Genofauna-Windows-x64.zip` so the standalone client reflects the updated `3,396 IG` defaults (`ClientGrille3D.cs`, `JaugeIgEtRadarVE.cs`, `InterfaceModerne3D.cs`).
 - [ ] **Clean up / review 4 pre-existing unrelated modified files** left untouched in git: `crates/genofauna-ffi/include/genofauna.h`, `scripts/empaqueter_worker.ps1`, `scripts/gcp/arreter-grille-gcp.ps1`, `unity/GenofaunaViewer/ProjectSettings/ProjectSettings.asset`.
 
 ### 3. Deeper Horizon (Step 19+ / 20)
