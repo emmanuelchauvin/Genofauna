@@ -476,6 +476,24 @@ namespace Genofauna.Planete3D
             barreHaut.style.alignItems = Align.Center;
             barreHaut.style.paddingLeft = 8f; barreHaut.style.paddingRight = 8f;
 
+            var iconeLogo = Resources.Load<Texture2D>("UI/IconeGenofauna");
+            if (iconeLogo != null)
+            {
+                var btnLogo = new Button(() => ctrl.BasculerEcranAccueil(true));
+                btnLogo.style.width = 28f;
+                btnLogo.style.height = 28f;
+                btnLogo.style.paddingLeft = 0f; btnLogo.style.paddingRight = 0f;
+                btnLogo.style.paddingTop = 0f; btnLogo.style.paddingBottom = 0f;
+                btnLogo.style.marginRight = 6f;
+                btnLogo.style.backgroundColor = Color.clear;
+                btnLogo.style.borderTopWidth = 0f; btnLogo.style.borderBottomWidth = 0f;
+                btnLogo.style.borderLeftWidth = 0f; btnLogo.style.borderRightWidth = 0f;
+                var imgLogo = new Image { image = iconeLogo, scaleMode = ScaleMode.ScaleToFit };
+                imgLogo.style.width = 28f; imgLogo.style.height = 28f;
+                btnLogo.Add(imgLogo);
+                barreHaut.Add(btnLogo);
+            }
+
             barreHaut.Add(CreerBouton("Menu", () => ctrl.BasculerEcranAccueil(true), 46f));
             btnLecture = CreerBouton(T("Pause", "Pause"), () => ctrl.BasculerLecture(), 52f);
             barreHaut.Add(btnLecture);
@@ -905,9 +923,22 @@ namespace Genofauna.Planete3D
             carte.style.paddingLeft = 30f; carte.style.paddingRight = 30f;
             carte.style.paddingTop = 26f; carte.style.paddingBottom = 24f;
 
-            var titre = CreerLabel("GENOFAUNA", 40, true, new Color(0.90f, 0.97f, 1f));
-            titre.style.unityTextAlign = TextAnchor.MiddleCenter;
-            carte.Add(titre);
+            var logoTex = Resources.Load<Texture2D>("UI/LogoGenofauna");
+            if (logoTex != null)
+            {
+                var imgAccueil = new Image { image = logoTex, scaleMode = ScaleMode.ScaleToFit };
+                imgAccueil.style.width = 300f;
+                imgAccueil.style.height = 180f;
+                imgAccueil.style.alignSelf = Align.Center;
+                imgAccueil.style.marginBottom = 8f;
+                carte.Add(imgAccueil);
+            }
+            else
+            {
+                var titre = CreerLabel("GENOFAUNA", 40, true, new Color(0.90f, 0.97f, 1f));
+                titre.style.unityTextAlign = TextAnchor.MiddleCenter;
+                carte.Add(titre);
+            }
 
             var sous = CreerLabel(T("Écosystème évolutif 3D · Grande Grille Citoyenne · IG 0 → 10 000+", "3D Evolutionary Ecosystem · Citizen Compute Grid · IG 0 → 10,000+"), 13, false, ColAccentCyan);
             sous.style.unityTextAlign = TextAnchor.MiddleCenter;

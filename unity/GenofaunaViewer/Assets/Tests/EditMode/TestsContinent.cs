@@ -595,8 +595,8 @@ namespace Genofauna.Tests
             Assert.AreEqual("http://127.0.0.1:7878", ClientGrille3D.NettoyerUrl("http://127.0.0.1:7878/"));
 
             TableauDeBordGrille refSnap = ClientGrille3D.CreerSnapshotReference();
-            Assert.AreEqual(1439u, refSnap.record_ig_mondial);
-            Assert.AreEqual(1, refSnap.palier_mondial);
+            Assert.AreEqual(3396u, refSnap.record_ig_mondial);
+            Assert.AreEqual(3, refSnap.palier_mondial);
             Assert.AreEqual(96, refSnap.parcelles_totales);
 
             string jsonTest =
@@ -628,6 +628,8 @@ namespace Genofauna.Tests
             Assert.IsNotNull(ps.textSettings, "PanelTextSettings SDF manquant sur GenofaunaPanelSettings");
             var fa = ps.textSettings.defaultFontAsset;
             Assert.IsNotNull(fa, "FontAsset SDF par défaut manquant");
+            Assert.IsNotNull(Resources.Load<Texture2D>("UI/LogoGenofauna"), "LogoGenofauna.png introuvable dans Resources/UI/");
+            Assert.IsNotNull(Resources.Load<Texture2D>("UI/IconeGenofauna"), "IconeGenofauna.png introuvable dans Resources/UI/");
             Assert.AreEqual(UnityEngine.TextCore.Text.AtlasPopulationMode.Dynamic, fa.atlasPopulationMode);
             Assert.IsTrue(fa.isMultiAtlasTexturesEnabled, "Multi-atlas SDF doit être activé");
             Assert.IsNotNull(fa.sourceFontFile, "Police TTF source manquante sur GenofaunaFontSDF");

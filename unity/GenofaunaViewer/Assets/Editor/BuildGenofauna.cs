@@ -46,6 +46,11 @@ namespace Genofauna.Editor
             PlayerSettings.companyName = "Genofauna";
             PlayerSettings.productName = "Genofauna";
             PlayerSettings.bundleVersion = "0.18.0";
+            var iconeApp = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/UI/IconeGenofauna.png");
+            if (iconeApp != null)
+            {
+                PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Standalone, new[] { iconeApp }, IconKind.Any);
+            }
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.defaultScreenWidth = 1600;
             PlayerSettings.defaultScreenHeight = 900;

@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Genofauna — Citizen Compute Grid &amp; 3D Evolutionary Intelligence (IG 0 → 10,000+)</title>
   <meta name="description" content="Real-time 3D artificial life simulator and collaborative Citizen Compute Grid: let 100% evolved creatures climb 10 cognitive tiers toward the Proto-Human Horizon." />
+  <link rel="icon" type="image/png" href="images/logo-icon.png" />
+  <link rel="apple-touch-icon" href="images/logo-icon.png" />
+  <meta property="og:title" content="Genofauna — Citizen Compute Grid &amp; 3D Evolutionary Intelligence" />
+  <meta property="og:description" content="100% evolved creatures climbing 10 cognitive tiers on a living 3D planet powered by Genofauna@Home (3,396 IG cumulative Tier 3)." />
+  <meta property="og:image" content="https://genofauna.com/images/logo-og.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://genofauna.com/images/logo-og.jpg" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -13,7 +20,7 @@
   <header class="nav">
     <div class="nav-inner">
       <a class="brand" href="#top">
-        <span class="brand-dot"></span>
+        <img class="brand-logo" src="images/logo-icon.png" alt="Genofauna logo" width="32" height="32" />
         <span>GENOFAUNA</span>
       </a>
       <nav class="nav-links">
@@ -36,6 +43,9 @@
     <section id="thermometre" class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
+          <div class="hero-logo-wrap">
+            <img class="hero-logo" src="images/logo-genofauna.png" alt="Genofauna — Evolutionary Artificial Life" width="960" height="576" />
+          </div>
           <div class="pill" id="live-pill">
             <span class="dot" id="live-dot"></span>
             <span id="live-status-text">Connecting to the Citizen Compute Grid…</span>
@@ -402,7 +412,7 @@ cargo run --release -p genofauna-lab -- palier4 --config config/etape18d-substra
 
   <footer class="footer">
     <div class="container footer-inner">
-      <div><strong>GENOFAUNA</strong> — <span data-i18n="footer_sub">Open-ended evolutionary intelligence &amp; Citizen Compute Grid</span></div>
+      <div class="footer-brand"><img class="footer-logo" src="images/logo-icon.png" alt="" width="24" height="24" /><strong>GENOFAUNA</strong> — <span data-i18n="footer_sub">Open-ended evolutionary intelligence &amp; Citizen Compute Grid</span></div>
       <div class="muted">Steps 1–19e · Substrate V2 · Rust 0.1.0 · Grid Protocol v2 · IG 0 → 10,000+</div>
     </div>
   </footer>
