@@ -1,4 +1,4 @@
-﻿# Supprime proprement les VMs GCP du Mode Grille pour ramener la consommation à 0 USD.
+# Supprime proprement les VMs GCP du Mode Grille pour ramener la consommation à 0 USD.
 # Le bucket GCS contenant les résultats sauvegardés est conservé.
 # Usage :
 #   powershell -ExecutionPolicy Bypass -File scripts\gcp\arreter-grille-gcp.ps1 -ProjectId <VOTRE_PROJECT_ID> [-InclureRelais]

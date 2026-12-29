@@ -19,7 +19,7 @@ Ce guide explique comment **contribuer au calcul collectif** des 10 Paliers cogn
 ### Option B — En ligne de commande (`genofauna-lab`)
 ```powershell
 genofauna-lab contribuer `
-  --relais https://grille.genofauna.org `
+  --relais https://grid.genofauna.com `
   --pseudo MonPseudo `
   --cpu 50 `
   --horaires 23:00-07:00 `

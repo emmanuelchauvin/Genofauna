@@ -21,8 +21,8 @@ use serde::{Deserialize, Serialize};
 use crate::archipel::charger_config_archipel;
 use crate::evolution::lire_genome;
 use crate::palier1::{
-    SEUIL_CIC_PALIER1_BITS, SEUIL_DIFF_PCT_AB, SEUIL_DIFF_VECTEUR_AB, SEUIL_DIRECTIONNEL_CAP,
-    evaluer_communication_biome,
+    NiveauPalier1, SEUIL_CIC_PALIER1_BITS, SEUIL_DIFF_PCT_AB, SEUIL_DIFF_VECTEUR_AB,
+    SEUIL_DIRECTIONNEL_CAP, evaluer_communication_biome,
 };
 use crate::palier2::evaluer_memoire_sociale_genome;
 use crate::palier3::evaluer_outil_genome;
@@ -99,12 +99,16 @@ pub struct DetailEpreuvesIg {
     pub activite_ctrnn_ratio: f32,
     pub biome_retenu: String,
     pub population_observee: usize,
+    #[serde(default)]
+    pub pct_emetteurs: f32,
     pub cic_bits: f32,
     pub diff_canaux_vecteur: f32,
     pub diff_canaux_pct: f32,
     pub directionnel_a: f32,
     pub directionnel_b: f32,
     pub relais_vocal_amplitude: f32,
+    #[serde(default)]
+    pub niveau_p1: NiveauPalier1,
     pub palier1_valide: bool,
     /// Score causal normalisé `[0 ; 1]` de l'épreuve Palier 2 (mémoire sociale, étape 17b).
     #[serde(default)]
@@ -421,22 +425,29 @@ fn mesurer_activite_niche_et_ctrnn(
 }
 
 /// Sélectionne le meilleur représentant proie d'un dossier multi-biomes :
-/// - si `[memoire_sociale]` est actif, teste rapidement (2 graines) les meilleurs
-///   candidats sociaux par biome en plus du génome le plus câblé afin de ne pas
-///   manquer une lignée ayant développé la reconnaissance individuelle (étape 17b-bis) ;
+/// - si `[culture]`, `[memoire_sociale]`, `[memoire_rapide]`, `[outils]` ou
+///   `[objets_physiques]` est actif, collecte les meilleurs candidats distincts
+///   par modalité et par biome (y compris dialogue vocal P1, stéréo
+///   `MemoireGauche/Droite` et `ObjetPhysique`) puis les classe selon le verrou
+///   cumulatif réel `P1 → P2 → P3 → P4` (sans jamais assembler de chimère) ;
 /// - sinon, conserve le choix historique (`choisir_proie_representante`).
 fn choisir_meilleure_proie_dossier(
     populations: &[Vec<(Genome, u32)>],
     cfg_ref: &genofauna_core::ConfigMonde,
 ) -> Option<Genome> {
     let base = choisir_proie_representante(populations)?;
-    if !cfg_ref.memoire_sociale.actif && !cfg_ref.memoire_rapide.actif && !cfg_ref.outils.actif {
+    if !cfg_ref.culture.actif
+        && !cfg_ref.memoire_sociale.actif
+        && !cfg_ref.memoire_rapide.actif
+        && !cfg_ref.outils.actif
+        && !cfg_ref.objets_physiques.actif
+    {
         return Some(base);
     }
 
     // Collecte déterministe (sans HashMap) des candidats herbivores notables :
-    // représentant historique + top 4 `memoire_sociale` / top 4 `outils` distincts
-    // par biome (priorité aux câblages stéréo, dédupliqués avant troncature).
+    // représentant historique + top 4 distincts par modalité active et par biome
+    // (priorité aux câblages stéréo, dédupliqués avant troncature).
     let mut candidats: Vec<(String, Genome)> = Vec::new();
     let mut inserer_unique = |g: &Genome| -> bool {
         let emp = empreinte_genome_fnv1a(g);
@@ -450,6 +461,76 @@ fn choisir_meilleure_proie_dossier(
     inserer_unique(&base);
 
     for pop in populations {
+        if cfg_ref.culture.actif {
+            let mut vocaux: Vec<(usize, usize, &Genome)> = pop
+                .iter()
+                .map(|(g, _)| g)
+                .filter(|g| g.classe() == Classe::Herbivore)
+                .filter_map(|g| {
+                    let a_em = g.cables.iter().any(|c| {
+                        c.actif
+                            && matches!(
+                                c.cible,
+                                genofauna_core::genome::RefNeurone::SignalA
+                                    | genofauna_core::genome::RefNeurone::SignalB
+                            )
+                    });
+                    if !a_em {
+                        return None;
+                    }
+                    let nb_stereo = g
+                        .cables
+                        .iter()
+                        .filter(|c| {
+                            c.actif
+                                && matches!(
+                                    c.source,
+                                    genofauna_core::genome::RefNeurone::Interne {
+                                        etat: genofauna_core::genome::EtatInterne::EcouteAGauche
+                                            | genofauna_core::genome::EtatInterne::EcouteADroite
+                                            | genofauna_core::genome::EtatInterne::EcouteBGauche
+                                            | genofauna_core::genome::EtatInterne::EcouteBDroite
+                                    }
+                                )
+                        })
+                        .count();
+                    let nb_rec = nb_stereo
+                        + g.cables
+                            .iter()
+                            .filter(|c| {
+                                c.actif
+                                    && matches!(
+                                        c.source,
+                                        genofauna_core::genome::RefNeurone::Interne {
+                                            etat: genofauna_core::genome::EtatInterne::EcouteA
+                                                | genofauna_core::genome::EtatInterne::EcouteB
+                                                | genofauna_core::genome::EtatInterne::CapSignal
+                                        }
+                                    )
+                            })
+                            .count();
+                    if nb_rec > 0 {
+                        Some((nb_stereo, nb_rec, g))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            vocaux.sort_by(|(sa, na, a), (sb, nb, b)| {
+                sb.cmp(sa)
+                    .then_with(|| nb.cmp(na))
+                    .then_with(|| b.nombre_cables_actifs().cmp(&a.nombre_cables_actifs()))
+            });
+            let mut ajoutes = 0usize;
+            for (_, _, g) in vocaux {
+                if inserer_unique(g) {
+                    ajoutes += 1;
+                    if ajoutes >= 4 {
+                        break;
+                    }
+                }
+            }
+        }
         if cfg_ref.memoire_sociale.actif {
             let mut sociaux: Vec<(usize, usize, &Genome)> = pop
                 .iter()
@@ -503,39 +584,55 @@ fn choisir_meilleure_proie_dossier(
             }
         }
         if cfg_ref.memoire_rapide.actif {
-            let mut rapides: Vec<(usize, &Genome)> = pop
+            let mut rapides: Vec<(usize, usize, &Genome)> = pop
                 .iter()
                 .map(|(g, _)| g)
                 .filter(|g| g.classe() == Classe::Herbivore && g.capacite_memoire_rapide >= 0.05)
                 .map(|g| {
-                    let nb_mem = g
+                    let nb_stereo = g
                         .cables
                         .iter()
                         .filter(|c| {
                             c.actif
-                                && (matches!(
-                                    c.cible,
-                                    genofauna_core::genome::RefNeurone::MemoirePorte
-                                        | genofauna_core::genome::RefNeurone::MemoireValEcrire0
-                                        | genofauna_core::genome::RefNeurone::MemoireValEcrire1
-                                ) || matches!(
+                                && matches!(
                                     c.source,
                                     genofauna_core::genome::RefNeurone::Interne {
-                                        etat: genofauna_core::genome::EtatInterne::MemoireVal0
-                                            | genofauna_core::genome::EtatInterne::MemoireVal1
-                                            | genofauna_core::genome::EtatInterne::MemoireConfiance
-                                            | genofauna_core::genome::EtatInterne::SignatureProche0
-                                            | genofauna_core::genome::EtatInterne::SignatureProche1
-                                            | genofauna_core::genome::EtatInterne::SignatureProche2
+                                        etat: genofauna_core::genome::EtatInterne::MemoireGauche
+                                            | genofauna_core::genome::EtatInterne::MemoireDroite
                                     }
-                                ))
+                                )
                         })
                         .count();
-                    (nb_mem, g)
+                    let nb_mem = nb_stereo
+                        + g.cables
+                            .iter()
+                            .filter(|c| {
+                                c.actif
+                                    && (matches!(
+                                        c.cible,
+                                        genofauna_core::genome::RefNeurone::MemoirePorte
+                                            | genofauna_core::genome::RefNeurone::MemoireValEcrire0
+                                            | genofauna_core::genome::RefNeurone::MemoireValEcrire1
+                                    ) || matches!(
+                                        c.source,
+                                        genofauna_core::genome::RefNeurone::Interne {
+                                            etat: genofauna_core::genome::EtatInterne::MemoireVal0
+                                                | genofauna_core::genome::EtatInterne::MemoireVal1
+                                                | genofauna_core::genome::EtatInterne::MemoireConfiance
+                                                | genofauna_core::genome::EtatInterne::ValenceInterne
+                                                | genofauna_core::genome::EtatInterne::SignatureProche0
+                                                | genofauna_core::genome::EtatInterne::SignatureProche1
+                                                | genofauna_core::genome::EtatInterne::SignatureProche2
+                                        }
+                                    ))
+                            })
+                            .count();
+                    (nb_stereo, nb_mem, g)
                 })
                 .collect();
-            rapides.sort_by(|(na, a), (nb, b)| {
-                nb.cmp(na)
+            rapides.sort_by(|(sa, na, a), (sb, nb, b)| {
+                sb.cmp(sa)
+                    .then_with(|| nb.cmp(na))
                     .then_with(|| {
                         b.capacite_memoire_rapide
                             .total_cmp(&a.capacite_memoire_rapide)
@@ -543,7 +640,7 @@ fn choisir_meilleure_proie_dossier(
                     .then_with(|| b.nombre_cables_actifs().cmp(&a.nombre_cables_actifs()))
             });
             let mut ajoutes = 0usize;
-            for (_, g) in rapides {
+            for (_, _, g) in rapides {
                 if inserer_unique(g) {
                     ajoutes += 1;
                     if ajoutes >= 4 {
@@ -612,12 +709,116 @@ fn choisir_meilleure_proie_dossier(
                 }
             }
         }
+        if cfg_ref.objets_physiques.actif {
+            let mut obj_cands: Vec<(usize, usize, &Genome)> = pop
+                .iter()
+                .map(|(g, _)| g)
+                .filter(|g| g.classe() == Classe::Herbivore)
+                .map(|g| {
+                    let nb_stereo = g
+                        .cables
+                        .iter()
+                        .filter(|c| {
+                            c.actif
+                                && matches!(
+                                    c.source,
+                                    genofauna_core::genome::RefNeurone::Interne {
+                                        etat: genofauna_core::genome::EtatInterne::ObjPhysGauche
+                                            | genofauna_core::genome::EtatInterne::ObjPhysDroite
+                                            | genofauna_core::genome::EtatInterne::ObjLourdGauche
+                                            | genofauna_core::genome::EtatInterne::ObjLourdDroite
+                                    }
+                                )
+                        })
+                        .count();
+                    let nb_obj = nb_stereo
+                        + g.cables
+                            .iter()
+                            .filter(|c| {
+                                c.actif
+                                    && (matches!(
+                                        c.cible,
+                                        genofauna_core::genome::RefNeurone::Prehension
+                                            | genofauna_core::genome::RefNeurone::Impulsion
+                                            | genofauna_core::genome::RefNeurone::Liaison
+                                    ) || matches!(
+                                        c.source,
+                                        genofauna_core::genome::RefNeurone::Interne {
+                                            etat: genofauna_core::genome::EtatInterne::PorteObjPhys
+                                                | genofauna_core::genome::EtatInterne::ObjPropMasse
+                                                | genofauna_core::genome::EtatInterne::ObjPropDurete
+                                                | genofauna_core::genome::EtatInterne::ObjPropEnergie
+                                        }
+                                    ))
+                            })
+                            .count();
+                    (nb_stereo, nb_obj, g)
+                })
+                .filter(|(_, n, _)| *n > 0)
+                .collect();
+            obj_cands.sort_by(|(sa, na, a), (sb, nb, b)| {
+                sb.cmp(sa)
+                    .then_with(|| nb.cmp(na))
+                    .then_with(|| b.nombre_cables_actifs().cmp(&a.nombre_cables_actifs()))
+            });
+            let mut ajoutes = 0usize;
+            for (_, _, g) in obj_cands {
+                if inserer_unique(g) {
+                    ajoutes += 1;
+                    if ajoutes >= 4 {
+                        break;
+                    }
+                }
+            }
+        }
     }
 
     let mut meilleur = base;
-    let mut meilleur_rang = (false, false, -1.0f32, 0usize);
+    let mut meilleur_rang = (0u8, 0u8, -1.0f32, 0usize);
 
     for (_, cand) in candidats {
+        let (p1_ok, p1_sc) = if cfg_ref.culture.actif {
+            let a_dialogue = cand.cables.iter().any(|c| {
+                c.actif
+                    && matches!(
+                        c.cible,
+                        genofauna_core::genome::RefNeurone::SignalA
+                            | genofauna_core::genome::RefNeurone::SignalB
+                    )
+            }) && cand.cables.iter().any(|c| {
+                c.actif
+                    && matches!(
+                        c.source,
+                        genofauna_core::genome::RefNeurone::Interne {
+                            etat: genofauna_core::genome::EtatInterne::EcouteA
+                                | genofauna_core::genome::EtatInterne::EcouteB
+                                | genofauna_core::genome::EtatInterne::CapSignal
+                                | genofauna_core::genome::EtatInterne::EcouteAGauche
+                                | genofauna_core::genome::EtatInterne::EcouteADroite
+                                | genofauna_core::genome::EtatInterne::EcouteBGauche
+                                | genofauna_core::genome::EtatInterne::EcouteBDroite
+                        }
+                    )
+            });
+            if a_dialogue {
+                if let Ok(pb) = analyser_biome_playback(
+                    "scan_p1",
+                    cfg_ref.clone(),
+                    vec![(cand.clone(), 12)],
+                    1.0,
+                ) {
+                    let ev = evaluer_communication_biome(&pb);
+                    let sc = (ev.cic_bits / SEUIL_CIC_PALIER1_BITS).clamp(0.0, 1.0);
+                    (ev.palier1_comm_valide, sc)
+                } else {
+                    (false, 0.0)
+                }
+            } else {
+                (false, 0.0)
+            }
+        } else {
+            (false, 0.0)
+        };
         let (p2_ok, p2_sc) = if (cfg_ref.memoire_sociale.actif && cand.memoire_sociale >= 0.05)
             || (cfg_ref.memoire_rapide.actif && cand.capacite_memoire_rapide >= 0.05)
         {
@@ -626,21 +827,41 @@ fn choisir_meilleure_proie_dossier(
         } else {
             (false, 0.0)
         };
-        let (p3_ok, p3_sc) = if cfg_ref.outils.actif {
+        let (p3_ok, p3_sc) = if cfg_ref.outils.actif || cfg_ref.objets_physiques.actif {
             let r = evaluer_outil_genome(cfg_ref, &cand, "scan", 2);
             (r.palier3_outil_valide, r.score_outil_causal)
         } else {
             (false, 0.0)
         };
+        let (p4_ok, p4_sc) = if cfg_ref.objets_physiques.actif {
+            let r = evaluer_cooperation_genome(cfg_ref, &cand, "scan", 2);
+            (r.palier4_coop_valide, r.score_coop_causal)
+        } else {
+            (false, 0.0)
+        };
+        // Classement strictement aligné sur le verrou cumulatif IG (P1 → P2 → P3 → P4)
+        // afin qu'un spécialiste muet ne masque jamais un champion cumulatif P1+P2+.
+        let palier_cumul: u8 = if !p1_ok {
+            0
+        } else if !p2_ok {
+            1
+        } else if !p3_ok {
+            2
+        } else if !p4_ok {
+            3
+        } else {
+            4
+        };
+        let nb_badges = u8::from(p1_ok) + u8::from(p2_ok) + u8::from(p3_ok) + u8::from(p4_ok);
         let rang = (
-            p2_ok && p3_ok,
-            p2_ok || p3_ok,
-            p2_sc + p3_sc,
+            palier_cumul,
+            nb_badges,
+            p1_sc + p2_sc + p3_sc + p4_sc,
             cand.nombre_cables_actifs(),
         );
-        let mieux = (rang.0 && !meilleur_rang.0)
+        let mieux = rang.0 > meilleur_rang.0
             || (rang.0 == meilleur_rang.0
-                && ((rang.1 && !meilleur_rang.1)
+                && (rang.1 > meilleur_rang.1
                     || (rang.1 == meilleur_rang.1
                         && (rang.2 > meilleur_rang.2 + 1e-4
                             || ((rang.2 - meilleur_rang.2).abs() <= 1e-4
@@ -765,22 +986,25 @@ fn evaluer_score_depuis_playbacks(
 
     let relais_amp = amplitude_relais_vocal(meilleur_pb);
     let palier1_valide = survie_validee && meilleur_ev.palier1_comm_valide;
-    let p2 = if proie_candidat.memoire_sociale >= 0.05
-        || proie_candidat.capacite_memoire_rapide >= 0.05
+    // Durcissement 19f : aligne le nombre de graines OOD P2–P4 sur `--graines-fuite`
+    // (plus de `4` codé en dur).
+    let graines_ood = graines_fuite.max(1);
+    let p2 = if (premier.config.memoire_sociale.actif && proie_candidat.memoire_sociale >= 0.05)
+        || (premier.config.memoire_rapide.actif && proie_candidat.capacite_memoire_rapide >= 0.05)
     {
-        evaluer_memoire_sociale_genome(&premier.config, proie_candidat, source, 4)
+        evaluer_memoire_sociale_genome(&premier.config, proie_candidat, source, graines_ood)
     } else {
         crate::palier2::RapportPalier2::default()
     };
     let palier2_valide = palier1_valide && p2.palier2_social_valide;
     let p3 = if premier.config.outils.actif || premier.config.objets_physiques.actif {
-        evaluer_outil_genome(&premier.config, proie_candidat, source, 4)
+        evaluer_outil_genome(&premier.config, proie_candidat, source, graines_ood)
     } else {
         crate::palier3::RapportPalier3::default()
     };
     let palier3_valide = palier2_valide && p3.palier3_outil_valide;
     let p4 = if premier.config.objets_physiques.actif {
-        evaluer_cooperation_genome(&premier.config, proie_candidat, source, 4)
+        evaluer_cooperation_genome(&premier.config, proie_candidat, source, graines_ood)
     } else {
         crate::palier4::RapportPalier4::default()
     };
@@ -803,12 +1027,14 @@ fn evaluer_score_depuis_playbacks(
         activite_ctrnn_ratio: activite_ctrnn,
         biome_retenu: meilleur_ev.nom.clone(),
         population_observee: meilleur_ev.population_observee,
+        pct_emetteurs: meilleur_ev.pct_emetteurs,
         cic_bits: meilleur_ev.cic_bits,
         diff_canaux_vecteur: meilleur_ev.diff_canaux_vecteur,
         diff_canaux_pct: meilleur_ev.diff_canaux_pct,
         directionnel_a: meilleur_ev.directionnel_a,
         directionnel_b: meilleur_ev.directionnel_b,
         relais_vocal_amplitude: relais_amp,
+        niveau_p1: meilleur_ev.niveau_p1,
         palier1_valide,
         score_social_causal: p2.score_social_causal,
         delta_distance_social: p2.delta_distance,
@@ -844,6 +1070,43 @@ fn evaluer_score_depuis_playbacks(
     })
 }
 
+/// Évalue le score `IG` d'un ensemble de populations d'îlots (mode `--dossier`)
+/// **sans chimère** (durcissement 19f) : sélectionne un unique génome `proie`
+/// représentant, puis évalue P1 **uniquement** sur son propre playback clonal
+/// `pb_clone` (jamais sur le playback d'un autre biome ou d'une autre lignée).
+#[allow(clippy::too_many_arguments)]
+fn evaluer_score_populations_dossier(
+    populations: &[Vec<(Genome, u32)>],
+    premier: &genofauna_core::archipel::ConfigIlot,
+    chemin_cfg: &Path,
+    genome_etalon: &Genome,
+    genome_predateur: &Genome,
+    duree_playback: f64,
+    duree_fuite: f64,
+    graines_fuite: u64,
+    source: &str,
+) -> Result<RapportScoreIg, String> {
+    let proie = choisir_meilleure_proie_dossier(populations, &premier.config)
+        .ok_or_else(|| "aucun génome disponible".to_string())?;
+    let pb_clone = analyser_biome_playback(
+        "champion_dossier",
+        premier.config.clone(),
+        vec![(proie.clone(), 25)],
+        duree_playback,
+    )?;
+    evaluer_score_depuis_playbacks(
+        &proie,
+        &[pb_clone],
+        premier,
+        chemin_cfg,
+        genome_etalon,
+        genome_predateur,
+        duree_fuite,
+        graines_fuite,
+        source,
+    )
+}
+
 /// Point d'entrée CLI de `genofauna-lab score`.
 pub fn commande_score(opt: &OptionsScore) -> Result<(), String> {
     let archipel_cfg = charger_config_archipel(&opt.config)?;
@@ -861,72 +1124,63 @@ pub fn commande_score(opt: &OptionsScore) -> Result<(), String> {
             .map(|p| p.display().to_string())
             .collect::<Vec<_>>()
             .join(", ");
-        let mut pop = Vec::new();
-        for chemin in &opt.genomes {
-            pop.push((lire_genome(chemin)?, 25));
+        if opt.genomes.len() == 1 {
+            let genome = lire_genome(&opt.genomes[0])?;
+            evaluer_score_genome(
+                &genome,
+                &archipel_cfg,
+                &opt.config,
+                &genome_etalon,
+                &genome_predateur,
+                opt.duree_playback,
+                opt.duree_fuite,
+                opt.graines_fuite,
+                &source,
+            )?
+        } else {
+            // Plusieurs `--genome` : sélectionne le meilleur représentant unique et
+            // l'évalue sur son propre playback clonal (jamais en population mixte chimère).
+            let mut pop = Vec::with_capacity(opt.genomes.len());
+            for chemin in &opt.genomes {
+                pop.push((lire_genome(chemin)?, 1));
+            }
+            evaluer_score_populations_dossier(
+                &[pop],
+                premier,
+                &opt.config,
+                &genome_etalon,
+                &genome_predateur,
+                opt.duree_playback,
+                opt.duree_fuite,
+                opt.graines_fuite,
+                &source,
+            )?
         }
-        let proie = choisir_proie_representante(std::slice::from_ref(&pop))
-            .ok_or_else(|| "aucun génome disponible".to_string())?;
-        let pb =
-            analyser_biome_playback("candidat", premier.config.clone(), pop, opt.duree_playback)?;
-        evaluer_score_depuis_playbacks(
-            &proie,
-            &[pb],
-            premier,
-            &opt.config,
-            &genome_etalon,
-            &genome_predateur,
-            opt.duree_fuite,
-            opt.graines_fuite,
-            &source,
-        )?
     } else {
         let dossier = opt.dossier.as_ref().ok_or_else(|| {
             "fournir --dossier <run_dir> ou --genome <fichier.json>...".to_string()
         })?;
-        let mut playbacks = Vec::new();
         let mut populations = Vec::new();
         for ilot in &archipel_cfg.ilots {
             let dir_ilot = dossier.join(&ilot.nom);
             if !dir_ilot.exists() {
                 continue;
             }
-            let pop = charger_population_dossier_ilot(&dir_ilot)?;
-            let pb = analyser_biome_playback(
-                &ilot.nom,
-                ilot.config.clone(),
-                pop.clone(),
-                opt.duree_playback,
-            )?;
-            playbacks.push(pb);
-            populations.push(pop);
+            populations.push(charger_population_dossier_ilot(&dir_ilot)?);
         }
-        if playbacks.is_empty() {
+        if populations.is_empty() {
             return Err(format!(
                 "aucun sous-dossier d'îlot trouvé dans {}",
                 dossier.display()
             ));
         }
-        let proie = choisir_meilleure_proie_dossier(&populations, &premier.config)
-            .ok_or_else(|| "aucun génome disponible".to_string())?;
-        // Ajoute aussi le playback clonal du représentant retenu : dans un biome
-        // multi-espèces, des lignées de signes opposés peuvent s'annuler en moyenne
-        // alors qu'une lignée dominante conserve une vraie directionnalité stéréo.
-        if let Ok(pb_clone) = analyser_biome_playback(
-            "champion_dossier",
-            premier.config.clone(),
-            vec![(proie.clone(), 25)],
-            opt.duree_playback,
-        ) {
-            playbacks.push(pb_clone);
-        }
-        evaluer_score_depuis_playbacks(
-            &proie,
-            &playbacks,
+        evaluer_score_populations_dossier(
+            &populations,
             premier,
             &opt.config,
             &genome_etalon,
             &genome_predateur,
+            opt.duree_playback,
             opt.duree_fuite,
             opt.graines_fuite,
             &dossier.display().to_string(),
@@ -971,11 +1225,13 @@ pub fn commande_score(opt: &OptionsScore) -> Result<(), String> {
         rapport.epreuves.taux_fracture_coop * 100.0,
     );
     println!(
-        "  Épreuves       : survie {:.1} s (×{:.2}, tuées {:.1} %, ablation plast. {:+.1} s) | CIC {:.3} b | diff {:.1} pts | dir A={:+.3} B={:+.3} | relais {:.3} | P2 soc {:.2} (Δd {:+.2}u) | P3 outil {:.2} (cass. {:.0}%)",
+        "  Épreuves       : survie {:.1} s (×{:.2}, tuées {:.1} %, ablation plast. {:+.1} s) | P1 {} (ém {:.0}%, CIC {:.3} b, diff {:.1} pts, dir A={:+.3} B={:+.3}, relais {:.3}) | P2 soc {:.2} (Δd {:+.2}u) | P3 outil {:.2} (cass. {:.0}%)",
         rapport.epreuves.survie_candidat_s,
         rapport.epreuves.ratio_survie,
         rapport.epreuves.part_tuee_candidat * 100.0,
         rapport.epreuves.gain_plasticite_s,
+        rapport.epreuves.niveau_p1.etiquette(),
+        rapport.epreuves.pct_emetteurs,
         rapport.epreuves.cic_bits,
         rapport.epreuves.diff_canaux_pct,
         rapport.epreuves.directionnel_a,
@@ -1175,5 +1431,328 @@ mod tests {
             badges.resume_court(),
             "P1 vocal · · P2 social · · P3 outil ✓ · P4 coop ✓"
         );
+    }
+
+    #[test]
+    fn choisir_meilleure_proie_dossier_detecte_memoire_stereo_et_objets_physiques() {
+        use genofauna_core::ConfigMonde;
+        use genofauna_core::genome::{CableGene, Cote, EtatInterne, RefNeurone};
+
+        let mut cfg = ConfigMonde::default();
+        cfg.memoire_rapide.actif = true;
+        cfg.memoire_rapide.ecriture_modulee_par_saillance = true;
+        cfg.memoire_rapide.encodage_valeur_centre = true;
+        cfg.memoire_rapide.ecriture_par_neuromodulateur = true;
+        cfg.objets_physiques.actif = true;
+        cfg.outils.actif = false;
+
+        // Candidat banal plus câblé en apparence mais sans mémoire rapide ni objets V2.3.
+        let mut banal = Genome::braitenberg(&cfg.creatures);
+        for k in 0..8 {
+            banal
+                .neurones_caches
+                .push(genofauna_core::genome::NeuroneCache {
+                    id: 50 + k,
+                    biais: 0.0,
+                    tau: 1.0,
+                });
+            banal.cables.push(CableGene {
+                source: RefNeurone::Interne {
+                    etat: EtatInterne::Faim,
+                },
+                cible: RefNeurone::Cache { id: 50 + k },
+                poids: 0.1,
+                actif: true,
+            });
+        }
+        banal.prochain_id = 60;
+
+        // Candidat V2.2 Fast Weights stéréo (`MemoireGauche/Droite`) + V2.3 (`ObjetPhysique`).
+        let mut champion = Genome::braitenberg(&cfg.creatures);
+        champion.capacite_memoire_rapide = 0.6;
+        champion.biais_sorties = [0.40, 0.40];
+        champion.biais_prehension = 0.90;
+        champion.biais_impulsion = 0.95;
+        champion.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 2.5,
+            actif: true,
+        });
+        champion.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 2.5,
+            actif: true,
+        });
+        champion.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: -1.2,
+            actif: true,
+        });
+        champion.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: -1.2,
+            actif: true,
+        });
+        champion.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjPhysGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 2.2,
+            actif: true,
+        });
+        champion.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjPhysDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 2.2,
+            actif: true,
+        });
+        champion.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjLourdGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 1.5,
+            actif: true,
+        });
+        champion.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjLourdDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 1.5,
+            actif: true,
+        });
+
+        let pops = vec![vec![(banal, 20)], vec![(champion.clone(), 5)]];
+        let retenu = choisir_meilleure_proie_dossier(&pops, &cfg).expect("candidat trouvé");
+        assert_eq!(
+            empreinte_genome_fnv1a(&retenu),
+            empreinte_genome_fnv1a(&champion),
+            "le scan doit repérer le champion MemoireGauche/Droite + ObjetPhysique"
+        );
+    }
+
+    #[test]
+    fn score_dossier_n_assemble_jamais_une_chimere_inter_biomes() {
+        use genofauna_core::ConfigMonde;
+        use genofauna_core::archipel::ConfigIlot;
+        use genofauna_core::genome::{CableGene, Cote, EtatInterne, RefNeurone};
+
+        let mut cfg = ConfigMonde {
+            largeur: 100.0,
+            hauteur: 100.0,
+            ..Default::default()
+        };
+        cfg.creatures.nombre = 0;
+        cfg.predation.actif = true;
+        cfg.vie_interieure.actif = true;
+        cfg.vie_interieure.memoire_recurrente = true;
+        cfg.social.actif = true;
+        cfg.niche.actif = true;
+        cfg.culture.actif = true;
+        cfg.culture.audition_stereo = true;
+        cfg.memoire_rapide.actif = true;
+        cfg.memoire_rapide.ecriture_modulee_par_saillance = true;
+        cfg.memoire_rapide.encodage_valeur_centre = true;
+        cfg.memoire_rapide.ecriture_par_neuromodulateur = true;
+        cfg.outils.actif = false;
+        cfg.objets_physiques.actif = false;
+
+        // Biome 1 : un parleur vocal P1 complet, mais sans aucune mémoire sociale.
+        let mut parleur = Genome::braitenberg(&cfg.creatures);
+        parleur.biais_sorties = [0.25, 0.25];
+        parleur.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::Peur,
+            },
+            cible: RefNeurone::SignalA,
+            poids: 1.5,
+            actif: true,
+        });
+        parleur.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::EcouteAGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 1.0,
+            actif: true,
+        });
+        parleur.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::EcouteADroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 1.0,
+            actif: true,
+        });
+        parleur.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::EcouteBGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 1.0,
+            actif: true,
+        });
+        parleur.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::EcouteBDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 1.0,
+            actif: true,
+        });
+
+        // Biome 2 : un spécialiste P2 Fast Weights mais 100 % muet et sourd.
+        let mut social_muet = Genome::braitenberg(&cfg.creatures);
+        social_muet.capacite_memoire_rapide = 0.6;
+        social_muet.biais_sorties = [0.40, 0.40];
+        social_muet.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 2.5,
+            actif: true,
+        });
+        social_muet.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 2.5,
+            actif: true,
+        });
+        social_muet.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: -1.2,
+            actif: true,
+        });
+        social_muet.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::MemoireDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: -1.2,
+            actif: true,
+        });
+
+        let ilot = ConfigIlot {
+            nom: "savane".to_string(),
+            config: cfg.clone(),
+            liens: Vec::new(),
+        };
+        let etalon = Genome::immobile(&cfg.creatures);
+        let pred = Genome::immobile(&cfg.creatures);
+
+        // Cas 1 : Biome 1 = parleur P1 (sans P2) + Biome 2 = spécialiste P2 muet.
+        // Le classement cumulatif retient `parleur` (Palier 1 > Palier 0 muet) et
+        // ne lui attribue JAMAIS le P2 du biome 2 (zéro chimère inter-biomes).
+        let pops_p1_vs_p2 = vec![vec![(parleur.clone(), 10)], vec![(social_muet.clone(), 10)]];
+        let rapport_1 = evaluer_score_populations_dossier(
+            &pops_p1_vs_p2,
+            &ilot,
+            Path::new("test.toml"),
+            &etalon,
+            &pred,
+            1.0,
+            10.0,
+            2,
+            "dossier-anti-chimere-1",
+        )
+        .expect("évaluation dossier cas 1");
+        assert_eq!(rapport_1.empreinte_genome, empreinte_genome_fnv1a(&parleur));
+        assert_eq!(rapport_1.epreuves.biome_retenu, "champion_dossier");
+        assert!(rapport_1.badges_paliers.p1_comm);
+        assert!(!rapport_1.badges_paliers.p2_social);
+        assert!(!rapport_1.epreuves.palier2_valide);
+        assert!(rapport_1.ig_total < 2_000);
+
+        // Cas 2 : Biome 1 = simple émetteur sourd (pas P1) + Biome 2 = spécialiste P2 muet.
+        // Le spécialiste P2 est retenu, mais son playback reste strictement clonal
+        // (il n'hérite d'aucun émetteur du biome 1 → `pct_emetteurs = 0`, `IG ≤ 999`).
+        let mut emetteur_sourd = Genome::braitenberg(&cfg.creatures);
+        emetteur_sourd.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::Peur,
+            },
+            cible: RefNeurone::SignalA,
+            poids: 1.5,
+            actif: true,
+        });
+        let pops_em_vs_p2 = vec![vec![(emetteur_sourd, 10)], vec![(social_muet.clone(), 10)]];
+        let rapport_2 = evaluer_score_populations_dossier(
+            &pops_em_vs_p2,
+            &ilot,
+            Path::new("test.toml"),
+            &etalon,
+            &pred,
+            1.0,
+            10.0,
+            2,
+            "dossier-anti-chimere-2",
+        )
+        .expect("évaluation dossier cas 2");
+        assert_eq!(
+            rapport_2.empreinte_genome,
+            empreinte_genome_fnv1a(&social_muet)
+        );
+        assert_eq!(rapport_2.epreuves.pct_emetteurs, 0.0);
+        assert_eq!(rapport_2.epreuves.cic_bits, 0.0);
+        assert!(!rapport_2.epreuves.palier1_valide);
+        assert!(!rapport_2.epreuves.palier2_valide);
+        assert!(rapport_2.badges_paliers.p2_social);
+        assert!(rapport_2.ig_total <= 999);
+
+        // Cas 3 : Biome 1 = champion cumulatif P1+P2 + Biome 2 = spécialiste P2 muet.
+        // Le champion cumulatif P1+P2 doit TOUJOURS l'emporter sur le spécialiste muet.
+        let mut cumul_p1_p2 = parleur;
+        cumul_p1_p2.capacite_memoire_rapide = 0.6;
+        for cb in &social_muet.cables {
+            if !cumul_p1_p2
+                .cables
+                .iter()
+                .any(|c| c.source == cb.source && c.cible == cb.cible)
+            {
+                cumul_p1_p2.cables.push(*cb);
+            }
+        }
+        let pops_cumul = vec![vec![(cumul_p1_p2.clone(), 10)], vec![(social_muet, 10)]];
+        let rapport_3 = evaluer_score_populations_dossier(
+            &pops_cumul,
+            &ilot,
+            Path::new("test.toml"),
+            &etalon,
+            &pred,
+            1.0,
+            10.0,
+            2,
+            "dossier-cumul-p1-p2",
+        )
+        .expect("évaluation dossier cas 3");
+        assert_eq!(
+            rapport_3.empreinte_genome,
+            empreinte_genome_fnv1a(&cumul_p1_p2)
+        );
+        assert!(rapport_3.epreuves.palier1_valide);
+        assert!(rapport_3.epreuves.palier2_valide);
+        assert!(rapport_3.ig_total >= 2_000);
     }
 }

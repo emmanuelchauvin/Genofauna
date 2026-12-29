@@ -249,6 +249,28 @@ typedef struct GfNid {
   uint32_t depots_caches;
 } GfNid;
 
+// Instantané plat d'un objet physique unifié V2.3 (`ObjetPhysique`) ou d'un
+// outil/coque V1 (`ObjetOutil` / `CoqueDure`) pour le rendu 3D temps réel.
+typedef struct GfObjetPhysique {
+  uint64_t id;
+  uint64_t porteur_id;
+  uint64_t lie_a_id;
+  float x;
+  float y;
+  float altitude;
+  float rayon;
+  float masse;
+  float durete;
+  float integrite;
+  float energie_interne;
+  float energie_liaison;
+  // `0` = V2.3 `ObjetPhysique`, `1` = V1 pierre (`ObjetOutil`), `2` = V1 coque (`CoqueDure`).
+  uint8_t genre;
+  uint8_t ancre;
+  uint8_t bloquant;
+  uint8_t _pad;
+} GfObjetPhysique;
+
 // Renvoie la version du cœur.
 //
 // Mémoire : la chaîne est statique, terminée par un zéro. L'appelant ne doit
@@ -496,6 +518,17 @@ int32_t gf_archipel_nids_ilot(const struct ArchipelFfi *archipel,
                               uint32_t rang_ilot,
                               struct GfNid *sortie,
                               uint32_t capacite);
+
+// Copie les objets physiques V2.3 (`ObjetPhysique`) et les éventuels outils/coques
+// V1 (`ObjetOutil` / `CoqueDure`) d'un îlot pour le rendu 3D temps réel.
+//
+// # Safety
+// `archipel` doit être valide (ou nul).
+// `sortie` doit être nul ou contenir au moins `capacite` `GfObjetPhysique`.
+int32_t gf_archipel_objets_physiques_ilot(const struct ArchipelFfi *archipel,
+                                          uint32_t rang_ilot,
+                                          struct GfObjetPhysique *sortie,
+                                          uint32_t capacite);
 
 // Détail temps réel complet (organes, cônes de vue, vie intérieure, cerveau
 // CTRNN vivant) d'une créature sélectionnée, sérialisé en JSON UTF-8.

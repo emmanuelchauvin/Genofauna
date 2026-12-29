@@ -591,7 +591,7 @@ mod tests {
 
     #[test]
     fn playback_stereo_permet_fuite_a_et_ralliement_b_sans_neurone_cache() {
-        use crate::palier1::evaluer_communication_biome;
+        use crate::palier1::{NiveauPalier1, evaluer_communication_biome};
         use genofauna_core::genome::{CableGene, Cote};
 
         let mut cfg = ConfigMonde::default();
@@ -637,12 +637,42 @@ mod tests {
             actif: true,
         });
 
+        // Sans câble d'émission (100 % muet), la réception stéréo fonctionne mais
+        // ne peut plus valider Palier 1 (durcissement 19f : pct_emetteurs > 0).
+        let res_muet =
+            analyser_biome_playback("stereo_muet", cfg.clone(), vec![(g.clone(), 8)], 1.0).unwrap();
+        let ev_muet = evaluer_communication_biome(&res_muet);
+        assert!(
+            ev_muet.directionnel_a < -0.10,
+            "A doit repousser ({ev_muet:?})"
+        );
+        assert!(
+            ev_muet.directionnel_b > 0.10,
+            "B doit attirer ({ev_muet:?})"
+        );
+        assert!(!ev_muet.emetteur_actif);
+        assert!(
+            !ev_muet.palier1_comm_valide,
+            "un génome 100 % muet ne doit plus valider Palier 1 ({ev_muet:?})"
+        );
+
+        // Avec un câble d'émission actif (Peur -> SignalA), le vrai 2-canaux P1b valide.
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::Peur,
+            },
+            cible: RefNeurone::SignalA,
+            poids: 1.5,
+            actif: true,
+        });
         let res = analyser_biome_playback("stereo", cfg, vec![(g, 8)], 1.0).unwrap();
         let ev = evaluer_communication_biome(&res);
+        assert!(ev.emetteur_actif);
         assert!(
             ev.palier1_comm_valide,
-            "un câblage stéréo direct A=fuite / B=ralliement doit valider les 3 critères comm Palier 1 ({ev:?})"
+            "un câblage stéréo direct A=fuite / B=ralliement émetteur doit valider Palier 1 ({ev:?})"
         );
+        assert_eq!(ev.niveau_p1, NiveauPalier1::P1b);
         assert!(ev.directionnel_a < -0.10, "A doit repousser ({ev:?})");
         assert!(ev.directionnel_b > 0.10, "B doit attirer ({ev:?})");
     }

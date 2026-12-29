@@ -1,4 +1,4 @@
-﻿# Empaquète le client volontaire léger « Genofauna@Home » pour Windows 64-bit
+# Empaquète le client volontaire léger « Genofauna@Home » pour Windows 64-bit
 # (sans aucune installation de Rust requise pour les contributeurs).
 # Usage : powershell -ExecutionPolicy Bypass -File scripts\empaqueter_worker.ps1
 
@@ -32,10 +32,12 @@ Copy-Item $exe (Join-Path $dest "genofauna-lab.exe") -Force
 Copy-Item "config\etape14e-stereo.toml" (Join-Path $dest "config\") -Force
 Copy-Item "config\etape14a-modulaire.toml" (Join-Path $dest "config\") -Force
 Copy-Item "config\etape18d-substrat-v2-complet.toml" (Join-Path $dest "config\") -Force
+Copy-Item "config\etape19f-unification-p4.toml" (Join-Path $dest "config\") -Force
 Copy-Item "config\climat-grand-equilibre-filet-nuit.toml" (Join-Path $dest "config\") -Force
 Copy-Item "config\climat-pression-p23.toml" (Join-Path $dest "config\") -Force
 Copy-Item "genomes\etalon-palier1.json" (Join-Path $dest "genomes\") -Force
 Copy-Item "genomes\champion-palier1-14e.json" (Join-Path $dest "genomes\") -Force
+Copy-Item "genomes\champion-social-palier2-19c.json" (Join-Path $dest "genomes\") -Force
 Copy-Item "genomes\champion-outils-palier3-18ab.json" (Join-Path $dest "genomes\") -Force
 Copy-Item "genomes\champion-coop-palier4-18v2.json" (Join-Path $dest "genomes\") -Force
 Copy-Item "genomes\carnivore-meute-10.json" (Join-Path $dest "genomes\") -Force
@@ -58,9 +60,9 @@ set /p HORAIRES="Optional schedule (e.g. 23:00-07:00, blank = run now) : "
 echo.
 echo Starting worker (Ctrl+C to pause safely with checkpoint)...
 if "%HORAIRES%"=="" (
-    genofauna-lab.exe contribuer --relais "%RELAIS%" --pseudo "%PSEUDO%" --cpu %CPU% --dossier worker-data --sessions 24 --duree 3600
+    genofauna-lab.exe contribuer --relais "%RELAIS%" --pseudo "%PSEUDO%" --cpu %CPU% --dossier worker-data --sessions 24 --duree 3600 --intervalle-record-s 1800
 ) else (
-    genofauna-lab.exe contribuer --relais "%RELAIS%" --pseudo "%PSEUDO%" --cpu %CPU% --horaires "%HORAIRES%" --dossier worker-data --sessions 24 --duree 3600
+    genofauna-lab.exe contribuer --relais "%RELAIS%" --pseudo "%PSEUDO%" --cpu %CPU% --horaires "%HORAIRES%" --dossier worker-data --sessions 24 --duree 3600 --intervalle-record-s 1800
 )
 pause
 "@

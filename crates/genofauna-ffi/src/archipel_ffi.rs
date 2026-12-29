@@ -1140,7 +1140,9 @@ fn copier_octets(donnees: &[u8], sortie: *mut u8, capacite: u32) -> i32 {
 /// ne pas libérer). Chaîne vide si tout va bien.
 #[unsafe(no_mangle)]
 pub extern "C" fn gf_archipel_derniere_erreur() -> *const c_char {
-    DERNIERE_ERREUR.with(|cell| cell.borrow().as_ptr())
+    // Protège la frontière C contre toute panique (ex. emprunt réentrant ou
+    // destruction de thread) en renvoyant une chaîne C vide statique valide.
+    catch_unwind(|| DERNIERE_ERREUR.with(|cell| cell.borrow().as_ptr())).unwrap_or(c"".as_ptr())
 }
 
 /// Crée un continent temps réel depuis `chemin_config` (TOML d'archipel).
@@ -2843,5 +2845,34 @@ mod tests {
             assert!(buf.iter().any(|o| o.genre == 0 && o.masse >= 7.0));
             gf_archipel_detruire(a);
         }
+    }
+
+    #[test]
+    fn derniere_erreur_protegee_par_catch_unwind_ne_panique_jamais() {
+        effacer_erreur();
+        let p0 = gf_archipel_derniere_erreur();
+        assert!(!p0.is_null());
+        unsafe {
+            assert_eq!(CStr::from_ptr(p0).to_str().unwrap(), "");
+        }
+
+        enregistrer_erreur("erreur test FFI");
+        let p1 = gf_archipel_derniere_erreur();
+        assert!(!p1.is_null());
+        unsafe {
+            assert_eq!(CStr::from_ptr(p1).to_str().unwrap(), "erreur test FFI");
+        }
+
+        // Simule un emprunt mutable concurrent sur le RefCell TLS : sans
+        // `catch_unwind`, `cell.borrow()` paniquerait à travers `extern "C"`.
+        DERNIERE_ERREUR.with(|cell| {
+            let _garde_mut = cell.borrow_mut();
+            let p_secours = gf_archipel_derniere_erreur();
+            assert!(!p_secours.is_null());
+            unsafe {
+                assert_eq!(CStr::from_ptr(p_secours).to_str().unwrap(), "");
+            }
+        });
+        effacer_erreur();
     }
 }

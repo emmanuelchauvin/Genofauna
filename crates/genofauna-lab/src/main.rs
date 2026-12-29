@@ -447,8 +447,15 @@ enum Commande {
         #[arg(long)]
         jeton_admin: Option<String>,
         /// Config d'archipel utilisée pour re-vérifier les records soumis.
-        #[arg(long, default_value = "config/etape14e-stereo.toml")]
+        #[arg(long, default_value = "config/etape19f-unification-p4.toml")]
         config_verif: PathBuf,
+        /// Identifiant explicite de profil Grille (`v2-pur`, `v2-hybride`, `v1-p23`, `v1-stereo`).
+        /// Si absent, déduit automatiquement de `--config-verif`.
+        #[arg(long)]
+        profil: Option<String>,
+        /// Origine CORS autorisée par le relais (ex. `https://genofauna.com`, défaut : `*`).
+        #[arg(long, default_value = "*")]
+        cors_origine: String,
         /// Génome étalon utilisé pour re-vérifier les records soumis.
         #[arg(long, default_value = "genomes/etalon-palier1.json")]
         etalon_verif: PathBuf,
@@ -471,7 +478,7 @@ enum Commande {
         /// Dossier de sortie local (stats.csv, populations, migrations-grille.csv).
         #[arg(long)]
         sortie: PathBuf,
-        /// Adresse du relais HTTP/HTTPS (ex. `https://grille.genofauna.org` ou `http://192.168.1.10:7878`).
+        /// Adresse du relais HTTP/HTTPS (ex. `https://grid.genofauna.com` ou `http://192.168.1.10:7878`).
         #[arg(long, conflicts_with = "dossier_partage")]
         relais: Option<String>,
         /// Jeton Bearer optionnel pour un relais `--public`.
@@ -507,7 +514,7 @@ enum Commande {
     /// reçoit une parcelle planétaire, calcule en respectant `--cpu` / `--horaires`
     /// et soumet automatiquement les candidats records au Hall of Fame.
     Contribuer {
-        /// URL du relais public ou LAN (ex. `https://grille.genofauna.org` ou `http://127.0.0.1:7878`).
+        /// URL du relais public ou LAN (ex. `https://grid.genofauna.com` ou `http://127.0.0.1:7878`).
         #[arg(long)]
         relais: String,
         /// Pseudo public affiché dans le Hall of Fame et sur la carte des 96 parcelles.
@@ -523,7 +530,7 @@ enum Commande {
         #[arg(long, default_value = "genofauna-worker")]
         dossier: PathBuf,
         /// Configuration d'archipel de référence (TOML).
-        #[arg(long, default_value = "config/etape14e-stereo.toml")]
+        #[arg(long, default_value = "config/etape19f-unification-p4.toml")]
         config: PathBuf,
         /// Budget CPU maximal utilisé en pourcentage (`10..=100`, défaut : 50 %).
         #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u8).range(10..=100))]
@@ -549,6 +556,10 @@ enum Commande {
         /// Désactive la soumission automatique de candidats records au Hall of Fame.
         #[arg(long)]
         sans_records: bool,
+        /// Intervalle minimal (s réelles) entre deux soumissions `POST /soumettre-record`
+        /// sur un worker multi-sessions (`0` = à chaque session).
+        #[arg(long, default_value_t = 1800)]
+        intervalle_record_s: u64,
     },
     /// Méta-évolution ouverte POET multi-îlots (étape 14c) : co-évolution de
     /// niches écologiques variées (Critère Minimal + transfert inter-niches).
@@ -1756,6 +1767,8 @@ fn main() -> ExitCode {
             max_req_par_min,
             jeton_admin,
             config_verif,
+            profil,
+            cors_origine,
             etalon_verif,
             predateur_verif,
         } => grille::commande_grille_relais(&grille::OptionsGrilleRelais {
@@ -1767,6 +1780,8 @@ fn main() -> ExitCode {
             max_req_par_min: max_req_par_min as usize,
             jeton_admin,
             config_verif,
+            profil_grille: profil,
+            cors_origine,
             etalon_verif,
             predateur_verif,
         })
@@ -1816,6 +1831,7 @@ fn main() -> ExitCode {
             periode_echange,
             migrants_par_echange,
             sans_records,
+            intervalle_record_s,
         } => contribuer::commande_contribuer(&contribuer::OptionsContribuer {
             relais,
             pseudo,
@@ -1831,6 +1847,7 @@ fn main() -> ExitCode {
             periode_echange_s: periode_echange,
             migrants_par_echange: migrants_par_echange as usize,
             soumettre_records: !sans_records,
+            intervalle_record_s,
         })
         .map(|_| true),
         Commande::Poet {

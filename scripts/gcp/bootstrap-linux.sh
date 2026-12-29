@@ -129,6 +129,22 @@ elif [ "${POP_MODE}" = "unif19f" ]; then
     --population-depart "genomes/predateur-5c.json:10"
     --population-depart "genomes/carnivore-meute-10.json:10"
   )
+elif [ "${POP_MODE}" = "unif19h" ]; then
+  # Amorçage Substrat V2 Pur (19f+19g : zéro câble V1 [outils] / [memoire_sociale]).
+  POP_ARGS=(
+    --population-depart "genomes/champion-social-palier2-19c.json:70"
+    --population-depart "genomes/champion-social-palier2-19c-c.json:55"
+    --population-depart "genomes/champion-palier1-14e.json:55"
+    --population-depart "genomes/predateur-5c.json:12"
+    --population-depart "genomes/carnivore-meute-10.json:13"
+  )
+  POET_POP_ARGS=(
+    --population-depart "genomes/champion-social-palier2-19c.json:60"
+    --population-depart "genomes/champion-social-palier2-19c-c.json:45"
+    --population-depart "genomes/champion-palier1-14e.json:50"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
 else
   POP_ARGS=(
     --population-depart "genomes/champion-palier1-14e.json:90"

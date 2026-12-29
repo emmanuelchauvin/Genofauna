@@ -1,20 +1,17 @@
-# Étape 19f — Unification cumulative P1 + P2 + P3 + P4 (viser ≥ 4 000 IG)
+# Étape 19f/19h — Unification cumulative P1 + P2 + P3 + P4a sur Substrat V2 Pur
 #
-# S'appuie directement sur la percée `unif19e-20261229` (Palier 3 cumulatif franchi à 3 396 IG,
-# 7 lignées P1+P2+P3, 0 panmixie, 1 181,2 complexité POET) pour fusionner le champion
-# `P1+P2+P3` (`3 396 IG`, `201` câbles) avec le champion `P4` (`82,9/100`, `118` câbles) :
+# Mode Substrat V2 pur (durcissement 19f) : `[memoire_sociale]` V1 et `[outils]` V1
+# sont désactivés (`actif = false`). Toute la cognition sociale repose sur
+# `[memoire_rapide]` V2.2c (*Fast Weights* ≥ 2 emplacements) et toute la manipulation
+# d'outils (P3) comme la coopération sur objets lourds (P4a/P4b) reposent uniquement
+# sur la physique combinatoire unifiée V2.3 (`[objets_physiques]`, `ObjetPhysique`).
 #
 # 1. Spéciation ciblée (`seuil_speciation = 2,2`, `poids_ecologie = 1,0`, `poids_topologie = 0,55`) :
-#    évite la panmixie (3–5 espèces stables) tout en autorisant le croisement NEAT entre
-#    `champion-palier3-cumul-19e` (`aqua=0,63`) et `champion-coop-palier4-18v2` (`aqua=0,32`).
-# 2. `seuil_elagage_bloat = 230` : laisse la place aux circuits fusionnés P1+P2+P3+P4 (~210–230 câbles)
-#    sans élaguer les câbles `ObjetPhysique`/`Impulsion`/`Prehension` nouvellement recombinés.
-# 3. Pression écologique P4 fortement renforcée sur 2 îlots (`aride` P4 turbo + `polaire` P3+P4),
-#    tout en préservant `savane` (P1 alarme + P4 modéré) et `foret` (P2 social 175×175 + P4 modéré).
-#    Dimensions I/O neuronales STRICTEMENT identiques sur les 4 îlots (100 % compatible migrations).
-# 4. Amorçage direct `POP_MODE=unif19f` : `champion-palier3-cumul-19e.json` (`3 396 IG`) +
-#    `champion-palier3-cumul-19e-b.json` (`3 391 IG`) + `champion-coop-palier4-18v2.json` (`82,9/100`)
-#    + prédateurs (`210`/îlot en grille, `180`/niche en POET).
+#    évite la panmixie (3–5 espèces stables) tout en autorisant le croisement NEAT.
+# 2. `seuil_elagage_bloat = 230` + purge propre des câbles/règles morts (`19f`).
+# 3. 4 niches spécialisées à dimensions I/O neuronales STRICTEMENT identiques
+#    (100 % compatible migrations) : `savane` (P1 alarme), `foret` (P2 Fast Weights),
+#    `polaire` (P3 outils V2.3 + P4 abris), `aride` (P4a/P4b objets lourds turbo).
 
 pas_synchronisation = 30
 cooldown_migration = 90.0
@@ -87,6 +84,7 @@ poids_corps = 0.6
 poids_ecologie = 1.0
 poids_topologie = 0.55
 poids_poids = 0.25
+proba_greffage_modulaire = 0.25
 
 [cognition]
 actif = true
@@ -112,10 +110,11 @@ tau_eligibilite_min = 0.5
 tau_eligibilite_max = 15.0
 rappel_meta = 0.002
 poids_meta_max = 6.0
-cout_synapse_plastique = 0.003
+cout_synapse_plastique = 0.012
 cout_neuromod_interne = 0.015
 poids_neuromod_interne = 0.50
-proba_muter_plasticite_cable = 0.12
+proba_muter_plasticite_cable = 0.08
+proba_figer_synapse_plastique = 0.18
 proba_basculer_modulateur = 0.04
 modularite_protegee = true
 proba_muter_taux_module = 0.08
@@ -182,19 +181,7 @@ ecologie_sociale_repetee = true
 ecriture_par_neuromodulateur = true
 
 [outils]
-actif = true
-perception_stereo = true
-nombre_pierres = 48
-nombre_coques = 60
-rayon_pierre = 0.75
-rayon_coque = 1.15
-energie_coque = 75.0
-debit_coques = 0.65
-portee_perception = 36.0
-cout_port_outil = 0.02
-delai_action = 0.5
-seuil_saisir = 0.35
-seuil_frapper = 0.25
+actif = false
 
 [objets_physiques]
 actif = true
@@ -424,7 +411,7 @@ vers = "aride"
 mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
 
 # ==============================================================================
-# Îlot 3 : POLAIRE — Niche P3 (outils) + P4 (lourds & abris thermiques)
+# Îlot 3 : POLAIRE — Niche P3 (outils V2.3 pur) + P4 (lourds & abris thermiques)
 # ==============================================================================
 [[ilots]]
 nom = "polaire"
@@ -444,37 +431,22 @@ population_max = 1800
 carnivores_min = 10
 omnivores_min = 4
 
-[ilots.outils]
-actif = true
-perception_stereo = true
-nombre_pierres = 60
-nombre_coques = 80
-rayon_pierre = 0.75
-rayon_coque = 1.15
-energie_coque = 95.0
-debit_coques = 1.00
-portee_perception = 38.0
-cout_port_outil = 0.012
-delai_action = 0.5
-seuil_saisir = 0.35
-seuil_frapper = 0.25
-
 [ilots.objets_physiques]
 actif = true
-nombre_legers = 30
-nombre_moyens = 26
+nombre_legers = 56
+nombre_moyens = 72
 nombre_lourds = 34
 masse_portage_max = 2.0
 masse_solo_max = 4.5
 friction_statique = 0.22
 amortissement_vitesse = 3.5
-energie_objet_moyen = 85.0
+energie_objet_moyen = 95.0
 energie_objet_lourd = 260.0
-debit_moyens = 0.28
+debit_moyens = 0.85
 debit_lourds = 0.42
 portee_perception = 38.0
-cout_portage_par_masse = 0.020
-cout_impulsion = 0.06
+cout_portage_par_masse = 0.015
+cout_impulsion = 0.05
 cout_liaison = 6.0
 erosion_liaison_par_s = 0.035
 rayon_abri_liaison = 7.0
@@ -548,25 +520,10 @@ population_max = 1800
 carnivores_min = 10
 omnivores_min = 4
 
-[ilots.outils]
-actif = true
-perception_stereo = true
-nombre_pierres = 32
-nombre_coques = 36
-rayon_pierre = 0.75
-rayon_coque = 1.15
-energie_coque = 65.0
-debit_coques = 0.35
-portee_perception = 36.0
-cout_port_outil = 0.02
-delai_action = 0.5
-seuil_saisir = 0.35
-seuil_frapper = 0.25
-
 [ilots.objets_physiques]
 actif = true
-nombre_legers = 28
-nombre_moyens = 28
+nombre_legers = 36
+nombre_moyens = 32
 nombre_lourds = 56
 masse_portage_max = 2.0
 masse_solo_max = 4.5

@@ -13,7 +13,7 @@
 use std::fs;
 use std::path::PathBuf;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use genofauna_core::genome::Classe;
 use serde::{Deserialize, Serialize};
@@ -22,7 +22,7 @@ use crate::archipel::{charger_config_archipel, ecrire_json_atomique};
 use crate::evolution::lire_entrees;
 use crate::grille::{
     BilanNoeud, OptionsGrilleNoeud, TransportHttp, commande_grille_noeud,
-    nettoyer_identifiant_noeud,
+    nettoyer_identifiant_noeud, profil_depuis_archipel,
 };
 use crate::grille_securite::{
     CertificatRecord, GENERATION_MIN_RECORD, charger_json_optionnel, nettoyer_pseudo,
@@ -107,6 +107,9 @@ pub struct OptionsContribuer {
     pub periode_echange_s: f64,
     pub migrants_par_echange: usize,
     pub soumettre_records: bool,
+    /// Intervalle minimal (s réelles) entre deux `POST /soumettre-record` sur
+    /// un worker multi-sessions (`0` = soumettre à chaque session).
+    pub intervalle_record_s: u64,
 }
 
 /// Résultat synthétique d'une exécution `contribuer`.
@@ -127,13 +130,73 @@ pub fn threads_pour_budget_cpu(cpu_pct: u8) -> usize {
     ((total * pct) / 100).max(1)
 }
 
+/// Calcule un score de sélection anti-bloat pour un candidat record :
+/// combine génération (plafonnée) et diversité de modalités actives, et pénalise
+/// tout gonflement au-delà de `240` câbles actifs.
+fn score_candidat_record(genome: &genofauna_core::Genome, generation: u32) -> i64 {
+    let mut modalites = 0i64;
+    if genome.paires_yeux.len() >= 2 {
+        modalites += 1;
+    }
+    if genome.vision_nocturne >= 0.1 {
+        modalites += 1;
+    }
+    if genome.plasticite_delta >= 0.05 {
+        modalites += 1;
+    }
+    if genome.plasticite_hebb >= 0.05 {
+        modalites += 1;
+    }
+    if genome.memoire_sociale >= 0.05 {
+        modalites += 1;
+    }
+    if genome.carapace >= 0.1 || genome.camouflage >= 0.1 || genome.venin >= 0.1 {
+        modalites += 1;
+    }
+    if genome.vol >= 0.1 || genome.aquatique >= 0.25 {
+        modalites += 1;
+    }
+    if !genome.regles_plasticite.is_empty() || !genome.modulateurs_internes.is_empty() {
+        modalites += 1;
+    }
+    if genome.capacite_memoire_rapide >= 0.05 {
+        modalites += 1;
+    }
+    if !genome.modules_caches.is_empty() {
+        modalites += 1;
+    }
+    let modalites_plafonnees = modalites.min(8);
+    let gen_plafonnee = i64::from(generation.min(500));
+    let cables = genome.nombre_cables_actifs() as i64;
+    let penalite_bloat = (cables - 240).max(0);
+    // Diversité modale et profondeur généalogique, sans jamais récompenser le volume brut.
+    gen_plafonnee + 40 * modalites_plafonnees - 2 * penalite_bloat
+}
+
+/// Détermine si le worker doit tenter un `POST /soumettre-record` en fin de
+/// session (évite l'auto-DoS lors de sessions courtes en boucle, comme Unity).
+fn doit_soumettre_record(
+    nb_sessions: u64,
+    intervalle_record_s: u64,
+    dernier_envoi: Option<Instant>,
+    maintenant: Instant,
+) -> bool {
+    if nb_sessions <= 1 || intervalle_record_s == 0 {
+        return true;
+    }
+    match dernier_envoi {
+        None => true,
+        Some(t) => maintenant.duration_since(t) >= Duration::from_secs(intervalle_record_s),
+    }
+}
+
 /// Sélectionne le meilleur candidat évolué (`generation >= GENERATION_MIN_RECORD`)
 /// dans les `population-final.json` produits par la session.
 fn trouver_meilleur_candidat_record(
     dossier_run: &std::path::Path,
     ilots: &[String],
 ) -> Option<(genofauna_core::Genome, u32, u64)> {
-    let mut meilleur: Option<(genofauna_core::Genome, u32, u64, usize)> = None;
+    let mut meilleur: Option<(genofauna_core::Genome, u32, u64, i64)> = None;
     for nom in ilots {
         let chemin = dossier_run.join(nom).join("population-final.json");
         let Ok(entrees) = lire_entrees(&chemin) else {
@@ -146,8 +209,12 @@ fn trouver_meilleur_candidat_record(
             if e.genome.classe() != Classe::Herbivore {
                 continue;
             }
-            let score_local = e.genome.nombre_cables_actifs() + 2 * e.genome.neurones_caches.len();
-            if meilleur.as_ref().is_none_or(|m| score_local > m.3) {
+            let score_local = score_candidat_record(&e.genome, e.generation);
+            if meilleur.as_ref().is_none_or(|m| {
+                score_local > m.3
+                    || (score_local == m.3
+                        && e.genome.nombre_cables_actifs() < m.0.nombre_cables_actifs())
+            }) {
                 meilleur = Some((e.genome, e.generation, e.fondateur, score_local));
             }
         }
@@ -230,12 +297,20 @@ pub fn commande_contribuer(opt: &OptionsContribuer) -> Result<BilanContribution,
         .map_err(|e| format!("impossible d'initialiser le pool CPU ({nb_threads} fils) : {e}"))?;
 
     let arch_cfg = charger_config_archipel(&opt.config)?;
+    let profil_local = profil_depuis_archipel(&arch_cfg);
+    client.definir_profil(profil_local.clone());
     let noms_ilots: Vec<String> = arch_cfg.ilots.iter().map(|i| i.nom.clone()).collect();
 
     let dir_run = opt.dossier.join("simulation");
     let nb_sessions = opt.sessions.max(1);
     let mut dernier_bilan = BilanNoeud::default();
     let mut record_ig_verifie = None;
+    let mut dernier_envoi_record = if nb_sessions > 1 && opt.intervalle_record_s > 0 {
+        Some(Instant::now())
+    } else {
+        None
+    };
+    let mut dernier_candidat_envoye: Option<(usize, u32, i64)> = None;
 
     for session in 1..=nb_sessions {
         if let Some(p) = plage {
@@ -279,36 +354,52 @@ pub fn commande_contribuer(opt: &OptionsContribuer) -> Result<BilanContribution,
         ecrire_json_atomique(&chemin_id, &identite)?;
 
         if opt.soumettre_records
+            && doit_soumettre_record(
+                nb_sessions,
+                opt.intervalle_record_s,
+                dernier_envoi_record,
+                Instant::now(),
+            )
             && let Some((genome, generation, fondateur)) =
                 trouver_meilleur_candidat_record(&dir_run, &noms_ilots)
         {
-            let cert = CertificatRecord {
-                pseudo: identite.pseudo.clone(),
-                noeud_id: identite.noeud_id.clone(),
-                parcelle_id: Some(identite.parcelle_id),
-                genome,
+            let signature = (
+                genome.nombre_cables_actifs(),
                 generation,
-                fondateur,
-                temps_simule_s: dernier_bilan.temps_s.max(opt.duree_session_s),
-                config_nom: opt
-                    .config
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("config.toml")
-                    .to_string(),
-                empreinte_monde: format!("parcelle-{}", identite.parcelle_id),
-                ig_estime_client: 0,
-            };
-            match client.soumettre_record(&cert) {
-                Ok(rep) => {
-                    println!(
-                        "  [Hall of Fame] Record vérifié côté relais : {} IG ({})",
-                        rep.ig_verifie, rep.nom_palier
-                    );
-                    record_ig_verifie = Some(rep.ig_verifie);
-                }
-                Err(e) => {
-                    println!("  [Hall of Fame] Soumission non retenue : {e}");
+                score_candidat_record(&genome, generation),
+            );
+            if dernier_candidat_envoye != Some(signature) {
+                let cert = CertificatRecord {
+                    pseudo: identite.pseudo.clone(),
+                    noeud_id: identite.noeud_id.clone(),
+                    parcelle_id: Some(identite.parcelle_id),
+                    profil: Some(profil_local.clone()),
+                    genome,
+                    generation,
+                    fondateur,
+                    temps_simule_s: dernier_bilan.temps_s.max(opt.duree_session_s),
+                    config_nom: opt
+                        .config
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("config.toml")
+                        .to_string(),
+                    empreinte_monde: format!("parcelle-{}", identite.parcelle_id),
+                    ig_estime_client: 0,
+                };
+                dernier_envoi_record = Some(Instant::now());
+                dernier_candidat_envoye = Some(signature);
+                match client.soumettre_record(&cert) {
+                    Ok(rep) => {
+                        println!(
+                            "  [Hall of Fame] Record vérifié côté relais : {} IG ({})",
+                            rep.ig_verifie, rep.nom_palier
+                        );
+                        record_ig_verifie = Some(rep.ig_verifie);
+                    }
+                    Err(e) => {
+                        println!("  [Hall of Fame] Soumission non retenue : {e}");
+                    }
                 }
             }
         }
@@ -369,6 +460,8 @@ mod tests {
             max_req_par_min: 120,
             jeton_admin: None,
             config_verif: racine.join("config/etape14e-stereo.toml"),
+            profil_grille: None,
+            cors_origine: "*".to_string(),
             etalon_verif: racine.join("genomes/etalon-palier1.json"),
             predateur_verif: racine.join("genomes/carnivore-meute-10.json"),
             duree_playback_verif: 5.0,
@@ -395,6 +488,7 @@ mod tests {
             periode_echange_s: 15.0,
             migrants_par_echange: 2,
             soumettre_records: true,
+            intervalle_record_s: 0,
         })
         .unwrap();
 
@@ -410,5 +504,56 @@ mod tests {
 
         srv.arreter();
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn selection_candidat_record_prefere_sobriete_au_bloat() {
+        use genofauna_core::config::ConfigCreatures;
+        use genofauna_core::genome::{CableGene, NeuroneCache, RefNeurone};
+
+        let mut sobre = genofauna_core::Genome::braitenberg(&ConfigCreatures::default());
+        sobre.capacite_memoire_rapide = 0.5;
+        sobre.memoire_sociale = 0.4;
+
+        let mut obese = genofauna_core::Genome::braitenberg(&ConfigCreatures::default());
+        let src = obese.cables[0].source;
+        for i in 0..320u32 {
+            let id = obese.prochain_id;
+            obese.prochain_id += 1;
+            obese.neurones_caches.push(NeuroneCache {
+                id,
+                biais: 0.0,
+                tau: 1.0,
+            });
+            obese.cables.push(CableGene {
+                source: src,
+                cible: RefNeurone::Cache { id },
+                poids: 0.1 * ((i % 3) as f32),
+                actif: true,
+            });
+        }
+
+        assert!(score_candidat_record(&sobre, 20) > score_candidat_record(&obese, 20));
+    }
+
+    #[test]
+    fn throttling_soumission_record_evite_spam_sessions_courtes() {
+        let t0 = Instant::now();
+        // Mono-session ou intervalle=0 -> toujours autorisé.
+        assert!(doit_soumettre_record(1, 3600, Some(t0), t0));
+        assert!(doit_soumettre_record(9999, 0, Some(t0), t0));
+        // Multi-session avec intervalle actif : bloqué tant que l'intervalle n'est pas écoulé.
+        assert!(!doit_soumettre_record(
+            9999,
+            1800,
+            Some(t0),
+            t0 + Duration::from_secs(30)
+        ));
+        assert!(doit_soumettre_record(
+            9999,
+            1800,
+            Some(t0),
+            t0 + Duration::from_secs(1801)
+        ));
     }
 }

@@ -6,8 +6,11 @@
 //! 1. **Survie écologique** : duel indirect `fuite` face au prédateur de
 //!    référence (`survie_candidat ≥ survie_etalon`).
 //! 2. **Communication causale (playback)** dans au moins un biome :
+//!    - émetteur actif (`pct_emetteurs > 0`, interdit les génomes 100 % muets) ;
 //!    - `CIC causal ≥ 0,30 bit` ;
-//!    - différenciation causale prouvée entre `SigA` et `SigB` ;
+//!    - différenciation causale prouvée entre `SigA` et `SigB` (`P1a` mono-canal
+//!      stéréo vs `P1b` vrai 2-canaux où `SigA` et `SigB` provoquent chacun une
+//!      réponse causale active distincte) ;
 //!    - effet directionnel bilatéral cohérent via `CapSignal` (`≥ 0,03`).
 
 use std::fs;
@@ -15,7 +18,7 @@ use std::path::PathBuf;
 
 use genofauna_core::Genome;
 use genofauna_core::genome::Classe;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::archipel::charger_config_archipel;
 use crate::evolution::lire_genome;
@@ -32,6 +35,36 @@ pub const SEUIL_DIFF_VECTEUR_AB: f32 = 0.05;
 pub const SEUIL_DIFF_PCT_AB: f32 = 10.0;
 /// Seuil minimal d'effet directionnel bilatéral cohérent (`Δatt`) via `CapSignal`.
 pub const SEUIL_DIRECTIONNEL_CAP: f32 = 0.03;
+/// Taux minimal de répondants causaux (%) sur un canal pour le considérer actif (`P1b`).
+pub const SEUIL_REPONSE_CANAL_ACTIF_PCT: f32 = 10.0;
+/// Amplitude L1 moyenne minimale sur un canal pour le considérer actif (`P1b`).
+pub const SEUIL_AMPLITUDE_CANAL_ACTIF: f32 = 0.03;
+
+/// Distinction fine entre communication mono-canal stéréo (`P1a`) et vrai
+/// protocole bi-canal (`P1b`, où `SigA` et `SigB` déclenchent chacun une réponse
+/// causale active distincte), exigée par le durcissement 19f.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NiveauPalier1 {
+    #[default]
+    Aucun,
+    /// Communication causale stéréo avec émetteur actif (`pct_emetteurs > 0`),
+    /// mais un seul des deux canaux (`SigA` ou `SigB`) provoque une réponse active.
+    P1a,
+    /// Vrai protocole 2-canaux (`SigA ≠ SigB`) : émetteur actif ET réponses
+    /// causales actives distinctes sur `SigA` comme sur `SigB`.
+    P1b,
+}
+
+impl NiveauPalier1 {
+    /// Étiquette courte pour les journaux CLI.
+    pub fn etiquette(self) -> &'static str {
+        match self {
+            Self::Aucun => "non",
+            Self::P1a => "P1a",
+            Self::P1b => "P1b",
+        }
+    }
+}
 
 /// Options de la commande `genofauna-lab palier1`.
 pub struct OptionsPalier1 {
@@ -51,6 +84,10 @@ pub struct OptionsPalier1 {
 pub struct EvaluationCommunicationBiome {
     pub nom: String,
     pub population_observee: usize,
+    /// Part (%) de la population dotée d'au moins un câble actif vers `SignalA` ou `SignalB`.
+    pub pct_emetteurs: f32,
+    /// Vrai si au moins une créature observée est émettrice (`pct_emetteurs > 0`).
+    pub emetteur_actif: bool,
     pub cic_bits: f32,
     pub cic_valide: bool,
     pub diff_canaux_vecteur: f32,
@@ -61,6 +98,10 @@ pub struct EvaluationCommunicationBiome {
     /// Attraction directionnelle cohérente sur `SigB` (`+` = attraction, `-` = fuite, `0` si incohérent).
     pub directionnel_b: f32,
     pub effet_directionnel_net: bool,
+    /// Vrai si `SigA` ET `SigB` provoquent chacun une réponse causale active distincte (`P1b`).
+    pub deux_canaux_actifs: bool,
+    /// Sous-niveau atteint : `Aucun`, `P1a` (mono-canal stéréo) ou `P1b` (vrai 2-canaux).
+    pub niveau_p1: NiveauPalier1,
     pub palier1_comm_valide: bool,
 }
 
@@ -110,7 +151,7 @@ pub fn evaluer_communication_biome(b: &ResultatPlaybackBiome) -> EvaluationCommu
         chercher("B_droite"),
     );
 
-    let (dir_a, dir_b, diff_vecteur, diff_pct) =
+    let (dir_a, dir_b, diff_vecteur, diff_pct, canal_a_actif, canal_b_actif) =
         if let (Some(ag), Some(ad), Some(bg), Some(bd)) = (ag, ad, bg, bd) {
             let da = effet_directionnel_coherent(ag.delta_attraction_moy, ad.delta_attraction_moy);
             let db = effet_directionnel_coherent(bg.delta_attraction_moy, bd.delta_attraction_moy);
@@ -136,21 +177,42 @@ pub fn evaluer_communication_biome(b: &ResultatPlaybackBiome) -> EvaluationCommu
                 .sum();
             let pct_a = 0.5 * (ag.pct_repondants_total + ad.pct_repondants_total);
             let pct_b = 0.5 * (bg.pct_repondants_total + bd.pct_repondants_total);
-            (da, db, dv, (pct_a - pct_b).abs())
+            let amp_a = 0.5 * (ag.amplitude_l1_moy + ad.amplitude_l1_moy);
+            let amp_b = 0.5 * (bg.amplitude_l1_moy + bd.amplitude_l1_moy);
+            let a_ok =
+                pct_a >= SEUIL_REPONSE_CANAL_ACTIF_PCT && amp_a >= SEUIL_AMPLITUDE_CANAL_ACTIF;
+            let b_ok =
+                pct_b >= SEUIL_REPONSE_CANAL_ACTIF_PCT && amp_b >= SEUIL_AMPLITUDE_CANAL_ACTIF;
+            (da, db, dv, (pct_a - pct_b).abs(), a_ok, b_ok)
         } else {
-            (0.0, 0.0, 0.0, 0.0)
+            (0.0, 0.0, 0.0, 0.0, false, false)
         };
 
+    // Un génome 100 % muet (`pct_emetteurs <= 0`) ne peut pas valider la communication
+    // du Palier 1 (durcissement 19f : il faut émettre ET réagir causalement).
+    let emetteur_actif = b.pct_emetteurs > 0.0;
     let cic_valide = b.cic_bits >= SEUIL_CIC_PALIER1_BITS;
     let canaux_differencies =
         diff_vecteur >= SEUIL_DIFF_VECTEUR_AB || diff_pct >= SEUIL_DIFF_PCT_AB;
     let effet_directionnel_net =
         dir_a.abs() >= SEUIL_DIRECTIONNEL_CAP || dir_b.abs() >= SEUIL_DIRECTIONNEL_CAP;
-    let palier1_comm_valide = cic_valide && canaux_differencies && effet_directionnel_net;
+    let deux_canaux_actifs =
+        canal_a_actif && canal_b_actif && diff_vecteur >= SEUIL_DIFF_VECTEUR_AB;
+    let palier1_comm_valide =
+        emetteur_actif && cic_valide && canaux_differencies && effet_directionnel_net;
+    let niveau_p1 = if !palier1_comm_valide {
+        NiveauPalier1::Aucun
+    } else if deux_canaux_actifs {
+        NiveauPalier1::P1b
+    } else {
+        NiveauPalier1::P1a
+    };
 
     EvaluationCommunicationBiome {
         nom: b.nom.clone(),
         population_observee: b.population_observee,
+        pct_emetteurs: b.pct_emetteurs,
+        emetteur_actif,
         cic_bits: b.cic_bits,
         cic_valide,
         diff_canaux_vecteur: diff_vecteur,
@@ -159,6 +221,8 @@ pub fn evaluer_communication_biome(b: &ResultatPlaybackBiome) -> EvaluationCommu
         directionnel_a: dir_a,
         directionnel_b: dir_b,
         effet_directionnel_net,
+        deux_canaux_actifs,
+        niveau_p1,
         palier1_comm_valide,
     }
 }
@@ -328,9 +392,11 @@ pub fn commande_palier1(opt: &OptionsPalier1) -> Result<(), String> {
     );
     for b in &rapport.biomes {
         println!(
-            "  Biome {:<10} (n={:>3}) : CIC={:.3} b [{}] | diff A/B={:.3} ({:.1} pts) [{}] | dir A={:+.3} B={:+.3} [{}] → {}",
+            "  Biome {:<10} (n={:>3}, ém={:>4.0}% [{}]) : CIC={:.3} b [{}] | diff A/B={:.3} ({:.1} pts) [{}] | dir A={:+.3} B={:+.3} [{}] → {}",
             b.nom,
             b.population_observee,
+            b.pct_emetteurs,
+            if b.emetteur_actif { "OK" } else { "MUET" },
             b.cic_bits,
             if b.cic_valide { "OK" } else { "NON" },
             b.diff_canaux_vecteur,
@@ -344,9 +410,9 @@ pub fn commande_palier1(opt: &OptionsPalier1) -> Result<(), String> {
                 "NON"
             },
             if b.palier1_comm_valide {
-                "VALIDE"
+                format!("VALIDE ({})", b.niveau_p1.etiquette())
             } else {
-                "en cours"
+                "en cours".to_string()
             }
         );
     }
@@ -408,9 +474,12 @@ mod tests {
             ],
         };
         let ev = evaluer_communication_biome(&valide);
+        assert!(ev.emetteur_actif);
         assert!(ev.cic_valide);
         assert!(ev.canaux_differencies);
         assert!(ev.effet_directionnel_net);
+        assert!(ev.deux_canaux_actifs);
+        assert_eq!(ev.niveau_p1, NiveauPalier1::P1b);
         assert!(ev.palier1_comm_valide);
 
         // Si gauche et droite ont des signes opposés, c'est un biais latéral non directionnel.
@@ -422,5 +491,52 @@ mod tests {
         let ev_b = evaluer_communication_biome(&biaise);
         assert!(!ev_b.effet_directionnel_net);
         assert!(!ev_b.palier1_comm_valide);
+        assert_eq!(ev_b.niveau_p1, NiveauPalier1::Aucun);
+    }
+
+    #[test]
+    fn evaluation_communication_rejette_muet_et_distingue_p1a_vs_p1b() {
+        // 1. Génome 100 % muet (`pct_emetteurs = 0`) : ne peut jamais valider Palier 1.
+        let muet = ResultatPlaybackBiome {
+            nom: "savane".to_string(),
+            population_observee: 25,
+            pct_emetteurs: 0.0,
+            pct_recepteurs: 100.0,
+            pct_dialogue: 0.0,
+            matrice_emission_contexte: [[0; 5]; 4],
+            matrice_reception_action: [[0; 4]; 4],
+            im_emission_bits: 0.0,
+            im_reception_bits: 0.0,
+            cic_bits: 0.90,
+            stimuli: vec![
+                stimulus("A_gauche", 60.0, -0.08),
+                stimulus("A_droite", 60.0, -0.08),
+                stimulus("B_gauche", 60.0, 0.09),
+                stimulus("B_droite", 60.0, 0.09),
+                stimulus("AB_centre", 40.0, 0.0),
+            ],
+        };
+        let ev_muet = evaluer_communication_biome(&muet);
+        assert!(!ev_muet.emetteur_actif);
+        assert!(!ev_muet.palier1_comm_valide);
+        assert_eq!(ev_muet.niveau_p1, NiveauPalier1::Aucun);
+
+        // 2. Mono-canal stéréo (`P1a`) : émetteur actif, mais seul SigB provoque une réponse.
+        let mono = ResultatPlaybackBiome {
+            pct_emetteurs: 100.0,
+            stimuli: vec![
+                stimulus("A_gauche", 0.0, 0.0),
+                stimulus("A_droite", 0.0, 0.0),
+                stimulus("B_gauche", 95.0, -0.09),
+                stimulus("B_droite", 95.0, -0.09),
+                stimulus("AB_centre", 95.0, 0.0),
+            ],
+            ..muet
+        };
+        let ev_mono = evaluer_communication_biome(&mono);
+        assert!(ev_mono.emetteur_actif);
+        assert!(ev_mono.palier1_comm_valide);
+        assert!(!ev_mono.deux_canaux_actifs);
+        assert_eq!(ev_mono.niveau_p1, NiveauPalier1::P1a);
     }
 }

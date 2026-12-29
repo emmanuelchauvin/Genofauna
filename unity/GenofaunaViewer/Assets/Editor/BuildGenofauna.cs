@@ -45,7 +45,7 @@ namespace Genofauna.Editor
 
             PlayerSettings.companyName = "Genofauna";
             PlayerSettings.productName = "Genofauna";
-            PlayerSettings.bundleVersion = "0.18.0";
+            PlayerSettings.bundleVersion = "0.19.0";
             var iconeApp = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/UI/IconeGenofauna.png");
             if (iconeApp != null)
             {
@@ -86,16 +86,16 @@ namespace Genofauna.Editor
             }
 
             string lisezMoi =
-                "GENOFAUNA 0.18 — Substrat Évolutif V2, Badges OOD & Grande Grille Citoyenne\n" +
-                "============================================================================\n\n" +
+                "GENOFAUNA 0.19 — Substrat V2 Pur, Benchmarks OOD durcis & Grille Citoyenne V2\n" +
+                "==============================================================================\n\n" +
                 $"Lancement : lancez {nomBinaire}.\n\n" +
-                "Nouveautés v0.18 (Étapes 17 & 18) :\n" +
-                "- Substrat évolutif V2 complet (V2.1 méta-plasticité ABCD, V2.2 Fast Weights,\n" +
-                "  V2.3 physique combinatoire ObjetPhysique, V2.4 spectre vocal 3 bandes & modularité)\n" +
+                "Nouveautés v0.19 (Étape 19f–19i) :\n" +
+                "- Benchmarks OOD durcis anti-triche (P1a/P1b, P2 >= 2 slots, P3 V2.3 pur, P4a)\n" +
+                "- Ligne de base honnête ré-étalonnée : 2 364 IG (Palier 2 cumulatif P1a+P2, 4 slots)\n" +
+                "- Optimisations CPU bit-exactes (19g-1), greffage modulaire NEAT & POET V2 (19g-2)\n" +
+                "- Relais Grille Citoyenne durci (pool HTTP, worker record borné, profils V2)\n" +
                 "- Rendu 3D des outils, coques énergétiques et blocs lourds coopératifs (V2.3)\n" +
-                "- Vitrine dédiée « ◆ P3/P4 V2 » (Palier 3 Outils 100/100 + Palier 4 Coop 82,9/100)\n" +
-                "- Badges OOD par palier dans la jauge IG et libellés complets dans l'inspecteur cérébral\n" +
-                "- Hall of Fame local enrichi avec les champions P1, P3 et P4 injectables en 1 clic\n\n" +
+                "- Vitrine dédiée « ◆ P3/P4 V2 » et Hall of Fame local injectable en 1 clic\n\n" +
                 "Commandes :\n" +
                 "- Clic gauche : inspecter une créature, une plante ou une parcelle\n" +
                 "- Clic droit maintenu : pivoter la caméra 3D · Molette : zoomer\n" +

@@ -98,6 +98,11 @@ pub struct ConfigCognition {
     pub poids_neuromod_interne: f32,
     /// Probabilité de muter la règle de plasticité locale d'un câble actif à la naissance.
     pub proba_muter_plasticite_cable: f32,
+    /// Probabilité, lorsqu'une synapse déjà plastique est tirée à mutation,
+    /// de la re-figer immédiatement en synapse innée (`eta = 0`) afin de
+    /// préserver la séparation réflexes innés / synapses plastiques sélectives.
+    /// Défaut `0.0` → empreintes antérieures strictement intactes.
+    pub proba_figer_synapse_plastique: f32,
     /// Probabilité de basculer le rôle neuromodulateur d'un neurone caché à la naissance.
     pub proba_basculer_modulateur: f32,
 
@@ -145,6 +150,7 @@ impl Default for ConfigCognition {
             cout_neuromod_interne: 0.015,
             poids_neuromod_interne: 0.50,
             proba_muter_plasticite_cable: 0.12,
+            proba_figer_synapse_plastique: 0.0,
             proba_basculer_modulateur: 0.04,
             modularite_protegee: false,
             proba_muter_taux_module: 0.08,
@@ -254,6 +260,10 @@ impl ConfigCognition {
             (
                 "cognition.proba_muter_plasticite_cable",
                 self.proba_muter_plasticite_cable,
+            ),
+            (
+                "cognition.proba_figer_synapse_plastique",
+                self.proba_figer_synapse_plastique,
             ),
             (
                 "cognition.proba_basculer_modulateur",

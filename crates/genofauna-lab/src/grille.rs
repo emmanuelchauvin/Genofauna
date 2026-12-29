@@ -21,10 +21,10 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{self, File};
 use std::io::{BufWriter, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -42,16 +42,73 @@ use crate::archipel::{
 };
 use crate::evolution::{ecrire_json, entrees_de_la_population, lire_entrees, lire_genome};
 use crate::grille_securite::{
-    CertificatRecord, EntreeHallOfFame, EtatParcelle, HallOfFame, InstantanePersistanceRelais,
-    LimiteurDebit, NB_PARCELLES_PLANETE, PlaneteParcelles, RegistreJetons, TableauDeBordPublic,
-    charger_json_optionnel, chemin_genome_record, page_html_tableau_de_bord, prevalider_certificat,
-    quota_migrants_par_reputation, sauver_persistance, unix_secs_maintenant,
-    valider_migrant_public,
+    CertificatRecord, ERREUR_PLAFOND_JETONS, EntreeHallOfFame, EtatParcelle, HallOfFame,
+    InstantanePersistanceRelais, LimiteurDebit, NB_PARCELLES_PLANETE, PlaneteParcelles,
+    RegistreJetons, TableauDeBordPublic, charger_json_optionnel, chemin_genome_record,
+    page_html_tableau_de_bord, prevalider_certificat, quota_migrants_par_reputation,
+    sauver_persistance, unix_secs_maintenant, valider_migrant_public,
 };
-use crate::score::{RadarSixAxes, evaluer_score_genome, nom_palier};
+use crate::score::{RadarSixAxes, RapportScoreIg, evaluer_score_genome, nom_palier};
+
+/// Nombre fixe de threads traitant les connexions HTTP du relais.
+const NB_WORKERS_HTTP: usize = 8;
+/// Capacité bornée de la file de connexions en attente vers le pool HTTP.
+const CAPACITE_FILE_HTTP: usize = 64;
+/// Capacité bornée de la file dédiée aux vérifications `POST /soumettre-record`.
+const CAPACITE_FILE_VERIF_RECORD: usize = 8;
+/// Type MIME JSON systématiquement retourné par le relais.
+const CONTENT_TYPE_JSON: &str = "application/json; charset=utf-8";
 
 /// Version du protocole d'échange de la Grille distribuée (v2 : Étape 15).
 pub const VERSION_PROTOCOLE_GRILLE: u32 = 2;
+/// Configuration d'archipel par défaut de la Grille publique (Substrat V2 Pur).
+pub const CONFIG_GRILLE_V2_DEFAUT: &str = "config/etape19f-unification-p4.toml";
+/// Identifiant de profil par défaut correspondant au Substrat V2 Pur.
+pub const PROFIL_GRILLE_DEFAUT: &str = "v2-pur";
+
+/// Déduit l'identifiant de profil compatible à partir d'un [`ConfigArchipel`].
+pub fn profil_depuis_archipel(arch: &genofauna_core::archipel::ConfigArchipel) -> String {
+    let Some(premier) = arch.ilots.first() else {
+        return PROFIL_GRILLE_DEFAUT.to_string();
+    };
+    let c = &premier.config;
+    if c.memoire_rapide.actif && c.objets_physiques.actif && !c.outils.actif {
+        "v2-pur".to_string()
+    } else if c.memoire_rapide.actif
+        || c.objets_physiques.actif
+        || c.cognition.meta_plasticite_active
+    {
+        "v2-hybride".to_string()
+    } else if c.outils.actif || c.memoire_sociale.actif {
+        "v1-p23".to_string()
+    } else {
+        "v1-stereo".to_string()
+    }
+}
+
+/// Déduit l'identifiant de profil Grille depuis un fichier TOML (avec repli
+/// sûr sur le nom de fichier si le chemin relatif est absent dans un test).
+pub fn deduire_profil_config(chemin: &Path) -> String {
+    if let Ok(arch) = charger_config_archipel(chemin) {
+        return profil_depuis_archipel(&arch);
+    }
+    let nom = chemin
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if nom.contains("19f") || nom.contains("19g") || nom.contains("19h") {
+        "v2-pur".to_string()
+    } else if nom.contains("18") || nom.contains("19") {
+        "v2-hybride".to_string()
+    } else if nom.contains("17") {
+        "v1-p23".to_string()
+    } else if nom.contains("14") || nom.contains("archipel-2x2") {
+        "v1-stereo".to_string()
+    } else {
+        PROFIL_GRILLE_DEFAUT.to_string()
+    }
+}
 
 /// Taille maximale acceptée pour un corps HTTP (4 Mio), contre tout débordement.
 const MAX_TAILLE_CORPS_HTTP: usize = 4 * 1024 * 1024;
@@ -69,6 +126,8 @@ pub struct MigrantGrille {
     pub noeud_source: String,
     pub ilot_source: String,
     pub temps_source_s: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profil: Option<String>,
     pub creature: CreatureExportee,
 }
 
@@ -95,6 +154,8 @@ pub struct BilanNoeud {
 pub struct PaquetMigrants {
     #[serde(default = "version_protocole_defaut")]
     pub version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profil: Option<String>,
     pub noeud_source: String,
     pub temps_s: f64,
     pub migrants: Vec<MigrantGrille>,
@@ -107,6 +168,8 @@ pub struct PaquetMigrants {
 pub struct RequeteTirage {
     #[serde(default = "version_protocole_defaut")]
     pub version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profil: Option<String>,
     pub noeud_id: String,
     pub max_migrants: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -181,6 +244,8 @@ pub struct ReponseTirage {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EtatRelais {
     pub version: u32,
+    #[serde(default)]
+    pub profil_grille: String,
     pub migrants_en_file: usize,
     pub echanges_totaux: u64,
     pub noeuds: Vec<BilanNoeud>,
@@ -219,6 +284,8 @@ pub struct ConfigServeurRelais {
     pub max_req_par_min: usize,
     pub jeton_admin: Option<String>,
     pub config_verif: PathBuf,
+    pub profil_grille: Option<String>,
+    pub cors_origine: String,
     pub etalon_verif: PathBuf,
     pub predateur_verif: PathBuf,
     pub duree_playback_verif: f64,
@@ -234,7 +301,9 @@ impl Default for ConfigServeurRelais {
             etat_dir: None,
             max_req_par_min: 120,
             jeton_admin: None,
-            config_verif: PathBuf::from("config/etape14e-stereo.toml"),
+            config_verif: PathBuf::from(CONFIG_GRILLE_V2_DEFAUT),
+            profil_grille: None,
+            cors_origine: "*".to_string(),
             etalon_verif: PathBuf::from("genomes/etalon-palier1.json"),
             predateur_verif: PathBuf::from("genomes/carnivore-meute-10.json"),
             duree_playback_verif: 30.0,
@@ -246,6 +315,7 @@ impl Default for ConfigServeurRelais {
 
 struct EtatInterneRelais {
     cfg: ConfigServeurRelais,
+    profil_grille: String,
     file: VecDeque<MigrantGrille>,
     noeuds: BTreeMap<String, BilanNoeud>,
     echanges_totaux: u64,
@@ -260,9 +330,15 @@ struct EtatInterneRelais {
 
 impl EtatInterneRelais {
     fn nouveau(cfg: ConfigServeurRelais) -> Self {
+        let profil_grille = cfg
+            .profil_grille
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| deduire_profil_config(&cfg.config_verif));
         let mut etat = Self {
             limiteur: LimiteurDebit::nouveau(cfg.max_req_par_min),
             cfg,
+            profil_grille,
             file: VecDeque::new(),
             noeuds: BTreeMap::new(),
             echanges_totaux: 0,
@@ -362,7 +438,11 @@ impl EtatInterneRelais {
         };
         let mut acceptes = 0usize;
         let mut refuses = 0usize;
-        for m in paquet.migrants {
+        let profil_paquet = paquet.profil.clone();
+        for mut m in paquet.migrants {
+            if m.profil.is_none() {
+                m.profil = profil_paquet.clone();
+            }
             if acceptes < quota && valider_migrant_public(&m).is_ok() {
                 if self.file.len() >= self.cfg.capacite_file.max(16) {
                     self.file.pop_front();
@@ -392,7 +472,12 @@ impl EtatInterneRelais {
         let mut tires = Vec::with_capacity(req.max_migrants);
         let mut conserves = VecDeque::with_capacity(self.file.len());
         while let Some(m) = self.file.pop_front() {
-            if tires.len() < req.max_migrants && m.noeud_source != req.noeud_id {
+            let compatible_profil = match (req.profil.as_deref(), m.profil.as_deref()) {
+                (Some(dem), Some(src)) => dem == src,
+                _ => true,
+            };
+            if tires.len() < req.max_migrants && m.noeud_source != req.noeud_id && compatible_profil
+            {
                 tires.push(m);
             } else {
                 conserves.push_back(m);
@@ -411,6 +496,7 @@ impl EtatInterneRelais {
     fn etat_public(&self) -> EtatRelais {
         EtatRelais {
             version: VERSION_PROTOCOLE_GRILLE,
+            profil_grille: self.profil_grille.clone(),
             migrants_en_file: self.file.len(),
             echanges_totaux: self.echanges_totaux,
             noeuds: self.noeuds.values().cloned().collect(),
@@ -427,6 +513,7 @@ impl EtatInterneRelais {
         TableauDeBordPublic {
             version_protocole: VERSION_PROTOCOLE_GRILLE,
             version_moteur: env!("CARGO_PKG_VERSION").to_string(),
+            profil_grille: self.profil_grille.clone(),
             mode_public: self.cfg.mode_public,
             record_ig_mondial: record_ig,
             palier_mondial: palier,
@@ -448,11 +535,20 @@ impl EtatInterneRelais {
     }
 }
 
+/// Tâche envoyée au worker dédié à la re-vérification indépendante des records.
+struct TacheVerifRecord {
+    cert: CertificatRecord,
+    cfg: ConfigServeurRelais,
+    reponse: mpsc::SyncSender<Result<RapportScoreIg, String>>,
+}
+
 /// Poignée d'un serveur relais HTTP+JSON lancé en arrière-plan (tests ou CLI).
 pub struct ServeurRelaisHandle {
     pub adresse: SocketAddr,
     arret: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    threads_workers: Vec<JoinHandle<()>>,
+    thread_verif: Option<JoinHandle<()>>,
 }
 
 impl ServeurRelaisHandle {
@@ -460,6 +556,12 @@ impl ServeurRelaisHandle {
     pub fn arreter(&mut self) {
         self.arret.store(true, Ordering::SeqCst);
         if let Some(h) = self.thread.take() {
+            let _ = h.join();
+        }
+        for w in self.threads_workers.drain(..) {
+            let _ = w.join();
+        }
+        if let Some(h) = self.thread_verif.take() {
             let _ = h.join();
         }
     }
@@ -501,17 +603,77 @@ pub fn demarrer_serveur_relais_avec_config(
         .map_err(|e| format!("impossible de passer en mode non-bloquant : {e}"))?;
 
     let etat = Arc::new(Mutex::new(EtatInterneRelais::nouveau(cfg)));
+    let cors_accept = etat.lock().unwrap().cfg.cors_origine.clone();
     let arret_fil = Arc::clone(&arret);
+
+    // Worker dédié et borné pour les re-vérifications coûteuses de `POST /soumettre-record`.
+    let (tx_verif, rx_verif) = mpsc::sync_channel::<TacheVerifRecord>(CAPACITE_FILE_VERIF_RECORD);
+    let thread_verif = thread::spawn(move || {
+        while let Ok(tache) = rx_verif.recv() {
+            let verif = (|| -> Result<RapportScoreIg, String> {
+                let arch = charger_config_archipel(&tache.cfg.config_verif)?;
+                let etalon = lire_genome(&tache.cfg.etalon_verif)?;
+                let pred = lire_genome(&tache.cfg.predateur_verif)?;
+                evaluer_score_genome(
+                    &tache.cert.genome,
+                    &arch,
+                    &tache.cfg.config_verif,
+                    &etalon,
+                    &pred,
+                    tache.cfg.duree_playback_verif,
+                    tache.cfg.duree_fuite_verif,
+                    tache.cfg.graines_fuite_verif,
+                    &format!("{}:{}", tache.cert.pseudo, tache.cert.noeud_id),
+                )
+            })();
+            let _ = tache.reponse.send(verif);
+        }
+    });
+
+    // Pool fixe de workers HTTP alimenté par un canal borné (protection anti-Slowloris).
+    let (tx_http, rx_http) = mpsc::sync_channel::<(TcpStream, SocketAddr)>(CAPACITE_FILE_HTTP);
+    let rx_http = Arc::new(Mutex::new(rx_http));
+    let mut threads_workers = Vec::with_capacity(NB_WORKERS_HTTP);
+    for _ in 0..NB_WORKERS_HTTP {
+        let rx_w = Arc::clone(&rx_http);
+        let etat_w = Arc::clone(&etat);
+        let tx_verif_w = tx_verif.clone();
+        threads_workers.push(thread::spawn(move || {
+            loop {
+                let tache = {
+                    let g = rx_w.lock().unwrap();
+                    g.recv()
+                };
+                let Ok((mut flux, peer)) = tache else {
+                    break;
+                };
+                let _ = flux.set_nonblocking(false);
+                let _ = flux.set_read_timeout(Some(Duration::from_secs(10)));
+                let _ = flux.set_write_timeout(Some(Duration::from_secs(10)));
+                let _ = gerer_connexion_http(&mut flux, peer.ip(), &etat_w, &tx_verif_w);
+            }
+        }));
+    }
+    drop(tx_verif);
 
     let thread = thread::spawn(move || {
         let mut derniere_sauvegarde = Instant::now();
         while !arret_fil.load(Ordering::Relaxed) {
             match listener.accept() {
-                Ok((mut flux, peer)) => {
-                    let _ = flux.set_nonblocking(false);
-                    let _ = flux.set_read_timeout(Some(Duration::from_secs(10)));
-                    let _ = flux.set_write_timeout(Some(Duration::from_secs(10)));
-                    let _ = gerer_connexion_http(&mut flux, &peer.ip().to_string(), &etat);
+                Ok((flux, peer)) => {
+                    if let Err(mpsc::TrySendError::Full((mut flux_sature, _))) =
+                        tx_http.try_send((flux, peer))
+                    {
+                        let _ = flux_sature.set_nonblocking(false);
+                        let _ = flux_sature.set_write_timeout(Some(Duration::from_secs(2)));
+                        let _ = ecrire_reponse_http(
+                            &mut flux_sature,
+                            "503 Service Unavailable",
+                            CONTENT_TYPE_JSON,
+                            &cors_accept,
+                            br#"{"erreur":"relais temporairement sature, reessayer plus tard"}"#,
+                        );
+                    }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                     thread::sleep(Duration::from_millis(10));
@@ -525,6 +687,7 @@ pub fn demarrer_serveur_relais_avec_config(
                 derniere_sauvegarde = Instant::now();
             }
         }
+        drop(tx_http);
         etat.lock().unwrap().persister_si_besoin(true);
     });
 
@@ -532,6 +695,8 @@ pub fn demarrer_serveur_relais_avec_config(
         adresse,
         arret,
         thread: Some(thread),
+        threads_workers,
+        thread_verif: Some(thread_verif),
     })
 }
 
@@ -539,6 +704,7 @@ struct RequeteHttp {
     methode: String,
     chemin: String,
     bearer: Option<String>,
+    xff: Option<String>,
     corps: Vec<u8>,
 }
 
@@ -580,6 +746,7 @@ fn lire_requete_http(flux: &mut TcpStream) -> Result<RequeteHttp, String> {
 
     let mut content_length = 0usize;
     let mut bearer = None;
+    let mut xff = None;
     for ligne in lignes {
         if let Some((cle, val)) = ligne.split_once(':') {
             let cle_t = cle.trim();
@@ -592,6 +759,11 @@ fn lire_requete_http(flux: &mut TcpStream) -> Result<RequeteHttp, String> {
                 && let Some(tok) = val_t.strip_prefix("Bearer ")
             {
                 bearer = Some(tok.trim().to_string());
+            } else if cle_t.eq_ignore_ascii_case("x-forwarded-for")
+                && let Some(premiere_ip) = val_t.split(',').next().map(str::trim)
+                && !premiere_ip.is_empty()
+            {
+                xff = Some(premiere_ip.to_string());
             }
         }
     }
@@ -618,6 +790,7 @@ fn lire_requete_http(flux: &mut TcpStream) -> Result<RequeteHttp, String> {
         methode,
         chemin,
         bearer,
+        xff,
         corps,
     })
 }
@@ -626,10 +799,16 @@ fn ecrire_reponse_http(
     flux: &mut TcpStream,
     statut: &str,
     content_type: &str,
+    cors_origine: &str,
     corps: &[u8],
 ) -> std::io::Result<()> {
+    let vary = if cors_origine == "*" {
+        ""
+    } else {
+        "Vary: Origin\r\n"
+    };
     let entete = format!(
-        "HTTP/1.1 {statut}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {statut}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: {cors_origine}\r\n{vary}Access-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nConnection: close\r\n\r\n",
         corps.len()
     );
     flux.write_all(entete.as_bytes())?;
@@ -656,9 +835,11 @@ fn verifier_auth_si_public(
 
 fn gerer_connexion_http(
     flux: &mut TcpStream,
-    ip_client: &str,
+    peer_ip: IpAddr,
     etat: &Arc<Mutex<EtatInterneRelais>>,
+    tx_verif: &mpsc::SyncSender<TacheVerifRecord>,
 ) -> Result<(), String> {
+    let cors = etat.lock().unwrap().cfg.cors_origine.clone();
     let req = match lire_requete_http(flux) {
         Ok(v) => v,
         Err(e) => {
@@ -666,21 +847,29 @@ fn gerer_connexion_http(
                 flux,
                 "400 Bad Request",
                 "text/plain; charset=utf-8",
+                &cors,
                 e.as_bytes(),
             );
             return Err(e);
         }
     };
 
-    // Rate-limiting par jeton (ou IP à défaut).
+    // Rate-limiting par jeton (ou IP à défaut ; `X-Forwarded-For` est accepté
+    // uniquement quand la connexion vient d'un reverse-proxy en loopback).
+    let ip_client = if peer_ip.is_loopback() {
+        req.xff.clone().unwrap_or_else(|| peer_ip.to_string())
+    } else {
+        peer_ip.to_string()
+    };
     {
         let mut g = etat.lock().unwrap();
-        let cle = req.bearer.as_deref().unwrap_or(ip_client).to_string();
+        let cle = req.bearer.as_deref().unwrap_or(&ip_client).to_string();
         if !g.limiteur.autoriser(&cle, unix_secs_maintenant()) {
             let _ = ecrire_reponse_http(
                 flux,
                 "429 Too Many Requests",
-                "application/json",
+                CONTENT_TYPE_JSON,
+                &cors,
                 br#"{"erreur":"quota de requetes depasse, reessayer dans quelques secondes"}"#,
             );
             return Ok(());
@@ -690,7 +879,13 @@ fn gerer_connexion_http(
     let chemin = req.chemin.split('?').next().unwrap_or(&req.chemin);
 
     if req.methode == "OPTIONS" {
-        let _ = ecrire_reponse_http(flux, "204 No Content", "text/plain; charset=utf-8", b"");
+        let _ = ecrire_reponse_http(
+            flux,
+            "204 No Content",
+            "text/plain; charset=utf-8",
+            &cors,
+            b"",
+        );
         return Ok(());
     }
 
@@ -704,7 +899,7 @@ fn gerer_connexion_http(
             if let Some(dir) = dir_opt {
                 let p = chemin_genome_record(&dir, id);
                 if let Ok(bytes) = fs::read(&p) {
-                    let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &bytes);
+                    let _ = ecrire_reponse_http(flux, "200 OK", CONTENT_TYPE_JSON, &cors, &bytes);
                     return Ok(());
                 }
             }
@@ -712,7 +907,8 @@ fn gerer_connexion_http(
         let _ = ecrire_reponse_http(
             flux,
             "404 Not Found",
-            "application/json",
+            CONTENT_TYPE_JSON,
+            &cors,
             br#"{"erreur":"genome de record introuvable"}"#,
         );
         return Ok(());
@@ -722,14 +918,20 @@ fn gerer_connexion_http(
         ("GET", "/") => {
             let tb = etat.lock().unwrap().tableau_de_bord();
             let html = page_html_tableau_de_bord(&tb);
-            let _ =
-                ecrire_reponse_http(flux, "200 OK", "text/html; charset=utf-8", html.as_bytes());
+            let _ = ecrire_reponse_http(
+                flux,
+                "200 OK",
+                "text/html; charset=utf-8",
+                &cors,
+                html.as_bytes(),
+            );
         }
         ("GET", "/sante") => {
             let tb = etat.lock().unwrap().tableau_de_bord();
             let corps = format!(
-                "{{\"ok\":true,\"version\":{},\"moteur\":\"{}\",\"public\":{},\"noeuds\":{},\"parcelles_actives\":{},\"migrants_en_file\":{},\"echanges_totaux\":{},\"record_ig\":{}}}",
+                "{{\"ok\":true,\"version\":{},\"profil\":\"{}\",\"moteur\":\"{}\",\"public\":{},\"noeuds\":{},\"parcelles_actives\":{},\"migrants_en_file\":{},\"echanges_totaux\":{},\"record_ig\":{}}}",
                 tb.version_protocole,
+                tb.profil_grille,
                 tb.version_moteur,
                 tb.mode_public,
                 tb.noeuds_actifs,
@@ -738,22 +940,22 @@ fn gerer_connexion_http(
                 tb.echanges_totaux,
                 tb.record_ig_mondial
             );
-            let _ = ecrire_reponse_http(flux, "200 OK", "application/json", corps.as_bytes());
+            let _ = ecrire_reponse_http(flux, "200 OK", CONTENT_TYPE_JSON, &cors, corps.as_bytes());
         }
         ("GET", "/etat") => {
             let snap = etat.lock().unwrap().etat_public();
             let json = serde_json::to_vec_pretty(&snap).unwrap_or_default();
-            let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
+            let _ = ecrire_reponse_http(flux, "200 OK", CONTENT_TYPE_JSON, &cors, &json);
         }
         ("GET", "/api/tableau-de-bord") => {
             let tb = etat.lock().unwrap().tableau_de_bord();
             let json = serde_json::to_vec_pretty(&tb).unwrap_or_default();
-            let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
+            let _ = ecrire_reponse_http(flux, "200 OK", CONTENT_TYPE_JSON, &cors, &json);
         }
         ("GET", "/api/hall-of-fame") => {
             let hof = etat.lock().unwrap().hof.clone();
             let json = serde_json::to_vec_pretty(&hof).unwrap_or_default();
-            let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
+            let _ = ecrire_reponse_http(flux, "200 OK", CONTENT_TYPE_JSON, &cors, &json);
         }
         ("POST", "/inscrire") => match serde_json::from_slice::<RequeteInscription>(&req.corps) {
             Ok(dem) => {
@@ -764,14 +966,21 @@ fn gerer_connexion_http(
                         g.persister_si_besoin(true);
                         let rep = ReponseInscription { pseudo, jeton };
                         let json = serde_json::to_vec(&rep).unwrap_or_default();
-                        let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
+                        let _ =
+                            ecrire_reponse_http(flux, "200 OK", CONTENT_TYPE_JSON, &cors, &json);
                     }
                     Err(e) => {
+                        let statut = if e.contains(ERREUR_PLAFOND_JETONS) {
+                            "503 Service Unavailable"
+                        } else {
+                            "400 Bad Request"
+                        };
                         let msg = format!("{{\"erreur\":\"{e}\"}}");
                         let _ = ecrire_reponse_http(
                             flux,
-                            "400 Bad Request",
-                            "application/json",
+                            statut,
+                            CONTENT_TYPE_JSON,
+                            &cors,
                             msg.as_bytes(),
                         );
                     }
@@ -782,7 +991,8 @@ fn gerer_connexion_http(
                 let _ = ecrire_reponse_http(
                     flux,
                     "400 Bad Request",
-                    "application/json",
+                    CONTENT_TYPE_JSON,
+                    &cors,
                     msg.as_bytes(),
                 );
             }
@@ -792,7 +1002,8 @@ fn gerer_connexion_http(
                 let _ = ecrire_reponse_http(
                     flux,
                     "401 Unauthorized",
-                    "application/json",
+                    CONTENT_TYPE_JSON,
+                    &cors,
                     br#"{"erreur":"jeton Bearer requis pour la rotation"}"#,
                 );
                 return Ok(());
@@ -804,14 +1015,15 @@ fn gerer_connexion_http(
                     g.persister_si_besoin(true);
                     let rep = ReponseInscription { pseudo, jeton };
                     let json = serde_json::to_vec(&rep).unwrap_or_default();
-                    let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
+                    let _ = ecrire_reponse_http(flux, "200 OK", CONTENT_TYPE_JSON, &cors, &json);
                 }
                 Err(e) => {
                     let msg = format!("{{\"erreur\":\"{e}\"}}");
                     let _ = ecrire_reponse_http(
                         flux,
                         "401 Unauthorized",
-                        "application/json",
+                        CONTENT_TYPE_JSON,
+                        &cors,
                         msg.as_bytes(),
                     );
                 }
@@ -822,7 +1034,8 @@ fn gerer_connexion_http(
                 let _ = ecrire_reponse_http(
                     flux,
                     "401 Unauthorized",
-                    "application/json",
+                    CONTENT_TYPE_JSON,
+                    &cors,
                     br#"{"erreur":"jeton d'administration Bearer requis"}"#,
                 );
                 return Ok(());
@@ -834,7 +1047,8 @@ fn gerer_connexion_http(
                     let _ = ecrire_reponse_http(
                         flux,
                         "400 Bad Request",
-                        "application/json",
+                        CONTENT_TYPE_JSON,
+                        &cors,
                         msg.as_bytes(),
                     );
                     return Ok(());
@@ -845,7 +1059,8 @@ fn gerer_connexion_http(
                 let _ = ecrire_reponse_http(
                     flux,
                     "401 Unauthorized",
-                    "application/json",
+                    CONTENT_TYPE_JSON,
+                    &cors,
                     br#"{"erreur":"jeton Bearer invalide ou revoque"}"#,
                 );
                 return Ok(());
@@ -854,7 +1069,8 @@ fn gerer_connexion_http(
                 let _ = ecrire_reponse_http(
                     flux,
                     "403 Forbidden",
-                    "application/json",
+                    CONTENT_TYPE_JSON,
+                    &cors,
                     br#"{"erreur":"droits administrateur requis pour revoquer un jeton"}"#,
                 );
                 return Ok(());
@@ -878,7 +1094,7 @@ fn gerer_connexion_http(
                 g.persister_si_besoin(true);
             }
             let json = serde_json::to_vec(&ReponseRevocation { revoques }).unwrap_or_default();
-            let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
+            let _ = ecrire_reponse_http(flux, "200 OK", CONTENT_TYPE_JSON, &cors, &json);
         }
         ("POST", "/parcelle") => match serde_json::from_slice::<RequeteParcelle>(&req.corps) {
             Ok(dem) => {
@@ -890,7 +1106,8 @@ fn gerer_connexion_http(
                     let _ = ecrire_reponse_http(
                         flux,
                         "426 Upgrade Required",
-                        "application/json",
+                        CONTENT_TYPE_JSON,
+                        &cors,
                         msg.as_bytes(),
                     );
                     return Ok(());
@@ -901,7 +1118,8 @@ fn gerer_connexion_http(
                     let _ = ecrire_reponse_http(
                         flux,
                         "401 Unauthorized",
-                        "application/json",
+                        CONTENT_TYPE_JSON,
+                        &cors,
                         msg.as_bytes(),
                     );
                     return Ok(());
@@ -912,14 +1130,15 @@ fn gerer_connexion_http(
                 g.modifie_depuis_sauvegarde = true;
                 g.persister_si_besoin(true);
                 let json = serde_json::to_vec(&parc).unwrap_or_default();
-                let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
+                let _ = ecrire_reponse_http(flux, "200 OK", CONTENT_TYPE_JSON, &cors, &json);
             }
             Err(e) => {
                 let msg = format!("{{\"erreur\":\"JSON RequeteParcelle invalide : {e}\"}}");
                 let _ = ecrire_reponse_http(
                     flux,
                     "400 Bad Request",
-                    "application/json",
+                    CONTENT_TYPE_JSON,
+                    &cors,
                     msg.as_bytes(),
                 );
             }
@@ -934,7 +1153,8 @@ fn gerer_connexion_http(
                     let _ = ecrire_reponse_http(
                         flux,
                         "426 Upgrade Required",
-                        "application/json",
+                        CONTENT_TYPE_JSON,
+                        &cors,
                         msg.as_bytes(),
                     );
                     return Ok(());
@@ -947,22 +1167,41 @@ fn gerer_connexion_http(
                         let _ = ecrire_reponse_http(
                             flux,
                             "401 Unauthorized",
-                            "application/json",
+                            CONTENT_TYPE_JSON,
+                            &cors,
                             msg.as_bytes(),
                         );
                         return Ok(());
                     }
                 };
+                if g.cfg.mode_public
+                    && let Some(ref p) = paquet.profil
+                    && p != &g.profil_grille
+                {
+                    let msg = format!(
+                        "{{\"erreur\":\"profil incompatible : recu '{p}', relais en '{}'\"}}",
+                        g.profil_grille
+                    );
+                    let _ = ecrire_reponse_http(
+                        flux,
+                        "409 Conflict",
+                        CONTENT_TYPE_JSON,
+                        &cors,
+                        msg.as_bytes(),
+                    );
+                    return Ok(());
+                }
                 let rep = g.enregistrer_poussee(paquet, tok.as_deref());
                 let json = serde_json::to_vec(&rep).unwrap_or_default();
-                let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
+                let _ = ecrire_reponse_http(flux, "200 OK", CONTENT_TYPE_JSON, &cors, &json);
             }
             Err(e) => {
                 let msg = format!("{{\"erreur\":\"JSON PaquetMigrants invalide : {e}\"}}");
                 let _ = ecrire_reponse_http(
                     flux,
                     "400 Bad Request",
-                    "application/json",
+                    CONTENT_TYPE_JSON,
+                    &cors,
                     msg.as_bytes(),
                 );
             }
@@ -977,7 +1216,8 @@ fn gerer_connexion_http(
                     let _ = ecrire_reponse_http(
                         flux,
                         "426 Upgrade Required",
-                        "application/json",
+                        CONTENT_TYPE_JSON,
+                        &cors,
                         msg.as_bytes(),
                     );
                     return Ok(());
@@ -988,21 +1228,23 @@ fn gerer_connexion_http(
                     let _ = ecrire_reponse_http(
                         flux,
                         "401 Unauthorized",
-                        "application/json",
+                        CONTENT_TYPE_JSON,
+                        &cors,
                         msg.as_bytes(),
                     );
                     return Ok(());
                 }
                 let rep = g.traiter_tirage(dem);
                 let json = serde_json::to_vec(&rep).unwrap_or_default();
-                let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
+                let _ = ecrire_reponse_http(flux, "200 OK", CONTENT_TYPE_JSON, &cors, &json);
             }
             Err(e) => {
                 let msg = format!("{{\"erreur\":\"JSON RequeteTirage invalide : {e}\"}}");
                 let _ = ecrire_reponse_http(
                     flux,
                     "400 Bad Request",
-                    "application/json",
+                    CONTENT_TYPE_JSON,
+                    &cors,
                     msg.as_bytes(),
                 );
             }
@@ -1017,7 +1259,24 @@ fn gerer_connexion_http(
                             let _ = ecrire_reponse_http(
                                 flux,
                                 "401 Unauthorized",
-                                "application/json",
+                                CONTENT_TYPE_JSON,
+                                &cors,
+                                msg.as_bytes(),
+                            );
+                            return Ok(());
+                        }
+                        if let Some(ref p) = cert.profil
+                            && p != &g.profil_grille
+                        {
+                            let msg = format!(
+                                "{{\"erreur\":\"profil incompatible : recu '{p}', relais en '{}'\"}}",
+                                g.profil_grille
+                            );
+                            let _ = ecrire_reponse_http(
+                                flux,
+                                "409 Conflict",
+                                CONTENT_TYPE_JSON,
+                                &cors,
                                 msg.as_bytes(),
                             );
                             return Ok(());
@@ -1029,7 +1288,8 @@ fn gerer_connexion_http(
                             let _ = ecrire_reponse_http(
                                 flux,
                                 "400 Bad Request",
-                                "application/json",
+                                CONTENT_TYPE_JSON,
+                                &cors,
                                 msg.as_bytes(),
                             );
                             return Ok(());
@@ -1037,23 +1297,26 @@ fn gerer_connexion_http(
                         g.cfg.clone()
                     };
 
-                    // Re-vérification indépendante et déterministe hors verrou.
-                    let verif = (|| -> Result<_, String> {
-                        let arch = charger_config_archipel(&cfg_verif.config_verif)?;
-                        let etalon = lire_genome(&cfg_verif.etalon_verif)?;
-                        let pred = lire_genome(&cfg_verif.predateur_verif)?;
-                        evaluer_score_genome(
-                            &cert.genome,
-                            &arch,
-                            &cfg_verif.config_verif,
-                            &etalon,
-                            &pred,
-                            cfg_verif.duree_playback_verif,
-                            cfg_verif.duree_fuite_verif,
-                            cfg_verif.graines_fuite_verif,
-                            &format!("{}:{}", cert.pseudo, cert.noeud_id),
-                        )
-                    })();
+                    // Re-vérification indépendante et déterministe sur le worker dédié et borné.
+                    let (tx_rep, rx_rep) = mpsc::sync_channel(1);
+                    let tache = TacheVerifRecord {
+                        cert: cert.clone(),
+                        cfg: cfg_verif,
+                        reponse: tx_rep,
+                    };
+                    if tx_verif.try_send(tache).is_err() {
+                        let _ = ecrire_reponse_http(
+                            flux,
+                            "503 Service Unavailable",
+                            CONTENT_TYPE_JSON,
+                            &cors,
+                            br#"{"erreur":"verification de record temporairement saturee, reessayer plus tard"}"#,
+                        );
+                        return Ok(());
+                    }
+                    let verif = rx_rep
+                        .recv()
+                        .unwrap_or_else(|_| Err("worker de verification indisponible".to_string()));
 
                     match verif {
                         Ok(rapport) => {
@@ -1072,7 +1335,13 @@ fn gerer_connexion_http(
                                 entree,
                             };
                             let json = serde_json::to_vec(&rep).unwrap_or_default();
-                            let _ = ecrire_reponse_http(flux, "200 OK", "application/json", &json);
+                            let _ = ecrire_reponse_http(
+                                flux,
+                                "200 OK",
+                                CONTENT_TYPE_JSON,
+                                &cors,
+                                &json,
+                            );
                         }
                         Err(e) => {
                             let mut g = etat.lock().unwrap();
@@ -1081,7 +1350,8 @@ fn gerer_connexion_http(
                             let _ = ecrire_reponse_http(
                                 flux,
                                 "400 Bad Request",
-                                "application/json",
+                                CONTENT_TYPE_JSON,
+                                &cors,
                                 msg.as_bytes(),
                             );
                         }
@@ -1092,7 +1362,8 @@ fn gerer_connexion_http(
                     let _ = ecrire_reponse_http(
                         flux,
                         "400 Bad Request",
-                        "application/json",
+                        CONTENT_TYPE_JSON,
+                        &cors,
                         msg.as_bytes(),
                     );
                 }
@@ -1102,7 +1373,8 @@ fn gerer_connexion_http(
             let _ = ecrire_reponse_http(
                 flux,
                 "404 Not Found",
-                "application/json",
+                CONTENT_TYPE_JSON,
+                &cors,
                 br#"{"erreur":"route inconnue"}"#,
             );
         }
@@ -1131,6 +1403,7 @@ pub trait TransportGrille {
 pub struct TransportHttp {
     base_url: String,
     jeton: Option<String>,
+    profil: Option<String>,
     agent: ureq::Agent,
 }
 
@@ -1156,12 +1429,17 @@ impl TransportHttp {
         Ok(Self {
             base_url,
             jeton: jeton.filter(|s| !s.trim().is_empty()),
+            profil: None,
             agent: cfg.into(),
         })
     }
 
     pub fn definir_jeton(&mut self, jeton: String) {
         self.jeton = Some(jeton);
+    }
+
+    pub fn definir_profil(&mut self, profil: String) {
+        self.profil = Some(profil);
     }
 
     pub fn post_json<Req: Serialize, Resp: for<'de> Deserialize<'de>>(
@@ -1174,7 +1452,7 @@ impl TransportHttp {
         let mut req = self
             .agent
             .post(&url)
-            .header("Content-Type", "application/json");
+            .header("Content-Type", CONTENT_TYPE_JSON);
         if let Some(ref tok) = self.jeton {
             req = req.header("Authorization", &format!("Bearer {tok}"));
         }
@@ -1257,6 +1535,7 @@ impl TransportGrille for TransportHttp {
     ) -> Result<Vec<MigrantGrille>, String> {
         let req = RequeteTirage {
             version: VERSION_PROTOCOLE_GRILLE,
+            profil: self.profil.clone(),
             noeud_id: noeud_id.to_string(),
             max_migrants,
             bilan: bilan.cloned(),
@@ -1489,6 +1768,7 @@ pub fn selectionner_emigrants(
                     noeud_source: noeud_id.to_string(),
                     ilot_source: ilot.nom.clone(),
                     temps_source_s: ilot.monde.temps_simule(),
+                    profil: None,
                     creature: export,
                 });
             }
@@ -1547,6 +1827,8 @@ pub struct OptionsGrilleRelais {
     pub max_req_par_min: usize,
     pub jeton_admin: Option<String>,
     pub config_verif: PathBuf,
+    pub profil_grille: Option<String>,
+    pub cors_origine: String,
     pub etalon_verif: PathBuf,
     pub predateur_verif: PathBuf,
 }
@@ -1561,6 +1843,8 @@ pub fn commande_grille_relais(opt: &OptionsGrilleRelais) -> Result<(), String> {
         max_req_par_min: opt.max_req_par_min,
         jeton_admin: opt.jeton_admin.clone(),
         config_verif: opt.config_verif.clone(),
+        profil_grille: opt.profil_grille.clone(),
+        cors_origine: opt.cors_origine.clone(),
         etalon_verif: opt.etalon_verif.clone(),
         predateur_verif: opt.predateur_verif.clone(),
         ..ConfigServeurRelais::default()
@@ -1625,8 +1909,14 @@ pub fn commande_grille_noeud(opt: &OptionsGrilleNoeud) -> Result<BilanNoeud, Str
         return Err("la période d'échange (--periode-echange) doit être > 0".to_string());
     }
 
+    let mut config = charger_config_archipel(&opt.config)?;
+    let profil_local = profil_depuis_archipel(&config);
     let mut transport: Box<dyn TransportGrille> = match (&opt.relais, &opt.dossier_partage) {
-        (Some(url), None) => Box::new(TransportHttp::avec_jeton(url, opt.jeton.clone())?),
+        (Some(url), None) => {
+            let mut cli = TransportHttp::avec_jeton(url, opt.jeton.clone())?;
+            cli.definir_profil(profil_local.clone());
+            Box::new(cli)
+        }
         (None, Some(dir)) => Box::new(TransportDossierPartage::nouveau(dir, &noeud_id)?),
         (Some(_), Some(_)) => {
             return Err(
@@ -1641,8 +1931,6 @@ pub fn commande_grille_noeud(opt: &OptionsGrilleNoeud) -> Result<BilanNoeud, Str
             );
         }
     };
-
-    let mut config = charger_config_archipel(&opt.config)?;
     if opt.graine_decalage > 0 {
         for ilot in &mut config.ilots {
             ilot.config.graine = ilot.config.graine.wrapping_add(opt.graine_decalage);
@@ -1811,12 +2099,15 @@ pub fn commande_grille_noeud(opt: &OptionsGrilleNoeud) -> Result<BilanNoeud, Str
         // Échange asynchrone avec la Grille (export + import).
         if t_s + 1e-6 >= prochain_echange || tranche == total_tranches {
             numero_echange += 1;
-            let emigrants = selectionner_emigrants(
+            let mut emigrants = selectionner_emigrants(
                 &archipel,
                 &noeud_id,
                 opt.migrants_par_echange,
                 numero_echange,
             );
+            for m in &mut emigrants {
+                m.profil = Some(profil_local.clone());
+            }
             let bilan_actuel = calculer_bilan_noeud(
                 &noeud_id,
                 &archipel,
@@ -1828,6 +2119,7 @@ pub fn commande_grille_noeud(opt: &OptionsGrilleNoeud) -> Result<BilanNoeud, Str
             );
             let paquet = PaquetMigrants {
                 version: VERSION_PROTOCOLE_GRILLE,
+                profil: Some(profil_local.clone()),
                 noeud_source: noeud_id.clone(),
                 temps_s: t_s,
                 migrants: emigrants.clone(),
@@ -2186,6 +2478,8 @@ mod tests {
             max_req_par_min: 100,
             jeton_admin: None,
             config_verif: racine.join("config/etape14e-stereo.toml"),
+            profil_grille: None,
+            cors_origine: "*".to_string(),
             etalon_verif: racine.join("genomes/etalon-palier1.json"),
             predateur_verif: racine.join("genomes/carnivore-meute-10.json"),
             duree_playback_verif: 5.0,
@@ -2210,6 +2504,7 @@ mod tests {
                 "/tirer",
                 &RequeteTirage {
                     version: 1,
+                    profil: None,
                     noeud_id: "n1".to_string(),
                     max_migrants: 2,
                     bilan: None,
@@ -2231,6 +2526,7 @@ mod tests {
             pseudo: "Alice_15".to_string(),
             noeud_id: "alice-pc".to_string(),
             parcelle_id: Some(parc.id),
+            profil: Some("v1-stereo".to_string()),
             genome: etalon.clone(),
             generation: 0,
             fondateur: 1,
@@ -2446,6 +2742,220 @@ mod tests {
         assert!(reponse.starts_with("HTTP/1.1 204 No Content"), "{reponse}");
         assert!(reponse.contains("Access-Control-Allow-Origin: *"));
         assert!(reponse.contains("Access-Control-Allow-Methods: GET, POST, OPTIONS"));
+        srv.arreter();
+    }
+
+    #[test]
+    fn relais_anti_slowloris_ne_bloque_pas_sante() {
+        let arret = Arc::new(AtomicBool::new(false));
+        let mut srv = demarrer_serveur_relais_avec_config(
+            "127.0.0.1:0",
+            ConfigServeurRelais::default(),
+            Arc::clone(&arret),
+        )
+        .unwrap();
+
+        // Ouvre une connexion silencieuse (attaque Slowloris partielle).
+        let mut lente = TcpStream::connect(srv.adresse).unwrap();
+        lente
+            .write_all(b"GET /sante HTTP/1.1\r\nHost: loc")
+            .unwrap();
+        lente.flush().unwrap();
+
+        let debut = Instant::now();
+        let mut rapide = TcpStream::connect(srv.adresse).unwrap();
+        rapide
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        rapide
+            .write_all(b"GET /sante HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut rep = String::new();
+        rapide.read_to_string(&mut rep).unwrap();
+        let ecoule = debut.elapsed();
+
+        assert!(rep.starts_with("HTTP/1.1 200 OK"), "{rep}");
+        assert!(
+            rep.contains("application/json; charset=utf-8"),
+            "Content-Type UTF-8 attendu : {rep}"
+        );
+        assert!(
+            ecoule < Duration::from_millis(500),
+            "GET /sante bloqué par connexion lente : {ecoule:?}"
+        );
+
+        drop(lente);
+        srv.arreter();
+    }
+
+    #[test]
+    fn relais_xff_loopback_separe_quotas_rate_limiter() {
+        let cfg = ConfigServeurRelais {
+            max_req_par_min: 4,
+            ..ConfigServeurRelais::default()
+        };
+        let arret = Arc::new(AtomicBool::new(false));
+        let mut srv =
+            demarrer_serveur_relais_avec_config("127.0.0.1:0", cfg, Arc::clone(&arret)).unwrap();
+
+        let requete_xff = |addr: SocketAddr, ip_xff: &str| -> String {
+            let mut flux = TcpStream::connect(addr).unwrap();
+            flux.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let raw = format!(
+                "GET /sante HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: {ip_xff}, 10.0.0.1\r\nConnection: close\r\n\r\n"
+            );
+            flux.write_all(raw.as_bytes()).unwrap();
+            let mut rep = String::new();
+            flux.read_to_string(&mut rep).unwrap();
+            rep
+        };
+
+        for _ in 0..4 {
+            assert!(requete_xff(srv.adresse, "203.0.113.10").starts_with("HTTP/1.1 200 OK"));
+        }
+        assert!(
+            requete_xff(srv.adresse, "203.0.113.10").starts_with("HTTP/1.1 429 Too Many Requests")
+        );
+        // Une autre IP client derrière le reverse-proxy conserve son propre quota.
+        assert!(requete_xff(srv.adresse, "203.0.113.20").starts_with("HTTP/1.1 200 OK"));
+
+        srv.arreter();
+    }
+
+    #[test]
+    fn relais_profil_v2_rejette_profil_incompatible_en_409_et_isole_migrants() {
+        let racine = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let cfg = ConfigServeurRelais {
+            mode_public: true,
+            config_verif: racine.join(CONFIG_GRILLE_V2_DEFAUT),
+            profil_grille: None,
+            ..ConfigServeurRelais::default()
+        };
+        let arret = Arc::new(AtomicBool::new(false));
+        let mut srv =
+            demarrer_serveur_relais_avec_config("127.0.0.1:0", cfg, Arc::clone(&arret)).unwrap();
+        let url = format!("http://{}", srv.adresse);
+
+        let anon = TransportHttp::nouveau(&url).unwrap();
+        let tb = anon.lire_tableau_de_bord().unwrap();
+        assert_eq!(tb.profil_grille, "v2-pur");
+
+        let mut sante_flux = TcpStream::connect(srv.adresse).unwrap();
+        sante_flux
+            .write_all(b"GET /sante HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut sante = String::new();
+        sante_flux.read_to_string(&mut sante).unwrap();
+        assert!(sante.contains("\"profil\":\"v2-pur\""), "{sante}");
+
+        let ins = anon.inscrire("TestV2").unwrap();
+        let client = TransportHttp::avec_jeton(&url, Some(ins.jeton)).unwrap();
+
+        let err_mig = client
+            .post_json::<_, ReponsePoussee>(
+                "/migrants",
+                &PaquetMigrants {
+                    version: VERSION_PROTOCOLE_GRILLE,
+                    profil: Some("v1-stereo".to_string()),
+                    noeud_source: "old-pc".to_string(),
+                    temps_s: 10.0,
+                    migrants: Vec::new(),
+                    bilan: None,
+                },
+            )
+            .unwrap_err();
+        assert!(err_mig.contains("409"), "attendu 409, obtenu : {err_mig}");
+
+        let etalon = lire_genome(&racine.join("genomes/etalon-palier1.json")).unwrap();
+        let err_cert = client
+            .soumettre_record(&CertificatRecord {
+                pseudo: "TestV2".to_string(),
+                noeud_id: "old-pc".to_string(),
+                parcelle_id: Some(0),
+                profil: Some("v1-stereo".to_string()),
+                genome: etalon,
+                generation: 20,
+                fondateur: 1,
+                temps_simule_s: 3600.0,
+                config_nom: "etape14e-stereo.toml".to_string(),
+                empreinte_monde: "test".to_string(),
+                ig_estime_client: 1000,
+            })
+            .unwrap_err();
+        assert!(err_cert.contains("409"), "attendu 409, obtenu : {err_cert}");
+
+        // Vérifie aussi l'isolation des migrants par profil dans `traiter_tirage` (même en mode LAN).
+        let mut etat_lan = EtatInterneRelais::nouveau(ConfigServeurRelais {
+            config_verif: racine.join(CONFIG_GRILLE_V2_DEFAUT),
+            ..ConfigServeurRelais::default()
+        });
+        let arch = charger_config_archipel(&racine.join(CONFIG_GRILLE_V2_DEFAUT)).unwrap();
+        let mut monde = genofauna_core::Monde::nouveau(arch.ilots[0].config.clone()).unwrap();
+        monde.pas();
+        let c = monde.creatures().first().unwrap();
+        let exp = CreatureExportee::depuis_creature(c, "savane".to_string());
+        etat_lan.enregistrer_poussee(
+            PaquetMigrants {
+                version: VERSION_PROTOCOLE_GRILLE,
+                profil: Some("v2-pur".to_string()),
+                noeud_source: "noeud-v2".to_string(),
+                temps_s: 1.0,
+                migrants: vec![MigrantGrille {
+                    noeud_source: "noeud-v2".to_string(),
+                    ilot_source: "savane".to_string(),
+                    temps_source_s: 1.0,
+                    profil: None,
+                    creature: exp,
+                }],
+                bilan: None,
+            },
+            None,
+        );
+        let tire_v1 = etat_lan.traiter_tirage(RequeteTirage {
+            version: VERSION_PROTOCOLE_GRILLE,
+            profil: Some("v1-stereo".to_string()),
+            noeud_id: "noeud-v1".to_string(),
+            max_migrants: 4,
+            bilan: None,
+        });
+        assert!(
+            tire_v1.migrants.is_empty(),
+            "un nœud v1-stereo ne doit pas recevoir un migrant v2-pur"
+        );
+        let tire_v2 = etat_lan.traiter_tirage(RequeteTirage {
+            version: VERSION_PROTOCOLE_GRILLE,
+            profil: Some("v2-pur".to_string()),
+            noeud_id: "noeud-v2-b".to_string(),
+            max_migrants: 4,
+            bilan: None,
+        });
+        assert_eq!(tire_v2.migrants.len(), 1);
+        assert_eq!(tire_v2.migrants[0].profil.as_deref(), Some("v2-pur"));
+
+        srv.arreter();
+    }
+
+    #[test]
+    fn relais_cors_origine_configurable_emet_vary_origin() {
+        let cfg = ConfigServeurRelais {
+            cors_origine: "https://genofauna.com".to_string(),
+            ..ConfigServeurRelais::default()
+        };
+        let arret = Arc::new(AtomicBool::new(false));
+        let mut srv =
+            demarrer_serveur_relais_avec_config("127.0.0.1:0", cfg, Arc::clone(&arret)).unwrap();
+
+        let mut flux = TcpStream::connect(srv.adresse).unwrap();
+        flux.write_all(b"GET /sante HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut rep = String::new();
+        flux.read_to_string(&mut rep).unwrap();
+        assert!(rep.starts_with("HTTP/1.1 200 OK"), "{rep}");
+        assert!(
+            rep.contains("Access-Control-Allow-Origin: https://genofauna.com\r\n"),
+            "{rep}"
+        );
+        assert!(rep.contains("Vary: Origin\r\n"), "{rep}");
         srv.arreter();
     }
 }

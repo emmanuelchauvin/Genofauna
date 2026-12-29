@@ -1,10 +1,11 @@
 # Genofauna — Active TODO List
 
-*Last updated: December 29, 2026 (**Cumulative Tier 3 `3,396 IG` (`P1+P2+P3`)** + **Logo integrated** on Web & Unity, pushed `037c25c` & `afbe634`, **`~9,224` total island-hours**, `unif19f` ready for tonight)*
+*Last updated: December 29, 2026 (**Steps `19f` + `19g` + `19i` pre-redeploy ALL COMPLETED, `unif19h` prepped & locally validated** — reproducible honest baseline **`2,351 IG` (`P1a+P2` on `etape19-chasse-palier2.toml`, 4 real slots)**, workspace **`0.19.0`**, **`449` Rust tests passing (`10` ignored, `459` total)**, `clippy -D warnings` clean, `node --check web/app.js` OK)*  
+*Full saved audit (profiling, NEAT/POET V2, Citizen Grid live audit, P5–P7 blockers): [`AUDIT-2026-12-29.md`](AUDIT-2026-12-29.md)*
 
 ---
 
-## Completed Milestones (Steps 16 → 19e)
+## Completed Milestones (Steps 16 → 19f)
 - ✅ **Website live at [https://genofauna.com](https://genofauna.com)** (`0 €/mo`, Cloudflare Workers Static Assets, English default + FR toggle, Light/Dark, vertical 10-Tier `IG` Thermometer updated in repo to **`3,396 IG` / `33.96%`**, Genofauna logo integrated in navbar/hero/footer/favicon/OG, interactive 3D Gallery, 1-click downloads).
 - ✅ **Public Citizen Compute Grid Relay live at [https://grid.genofauna.com](https://grid.genofauna.com)** (`0 €/mo`, GCP Always Free `e2-micro` `35.206.124.154`, Caddy HTTPS, CORS enabled). *(All temporary Spot worker VMs deleted → `0 €` residual.)*
 - ✅ **GitHub Release `v0.18.0` published** ([emmanuelchauvin/Genofauna](https://github.com/emmanuelchauvin/Genofauna), `AGPLNC-1.0`, `GfObjetPhysique` FFI, 3D V2.3 rendering, `◆ P3/P4 V2` showcase, bundled worker V2).
@@ -14,7 +15,7 @@
 - ✅ **Step 18 (Evolutionary Substrate V2 + Tier 4) — [`PREUVES-ETAPE-18.md`](PREUVES-ETAPE-18.md)**:
   - `18a` V2.1 ABCD meta-plasticity + eligibility traces + internal neuromodulators.
   - `18b` V2.2 *Fast Weights* + individual signatures.
-  - `18c` V2.3 unified `ObjetPhysique` + `palier4` dual ablation → **Badge P4 Heavy-Object Cooperation OOD `82.9/100`** (`100%` duo / `0%` solo / `0%` frozen) on [`genomes/champion-coop-palier4-18v2.json`](../genomes/champion-coop-palier4-18v2.json) (+ confirmation `82.1/100`).
+  - `18c` V2.3 unified `ObjetPhysique` + `palier4` dual ablation (initial prototype `82.9/100` on [`genomes/champion-coop-palier4-18v2.json`](../genomes/champion-coop-palier4-18v2.json), honestly recalibrated to `0.0/100` under hardened `19f` OOD bench).
   - `18d` V2.4 3-band continuous vocals, behavioral observation, protected modularity anti-bloat, AVX2 SoA `ObjetsPhysiquesSoA`.
 - ✅ **Step 19a–19c (Palier 2 *Fast Weights* OOD) — [`PREUVES-ETAPE-19a-PALIER2.md`](PREUVES-ETAPE-19a-PALIER2.md)**:
   - Counterbalanced anti-bias `palier2.rs`, salience-gated writing, centered `v0/v1`, independent repeated social ecology, and `M(t)`-gated 3-factor writing (`ecriture_par_neuromodulateur`).
@@ -41,28 +42,64 @@
       - [`genomes/champion-palier3-cumul-19e-b.json`](../genomes/champion-palier3-cumul-19e-b.json) (`#25742281`, gen. `8,449`): **`3,391 IG`** (`×2.03` survival, `P2 10g: +2.75 u / 100%`, `P3 10g: 98.5/100`).
       - Plus `#25742284` (`3,384 IG`), `#25743195` (`3,370 IG`, `P2 0.79 / +4.55 u`), `#25742821` (`3,368 IG`, `0%` killed), `#25745697` (`3,334 IG`, `CIC 1.215 b`), `#25744643` (`3,328 IG`, `×2.39`).
 
-- ✅ **Genofauna Logo & Branding (`afbe634`)**: transparent logo (`logo-genofauna.png`, `logo-icon.png`, `logo-og.jpg`) integrated into Web (`index.html`, `styles.css`) and Unity (`LogoGenofauna.png`, `IconeGenofauna.png` in `InterfaceModerne3D.cs` & `BuildGenofauna.cs`). Verified: **`39/39` Unity 6.7 EditMode** + **`428/428` Rust tests** (`clippy -D warnings` clean).
+- ✅ **Genofauna Logo & Branding (`afbe634`)**: transparent logo (`logo-genofauna.png`, `logo-icon.png`, `logo-og.jpg`) integrated into Web (`index.html`, `styles.css`) and Unity (`LogoGenofauna.png`, `IconeGenofauna.png` in `InterfaceModerne3D.cs` & `BuildGenofauna.cs`). Verified: **`39/39` Unity 6.7 EditMode**.
+- ✅ **Step 19f (OOD Scientific Audit/Hardening, Pure Substrate V2 & Honest 6-Champion Recalibration)**:
+  - **Arena & physics hardening**: `cfg.ecologie.nombre_essaims = 0` (+ zero stray objects) in all OOD arenas (`palier2.rs`, `palier3.rs` V1 & V2.3, `palier4.rs`); mandatory `±60°` forward cone (`cos ≥ 0.5`) on `Impulsion` in `monde.rs`.
+  - **Benchmark anti-cheat fixes**:
+    - `palier4.rs`: deterministic OOD random off-axis starting positions/orientations (`12–15.5 u`, `±72°..115°`), light object guaranteed `≥ 7.5 u` from both clones (`> r_saisie` even at `RAYON_MAX = 2.5`), mandatory `e_duo - e_abl >= 15.0 u` (removed `|| taux_duo >= 0.75`), anti-cheat tests confirming blind 0-cable/0-hidden (incl. `r = 2.5` curves/spins), blind CTRNN oscillators & cable-amputated genomes score `0.0/100`.
+    - `palier2.rs`: counterbalanced presentation order `(Ally → Cheater)` & `(Cheater → Ally)` + 3rd orthogonal unknown neutral individual requiring `≥ 2` real memory slots (`delta_premier_vs_neutre ≥ 0.50 u`, `ecologie_sociale_repetee = false`, `kleptoparasitisme_actif = false`); Pure Substrate V2 strictly blocks V1 `[memoire_sociale]` bypass while hybrid configs instantiate cleanly.
+    - `palier1.rs`: requires `pct_emetteurs > 0` (rejects 100% mute genomes) and distinguishes `P1a` (mono-channel stereo) vs `P1b` (true 2-channel active `SigA ≠ SigB`).
+    - `palier3.rs` & `config/etape19f-unification-p4.toml`: V1 `[outils]` removed from `etape19f-unification-p4.toml` (100% Pure Substrate V2.3, 60 s smoke-test OK `1,440,000.0 / 1,440,000.0`) + continuous `ChaCha8Rng` OOD geometry (`dist_p ≥ 7.5 u`) & anchored midpoint blocking obstacle on the direct start→target line in V2.3 mode (`0%` cracking for all blind/oscillator probes over 20 seeds).
+    - `score.rs`: eliminated both `--dossier` and multi-`--genome` chimera bugs (evaluates P1 strictly on `proie`'s clonal `pb_clone`), added vocal dialogue P1, `MemoireGauche/Droite` & `ObjetPhysique` to `choisir_meilleure_proie_dossier` ranked strictly by cumulative lock `P1 → P2 → P3 → P4`, respected `premier.config` for P2 dispatch, and aligned P2–P4 OOD seed count on `--graines-fuite` (no more hardcoded `4`).
+    - `mutation.rs` / `reproduction.rs`: clean purge & deduplication of inactive dead cables, orphan/duplicate plasticity rules, and newly orphaned hidden neurons/modules (`purger_cables_et_regles_morts`, `elaguer_neurones_orphelins`, active-only cable set in `muter_meta_plasticite` & crossover).
+    - `archipel_ffi.rs`: protected `gf_archipel_derniere_erreur` with `catch_unwind` (verified under concurrent `RefCell` borrow; 31/31 `extern "C"` functions audited).
+  - **Honest 19f recalibration (`10` seeds, `--release`)**:
+    - `etalon-palier1.json` (`etape14e`): **`1,093 IG`** (`P1b`, `ém 100%`, `dir A=-0.055 / B=+0.100`).
+    - `champion-palier1-14e.json` (`etape14e`): **`1,447 IG`** (`P1a`, `ém 100%`, `CIC 1.052 b`, `×5.96`, `abl. +33.0 s`).
+    - **`champion-social-palier2-19c.json`** (`etape19f` Pure V2 / `etape19-chasse-palier2`): **`2,364 IG`** / **`2,351 IG`** (**Verified Cumulative Tier 2 record**: `P1a ✓`, `P2 ✓ 69.9/100`, `Δd +7.39 u`, `1st vs Neutral +4.03 u`, `4` real slots, `100%` ablation; sibling `19c-c` also passes `53.2/100` on `3` slots).
+    - `champion-outils-palier3-18ab.json` (`etape18b`): **`406 IG`** (`ém 0%`, isolated Badge **P3 V1 ✓ `100.0/100`**).
+    - `champion-coop-palier4-18v2.json` (`etape18d`): **`582 IG`**, **`P4 coop = 0.0/100`** (blind alignment exploit eliminated).
+    - `champion-palier3-cumul-19e.json` / `-b.json` (`etape19e`): **`1,357 IG`** / **`1,369 IG`** (`P1a ✓`, `P3 V1 ✓ 91–99/100`, **`P2 = 0.0/100`** — 1-slot recency exploit caught: `1st vs Neutral = +0.00 u`, `1` slot).
+  - **Exact verified Rust test count (post-`19f`)**: `437` passed (`325` core + `11` ffi + `101` lab) + `9` ignored (`446` total).
+- ✅ **Step `19g` (`19g-1` Bit-Exact CPU Optimization + `19g-2` Modular NEAT, V2.1 Parsimony & POET V2)**:
+  - **`19g-1` bit-exact CPU speedup**: `masque_entrees_lues: u128` + `masque_entrees_connectees: u128` (preserving orphan hidden/modulator state), `grille_armes` + `rayon_max_arme` + `peut_etre_mordue` + `a_objet_ancre_liaison`, `alphas_eligibilite` cache (`exp()` removed from hot loop), `OnceLock<u8>` SIMD dispatch, conservative pre-`atan2` angular cut in `visibilite_exacte_depuis_ecart` (`12,000`-target bit-exact test). `inverser_y = false` kept with French comment after proving row-reversal shifted the `19f` fingerprint.
+    - `benchmark_etape19f_cpu` (4 islands, 3,600 steps): **`13.151 s → 11.282 s`** (**`×1.166` / `-14.2%`**, `1,095.0 → 1,276.4` pas-îlot/s), exact fingerprint **`41523cb7bc646f58`**, pops `[251, 188, 102, 149]`.
+    - `profiler_phases_etape17a` (2,000 steps): **`3,457.9 ms → 2,856.2 ms`** (**`×1.211` / `-17.4%`**), `yeux` `2,418.4 → 2,037.5 µs` (`pop=923, gran=4,167, sink=23,648.9` exact match).
+  - **`19g-2` evolutionary unlocks**:
+    - Modular NEAT grafting (`croiser_genomes_modulaire`, `existe_chemin_dirige`, `proba_greffage_modulaire = 0.25` in `etape19f-unification-p4.toml`, `croiser_genomes` delegates with `0.0` preserving legacy fingerprints).
+    - V2.1 parsimony (`proba_figer_synapse_plastique = 0.18`, `cout_synapse_plastique = 0.012`, `proba_muter_plasticite_cable = 0.08`) to curb `96.6–99.5%` plastic synapse saturation.
+    - POET V2 (`DIM_ENV_POET = 21` with 4 opt-in V2 cursors in `ReglesPoet`, de-saturated `calculer_score_poet`, anti-bloat `prelever_cohorte_transfert` using `(1.0 + e) / (1.0 + cables_actifs / 160.0)`, V2 telemetry in `BilanNiche`/CSV).
+  - **Current verified Rust test count (post-`19i` pre-redeploy)**: **`449` passed** (`329` core + `11` ffi + `109` lab) + `10` ignored (`459` total), `empreintes_de_reference_de_l_etape_3` PASS (`3.32 s`), `cargo fmt` & `cargo clippy --workspace --all-targets -- -D warnings` clean, `node --check web/app.js` OK.
+  - **Note on `19g-2` `cout_synapse_plastique = 0.012`**: on `config/etape19f-unification-p4.toml` (where `19g-2` quadrupled plastic cost `0.003 → 0.012` to curb saturation), the legacy `19c` genome drops to `516 IG` in survival (`×0.74`) while keeping `P2 = 0.70 / Δd +7.40 u`; on its native `config/etape19-chasse-palier2.toml`, it reproduces exactly **`2,351 IG`** (`Éco 64 · Adapt 58 · Comm 88 · Soc 89 · Outil 0 · Cult 85`, used as canonical website benchmark command).
 
 ---
 
-## Next Up (Start Here in New Session)
+## Next Up — Sequence `19f (✅) → 19g (✅) → 19h (prepped) → 19i (local ✅)`
 
-### 1. Tonight — Launch Overnight GCP Spot Run **`unif19f` (`P1+P2+P3+P4` → `4,000–4,999 IG`)**
-- [x] **Created & smoke-tested `config/etape19f-unification-p4.toml`** + **`POP_MODE=unif19f`** (`seuil_speciation = 2.2`, `seuil_elagage_bloat = 230`, `aride` P4 turbo `56` heavy × `320 u`, `polaire` P3+P4; `1,800 s` smoke-test `4258c94d9f3eac1e`, exact energy OK, `34.2%` `[1234]` in `polaire` at `30 min`).
-- [x] **Updated Web (`genofauna.com`), Roadmaps (`ROADMAP.md`, `ROADMAP.fr.md`, `README.md`) & Unity** to **`3,396 IG` (Cumulative Tier 3 / `33.96%` thermometer, `9,224.4` island-h, `1,387,840` Bedau)** (`037c25c`).
-- [ ] **Launch tonight (planned ~`7 h 30 – 8 h 00` real time, `~€1.60–2.00` Spot, `~1 h 05` for POET `75` iters):**
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File scripts\gcp\deployer-grille-gcp.ps1 -ProjectId genofauna -RunTag unif19f-20261229 -DureeHeures 75 -ConfigEquilibre config/etape19f-unification-p4.toml -ConfigPression config/etape19f-unification-p4.toml -PopMode unif19f
-  ```
-  - Pull results (`target/gcp-run-unif19f-20261229`), delete temp VMs while keeping `genofauna-relais-public` (`0 €` residual), scan checkpoints + finals for `4,000+ IG` (`P1+P2+P3+P4`), verify on `10/10` OOD seeds.
+### 1. Step `19h` — GCP Spot Campaign `unif19h` (Pure Substrate V2: P3 V2.3 → P4a → P4b)
+- [x] `POP_MODE=unif19h` added to `scripts/gcp/bootstrap-linux.sh` (Pure V2 lineages only: `19c:70/60`, `19c-c:55/45`, `14e:55/50`, `predateur-5c:12/10`, `carnivore-meute-10:13/10`, zero V1 `[outils]` cables).
+- [x] Local `--release` validations passed (temp dirs deleted):
+  - `grille-noeud val-19g` (`1,800 s`, `unif19h`): **`57.82 s`** (vs `99.10 s` pre-`19g`!), exact energy `1,440,000.0 / 1,440,000.0`, `3` species/island, `40` nids/island; V2.1 `% plastiques` dropped to **`80.9%`** in `savane` (`88.1%` `polaire`, `93.1%` `aride`, `94.6%` `foret`), V2.2 `fw≥0.05` `52.1–92.3%`, V2.3 `obj` `7.0%` `savane` / `66.7%` `foret` / `87.9%` `aride` / `0%` `polaire`.
+  - `poet 4×4` (`300 s`, `unif19h`): **`43.08 s`**, exact energy OK, score de-saturated **`0.024–0.079`**, `part_fast_weights` `0.699–0.959`, 4 V2 env columns active.
+- [ ] Launch `unif19h` on GCP Spot to conquer **Pure V2.3 Cumulative Tier 3 (`3,000–3,999 IG`)**, then **Tier 4a (`4,000–4,499 IG`, non-blind spatial cooperation)** and explore **Tier 4b (`4,500–4,999 IG`, asymmetric roles/recruitment)** + **`P1b`**.
+- [ ] Pull results, delete all temp VMs (`genofauna-relais-public` kept → `0 €` residual), verify all records on `10/10` hardened OOD seeds.
 
-### 2. Quick Checks & Packaging
-- [ ] **Verify live deploy of `genofauna.com`**: confirm Cloudflare Workers auto-deployed the **`3,396 IG` / `33.96%` thermometer** update (`9,224.4 h`, `1,387,840` Bedau); otherwise run `npx wrangler login` + `npx wrangler deploy`.
-- [ ] **Refresh Unity build / GitHub Release** *(optional, after 19f or for `3,396 IG`)*: rebuild `Genofauna-Windows-x64.zip` so the standalone client reflects the updated `3,396 IG` defaults (`ClientGrille3D.cs`, `JaugeIgEtRadarVE.cs`, `InterfaceModerne3D.cs`).
-- [ ] **Clean up / review 4 pre-existing unrelated modified files** left untouched in git: `crates/genofauna-ffi/include/genofauna.h`, `scripts/empaqueter_worker.ps1`, `scripts/gcp/arreter-grille-gcp.ps1`, `unity/GenofaunaViewer/ProjectSettings/ProjectSettings.asset`.
+### 2. Step `19i` — Citizen Grid V2 Migration, Async Relay & `v0.19.0` Community Launch
+- [x] **Local relay, protocol, client, web & CI pre-redeployment work completed**:
+  - Bounded HTTP thread pool (`8` workers, `sync_channel(64)`) + dedicated bounded `/soumettre-record` verification worker (`sync_channel(8)`) with `503` backpressure in `grille.rs`; anti-Slowloris test `< 500 ms` passing.
+  - Loopback-only `X-Forwarded-For` rate-limiting, `MAX_JETONS_ACTIFS = 4096` (`503`), `application/json; charset=utf-8`, anti-bloat `score_candidat_record` in `contribuer.rs`, domain `grille.genofauna.org → grid.genofauna.com` unified (`scripts/`, `docs/`, `main.rs`).
+  - **Protocol V2 profile identifier & Pure V2 defaults**: `profil_depuis_archipel` / `deduire_profil_config` (`v2-pur`, `v2-hybride`, `v1-p23`, `v1-stereo`), `profil` field on `MigrantGrille`/`PaquetMigrants`/`RequeteTirage`/`CertificatRecord`/`TableauDeBordPublic`/`GET /sante`/`EtatRelais`, `409 Conflict` rejection on mismatch, migrant isolation by profile in `traiter_tirage`, default `--config`/`--config-verif` = `config/etape19f-unification-p4.toml`.
+  - **Configurable CORS (`--cors-origine`)** with `Vary: Origin` when non-`*` (wired into `deployer-relais-public-gcp.ps1` with `https://genofauna.com`).
+  - **Unity auto-DoS throttling**: `--intervalle-record-s` (`1800` default CLI, `3600` in `ClientGrille3D.cs`, `1800` in `Contribuer.bat`, single-session unchanged) + candidate dedup.
+  - **Deploy & worker bundle updated**: `deployer-relais-public-gcp.ps1` (`--config-verif`, `--cors-origine`), `empaqueter_worker.ps1` (bundles `etape19f-unification-p4.toml` + `champion-social-palier2-19c.json`), `ClientGrille3D.cs` (`profil_grille` + V2 config + throttling), `BuildGenofauna.cs` (`0.19.0`).
+  - **Web portal hardened & synced (`web/app.js`, `web/index.html`)**: strict `sanitizeRelayUrl` (`http:`/`https:` only), `biome` whitelist + integer coercion + `escapeHtml` XSS fix on custom relays, honest `19f` reproducible baseline (`2,351 IG`, `P1a 1,447 IG`, `P2 69.9/100`, `P3 V1 100/100`, `P4a` open target), accurate `"Server-verified behavioral score"` wording (also on relay HTML dashboard).
+  - **Version sync & automated GitHub Release CI**: `Cargo.toml` workspace bumped `0.1.0 → 0.19.0` (`genofauna_core::version()`, `gf_version()`, relay & score all emit `0.19.0`), `publish-release` job added to `.github/workflows/release-etape16.yml`.
+- [ ] **Remaining deployment actions** (when ready): commit & push, redeploy `grid.genofauna.com` + Cloudflare `genofauna.com`, rebuild Unity standalone `Genofauna-Windows-x64.zip`, and tag `v0.19.0`.
+- [ ] Review / clean up the 3 remaining pre-existing unrelated modified files left intact in git: `crates/genofauna-ffi/include/genofauna.h`, `scripts/gcp/arreter-grille-gcp.ps1`, `unity/GenofaunaViewer/ProjectSettings/ProjectSettings.asset`.
 
-### 3. Deeper Horizon (Step 19+ / 20)
-- [ ] **GPU acceleration (`wgpu`)** for `×5–×30` throughput on compatible GPUs.
-- [ ] **Tier 4 asymmetric roles** (differentiated specialist roles in duo/pack cooperation).
-- [ ] **Tier 5 (`5,000 – 5,999 IG` — Cumulative Culture)**: cross-fostering causal ratchet test (`≥ 5` generations).
-- [ ] **Community & Scaling**: Discord + record webhooks, contributor accounts/badges, multi-globe scaling beyond 80% Planet 96 capacity.
+### 4. Step 20 (`20a–20d`) & Step 21 (Long-Term Horizon)
+- [ ] **`20a`**: Split monolithic `monde.rs` into submodules (bit-exact fingerprints unchanged) + 16-output/V2.1 cultural imitation + causal `palier5` (`≥ 5`-gen *cross-fostering* cultural ratchet).
+- [ ] **`20b`**: Tier 6 3-band continuous vocal `playback` (compositional language & displaced reference).
+- [ ] **`20c`**: Tier 7 portable composite `Liaison` (chained tool assembly & deferred planning).
+- [ ] **`20d` *(optional)***: Multi-island batch GPU/SIMD HPC engine if needed for Tiers 6–8 (Theory of Mind, teaching, norms).
+- [ ] **Step 21**: Tier 9 Proto-Human Horizon, solo VR sanctuary, domestication & virtual worlds.

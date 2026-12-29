@@ -20,8 +20,8 @@ cat > "$DIST_WORKER/Contribuer.command" << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-read -rp "URL du relais [https://grille.genofauna.org] : " RELAIS
-RELAIS="${RELAIS:-https://grille.genofauna.org}"
+read -rp "URL du relais [https://grid.genofauna.com] : " RELAIS
+RELAIS="${RELAIS:-https://grid.genofauna.com}"
 read -rp "Votre pseudo public [Explorateur] : " PSEUDO
 PSEUDO="${PSEUDO:-Explorateur}"
 read -rp "Budget CPU en % [50] : " CPU

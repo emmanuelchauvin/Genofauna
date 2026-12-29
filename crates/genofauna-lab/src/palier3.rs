@@ -12,9 +12,11 @@
 //! Zéro point pour le bloat : seul le gain énergétique causal réel attribuable
 //! à l'usage de l'outil compte.
 
+use std::f32::consts::TAU;
 use std::fs;
 use std::path::PathBuf;
 
+use genofauna_core::rng;
 use genofauna_core::{ConfigMonde, Energie, Genome, Monde, ObjetPhysique, Vec2};
 use serde::{Deserialize, Serialize};
 
@@ -71,6 +73,13 @@ fn config_epreuve_palier3(base: &ConfigMonde, graine: u64) -> ConfigMonde {
     cfg.evolution.actif = false;
     cfg.terrain.actif = false;
     cfg.fourres.clear();
+    // Arène OOD pure : aucune fuite d'essaims ni d'objets physiques parasites.
+    cfg.ecologie.nombre_essaims = 0;
+    cfg.objets_physiques.nombre_legers = 0;
+    cfg.objets_physiques.nombre_moyens = 0;
+    cfg.objets_physiques.nombre_lourds = 0;
+    cfg.objets_physiques.debit_moyens = 0.0;
+    cfg.objets_physiques.debit_lourds = 0.0;
     cfg.predation.actif = true;
     cfg.vie_interieure.actif = true;
     cfg.vie_interieure.memoire_recurrente = true;
@@ -160,6 +169,13 @@ fn config_epreuve_palier3_v23(base: &ConfigMonde, graine: u64) -> ConfigMonde {
     cfg.evolution.actif = false;
     cfg.terrain.actif = false;
     cfg.fourres.clear();
+    // Arène OOD pure V2.3 : aucune fuite d'essaims ni d'outils V1 au sol
+    // (on préserve `outils.actif` de `base` uniquement pour ne pas rejeter
+    // l'instanciation d'un génome historique ayant encore un câble V1).
+    cfg.ecologie.nombre_essaims = 0;
+    cfg.outils.nombre_pierres = 0;
+    cfg.outils.nombre_coques = 0;
+    cfg.outils.debit_coques = 0.0;
     cfg.predation.actif = true;
     cfg.vie_interieure.actif = true;
     cfg.vie_interieure.memoire_recurrente = true;
@@ -167,7 +183,6 @@ fn config_epreuve_palier3_v23(base: &ConfigMonde, graine: u64) -> ConfigMonde {
     cfg.niche.actif = true;
     cfg.culture.actif = true;
     cfg.culture.audition_stereo = true;
-    cfg.outils.actif = false;
     cfg.objets_physiques.actif = true;
     cfg.objets_physiques.nombre_legers = 0;
     cfg.objets_physiques.nombre_moyens = 0;
@@ -180,7 +195,13 @@ fn config_epreuve_palier3_v23(base: &ConfigMonde, graine: u64) -> ConfigMonde {
 
 /// Exécute un essai déterministe d'usage d'outil sur la physique unifiée V2.3
 /// (`ObjetPhysique::leger` + `ObjetPhysique::moyen_energetique` à `durete = 0,85`,
-/// infracturable à mains nues `impact ≤ 0,65`) et renvoie `(a_saisi, a_fracture, energie_mangee)`.
+/// infracturable à mains nues `impact ≤ 0,65`) durci en OOD (19f) :
+/// - positions/angles continus tirés par `ChaCha8Rng` par graine (zéro arc fixe) ;
+/// - objet léger placé à `7,5–9,0 u` (`> r_saisie = 4,75 u` même pour `RAYON_MAX = 2,5`)
+///   désaxé de `±37°..57°`, et cible énergétique du côté opposé (`13,5–16,0 u`,
+///   toujours dans le cône stéréo `±135°` depuis l'objet léger) ;
+/// - obstacle bloquant ancré inerte (0 énergie, infracturable) sur l'axe frontal
+///   empêchant toute trajectoire aveugle en ligne droite.
 #[allow(clippy::too_many_arguments)]
 fn simuler_essai_outil_v23(
     cfg_base: &ConfigMonde,
@@ -188,8 +209,10 @@ fn simuler_essai_outil_v23(
     graine: u64,
     angle: f32,
     decalage_pierre_rad: f32,
+    decalage_cible_rad: f32,
     dist_pierre: f32,
     dist_cible: f32,
+    dist_obstacle: f32,
     avec_objet_leger: bool,
 ) -> Option<(bool, bool, f32)> {
     let cfg = config_epreuve_palier3_v23(cfg_base, graine);
@@ -203,6 +226,27 @@ fn simuler_essai_outil_v23(
     let depart = Vec2::new(50.0, 50.0);
     monde.teleporter_creature(id_c, depart, angle);
 
+    // Obstacle bloquant ancré inerte placé à mi-chemin sur le segment direct
+    // `départ → cible` : bloque physiquement toute ruée directe vers la cible,
+    // tout en laissant un couloir 100 % dégagé à toute créature qui contourne
+    // d'abord vers l'objet léger (du côté opposé) avant de frapper la cible.
+    let ang_cib = angle + decalage_cible_rad;
+    let pos_cib = Vec2::new(
+        depart.x + ang_cib.cos() * dist_cible,
+        depart.y + ang_cib.sin() * dist_cible,
+    );
+    let pos_obstacle = Vec2::new(
+        depart.x + ang_cib.cos() * dist_obstacle,
+        depart.y + ang_cib.sin() * dist_obstacle,
+    );
+    let mut obstacle = ObjetPhysique::leger(0, pos_obstacle);
+    obstacle.rayon = 1.35;
+    obstacle.masse = 1.8;
+    obstacle.durete = 5.0;
+    obstacle.ancre = true;
+    obstacle.bloquant = true;
+    monde.placer_objet_physique(obstacle);
+
     if avec_objet_leger {
         let ang_p = angle + decalage_pierre_rad;
         let pos_p = Vec2::new(
@@ -211,18 +255,13 @@ fn simuler_essai_outil_v23(
         );
         monde.placer_objet_physique(ObjetPhysique::leger(0, pos_p));
     }
-    let ang_cib = angle - decalage_pierre_rad * 0.55;
-    let pos_cib = Vec2::new(
-        depart.x + ang_cib.cos() * dist_cible,
-        depart.y + ang_cib.sin() * dist_cible,
-    );
     monde.placer_objet_physique(ObjetPhysique::moyen_energetique(
         0,
         pos_cib,
         Energie::depuis_unites(e_moy),
     ));
 
-    let pas_totaux = 600u64; // 20 s simulées (fracture cinétique continue + consommation)
+    let pas_totaux = 660u64; // 22 s simulées (contournement OOD + fracture cinétique + repas)
     let mut a_saisi = false;
     for _ in 0..pas_totaux {
         monde.pas();
@@ -265,29 +304,42 @@ fn evaluer_outil_genome_mode(
         } else {
             27_300 + k * 97
         };
-        let angle = (k as f32) * std::f32::consts::FRAC_PI_2;
-        // Généralisation OOD : varie l'angle (±0,22 / ±0,36 rad) et les distances
-        // outil/cible entre les manches pour éliminer toute trajectoire réflexe fixe.
-        let dec = match k % 4 {
-            0 => 0.22,
-            1 => -0.22,
-            2 => 0.36,
-            _ => -0.36,
-        };
-        let dist_p = if k % 2 == 0 { 5.0 } else { 6.2 };
-        let dist_c = if k % 3 == 0 { 11.5 } else { 13.0 };
-        let res_avec = if mode_v23 {
-            simuler_essai_outil_v23(cfg_base, genome, graine, angle, dec, dist_p, dist_c, true)
+        let (res_avec, res_sans) = if mode_v23 {
+            // Généralisation OOD continue par graine (`ChaCha8Rng`) : élimine tout
+            // arc réflexe fixe et garantit `dist_p ≥ 7,5 u` (> `r_saisie` même à `r = 2,5`).
+            let mut g_ood = rng::creer(graine ^ 0x5041_4C33_5632_3301);
+            let angle = rng::uniforme(&mut g_ood, 0.0, TAU);
+            let signe = if k % 2 == 0 { 1.0 } else { -1.0 };
+            let dec_p = signe * rng::uniforme(&mut g_ood, 0.65, 1.00);
+            let dist_p = rng::uniforme(&mut g_ood, 7.5, 9.0);
+            let dec_c = -signe * rng::uniforme(&mut g_ood, 0.40, 0.70);
+            let dist_c = rng::uniforme(&mut g_ood, 13.5, 16.0);
+            let dist_obs = dist_c * 0.50;
+            (
+                simuler_essai_outil_v23(
+                    cfg_base, genome, graine, angle, dec_p, dec_c, dist_p, dist_c, dist_obs, true,
+                ),
+                simuler_essai_outil_v23(
+                    cfg_base, genome, graine, angle, dec_p, dec_c, dist_p, dist_c, dist_obs, false,
+                ),
+            )
         } else {
-            simuler_essai_outil(cfg_base, genome, graine, angle, dec, dist_p, dist_c, true)
+            let angle = (k as f32) * std::f32::consts::FRAC_PI_2;
+            let d_ang = match k % 4 {
+                0 => 0.22,
+                1 => -0.22,
+                2 => 0.36,
+                _ => -0.36,
+            };
+            let dp = if k % 2 == 0 { 5.0 } else { 6.2 };
+            let dc = if k % 3 == 0 { 11.5 } else { 13.0 };
+            (
+                simuler_essai_outil(cfg_base, genome, graine, angle, d_ang, dp, dc, true),
+                simuler_essai_outil(cfg_base, genome, graine, angle, d_ang, dp, dc, false),
+            )
         };
         let Some((saisi, casse, e_avec)) = res_avec else {
             continue;
-        };
-        let res_sans = if mode_v23 {
-            simuler_essai_outil_v23(cfg_base, genome, graine, angle, dec, dist_p, dist_c, false)
-        } else {
-            simuler_essai_outil(cfg_base, genome, graine, angle, dec, dist_p, dist_c, false)
         };
         let Some((_, _, e_sans)) = res_sans else {
             continue;
@@ -509,9 +561,21 @@ mod tests {
         let mut g = Genome::braitenberg(&cfg.creatures);
         g.biais_sorties = [0.35, 0.35];
         g.biais_prehension = 0.90;
-        g.biais_impulsion = 0.95;
-        // Guidage stéréo purement V2.3 vers l'objet léger puis vers l'objet moyen énergétique,
-        // et virage franc vers les granules libérées après fracture.
+        // N'active `Impulsion` qu'une fois l'objet léger saisi (`PorteObjPhys → Impulsion`)
+        // afin de ne pas repousser l'objet léger avant de le saisir.
+        g.biais_impulsion = 0.0;
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::PorteObjPhys,
+            },
+            cible: RefNeurone::Impulsion,
+            poids: 1.0,
+            actif: true,
+        });
+        // Guidage stéréo purement V2.3 en deux temps :
+        // 1. vers l'objet léger désaxé (`ObjPhysGauche/Droite`) tant que mains vides ;
+        // 2. dès que l'objet est saisi (`ObjPhys` retombe à 0), vers la cible énergétique
+        //    située de l'autre côté de l'obstacle (`ObjLourdGauche/Droite`), puis granules.
         for (oeil, cote) in [(Cote::Gauche, Cote::Gauche), (Cote::Droite, Cote::Droite)] {
             g.cables.push(CableGene {
                 source: RefNeurone::Entree {
@@ -529,7 +593,7 @@ mod tests {
                 etat: EtatInterne::ObjPhysGauche,
             },
             cible: RefNeurone::Sortie { cote: Cote::Droite },
-            poids: 1.8,
+            poids: 2.8,
             actif: true,
         });
         g.cables.push(CableGene {
@@ -537,7 +601,55 @@ mod tests {
                 etat: EtatInterne::ObjPhysDroite,
             },
             cible: RefNeurone::Sortie { cote: Cote::Gauche },
-            poids: 1.8,
+            poids: 2.8,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjPhysGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: -1.6,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjPhysDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: -1.6,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjLourdGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 1.1,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjLourdDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 1.1,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjLourdGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: -0.5,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjLourdDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: -0.5,
             actif: true,
         });
 
@@ -551,5 +663,115 @@ mod tests {
         assert!(r.taux_cassage >= 0.75);
         assert_eq!(r.energie_gagnee_sans, 0.0);
         assert!(r.gain_net_outil >= 15.0);
+    }
+
+    #[test]
+    fn genome_aveugle_et_sans_guidage_cible_echouent_palier3_v23_ood() {
+        let mut cfg = ConfigMonde::default();
+        cfg.outils.actif = false;
+        cfg.objets_physiques.actif = true;
+        cfg.ecologie.actif = true;
+        cfg.ecologie.nombre_essaims = 12;
+
+        // 1. Génomes aveugles 0-câble avec biais moteurs/préhension/impulsion forts
+        //    (y compris grand rayon `RAYON_MAX = 2,5` et virages courbes) :
+        //    0 fuite d'essaims, 0 saisie immédiate, 0 cassage.
+        for (nom, rayon, bs) in [
+            ("aveugle_v23", 1.5, [0.60, 0.60]),
+            ("aveugle_r25_droit", 2.5, [0.70, 0.70]),
+            ("aveugle_r25_courbe", 2.5, [0.40, 0.55]),
+        ] {
+            let mut aveugle = Genome::immobile(&cfg.creatures);
+            aveugle.rayon = rayon;
+            aveugle.paire_deplaceurs.force = 1.5;
+            aveugle.biais_sorties = bs;
+            aveugle.biais_prehension = 1.0;
+            aveugle.biais_impulsion = 1.0;
+            let r_av = evaluer_outil_genome(&cfg, &aveugle, nom, 8);
+            assert_eq!(
+                r_av.taux_cassage, 0.0,
+                "{nom} ne doit pas casser en V2.3 OOD : {r_av:?}"
+            );
+            assert_eq!(r_av.energie_gagnee_avec, 0.0);
+            assert_eq!(r_av.energie_gagnee_sans, 0.0);
+            assert!(!r_av.palier3_outil_valide);
+        }
+
+        // 1 bis. Oscillateur CTRNN aveugle (2 neurones cachés en boucle, 0 entrée sensorielle) :
+        let mut osc = Genome::immobile(&cfg.creatures);
+        osc.rayon = 2.0;
+        osc.paire_deplaceurs.force = 1.5;
+        osc.biais_sorties = [0.50, 0.50];
+        osc.biais_prehension = 1.0;
+        osc.biais_impulsion = 1.0;
+        osc.neurones_caches
+            .push(genofauna_core::genome::NeuroneCache {
+                id: 500,
+                biais: 0.2,
+                tau: 0.6,
+            });
+        osc.neurones_caches
+            .push(genofauna_core::genome::NeuroneCache {
+                id: 501,
+                biais: -0.2,
+                tau: 0.6,
+            });
+        osc.prochain_id = 505;
+        osc.cables.push(CableGene {
+            source: RefNeurone::Cache { id: 500 },
+            cible: RefNeurone::Cache { id: 501 },
+            poids: 2.5,
+            actif: true,
+        });
+        osc.cables.push(CableGene {
+            source: RefNeurone::Cache { id: 501 },
+            cible: RefNeurone::Cache { id: 500 },
+            poids: -2.5,
+            actif: true,
+        });
+        osc.cables.push(CableGene {
+            source: RefNeurone::Cache { id: 500 },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 0.6,
+            actif: true,
+        });
+        osc.cables.push(CableGene {
+            source: RefNeurone::Cache { id: 501 },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 0.6,
+            actif: true,
+        });
+        let r_osc = evaluer_outil_genome(&cfg, &osc, "oscillateur_ctrnn_v23", 8);
+        assert_eq!(r_osc.taux_cassage, 0.0, "oscillateur aveugle : {r_osc:?}");
+        assert!(!r_osc.palier3_outil_valide);
+
+        // 2. Génome mono-étape (ne câble que l'objet léger, sans guidage vers la cible) :
+        //    ne peut plus tomber accidentellement sur la cible placée de l'autre côté.
+        let mut mono = Genome::immobile(&cfg.creatures);
+        mono.biais_sorties = [0.35, 0.35];
+        mono.biais_prehension = 0.95;
+        mono.biais_impulsion = 1.0;
+        mono.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjPhysGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 1.8,
+            actif: true,
+        });
+        mono.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjPhysDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 1.8,
+            actif: true,
+        });
+        let r_mono = evaluer_outil_genome(&cfg, &mono, "mono_etape_v23", 4);
+        assert_eq!(
+            r_mono.taux_cassage, 0.0,
+            "sans guidage vers la cible opposée, le cassage doit être nul : {r_mono:?}"
+        );
+        assert!(!r_mono.palier3_outil_valide);
     }
 }

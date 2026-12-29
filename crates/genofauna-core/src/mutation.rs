@@ -596,7 +596,8 @@ fn muter_modularite_protegee(
     }
 
     // 4. Élagage doux anti-bloat : au-delà du seuil de câbles actifs, désactive
-    //    le câble actif non plastique le plus proche de zéro (`|w| < 0,025`).
+    //    le câble actif le plus proche de zéro (`|w| < 0,025`), puis purge proprement
+    //    les câbles inactifs et règles de plasticité orphelines.
     if cognition.seuil_elagage_bloat > 0
         && genome.nombre_cables_actifs() > cognition.seuil_elagage_bloat
     {
@@ -612,6 +613,7 @@ fn muter_modularite_protegee(
         }
         if let Some((idx, _)) = faible {
             genome.cables[idx].actif = false;
+            elaguer_neurones_orphelins(genome);
         }
     }
 }
@@ -639,12 +641,12 @@ fn muter_meta_plasticite(
         .map(|r| ((r.source, r.cible), r.plasticite))
         .collect();
 
-    let mut cables_presents: BTreeSet<(RefNeurone, RefNeurone)> = BTreeSet::new();
+    let mut cables_actifs_presents: BTreeSet<(RefNeurone, RefNeurone)> = BTreeSet::new();
     for c in &genome.cables {
-        cables_presents.insert((c.source, c.cible));
         if !c.actif {
             continue;
         }
+        cables_actifs_presents.insert((c.source, c.cible));
         if !tirer(g, cognition.proba_muter_plasticite_cable) {
             continue;
         }
@@ -669,6 +671,12 @@ fn muter_meta_plasticite(
             entree.tau_eligibilite = (log_min + u_tau * (log_max - log_min))
                 .exp()
                 .clamp(cognition.tau_eligibilite_min, cognition.tau_eligibilite_max);
+        } else if cognition.proba_figer_synapse_plastique > 0.0
+            && tirer(g, cognition.proba_figer_synapse_plastique)
+        {
+            // Re-fige proprement une synapse déjà plastique en réflexe inné
+            // (`eta = 0`) afin d'éviter la saturation à ~99 % de plasticité.
+            entree.eta = 0.0;
         } else {
             // Perturbation douce d'une synapse déjà plastique (peut retomber à 0
             // pour re-figer un circuit désormais stabilisé).
@@ -684,10 +692,11 @@ fn muter_meta_plasticite(
         }
     }
 
-    // Purge les règles figées (`eta <= 1e-4`) ou orphelines, ordre déterministe garanti par BTreeMap.
+    // Purge les règles figées (`eta <= 1e-4`) ou orphelines (sur câbles inactifs ou absents),
+    // ordre déterministe garanti par BTreeMap.
     genome.regles_plasticite = table
         .into_iter()
-        .filter(|(cle, pl)| pl.est_active() && cables_presents.contains(cle))
+        .filter(|(cle, pl)| pl.est_active() && cables_actifs_presents.contains(cle))
         .map(|((source, cible), plasticite)| ReglePlasticiteCable {
             source,
             cible,
@@ -1249,40 +1258,68 @@ fn inserer_neurone_avec_tau(genome: &mut Genome, tau: Option<f32>, g: &mut Gener
     true
 }
 
-/// Supprime les neurones cachés qui ne sont reliés à aucun câble actif (et les
-/// câbles inactifs qui les référencent), afin d'éviter l'accumulation neutre de
-/// neurones fantômes au fil des milliers de générations.
+/// Purge proprement les câbles inactifs (`!actif`, jamais réactivés) ainsi que
+/// toutes les règles de plasticité locale (`regles_plasticite`) figées,
+/// orphelines (pointant vers un câble inactif ou absent) ou en doublon
+/// (conserve la dernière occurrence, comme `BTreeMap`).
+///
+/// 100 % déterministe, sans aucun tirage aléatoire ; maintient le génome valide.
+pub fn purger_cables_et_regles_morts(genome: &mut Genome) {
+    genome.cables.retain(|c| c.actif);
+    if !genome.regles_plasticite.is_empty() {
+        let cables_actifs: BTreeSet<(RefNeurone, RefNeurone)> =
+            genome.cables.iter().map(|c| (c.source, c.cible)).collect();
+        let mut dedup: BTreeMap<(RefNeurone, RefNeurone), PlasticiteLocale> = BTreeMap::new();
+        for r in &genome.regles_plasticite {
+            let cle = (r.source, r.cible);
+            if r.plasticite.est_active() && cables_actifs.contains(&cle) {
+                dedup.insert(cle, r.plasticite);
+            }
+        }
+        genome.regles_plasticite = dedup
+            .into_iter()
+            .map(|((source, cible), plasticite)| ReglePlasticiteCable {
+                source,
+                cible,
+                plasticite,
+            })
+            .collect();
+    }
+}
+
+/// Supprime les neurones cachés qui ne sont reliés à aucun câble actif (ainsi
+/// que leurs références dans `modulateurs_internes` / `modules_caches`), puis
+/// purge les câbles inactifs et règles de plasticité orphelines afin d'éviter
+/// l'accumulation neutre de gènes fantômes au fil des milliers de générations.
 pub fn elaguer_neurones_orphelins(genome: &mut Genome) {
-    if genome.neurones_caches.is_empty() {
-        return;
-    }
-    let mut utilises = std::collections::BTreeSet::new();
-    for cable in &genome.cables {
-        if !cable.actif {
-            continue;
+    let mut utilises = BTreeSet::new();
+    if !genome.neurones_caches.is_empty() {
+        for cable in &genome.cables {
+            if !cable.actif {
+                continue;
+            }
+            if let RefNeurone::Cache { id } = cable.source {
+                utilises.insert(id);
+            }
+            if let RefNeurone::Cache { id } = cable.cible {
+                utilises.insert(id);
+            }
         }
-        if let RefNeurone::Cache { id } = cable.source {
-            utilises.insert(id);
-        }
-        if let RefNeurone::Cache { id } = cable.cible {
-            utilises.insert(id);
+        if utilises.len() < genome.neurones_caches.len() {
+            genome.neurones_caches.retain(|n| utilises.contains(&n.id));
         }
     }
-    if utilises.len() == genome.neurones_caches.len() {
-        return;
+    if !genome.modulateurs_internes.is_empty() {
+        genome
+            .modulateurs_internes
+            .retain(|id| utilises.contains(id));
     }
-    genome.neurones_caches.retain(|n| utilises.contains(&n.id));
-    genome.cables.retain(|c| {
-        let src_ok = match c.source {
-            RefNeurone::Cache { id } => utilises.contains(&id),
-            _ => true,
-        };
-        let dst_ok = match c.cible {
-            RefNeurone::Cache { id } => utilises.contains(&id),
-            _ => true,
-        };
-        src_ok && dst_ok
-    });
+    if !genome.modules_caches.is_empty() {
+        genome
+            .modules_caches
+            .retain(|(id, _)| utilises.contains(id));
+    }
+    purger_cables_et_regles_morts(genome);
 }
 
 /// Renvoie l'image miroir bilatérale d'une référence neuronale ainsi que le
@@ -2573,5 +2610,240 @@ mod tests {
         assert_eq!(r1.get_word_pos(), r2.get_word_pos());
         assert!(g1.regles_plasticite.is_empty());
         assert!(g1.modulateurs_internes.is_empty());
+    }
+
+    #[test]
+    fn purger_cables_et_regles_morts_supprime_inactifs_et_orphelins() {
+        let c = ConfigCreatures::default();
+        let mut genome = Genome::braitenberg(&c);
+        // Désactive le second câble de Braitenberg et ajoute un câble orphelin.
+        let cb_actif = (genome.cables[0].source, genome.cables[0].cible);
+        let cb_inactif = (genome.cables[1].source, genome.cables[1].cible);
+        genome.cables[1].actif = false;
+
+        let pl_active = PlasticiteLocale {
+            eta: 0.25,
+            a: 0.5,
+            b: 0.0,
+            c: 0.0,
+            d: 0.0,
+            tau_eligibilite: 2.0,
+        };
+        let pl_figee = PlasticiteLocale {
+            eta: 0.0,
+            ..pl_active
+        };
+        genome.regles_plasticite.push(ReglePlasticiteCable {
+            source: cb_actif.0,
+            cible: cb_actif.1,
+            plasticite: pl_active,
+        });
+        genome.regles_plasticite.push(ReglePlasticiteCable {
+            source: cb_inactif.0,
+            cible: cb_inactif.1,
+            plasticite: pl_active,
+        });
+        genome.regles_plasticite.push(ReglePlasticiteCable {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::Faim,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            plasticite: pl_active,
+        });
+        genome.regles_plasticite.push(ReglePlasticiteCable {
+            source: cb_actif.0,
+            cible: cb_actif.1,
+            plasticite: pl_figee,
+        });
+        // Doublon actif sur la même arête : seule la dernière règle active doit rester.
+        let pl_active_v2 = PlasticiteLocale {
+            eta: 0.40,
+            ..pl_active
+        };
+        genome.regles_plasticite.push(ReglePlasticiteCable {
+            source: cb_actif.0,
+            cible: cb_actif.1,
+            plasticite: pl_active_v2,
+        });
+
+        purger_cables_et_regles_morts(&mut genome);
+        assert_eq!(genome.cables.len(), 1);
+        assert!(genome.cables[0].actif);
+        assert_eq!(genome.regles_plasticite.len(), 1);
+        assert_eq!(
+            (
+                genome.regles_plasticite[0].source,
+                genome.regles_plasticite[0].cible
+            ),
+            cb_actif
+        );
+        assert!((genome.regles_plasticite[0].plasticite.eta - 0.40).abs() < 1e-6);
+        genome.valider().expect("génome purgé valide");
+    }
+
+    #[test]
+    fn muter_meta_plasticite_et_modularite_purgent_regles_sur_cables_inactifs() {
+        let c = ConfigCreatures::default();
+        let mut genome = Genome::braitenberg(&c);
+        let cb_actif = (genome.cables[0].source, genome.cables[0].cible);
+        let cb_inactif = (genome.cables[1].source, genome.cables[1].cible);
+        genome.cables[1].actif = false;
+        // Ajoute un câble actif quasi-nul destiné à être élagué par modularite_protegee.
+        let cb_faible = CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::Faim,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 0.01,
+            actif: true,
+        };
+        genome.cables.push(cb_faible);
+
+        let pl = PlasticiteLocale {
+            eta: 0.3,
+            a: 0.6,
+            b: 0.0,
+            c: 0.0,
+            d: 0.0,
+            tau_eligibilite: 3.0,
+        };
+        genome.regles_plasticite = vec![
+            ReglePlasticiteCable {
+                source: cb_actif.0,
+                cible: cb_actif.1,
+                plasticite: pl,
+            },
+            ReglePlasticiteCable {
+                source: cb_inactif.0,
+                cible: cb_inactif.1,
+                plasticite: pl,
+            },
+            ReglePlasticiteCable {
+                source: cb_faible.source,
+                cible: cb_faible.cible,
+                plasticite: pl,
+            },
+            ReglePlasticiteCable {
+                source: RefNeurone::Interne {
+                    etat: EtatInterne::Peur,
+                },
+                cible: RefNeurone::Sortie { cote: Cote::Droite },
+                plasticite: pl,
+            },
+        ];
+
+        let cog = crate::cognition::ConfigCognition {
+            actif: true,
+            meta_plasticite_active: true,
+            modularite_protegee: true,
+            proba_muter_plasticite_cable: 0.0,
+            proba_basculer_modulateur: 0.0,
+            proba_muter_taux_module: 0.0,
+            seuil_elagage_bloat: 1,
+            ..crate::cognition::ConfigCognition::default()
+        };
+        let mut rng = rng::creer(196);
+        muter_cognition(&mut genome, &cog, &mut rng);
+
+        // Le câble inactif ET le câble faible élagué doivent être purgés,
+        // ainsi que leurs règles de plasticité et la règle absente.
+        assert_eq!(genome.cables.len(), 1);
+        assert!(genome.cables[0].actif);
+        assert_eq!(genome.regles_plasticite.len(), 1);
+        assert_eq!(
+            (
+                genome.regles_plasticite[0].source,
+                genome.regles_plasticite[0].cible
+            ),
+            cb_actif
+        );
+        genome
+            .valider()
+            .expect("génome purgé après cognition valide");
+    }
+
+    #[test]
+    fn elagage_bloat_modularite_purge_aussi_neurone_cache_devenu_orphelin() {
+        let c = ConfigCreatures::default();
+        let mut genome = Genome::braitenberg(&c);
+        let id_h = genome.nouvel_identifiant();
+        genome.neurones_caches.push(NeuroneCache {
+            id: id_h,
+            biais: 0.0,
+            tau: 1.0,
+        });
+        genome.modulateurs_internes.push(id_h);
+        genome.modules_caches.push((id_h, 1));
+        genome.taux_mutation_modules.push(1.0);
+        // Seul câble connecté à `id_h`, avec poids quasi-nul voué à l'élagage anti-bloat.
+        genome.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::Faim,
+            },
+            cible: RefNeurone::Cache { id: id_h },
+            poids: 0.005,
+            actif: true,
+        });
+        let cog = crate::cognition::ConfigCognition {
+            actif: true,
+            meta_plasticite_active: false,
+            modularite_protegee: true,
+            proba_muter_taux_module: 0.0,
+            seuil_elagage_bloat: 2,
+            ..crate::cognition::ConfigCognition::default()
+        };
+        let mut rng = rng::creer(197);
+        muter_cognition(&mut genome, &cog, &mut rng);
+
+        assert!(genome.neurones_caches.is_empty());
+        assert!(genome.modulateurs_internes.is_empty());
+        assert!(genome.modules_caches.is_empty());
+        assert_eq!(genome.cables.len(), 2);
+        genome.valider().expect("génome élagué valide");
+    }
+
+    #[test]
+    fn proba_figer_synapse_plastique_evite_saturation_v21() {
+        let c = ConfigCreatures::default();
+        let mut genome = Genome::braitenberg(&c);
+        // Ajoute 18 câbles supplémentaires pour disposer d'un échantillon significatif (20 câbles).
+        for k in 0..18u32 {
+            let id_h = genome.nouvel_identifiant();
+            genome.neurones_caches.push(NeuroneCache {
+                id: id_h,
+                biais: 0.0,
+                tau: 1.0,
+            });
+            genome.cables.push(CableGene {
+                source: RefNeurone::Cache { id: id_h },
+                cible: RefNeurone::Sortie {
+                    cote: if k % 2 == 0 {
+                        Cote::Gauche
+                    } else {
+                        Cote::Droite
+                    },
+                },
+                poids: 0.5,
+                actif: true,
+            });
+        }
+        let cog = crate::cognition::ConfigCognition {
+            actif: true,
+            meta_plasticite_active: true,
+            proba_muter_plasticite_cable: 0.12,
+            proba_figer_synapse_plastique: 0.25,
+            proba_basculer_modulateur: 0.0,
+            ..crate::cognition::ConfigCognition::default()
+        };
+        let mut rng = rng::creer(1972);
+        for _ in 0..250 {
+            muter_cognition(&mut genome, &cog, &mut rng);
+        }
+        let actives = genome.nombre_cables_actifs();
+        let plastiques = genome.regles_plasticite.len();
+        assert!(
+            plastiques > 0 && plastiques < actives,
+            "les synapses innées et plastiques doivent coexister ({plastiques}/{actives})"
+        );
     }
 }

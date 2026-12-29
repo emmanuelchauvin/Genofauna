@@ -20,7 +20,7 @@
       em3_t: "Mémoire & abris",
       em3_d: "Cerveaux récurrents, apprentissage en cours de vie, caches et nids thermiques apparaissent.",
       em4_t: "Communication causale",
-      em4_d: "Deux signaux stéréo distincts émergent et passent des tests causaux de playback (1 439 IG).",
+      em4_d: "Deux signaux stéréo distincts émergent et passent des tests causaux de playback (1 447 IG).",
       gal_t1: "★ Palier 1 · Ondes stéréo & Grille IG",
       gal_t2: "Biomes Polaire & Savane · Espèces MODES",
       gal_t3: "Écosystème aquatique · Top 10 & Nids",
@@ -43,18 +43,18 @@
       ax_soc: "Social", ax_outil: "Outils / Niche", ax_cult: "Culture",
       btn_connect: "Connecter",
       thermo_eyebrow: "INDICE EXPÉRIMENTAL DES 10 PALIERS",
-      ood_eyebrow: "BADGES ISOLÉS OOD VALIDÉS (SUBSTRAT V2 · 10/10 GRAINES)",
-      ood_p1: "P1 Vocal ✓ 1 439 IG",
-      ood_p2: "P2 Social ✓ 67,3/100",
-      ood_p3: "P3 Outils ✓ 100/100",
-      ood_p4: "P4 Coop ✓ 82,9/100",
-      thermo_note: "L'IG cumulatif (0 → 10 000+) exige qu'un même génome franchisse simultanément tous les paliers jusqu'à k (record : 3 396 IG, Palier 3 : P1+P2+P3). Les badges OOD suivent en parallèle les lignées spécialistes du Substrat V2 validées sous ablation stricte, sans diluer l'IG.",
+      ood_eyebrow: "BADGES ISOLÉS OOD VALIDÉS (SUBSTRAT V2 · 10/10 GRAINES · 19f DURCI)",
+      ood_p1: "P1a Vocal ✓ 1 447 IG",
+      ood_p2: "P2 Social ✓ 69,9/100 (4 slots)",
+      ood_p3: "P3 V1 ✓ 100/100",
+      ood_p4: "P4a Coop · cible unif19h",
+      thermo_note: "L'IG cumulatif (0 → 10 000+) exige qu'un même génome franchisse simultanément tous les paliers jusqu'à k. Après durcissement anti-triche 19f : record vérifié à 2 351 IG (Palier 2 : P1a+P2 sur 4 slots réels, reproductible sur etape19-chasse-palier2.toml). Les exploits 1-slot P2 (ex-3 396 IG) et alignement aveugle P4 (ex-82,9/100) ont été honnêtement recalés.",
       grid_eyebrow: "GRANDE GRILLE CITOYENNE EN DIRECT",
-      grid_title: "Planète 96 parcelles & Hall of Fame anti-triche",
-      gs_ref_lbl: "RECORDS DE RÉFÉRENCE VÉRIFIÉS",
+      grid_title: "Planète 96 parcelles & Hall of Fame (score comportemental vérifié serveur)",
+      gs_ref_lbl: "RECORDS DE RÉFÉRENCE VÉRIFIÉS (19f)",
       gs_live_lbl: "SESSION LIVE DU RELAIS PUBLIC",
       gs_open_relay: "Ouvrir le relais live ↗",
-      gs_ref_text: "3 396 IG cumul. (P1+P2+P3) · 4/4 OOD (P2 67,3 · P3 100 · P4 82,9) · 9 224 h-îlots",
+      gs_ref_text: "2 351 IG cumul. (P1a+P2 · 4 slots) · P3 V1 100/100 · 9 224 h-îlots",
       gs_live_text: (ig, n, p, h, b) => `${formatInt(ig)} IG max relais · ${n} nœuds · ${p}/96 parcelles · ${h.toFixed(1)} h · ${formatInt(b)} Bedau`,
       gs_live_offline: "Relais hors ligne — affichage de la référence vérifiée",
       tag_ref: "Réf",
@@ -62,7 +62,7 @@
       btn_refresh: "↻ Rafraîchir",
       parcels_title: "Carte des 96 parcelles planétaires",
       leg_active: "Active (worker)", leg_savane: "Savane", leg_foret: "Forêt", leg_polaire: "Polaire", leg_aride: "Aride",
-      hof_title: "★ Hall of Fame vérifié",
+      hof_title: "★ Hall of Fame (vérifié serveur)",
       th_discoverer: "Découvreur", th_score: "Score IG", th_metrics: "CIC / Survie", th_genome: "Génome",
       dl_eyebrow: "DISTRIBUTION 1-CLIC MULTI-PLATEFORMES",
       dl_title: "Observer la planète 3D ou prêter son CPU la nuit",
@@ -105,36 +105,36 @@
       btn_roadmap: "🗺 Feuille de route complète",
       sci_eyebrow: "RIGUEUR SCIENTIFIQUE & ANTI-TRICHE",
       sci_title: "Mesurer avant de conclure : zéro script, zéro bloat",
-      s1_t: "IG cumulatif & badges OOD",
-      s1_d: "Record cumulatif <strong>3 396 IG</strong> (<strong>P1+P2+P3</strong>, <code>CIC = 1,030 b</code>, <code>Δd = +2,68 u</code>, <code>P3 97/100</code>), plus <strong>4/4</strong> badges Substrat V2 100 % évolués en OOD : <strong>P2 67,3/100</strong>, <strong>P3 100/100</strong> et <strong>P4 82,9/100</strong>.",
+      s1_t: "IG cumulatif & badges OOD durcis",
+      s1_d: "Record cumulatif honnête <strong>2 351 IG</strong> (<strong>P1a+P2</strong>, <code>CIC = 0,720 b</code>, <code>Δd = +7,39 u</code>, <code>4</code> slots réels, ablation <code>100 %</code>), plus <strong>P1a 1 447 IG</strong> et badge isolé <strong>P3 V1 100/100</strong>. Les exploits 1-slot P2 et alignement P4 ont été éliminés en <strong>19f</strong>.",
       s2_t: "Conservation au millième près",
       s2_d: "Aucune énergie créée ni perdue sur 9 224 heures-îlots simulées, 9 runs GCP Spot et 1,38 M+ d'innovations Bedau — caches, outils et objets lourds compris.",
       s3_t: "Méta-plasticité & anti-triche OOD",
-      s3_d: "Méta-plasticité ABCD (+194,5 s record d'ablation), Fast Weights, ObjetPhysique unifié, modularité protégée et ablations OOD anti-réflexe.",
+      s3_d: "Méta-plasticité ABCD (+194,5 s record d'ablation), Fast Weights ≥ 2 slots + 3e neutre, ObjetPhysique avec cône frontal, modularité protégée et tests aveugles à 0,0/100.",
       s4_t: "Cœur Rust pur & SIMD AVX2",
-      s4_d: "Cœur Rust sans I/O (ChaCha8Rng, SIMD SoA AVX2 bit-à-bit exact) partagé avec Unity 6.7 LTS. Suites automatisées Rust (425+) et Unity.",
+      s4_d: "Cœur Rust 0.19.0 sans I/O (ChaCha8Rng, SIMD SoA AVX2 bit-à-bit exact, ×1,17–1,21 en 19g) partagé avec Unity 6.7 LTS. Suites automatisées Rust (449+) et Unity.",
       repro_eyebrow: "REPRODUCTIBILITÉ OUVERTE & RAPPORTS EXPÉRIMENTAUX",
-      repro_title: "Vérifiez vous-même tous les champions (3 396 IG · P2 67,3 · P3 100 · P4 82,9)",
-      repro_desc: "Ne nous croyez pas sur parole : consultez les preuves Étapes 14–19e, la spécification Substrat V2, les ablations et notre prochaine étape (unification cumulative P1+P2+P3+P4), puis relancez chaque épreuve OOD sur votre PC.",
-      rep_19e: "🏆 Preuves Étape 19e (3 396 IG Palier 3 Cumul.)",
-      rep_19: "🧬 Preuves Étape 19a (2 348 IG & P2 Social)",
-      rep_17: "🛠 Preuves Étape 17 (P3 Outils 100/100)",
-      rep_18: "🤝 Preuves Étape 18 (Substrat V2 & P4 82,9/100)",
+      repro_title: "Vérifiez vous-même tous les champions (2 351 IG · P2 69,9 · P3 V1 100)",
+      repro_desc: "Ne nous croyez pas sur parole : consultez l'audit honnête 19f, les preuves Étapes 14–19e, la spécification Substrat V2 et relancez chaque épreuve OOD durcie sur votre PC.",
+      rep_19e: "🔍 Audit honnête 19f & plan 19g–19i",
+      rep_19: "🧬 Preuves Étape 19a (P2 Social)",
+      rep_17: "🛠 Preuves Étape 17 (P3 V1 100/100)",
+      rep_18: "🤝 Preuves Étape 18 (Substrat V2)",
       rep_v2: "🧠 Spécification Substrat V2",
-      rep_gen_p3c: "🏆 Champion 3 396 IG JSON",
-      rep_gen_p2: "🧬 Champion P2 Social JSON",
-      rep_gen_p4: "🧬 Champion P4 Coop JSON",
+      rep_gen_p3c: "🏆 Champion 2 351 IG (P1a+P2) JSON",
+      rep_gen_p2: "🧬 Champion P1a (1 447 IG) JSON",
+      rep_gen_p4: "🛠 Badge P3 V1 (100/100) JSON",
       footer_sub: "Simulation d'intelligence évolutive ouverte & Grande Grille Citoyenne",
       status_online: (n, p, h) => `Grande Grille EN DIRECT · ${n} nœuds · ${p}/96 parcelles · ${h.toFixed(1)} h session`,
-      status_offline: () => `Références vérifiées · 3 396 IG cumul. (P1+P2+P3) · 4/4 OOD (P2 67,3 · P3 100 · P4 82,9)`,
+      status_offline: () => `Références vérifiées (19f) · 2 351 IG cumul. (P1a+P2 · 4 slots) · P3 V1 100/100`,
       badge_tier: (p) => `Palier ${p} cumulatif`,
       tag_reached: "✅ Cumulatif atteint", tag_ood_only: "🏅 OOD isolé validé", tag_next: "🎯 Prochain cap", tag_star: "★ Étoile polaire", tag_horizon: "🔭 Horizon",
       paliers: [
         { p: 0, ig: "0 – 999", titre: "Organisme adaptatif", arch: "Insecte / Poisson", desc: "Survie écologique, mémoire CTRNN, apprentissage DeltaNet/V2.1 (+194,5 s), nids." },
-        { p: 1, ig: "1 000 – 1 999", titre: "Communication causale", arch: "Oiseau grégaire", desc: "Signaux multi-canaux SigA/SigB causaux (CIC = 1,006 b) et audition stéréo (1 439 IG)." },
-        { p: 2, ig: "2 000 – 2 999", titre: "Mémoire sociale", arch: "Rongeur / Corvidé", oodBadge: "OOD ✓ 67,3/100", desc: "Reconnaissance individuelle par Fast Weights V2.2c : Palier 2 cumulatif atteint à 2 348 IG (67,3/100, Δd = +4,99 u, 100 % ablation) sur champion-social-palier2-19c.json." },
-        { p: 3, ig: "3 000 – 3 999", titre: "Outil simple", arch: "Loutre / Pieuvre", oodBadge: "OOD ✓ 100/100", desc: "Palier 3 cumulatif franchi à 3 396 IG (P1+P2+P3, CIC 1,030 b, P2 +2,68 u / 100 % abl., P3 97/100 / 0,0 u abl.) sur champion-palier3-cumul-19e.json (+ badge isolé 100/100)." },
-        { p: 4, ig: "4 000 – 4 999", titre: "Coopération sur objet lourd", arch: "Loup / Orque", oodBadge: "OOD ✓ 82,9/100", desc: "Coopération synchronisée sur objet lourd V2.3 : badge OOD validé à 82,9/100 (100 % duo / 0 % solo / 0 % figé) sur champion-coop-palier4-18v2.json (rôles asymétriques encore ouverts)." },
+        { p: 1, ig: "1 000 – 1 999", titre: "Communication causale", arch: "Oiseau grégaire", desc: "Signaux causaux stéréo émetteurs obligatoires : P1a validé à 1 447 IG sur champion-palier1-14e.json (cible P1b vrai 2-canaux)." },
+        { p: 2, ig: "2 000 – 2 999", titre: "Mémoire sociale", arch: "Rongeur / Corvidé", oodBadge: "OOD ✓ 69,9/100", desc: "Palier 2 cumulatif vérifié après durcissement 19f (≥ 2 slots + 3e neutre) : 2 351 IG (69,9/100, Δd = +7,39 u, 4 slots réels, 100 % ablation) sur champion-social-palier2-19c.json." },
+        { p: 3, ig: "3 000 – 3 999", titre: "Outil simple", arch: "Loutre / Pieuvre", oodBadge: "V1 ✓ 100/100", desc: "Badge isolé P3 V1 validé à 100/100 (0 essaim, +34,1 u vs 0,0 u) sur champion-outils-palier3-18ab.json. L'ancien 3 396 IG a été recalé en 19f (P2 1-slot) : conquête P3 V2.3 pur visée par unif19h." },
+        { p: 4, ig: "4 000 – 4 999", titre: "Coopération sur objet lourd", arch: "Loup / Orque", desc: "Scindé en P4a (coopération spatiale OOD hors axe) et P4b (rôles asymétriques). Après durcissement 19f (cône Impulsion + départs aléatoires), l'ancien prototype 82,9/100 est recalé à 0,0/100 : cible ouverte pour unif19h." },
         { p: 5, ig: "5 000 – 5 999", titre: "Culture cumulative", arch: "Cétacé / Corbeau", desc: "Cliquet culturel prouvé par cross-fostering sur ≥ 5 générations (observation comportementale V2.4 prête)." },
         { p: 6, ig: "6 000 – 6 999", titre: "Langage compositionnel", arch: "Primate / Perroquet", desc: "Combinaison de signaux à sens nouveau et référence à l'absent (spectre vocal 3 bandes V2.4 prêt)." },
         { p: 7, ig: "7 000 – 7 999", titre: "Outils en chaîne", arch: "Homininé archaïque", desc: "Fabriquer A pour obtenir B et planification différée." },
@@ -159,7 +159,7 @@
       em3_t: "Memory & shelters",
       em3_d: "Recurrent brains, lifetime learning, food caches, and thermal nests emerge under scarcity.",
       em4_t: "Causal communication",
-      em4_d: "Two distinct stereo signals evolve and pass controlled causal playback tests (1,439 IG).",
+      em4_d: "Two distinct stereo signals evolve and pass controlled causal playback tests (1,447 IG).",
       gal_t1: "★ Tier 1 · Stereo Waves & IG Grid",
       gal_t2: "Polar & Savanna Biomes · MODES Species",
       gal_t3: "Aquatic Ecosystem · Top 10 & Nests",
@@ -182,18 +182,18 @@
       ax_soc: "Social", ax_outil: "Tools / Niche", ax_cult: "Culture",
       btn_connect: "Connect",
       thermo_eyebrow: "10-TIER EXPERIMENTAL BENCHMARK",
-      ood_eyebrow: "ISOLATED OOD CAPABILITY BADGES (SUBSTRATE V2 · 10/10 SEEDS)",
-      ood_p1: "P1 Vocal ✓ 1,439 IG",
-      ood_p2: "P2 Social ✓ 67.3/100",
-      ood_p3: "P3 Tools ✓ 100/100",
-      ood_p4: "P4 Coop ✓ 82.9/100",
-      thermo_note: "Cumulative IG (0 → 10,000+) requires a single genome to pass all tiers up to k simultaneously (currently 3,396 IG, Tier 3: P1+P2+P3). Isolated OOD badges track specialist Substrate V2 lineages validated independently under strict ablation without diluting IG.",
+      ood_eyebrow: "ISOLATED OOD CAPABILITY BADGES (SUBSTRATE V2 · 10/10 SEEDS · HARDENED 19f)",
+      ood_p1: "P1a Vocal ✓ 1,447 IG",
+      ood_p2: "P2 Social ✓ 69.9/100 (4 slots)",
+      ood_p3: "P3 V1 ✓ 100/100",
+      ood_p4: "P4a Coop · unif19h target",
+      thermo_note: "Cumulative IG (0 → 10,000+) requires a single genome to pass all tiers up to k simultaneously. After Step 19f anti-cheat hardening: verified record is 2,351 IG (Tier 2: P1a+P2 on 4 real slots, reproducible on etape19-chasse-palier2.toml). The 1-slot P2 exploit (prev. 3,396 IG) and blind P4 alignment (prev. 82.9/100) were honestly recalibrated.",
       grid_eyebrow: "LIVE CITIZEN COMPUTE GRID",
-      grid_title: "96-Parcel Planet & Anti-Cheat Hall of Fame",
-      gs_ref_lbl: "VERIFIED BENCHMARK RECORDS",
+      grid_title: "96-Parcel Planet & Hall of Fame (Server-Verified Behavioral Score)",
+      gs_ref_lbl: "VERIFIED BENCHMARK RECORDS (19f)",
       gs_live_lbl: "CURRENT PUBLIC RELAY SESSION",
       gs_open_relay: "Open live relay ↗",
-      gs_ref_text: "3,396 IG cumul. (P1+P2+P3) · 4/4 OOD (P2 67.3 · P3 100 · P4 82.9) · 9,224 island-h",
+      gs_ref_text: "2,351 IG cumul. (P1a+P2 · 4 slots) · P3 V1 100/100 · 9,224 island-h",
       gs_live_text: (ig, n, p, h, b) => `${formatInt(ig)} IG relay peak · ${n} nodes · ${p}/96 parcels · ${h.toFixed(1)} h · ${formatInt(b)} Bedau`,
       gs_live_offline: "Relay offline — showing verified benchmark reference",
       tag_ref: "Ref",
@@ -201,7 +201,7 @@
       btn_refresh: "↻ Refresh",
       parcels_title: "96 Planetary Parcels Map",
       leg_active: "Active (worker)", leg_savane: "Savanna", leg_foret: "Forest", leg_polaire: "Polar", leg_aride: "Arid",
-      hof_title: "★ Verified Hall of Fame",
+      hof_title: "★ Hall of Fame (server-verified)",
       th_discoverer: "Discoverer", th_score: "IG Score", th_metrics: "CIC / Survival", th_genome: "Genome",
       dl_eyebrow: "1-CLICK MULTI-OS DISTRIBUTION",
       dl_title: "Explore the 3D Planet or lend idle CPU overnight",
@@ -244,36 +244,36 @@
       btn_roadmap: "🗺 Full Roadmap",
       sci_eyebrow: "SCIENTIFIC RIGOR & ANTI-CHEAT",
       sci_title: "Measure before concluding: zero scripts, zero bloat",
-      s1_t: "Cumulative IG & OOD badges",
-      s1_d: "Cumulative record <strong>3,396 IG</strong> (<strong>P1+P2+P3</strong>, <code>CIC = 1.030 b</code>, <code>Δd = +2.68 u</code>, <code>P3 97/100</code>), plus <strong>4/4</strong> 100%-evolved Substrate V2 OOD champions: <strong>P2 67.3/100</strong>, <strong>P3 100/100</strong> &amp; <strong>P4 82.9/100</strong>.",
+      s1_t: "Hardened cumulative IG & OOD badges",
+      s1_d: "Honest cumulative record <strong>2,351 IG</strong> (<strong>P1a+P2</strong>, <code>CIC = 0.720 b</code>, <code>Δd = +7.39 u</code>, <code>4</code> real slots, <code>100%</code> ablation), plus <strong>P1a 1,447 IG</strong> and isolated <strong>P3 V1 100/100</strong>. The 1-slot P2 and blind P4 exploits were closed in <strong>19f</strong>.",
       s2_t: "Exact millesimal energy",
       s2_d: "Zero energy created or lost across 9,224 simulated island-hours, 9 GCP Spot runs, and 1.38M+ Bedau innovations — including caches, tools, and heavy objects.",
       s3_t: "Meta-plasticity & anti-cheat OOD",
-      s3_d: "ABCD meta-plasticity (+194.5 s ablation record), Fast Weights, unified ObjetPhysique, protected modularity, and strict OOD ablation checks.",
+      s3_d: "ABCD meta-plasticity (+194.5 s ablation record), ≥ 2-slot Fast Weights + 3rd neutral, forward-cone ObjetPhysique, protected modularity, and blind probes scoring 0.0/100.",
       s4_t: "Pure Rust core & AVX2 SIMD",
-      s4_d: "Zero-I/O deterministic Rust core (ChaCha8Rng, bit-exact AVX2 SoA SIMD) shared with Unity 6.7 LTS. Automated Rust (425+) & Unity test suites.",
+      s4_d: "Zero-I/O deterministic Rust 0.19.0 core (ChaCha8Rng, bit-exact AVX2 SoA SIMD, ×1.17–1.21 in 19g) shared with Unity 6.7 LTS. Automated Rust (449+) & Unity suites.",
       repro_eyebrow: "OPEN REPRODUCIBILITY & EXPERIMENTAL REPORTS",
-      repro_title: "Verify all champions (3,396 IG · P2 67.3 · P3 100 · P4 82.9) locally",
-      repro_desc: "Don't take our numbers on faith: inspect Steps 14–19e proof reports, Substrate V2 specs, ablations, honest limits (cumulative P1+P2+P3+P4 unification next), and re-run every deterministic OOD benchmark locally.",
-      rep_19e: "🏆 Step 19e Proofs (3,396 IG Tier 3 Cumul.)",
-      rep_19: "🧬 Step 19a Proofs (2,348 IG & P2 Social)",
-      rep_17: "🛠 Step 17 Proofs (P3 Tools 100/100)",
-      rep_18: "🤝 Step 18 Proofs (Substrate V2 & P4 82.9/100)",
+      repro_title: "Verify all champions (2,351 IG · P2 69.9 · P3 V1 100) locally",
+      repro_desc: "Don't take our numbers on faith: inspect the honest 19f audit, Steps 14–19e proof reports, Substrate V2 specs, and re-run every hardened OOD benchmark locally.",
+      rep_19e: "🔍 Honest 19f Audit & 19g–19i Plan",
+      rep_19: "🧬 Step 19a Proofs (P2 Social)",
+      rep_17: "🛠 Step 17 Proofs (P3 V1 100/100)",
+      rep_18: "🤝 Step 18 Proofs (Substrate V2)",
       rep_v2: "🧠 Substrate V2 Spec",
-      rep_gen_p3c: "🏆 3,396 IG Champion JSON",
-      rep_gen_p2: "🧬 P2 Social Champion JSON",
-      rep_gen_p4: "🧬 P4 Coop Champion JSON",
+      rep_gen_p3c: "🏆 2,351 IG (P1a+P2) Champion JSON",
+      rep_gen_p2: "🧬 P1a (1,447 IG) Champion JSON",
+      rep_gen_p4: "🛠 P3 V1 (100/100) Badge JSON",
       footer_sub: "Open-ended evolutionary intelligence & Citizen Compute Grid",
       status_online: (n, p, h) => `Citizen Grid LIVE · ${n} nodes · ${p}/96 parcels · ${h.toFixed(1)} h session`,
-      status_offline: () => `Verified Records · 3,396 IG cumul. (P1+P2+P3) · 4/4 OOD (P2 67.3 · P3 100 · P4 82.9)`,
+      status_offline: () => `Verified Records (19f) · 2,351 IG cumul. (P1a+P2 · 4 slots) · P3 V1 100/100`,
       badge_tier: (p) => `Tier ${p} cumulative`,
       tag_reached: "✅ Cumulative reached", tag_ood_only: "🏅 Isolated OOD passed", tag_next: "🎯 Next target", tag_star: "★ North Star", tag_horizon: "🔭 Horizon",
       paliers: [
         { p: 0, ig: "0 – 999", titre: "Adaptive Organism", arch: "Insect / Fish", desc: "Ecological survival, CTRNN memory, DeltaNet/V2.1 learning (+194.5 s), nests." },
-        { p: 1, ig: "1,000 – 1,999", titre: "Causal Communication", arch: "Social Bird", desc: "Causal multi-channel SigA/SigB signals (CIC = 1.006 b) & stereo hearing (1,439 IG)." },
-        { p: 2, ig: "2,000 – 2,999", titre: "Social Memory", arch: "Rodent / Corvid", oodBadge: "OOD ✓ 67.3/100", desc: "Individual recognition via V2.2c Fast Weights: Cumulative Tier 2 reached at 2,348 IG (67.3/100, Δd = +4.99 u, 100% ablation) on champion-social-palier2-19c.json." },
-        { p: 3, ig: "3,000 – 3,999", titre: "Simple Tool Use", arch: "Otter / Octopus", oodBadge: "OOD ✓ 100/100", desc: "Cumulative Tier 3 reached at 3,396 IG (P1+P2+P3, CIC 1.030 b, P2 +2.68 u / 100% abl., P3 97/100 / 0.0 u abl.) on champion-palier3-cumul-19e.json (+ isolated 100/100 badge)." },
-        { p: 4, ig: "4,000 – 4,999", titre: "Heavy-Object Cooperation", arch: "Wolf / Orca", oodBadge: "OOD ✓ 82.9/100", desc: "Synchronized cooperation on heavy V2.3 objects: OOD badge validated at 82.9/100 (100% duo / 0% solo / 0% frozen) on champion-coop-palier4-18v2.json (asymmetric roles still open)." },
+        { p: 1, ig: "1,000 – 1,999", titre: "Causal Communication", arch: "Social Bird", desc: "Causal stereo signals with mandatory emitters: P1a verified at 1,447 IG on champion-palier1-14e.json (next target: true 2-channel P1b)." },
+        { p: 2, ig: "2,000 – 2,999", titre: "Social Memory", arch: "Rodent / Corvid", oodBadge: "OOD ✓ 69.9/100", desc: "Hardened 19f Cumulative Tier 2 (≥ 2 slots + 3rd neutral): 2,351 IG (69.9/100, Δd = +7.39 u, 4 real slots, 100% ablation) on champion-social-palier2-19c.json." },
+        { p: 3, ig: "3,000 – 3,999", titre: "Simple Tool Use", arch: "Otter / Octopus", oodBadge: "V1 ✓ 100/100", desc: "Isolated P3 V1 badge verified at 100/100 (0 swarms, +34.1 u vs 0.0 u) on champion-outils-palier3-18ab.json. Prior 3,396 IG recalibrated in 19f (1-slot P2): pure V2.3 P3 targeted by unif19h." },
+        { p: 4, ig: "4,000 – 4,999", titre: "Heavy-Object Cooperation", arch: "Wolf / Orca", desc: "Split into P4a (off-axis spatial cooperation OOD) and P4b (asymmetric roles). After 19f hardening (Impulsion cone + random starts), the old 82.9/100 prototype scores 0.0/100: open target for unif19h." },
         { p: 5, ig: "5,000 – 5,999", titre: "Cumulative Culture", arch: "Cetacean / Crow", desc: "Cultural ratchet proven by ≥ 5-generation cross-fostering (V2.4 behavioral observation ready)." },
         { p: 6, ig: "6,000 – 6,999", titre: "Compositional Language", arch: "Primate / Parrot", desc: "Combining signals for novel meanings & displaced reference (V2.4 3-band vocal spectrum ready)." },
         { p: 7, ig: "7,000 – 7,999", titre: "Chained Tools", arch: "Early Hominin", desc: "Crafting tool A to obtain B and deferred multi-step planning." },
@@ -285,42 +285,55 @@
 
   const REFERENCE_PALIER1 = {
     version_protocole: 2,
-    record_ig_mondial: 3396,
-    palier_mondial: 3,
-    nom_palier_mondial: "Palier 3 — Outils simples (P1+P2+P3)",
-    radar_champion: { eco: 70.0, adapt: 54.0, comm: 96.0, soc: 82.0, outil: 100.0, cult: 100.0 },
+    record_ig_mondial: 2351,
+    palier_mondial: 2,
+    nom_palier_mondial: "Palier 2 — Mémoire sociale (P1a+P2 · 4 slots)",
+    radar_champion: { eco: 64.0, adapt: 58.0, comm: 88.0, soc: 89.0, outil: 0.0, cult: 85.0 },
     noeuds_actifs: 0,
     parcelles_actives: 0,
     parcelles_totales: 96,
     echanges_totaux: 33798,
     heures_simulees_totales: 9224.4,
     bedau_innovations_totales: 1387840,
-    records_verifies: 5,
+    records_verifies: 3,
     hall_of_fame: [
-      { id: -4, pseudo: "Genofauna-V2 (Run unif19e · P1+P2+P3 Cumul.)", ig_total: 3396, palier_atteint: 3, cic_bits: 1.030, ratio_survie: 1.65, repoPath: "genomes/champion-palier3-cumul-19e.json" },
-      { id: -3, pseudo: "Genofauna-V2 (Run p2v22c · P1+P2 Cumul.)", ig_total: 2348, palier_atteint: 2, cic_bits: 0.783, ratio_survie: 1.53, repoPath: "genomes/champion-social-palier2-19c.json" },
-      { id: 0, pseudo: "Genofauna-Ref (Méga-Run 14e · P1 Cumul.)", ig_total: 1439, palier_atteint: 1, cic_bits: 1.006, ratio_survie: 5.92, repoPath: "genomes/champion-palier1-14e.json" },
-      { id: -1, pseudo: "Genofauna-V2 (Méga-Run 18ab · Badge P3 Outils 100/100)", ig_total: 100, palier_atteint: 3, badgeLabel: "P3 OOD 100/100", cic_bits: 0.0, ratio_survie: 3.60, repoPath: "genomes/champion-outils-palier3-18ab.json" },
-      { id: -2, pseudo: "Genofauna-V2 (Méga-Run 18v2 · Badge P4 Coop 82.9/100)", ig_total: 83, palier_atteint: 4, badgeLabel: "P4 OOD 82.9/100", cic_bits: 0.0, ratio_survie: 2.80, repoPath: "genomes/champion-coop-palier4-18v2.json" }
+      { id: -3, pseudo: "Genofauna-V2 (Run p2v22c · P1a+P2 Cumul. · 4 slots)", ig_total: 2351, palier_atteint: 2, cic_bits: 0.720, ratio_survie: 1.53, repoPath: "genomes/champion-social-palier2-19c.json" },
+      { id: 0, pseudo: "Genofauna-Ref (Méga-Run 14e · P1a Cumul.)", ig_total: 1447, palier_atteint: 1, cic_bits: 1.052, ratio_survie: 5.96, repoPath: "genomes/champion-palier1-14e.json" },
+      { id: -1, pseudo: "Genofauna-V2 (Méga-Run 18ab · Badge P3 V1 100/100)", ig_total: 100, palier_atteint: 3, badgeLabel: "P3 V1 100/100", cic_bits: 0.0, ratio_survie: 3.60, repoPath: "genomes/champion-outils-palier3-18ab.json" }
     ],
     parcelles: Array.from({ length: 96 }, (_, i) => ({
       id: i, biome: ["savane", "foret", "polaire", "aride"][i % 4], noeud_id: null, pseudo: null
     }))
   };
 
+  const VALID_BIOMES = new Set(["savane", "foret", "polaire", "aride"]);
   const params = new URLSearchParams(window.location.search);
   const defaultRelais = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
     ? "http://127.0.0.1:7878"
     : "https://grid.genofauna.com";
+
+  function sanitizeRelayUrl(raw) {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed) return defaultRelais;
+    const candidate = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) ? trimmed : `https://${trimmed}`;
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return defaultRelais;
+      return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
+    } catch {
+      return defaultRelais;
+    }
+  }
+
   let savedRelais = localStorage.getItem("genofauna_relais_url");
-  if (savedRelais && /grille\.genofauna\.com/i.test(savedRelais)) {
+  if (savedRelais && /grille\.genofauna\.(com|org)/i.test(savedRelais)) {
     savedRelais = "https://grid.genofauna.com";
     localStorage.setItem("genofauna_relais_url", savedRelais);
   }
-  let relaisUrl = (params.get("relais") || savedRelais || defaultRelais).replace(/\/+$/, "");
+  let relaisUrl = sanitizeRelayUrl(params.get("relais") || savedRelais || defaultRelais);
   let lang = localStorage.getItem("genofauna_lang") || "en";
   let theme = localStorage.getItem("genofauna_theme") || "dark";
-  let selectedPalier = 3;
+  let selectedPalier = 2;
   let selectedShot = 0;
   let lastData = REFERENCE_PALIER1;
   let lastOnline = false;
@@ -491,16 +504,18 @@
     $("m-outil").textContent = (r.outil || 0).toFixed(1);
     $("m-cult").textContent = (r.cult || 0).toFixed(1);
 
-    // 96 Parcelles
+    // 96 Parcelles (échappement strict pour prévenir tout XSS depuis un relais personnalisé)
     const parcelles = tb.parcelles && tb.parcelles.length === 96 ? tb.parcelles : REFERENCE_PALIER1.parcelles;
-    $("parcelles-resume").textContent = `${tb.parcelles_actives || 0} / 96 · ${formatInt(tb.echanges_totaux)} mig.`;
+    $("parcelles-resume").textContent = `${Number(tb.parcelles_actives) || 0} / 96 · ${formatInt(tb.echanges_totaux)} mig.`;
     $("parcelles-grid").innerHTML = parcelles.map((p) => {
       const actif = Boolean(p.noeud_id);
-      const cls = `parcelle ${p.biome || "savane"} ${actif ? "active" : ""}`;
-      const title = actif
-        ? `#${p.id + 1} (${p.biome}) — ${p.pseudo || p.noeud_id}`
-        : `#${p.id + 1} (${p.biome})`;
-      return `<div class="${cls}" title="${title}">${p.id + 1}</div>`;
+      const biome = VALID_BIOMES.has(p.biome) ? p.biome : "savane";
+      const pid = Math.max(0, Math.floor(Number(p.id) || 0));
+      const cls = `parcelle ${biome} ${actif ? "active" : ""}`;
+      const label = actif
+        ? `#${pid + 1} (${biome}) — ${p.pseudo || p.noeud_id}`
+        : `#${pid + 1} (${biome})`;
+      return `<div class="${cls}" title="${escapeHtml(label)}">${pid + 1}</div>`;
     }).join("");
 
     // Hall of Fame : fusionne les champions de référence vérifiés (P1 cumulatif + badges OOD P3/P4) et les records live du relais.
@@ -522,25 +537,27 @@
 
     $("hof-resume").textContent = `${(tb.records_verifies || 0) + refEntries.length} ✓`;
     $("hof-tbody").innerHTML = hof.slice(0, 10).map((e, i) => {
-      const isLive = e._source === "live" && e.id > 0;
+      const recId = Math.floor(Number(e.id) || 0);
+      const pal = Math.max(0, Math.floor(Number(e.palier_atteint) || 0));
+      const isLive = e._source === "live" && recId > 0;
       const dlHref = isLive
-        ? `${relaisUrl}/api/records/${e.id}/genome.json`
-        : `https://raw.githubusercontent.com/emmanuelchauvin/Genofauna/main/${e.repoPath || "genomes/champion-palier1-14e.json"}`;
+        ? `${relaisUrl}/api/records/${recId}/genome.json`
+        : `https://raw.githubusercontent.com/emmanuelchauvin/Genofauna/main/${String(e.repoPath || "genomes/champion-palier1-14e.json").replace(/^\/+/, "")}`;
       const srcTag = isLive
         ? `<span class="src-tag tag-live">${t.tag_live}</span>`
         : `<span class="src-tag tag-ref">${t.tag_ref}</span>`;
       const scoreCell = e.badgeLabel
         ? `<strong style="color:var(--emerald)">${escapeHtml(e.badgeLabel)}</strong> <small class="muted">(OOD)</small>`
-        : `<strong style="color:var(--gold)">${formatInt(e.ig_total)} IG</strong> <small class="muted">(P${e.palier_atteint})</small>`;
+        : `<strong style="color:var(--gold)">${formatInt(e.ig_total)} IG</strong> <small class="muted">(P${pal})</small>`;
       const metricsCell = e.badgeLabel
-        ? `10/10 OOD · ×${(e.ratio_survie || 0).toFixed(2)}`
-        : `${(e.cic_bits || 0).toFixed(3)} b · ×${(e.ratio_survie || 0).toFixed(2)}`;
+        ? `10/10 OOD · ×${(Number(e.ratio_survie) || 0).toFixed(2)}`
+        : `${(Number(e.cic_bits) || 0).toFixed(3)} b · ×${(Number(e.ratio_survie) || 0).toFixed(2)}`;
       return `<tr>
         <td><strong>#${i + 1}</strong></td>
         <td>${escapeHtml(e.pseudo || (lang === "en" ? "Anonymous" : "Anonyme"))} ${srcTag}</td>
         <td>${scoreCell}</td>
         <td>${metricsCell}</td>
-        <td><a class="btn btn-secondary btn-sm" href="${dlHref}" download>JSON</a></td>
+        <td><a class="btn btn-secondary btn-sm" href="${escapeHtml(dlHref)}" download>JSON</a></td>
       </tr>`;
     }).join("");
   }
@@ -578,9 +595,10 @@
   });
 
   $("relais-connect-btn")?.addEventListener("click", () => {
-    const val = ($("relais-url-input")?.value || "").trim().replace(/\/+$/, "");
+    const val = ($("relais-url-input")?.value || "").trim();
     if (!val) return;
-    relaisUrl = /^https?:\/\//i.test(val) ? val : `https://${val}`;
+    relaisUrl = sanitizeRelayUrl(val);
+    if ($("relais-url-input")) $("relais-url-input").value = relaisUrl;
     localStorage.setItem("genofauna_relais_url", relaisUrl);
     updateJoinPreview();
     chargerGrille();

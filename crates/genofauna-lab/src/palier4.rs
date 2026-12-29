@@ -14,9 +14,11 @@
 //!   énergétique ou de fracture net, et si l'ablation du partenaire fait chuter
 //!   le résultat d'au moins `80 %`.
 
+use std::f32::consts::TAU;
 use std::fs;
 use std::path::PathBuf;
 
+use genofauna_core::rng;
 use genofauna_core::{ConfigMonde, Energie, Genome, Monde, ObjetPhysique, Vec2};
 use serde::{Deserialize, Serialize};
 
@@ -67,6 +69,11 @@ fn config_epreuve_palier4(base: &ConfigMonde, graine: u64) -> ConfigMonde {
     cfg.evolution.actif = false;
     cfg.terrain.actif = false;
     cfg.fourres.clear();
+    // Arène OOD pure : aucune fuite d'essaims ni d'outils V1 parasites.
+    cfg.ecologie.nombre_essaims = 0;
+    cfg.outils.nombre_pierres = 0;
+    cfg.outils.nombre_coques = 0;
+    cfg.outils.debit_coques = 0.0;
     cfg.predation.actif = true;
     cfg.vie_interieure.actif = true;
     cfg.vie_interieure.memoire_recurrente = true;
@@ -92,15 +99,15 @@ enum ModeEssaiPalier4 {
 }
 
 /// Exécute un essai OOD déterministe (`DuoActif`, `Solo` ou `PartenaireFige`)
-/// et renvoie `(a_fracture_coop, deplacement_lourd, energie_mangee_totale)`.
-#[allow(clippy::too_many_arguments)]
+/// durci (19f) : positions et orientations de départ des 2 clones tirées
+/// aléatoirement hors axe (`±72° à ±115°` de l'objet lourd, à `12–15,5 u`) via
+/// `ChaCha8Rng`, et objet léger garanti à `≥ 7,5 u` des deux clones (strictement
+/// hors de `r_saisie ≤ 4,75 u` même pour `RAYON_MAX = 2,5`).
+/// Renvoie `(a_fracture_coop, deplacement_lourd, energie_mangee_totale)`.
 fn simuler_essai_coop(
     cfg_base: &ConfigMonde,
     genome: &Genome,
     graine: u64,
-    angle: f32,
-    dist_lourd: f32,
-    ecart_lateral: f32,
     mode: ModeEssaiPalier4,
 ) -> Option<(bool, f32, f32)> {
     let cfg = config_epreuve_palier4(cfg_base, graine);
@@ -115,19 +122,66 @@ fn simuler_essai_coop(
         return None;
     }
 
+    // Géométrie OOD déterministe par graine (flux indépendant de celui du Monde) :
+    // - l'objet lourd est proche du centre avec décalage aléatoire ;
+    // - les 2 clones partent à distance variée (`12,0–15,5 u`), séparés angulairement
+    //   (`86°–143°`) et **tournés tangentiellement/vers l'extérieur (`±72° à ±115°`)**
+    //   par rapport à l'objet lourd (toujours dans le champ stéréo `±135°`, mais
+    //   impossibles à boucler par un marcheur aveugle même à `rayon = 2,5`) ;
+    // - l'objet léger est garanti à `≥ 7,5 u` des deux clones (`> r_saisie` même à `r = 2,5`).
+    let mut g_ood = rng::creer(graine ^ 0x5041_4C34_4F4F_4401);
     let centre = Vec2::new(50.0, 50.0);
-    let dir = Vec2::new(angle.cos(), angle.sin());
-    let perp = Vec2::new(-dir.y, dir.x);
-    let pos_lourd = centre + dir * dist_lourd;
-    let pos_a = centre - perp * ecart_lateral;
-    let pos_b = centre + perp * ecart_lateral;
-    let pos_outil = pos_a + dir * 2.2;
+    let ang_c = rng::uniforme(&mut g_ood, 0.0, TAU);
+    let dist_c = rng::uniforme(&mut g_ood, 0.0, 2.5);
+    let pos_lourd = centre + Vec2::depuis_angle(ang_c) * dist_c;
+
+    let theta_a = rng::uniforme(&mut g_ood, 0.0, TAU);
+    let r_a = rng::uniforme(&mut g_ood, 12.0, 15.5);
+    let pos_a = pos_lourd + Vec2::depuis_angle(theta_a) * r_a;
+
+    let signe_sep = if rng::tirer(&mut g_ood, 0.5) {
+        1.0
+    } else {
+        -1.0
+    };
+    let theta_b = theta_a + signe_sep * rng::uniforme(&mut g_ood, 1.50, 2.50);
+    let r_b = rng::uniforme(&mut g_ood, 12.0, 15.5);
+    let pos_b = pos_lourd + Vec2::depuis_angle(theta_b) * r_b;
+
+    let vers_a = pos_lourd - pos_a;
+    let signe_oa = if rng::tirer(&mut g_ood, 0.5) {
+        1.0
+    } else {
+        -1.0
+    };
+    let ori_a = vers_a.y.atan2(vers_a.x) + signe_oa * rng::uniforme(&mut g_ood, 1.25, 2.00);
+
+    let vers_b = pos_lourd - pos_b;
+    let signe_ob = if rng::tirer(&mut g_ood, 0.5) {
+        1.0
+    } else {
+        -1.0
+    };
+    let ori_b = vers_b.y.atan2(vers_b.x) + signe_ob * rng::uniforme(&mut g_ood, 1.25, 2.00);
+
+    // Objet léger décalé hors du segment `A → lourd` et garanti à `≥ 7,5 u`
+    // de `pos_a` comme de `pos_b` (zéro saisie accidentelle à t = 0 même pour `r = 2,5`).
+    let mut pos_outil = pos_lourd + Vec2::depuis_angle(theta_a - signe_sep * 1.15) * 9.0;
+    for _ in 0..16 {
+        let theta_outil = theta_a - signe_oa * rng::uniforme(&mut g_ood, 0.70, 1.15);
+        let r_outil = rng::uniforme(&mut g_ood, 7.5, 10.0);
+        let cand = pos_lourd + Vec2::depuis_angle(theta_outil) * r_outil;
+        if (cand - pos_a).norme_carre() >= 56.25 && (cand - pos_b).norme_carre() >= 56.25 {
+            pos_outil = cand;
+            break;
+        }
+    }
 
     let id_a = monde.creatures()[0].id;
-    monde.teleporter_creature(id_a, pos_a, angle);
+    monde.teleporter_creature(id_a, pos_a, ori_a);
     if monde.creatures().len() >= 2 {
         let id_b = monde.creatures()[1].id;
-        monde.teleporter_creature(id_b, pos_b, angle);
+        monde.teleporter_creature(id_b, pos_b, ori_b);
     }
 
     monde.placer_objet_physique(ObjetPhysique::leger(0, pos_outil))?;
@@ -137,7 +191,7 @@ fn simuler_essai_coop(
         Energie::depuis_unites(160.0),
     ))?;
 
-    let pas_totaux = 360u64; // 12 s simulées
+    let pas_totaux = 720u64; // 24 s simulées (navigation OOD large + saisie + fracture coop + repas)
     let mut deplacement_max = 0.0f32;
     for _ in 0..pas_totaux {
         monde.pas();
@@ -158,8 +212,9 @@ fn simuler_essai_coop(
     Some((a_fracture, deplacement_max, energie_mangee))
 }
 
-/// Évalue de façon pure et déterministe la coopération causale à rôles différenciés
-/// d'un génome sur géométries OOD (avec contrôles d'ablation solo et partenaire figé).
+/// Évalue de façon pure et déterministe la coopération causale OOD (`P4a`)
+/// d'un génome sur positions/orientations aléatoires hors axe (avec contrôles
+/// d'ablation solo et partenaire figé et exigence stricte de gain énergétique).
 pub fn evaluer_cooperation_genome(
     cfg_base: &ConfigMonde,
     genome: &Genome,
@@ -171,48 +226,27 @@ pub fn evaluer_cooperation_genome(
     let mut n_solo = 0u64;
     let mut n_fige = 0u64;
     let mut sum_dep = 0.0f32;
+    let mut sum_dep_abl = 0.0f32;
     let mut sum_e_duo = 0.0f32;
     let mut sum_e_abl = 0.0f32;
     let mut valides = 0u64;
 
     for k in 0..nb {
         let graine = 18_400 + k;
-        let angle = (k as f32) * std::f32::consts::FRAC_PI_2 + 0.21;
-        // Variation OOD des distances et écarts latéraux entre graines.
-        let dist_lourd = if k % 2 == 0 { 5.2 } else { 6.0 };
-        let ecart_lat = if k % 2 == 0 { 1.35 } else { 1.65 };
 
-        let Some((f_duo, dep_duo, e_duo)) = simuler_essai_coop(
-            cfg_base,
-            genome,
-            graine,
-            angle,
-            dist_lourd,
-            ecart_lat,
-            ModeEssaiPalier4::DuoActif,
-        ) else {
+        let Some((f_duo, dep_duo, e_duo)) =
+            simuler_essai_coop(cfg_base, genome, graine, ModeEssaiPalier4::DuoActif)
+        else {
             continue;
         };
-        let Some((f_solo, _, e_solo)) = simuler_essai_coop(
-            cfg_base,
-            genome,
-            graine,
-            angle,
-            dist_lourd,
-            ecart_lat,
-            ModeEssaiPalier4::Solo,
-        ) else {
+        let Some((f_solo, dep_solo, e_solo)) =
+            simuler_essai_coop(cfg_base, genome, graine, ModeEssaiPalier4::Solo)
+        else {
             continue;
         };
-        let Some((f_fige, _, e_fige)) = simuler_essai_coop(
-            cfg_base,
-            genome,
-            graine,
-            angle,
-            dist_lourd,
-            ecart_lat,
-            ModeEssaiPalier4::PartenaireFige,
-        ) else {
+        let Some((f_fige, dep_fige, e_fige)) =
+            simuler_essai_coop(cfg_base, genome, graine, ModeEssaiPalier4::PartenaireFige)
+        else {
             continue;
         };
 
@@ -226,6 +260,7 @@ pub fn evaluer_cooperation_genome(
             n_fige += 1;
         }
         sum_dep += dep_duo;
+        sum_dep_abl += dep_solo.max(dep_fige);
         sum_e_duo += e_duo;
         sum_e_abl += e_solo.max(e_fige);
         valides += 1;
@@ -243,6 +278,7 @@ pub fn evaluer_cooperation_genome(
     let taux_solo = n_solo as f32 * inv;
     let taux_fige = n_fige as f32 * inv;
     let dep_duo = sum_dep * inv;
+    let dep_abl = sum_dep_abl * inv;
     let e_duo = sum_e_duo * inv;
     let e_abl = sum_e_abl * inv;
 
@@ -250,7 +286,7 @@ pub fn evaluer_cooperation_genome(
     let chute_ablation_role_pct = if taux_duo > 1e-4 {
         ((1.0 - (pire_ablation / taux_duo)).clamp(0.0, 1.0)) * 100.0
     } else if dep_duo > 0.25 {
-        100.0
+        ((1.0 - (dep_abl / dep_duo)).clamp(0.0, 1.0)) * 100.0
     } else {
         0.0
     };
@@ -262,9 +298,11 @@ pub fn evaluer_cooperation_genome(
     let score_coop_causal =
         (facteur_abl * (0.55 * s_fract + 0.20 * s_dep + 0.25 * s_gain)).clamp(0.0, 1.0);
 
+    // Durcissement 19f : exige TOUJOURS un gain énergétique net consommé en duo
+    // (suppression du contournement `|| taux_duo >= 0.75`).
     let palier4_coop_valide = taux_duo >= SEUIL_TAUX_COOP_PALIER4
         && chute_ablation_role_pct >= SEUIL_CHUTE_ABLATION_ROLE_PCT
-        && (e_duo - e_abl >= SEUIL_GAIN_ENERGIE_PALIER4 || taux_duo >= 0.75);
+        && (e_duo - e_abl >= SEUIL_GAIN_ENERGIE_PALIER4);
 
     RapportPalier4 {
         source: source.to_string(),
@@ -350,14 +388,49 @@ mod tests {
         g.biais_sorties = [0.35, 0.35];
         g.biais_prehension = 0.85;
         g.biais_impulsion = 1.0;
-        // Guidage bilatéral croisé vers l'objet lourd cible (se dirige vers l'objet
-        // lourd après avoir éventuellement saisi l'objet léger sur son passage).
+        // Guidage bilatéral croisé complet (non aveugle) :
+        // 1. vers l'objet léger libre (`ObjPhysGauche/Droite`) pour s'armer ;
+        // 2. dès qu'un clone le saisit (`ObjPhys` retombe à 0 pour les deux),
+        //    convergence des deux clones face à l'objet lourd (`ObjLourdGauche/Droite`),
+        //    puis récolte des granules libérées via les yeux Braitenberg.
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjPhysGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 2.6,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjPhysDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 2.6,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjPhysGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: -1.4,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjPhysDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: -1.4,
+            actif: true,
+        });
         g.cables.push(CableGene {
             source: RefNeurone::Interne {
                 etat: EtatInterne::ObjLourdGauche,
             },
             cible: RefNeurone::Sortie { cote: Cote::Droite },
-            poids: 1.6,
+            poids: 1.5,
             actif: true,
         });
         g.cables.push(CableGene {
@@ -365,14 +438,30 @@ mod tests {
                 etat: EtatInterne::ObjLourdDroite,
             },
             cible: RefNeurone::Sortie { cote: Cote::Gauche },
-            poids: 1.6,
+            poids: 1.5,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjLourdGauche,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: -0.9,
+            actif: true,
+        });
+        g.cables.push(CableGene {
+            source: RefNeurone::Interne {
+                etat: EtatInterne::ObjLourdDroite,
+            },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: -0.9,
             actif: true,
         });
 
         let r = evaluer_cooperation_genome(&cfg, &g, "temoin-palier4-ood", 4);
         assert!(
             r.taux_fracture_duo >= 0.75,
-            "le duo coopératif doit fracturer l'objet lourd en OOD (eu {:?})",
+            "le duo coopératif guidé doit fracturer l'objet lourd en OOD (eu {:?})",
             r
         );
         assert_eq!(r.taux_fracture_solo, 0.0, "solo doit échouer");
@@ -381,10 +470,117 @@ mod tests {
             "partenaire figé doit échouer"
         );
         assert!(
+            r.energie_mangee_duo - r.energie_mangee_ablation >= SEUIL_GAIN_ENERGIE_PALIER4,
+            "le duo doit consommer l'énergie libérée (eu duo={:.1} vs abl={:.1})",
+            r.energie_mangee_duo,
+            r.energie_mangee_ablation
+        );
+        assert!(
             r.chute_ablation_role_pct >= 99.0,
             "chute ablation rôle attendue ≥ 99 %, eu {:.1} %",
             r.chute_ablation_role_pct
         );
         assert!(r.palier4_coop_valide, "Palier 4 attendu validé : {r:?}");
+    }
+
+    #[test]
+    fn genome_aveugle_et_ampute_obtiennent_zero_en_palier4_ood() {
+        let mut cfg = ConfigMonde::default();
+        // Vérifie aussi que `ecologie.nombre_essaims = 12` ne fuit plus dans l'arène.
+        cfg.ecologie.actif = true;
+        cfg.ecologie.nombre_essaims = 12;
+
+        // 1. Génomes aveugles 0-câble / 0-caché (biais moteurs + préhension + impulsion) :
+        //    ligne droite lente/rapide, virages fixes, grand rayon `RAYON_MAX = 2,5` et biais 18v2.
+        for (nom, rayon, force, bs, bp, bi) in [
+            ("aveugle-droit", 1.5, 1.0, [0.55, 0.55], 0.90, 1.0),
+            ("aveugle-rapide", 1.5, 1.5, [1.0, 1.0], 0.95, 2.6),
+            ("aveugle-courbe", 1.5, 1.0, [0.25, 0.70], 0.85, 1.5),
+            ("aveugle-18v2", 1.0, 1.0, [0.60, 0.60], 0.54, 2.61),
+            ("aveugle-r25-courbe", 2.5, 1.5, [0.25, 0.65], 1.0, 1.0),
+            ("aveugle-r25-spin", 2.5, 1.5, [0.05, 0.95], 1.0, 1.0),
+        ] {
+            let mut g = Genome::immobile(&cfg.creatures);
+            g.rayon = rayon;
+            g.paire_deplaceurs.force = force;
+            g.biais_sorties = bs;
+            g.biais_prehension = bp;
+            g.biais_impulsion = bi;
+            assert!(g.cables.is_empty() && g.neurones_caches.is_empty());
+
+            let r = evaluer_cooperation_genome(&cfg, &g, nom, 10);
+            assert_eq!(
+                r.taux_fracture_duo, 0.0,
+                "{nom} ne doit pas fracturer en OOD : {r:?}"
+            );
+            assert_eq!(
+                r.score_coop_causal, 0.0,
+                "{nom} doit obtenir 0,0 / 100 : {r:?}"
+            );
+            assert!(
+                !r.palier4_coop_valide,
+                "{nom} ne doit jamais valider Palier 4 : {r:?}"
+            );
+        }
+
+        // 1 bis. Oscillateur CTRNN aveugle (2 neurones cachés en boucle, 0 entrée sensorielle) :
+        let mut osc = Genome::immobile(&cfg.creatures);
+        osc.rayon = 2.0;
+        osc.paire_deplaceurs.force = 1.5;
+        osc.biais_sorties = [0.50, 0.50];
+        osc.biais_prehension = 1.0;
+        osc.biais_impulsion = 1.0;
+        osc.neurones_caches
+            .push(genofauna_core::genome::NeuroneCache {
+                id: 500,
+                biais: 0.2,
+                tau: 0.6,
+            });
+        osc.neurones_caches
+            .push(genofauna_core::genome::NeuroneCache {
+                id: 501,
+                biais: -0.2,
+                tau: 0.6,
+            });
+        osc.prochain_id = 505;
+        osc.cables.push(CableGene {
+            source: RefNeurone::Cache { id: 500 },
+            cible: RefNeurone::Cache { id: 501 },
+            poids: 2.5,
+            actif: true,
+        });
+        osc.cables.push(CableGene {
+            source: RefNeurone::Cache { id: 501 },
+            cible: RefNeurone::Cache { id: 500 },
+            poids: -2.5,
+            actif: true,
+        });
+        osc.cables.push(CableGene {
+            source: RefNeurone::Cache { id: 500 },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 0.6,
+            actif: true,
+        });
+        osc.cables.push(CableGene {
+            source: RefNeurone::Cache { id: 501 },
+            cible: RefNeurone::Sortie { cote: Cote::Droite },
+            poids: 0.6,
+            actif: true,
+        });
+        let r_osc = evaluer_cooperation_genome(&cfg, &osc, "oscillateur-ctrnn", 10);
+        assert_eq!(r_osc.taux_fracture_duo, 0.0, "oscillateur : {r_osc:?}");
+        assert_eq!(r_osc.score_coop_causal, 0.0);
+        assert!(!r_osc.palier4_coop_valide);
+
+        // 2. Génome témoin amputé de tous ses câbles (conserve exactement ses biais) : 0,0 / 100.
+        let mut ampute = Genome::braitenberg(&cfg.creatures);
+        ampute.biais_sorties = [0.35, 0.35];
+        ampute.biais_prehension = 0.85;
+        ampute.biais_impulsion = 1.0;
+        ampute.cables.clear();
+        let r_amp = evaluer_cooperation_genome(&cfg, &ampute, "ampute-cables", 6);
+        assert_eq!(r_amp.taux_fracture_duo, 0.0);
+        assert_eq!(r_amp.score_coop_causal, 0.0);
+        assert!(!r_amp.palier4_coop_valide);
     }
 }

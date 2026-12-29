@@ -11,8 +11,27 @@
 //! `o × n + c`. Avec un seul canal, c'est la numérotation de l'étape 3.
 
 use std::f32::consts::{PI, TAU};
+#[cfg(target_arch = "x86_64")]
+use std::sync::OnceLock;
 
 use crate::geometrie::Vec2;
+
+/// Niveau SIMD x86_64 mis en cache (`2` = AVX2, `1` = SSE2, `0` = scalaire)
+/// pour éviter de re-tester les fonctionnalités CPU sur chaque ligne de grille.
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn niveau_simd_x86() -> u8 {
+    static NIVEAU: OnceLock<u8> = OnceLock::new();
+    *NIVEAU.get_or_init(|| {
+        if std::is_x86_feature_detected!("avx2") {
+            2
+        } else if std::is_x86_feature_detected!("sse2") {
+            1
+        } else {
+            0
+        }
+    })
+}
 
 /// Un canal de perception : une sorte de chose qu'un œil sait voir.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -319,6 +338,44 @@ impl OeilRapide {
         true
     }
 
+    /// Calcule la visibilité exacte depuis `(dx, dy, d2)` déjà connus, en
+    /// coupant au plus tôt avant `atan2` grâce à une borne angulaire
+    /// conservatrice (`cos(θ) ≥ 1 − θ²/2`). Résultat **strictement identique
+    /// au bit près** à [`Oeil::visibilite`].
+    #[inline]
+    fn visibilite_exacte_depuis_ecart(&self, dx: f32, dy: f32, d2: f32, seuil: f32) -> f32 {
+        let distance = d2.sqrt();
+        let proximite = 1.0 - distance / self.oeil.portee;
+        if proximite <= 0.0 || proximite <= seuil {
+            return 0.0;
+        }
+        let angle = if distance > 0.0 {
+            if seuil > 0.0 {
+                let align_req = seuil / proximite;
+                if align_req >= 1.0 {
+                    return 0.0;
+                }
+                let theta_req = self.oeil.demi_angle * (1.0 - align_req);
+                let theta_hi = theta_req + 2e-3;
+                if theta_hi < std::f32::consts::FRAC_PI_2 {
+                    let cos_lo = (1.0 - 0.5 * theta_hi * theta_hi).max(0.0);
+                    let proj = dx * self.dir_x + dy * self.dir_y;
+                    if proj < distance * cos_lo {
+                        return 0.0;
+                    }
+                }
+            }
+            angle_relatif(dy.atan2(dx) - self.oeil.direction)
+        } else {
+            0.0
+        };
+        let alignement = 1.0 - angle.abs() / self.oeil.demi_angle;
+        if alignement <= 0.0 {
+            return 0.0;
+        }
+        (proximite * alignement).clamp(0.0, 1.0)
+    }
+
     /// Renvoie `meilleur.max(self.oeil.visibilite(cible))`, en sautant `sqrt`
     /// et `atan2` quand la cible est mathématiquement hors cône ou trop loin
     /// pour dépasser `meilleur`.
@@ -342,7 +399,7 @@ impl OeilRapide {
                 return meilleur;
             }
         }
-        meilleur.max(self.oeil.visibilite(cible))
+        meilleur.max(self.visibilite_exacte_depuis_ecart(dx, dy, d2, meilleur))
     }
 
     /// Comme [`Self::visibilite_si_mieux`], mais renvoie `0.0` lorsque la cible
@@ -372,7 +429,7 @@ impl OeilRapide {
                 return 0.0;
             }
         }
-        self.oeil.visibilite(cible)
+        self.visibilite_exacte_depuis_ecart(dx, dy, d2, seuil)
     }
 
     /// Évalue une tranche contiguë SoA `(xs, ys)` de granules (mode sans flore)
@@ -388,12 +445,13 @@ impl OeilRapide {
         }
         #[cfg(target_arch = "x86_64")]
         {
-            if n >= 8 && std::is_x86_feature_detected!("avx2") {
-                // SAFETY: AVX2 vérifié dynamiquement ; les bornes de tranches sont garanties.
+            let niv = niveau_simd_x86();
+            if n >= 8 && niv >= 2 {
+                // SAFETY: AVX2 vérifié dynamiquement (mis en cache) ; les bornes de tranches sont garanties.
                 return unsafe { self.meilleure_visibilite_tranche_avx2(xs, ys, meilleur) };
             }
-            if n >= 4 && std::is_x86_feature_detected!("sse2") {
-                // SAFETY: SSE2 vérifié dynamiquement ; les bornes de tranches sont garanties.
+            if n >= 4 && niv >= 1 {
+                // SAFETY: SSE2 vérifié dynamiquement (mis en cache) ; les bornes de tranches sont garanties.
                 return unsafe { self.meilleure_visibilite_tranche_sse2(xs, ys, meilleur) };
             }
         }
@@ -438,8 +496,9 @@ impl OeilRapide {
         }
         #[cfg(target_arch = "x86_64")]
         {
-            if n >= 8 && std::is_x86_feature_detected!("avx2") {
-                // SAFETY: AVX2 vérifié dynamiquement ; les bornes de tranches sont garanties.
+            let niv = niveau_simd_x86();
+            if n >= 8 && niv >= 2 {
+                // SAFETY: AVX2 vérifié dynamiquement (mis en cache) ; les bornes de tranches sont garanties.
                 unsafe {
                     self.meilleure_visibilite_flore_tranche_avx2(
                         xs,
@@ -454,8 +513,8 @@ impl OeilRapide {
                 }
                 return;
             }
-            if n >= 4 && std::is_x86_feature_detected!("sse2") {
-                // SAFETY: SSE2 vérifié dynamiquement ; les bornes de tranches sont garanties.
+            if n >= 4 && niv >= 1 {
+                // SAFETY: SSE2 vérifié dynamiquement (mis en cache) ; les bornes de tranches sont garanties.
                 unsafe {
                     self.meilleure_visibilite_flore_tranche_sse2(
                         xs,
@@ -587,11 +646,18 @@ impl OeilRapide {
                 let lane = mask.trailing_zeros() as usize;
                 mask &= mask - 1;
                 let idx = i + lane;
-                let avant = meilleur;
-                meilleur = self.visibilite_si_mieux(Vec2::new(xs[idx], ys[idx]), meilleur);
-                if meilleur > avant {
-                    let r_u = (self.oeil.portee * (1.0 - meilleur) + 1e-3).min(self.oeil.portee);
-                    r2_lim = _mm256_set1_ps(r_u * r_u + 1e-3);
+                let dx = xs[idx] - self.oeil.position.x;
+                let dy = ys[idx] - self.oeil.position.y;
+                let d2 = dx * dx + dy * dy;
+                if d2 <= self.portee_carre {
+                    let avant = meilleur;
+                    let vis = self.visibilite_exacte_depuis_ecart(dx, dy, d2, meilleur);
+                    if vis > avant {
+                        meilleur = vis;
+                        let r_u =
+                            (self.oeil.portee * (1.0 - meilleur) + 1e-3).min(self.oeil.portee);
+                        r2_lim = _mm256_set1_ps(r_u * r_u + 1e-3);
+                    }
                 }
             }
             i += 8;
@@ -650,11 +716,18 @@ impl OeilRapide {
                 let lane = mask.trailing_zeros() as usize;
                 mask &= mask - 1;
                 let idx = i + lane;
-                let avant = meilleur;
-                meilleur = self.visibilite_si_mieux(Vec2::new(xs[idx], ys[idx]), meilleur);
-                if meilleur > avant {
-                    let r_u = (self.oeil.portee * (1.0 - meilleur) + 1e-3).min(self.oeil.portee);
-                    r2_lim = _mm_set1_ps(r_u * r_u + 1e-3);
+                let dx = xs[idx] - self.oeil.position.x;
+                let dy = ys[idx] - self.oeil.position.y;
+                let d2 = dx * dx + dy * dy;
+                if d2 <= self.portee_carre {
+                    let avant = meilleur;
+                    let vis = self.visibilite_exacte_depuis_ecart(dx, dy, d2, meilleur);
+                    if vis > avant {
+                        meilleur = vis;
+                        let r_u =
+                            (self.oeil.portee * (1.0 - meilleur) + 1e-3).min(self.oeil.portee);
+                        r2_lim = _mm_set1_ps(r_u * r_u + 1e-3);
+                    }
                 }
             }
             i += 4;
@@ -999,6 +1072,52 @@ mod tests {
             );
             assert_eq!(simd_n.to_bits(), ref_n.to_bits());
             assert_eq!(simd_t.to_bits(), ref_t.to_bits());
+        }
+    }
+
+    #[test]
+    fn visibilite_coupe_angulaire_identique_bit_a_bit_a_reference() {
+        use crate::rng;
+        use rand::RngExt;
+
+        let mut generateur = rng::creer(19_701);
+        for dir_i in 0..12 {
+            let o = Oeil {
+                position: Vec2::new(3.5, -2.25),
+                direction: dir_i as f32 * 0.53 - PI,
+                portee: 22.0,
+                demi_angle: 0.35 + (dir_i % 5) as f32 * 0.25,
+            };
+            let o_r = OeilRapide::new(o);
+            let mut meilleur_ref = 0.0f32;
+            let mut meilleur_rap = 0.0f32;
+            for k in 0..1_000 {
+                let c = if k == 0 {
+                    o.position
+                } else {
+                    Vec2::new(
+                        generateur.random_range(-25.0..30.0),
+                        generateur.random_range(-25.0..30.0),
+                    )
+                };
+                let v_ref = o.visibilite(c);
+                let seuil = meilleur_ref;
+                let v_au_dessus = o_r.visibilite_si_au_dessus(c, seuil);
+                let attendu = if v_ref > seuil { v_ref } else { 0.0 };
+                let obtenu = if v_au_dessus > seuil {
+                    v_au_dessus
+                } else {
+                    0.0
+                };
+                assert_eq!(
+                    obtenu.to_bits(),
+                    attendu.to_bits(),
+                    "écart bit-à-bit sur dir_i={dir_i}, k={k}, seuil={seuil}"
+                );
+                meilleur_ref = meilleur_ref.max(v_ref);
+                meilleur_rap = o_r.visibilite_si_mieux(c, meilleur_rap);
+                assert_eq!(meilleur_rap.to_bits(), meilleur_ref.to_bits());
+            }
         }
     }
 }

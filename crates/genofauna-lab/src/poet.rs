@@ -41,12 +41,12 @@ use crate::archipel::{charger_config_archipel, ecrire_json_atomique};
 use crate::evolution::{ecrire_json, entrees_de_la_population, lire_genome};
 use crate::grille::{
     BilanNoeud, MigrantGrille, PaquetMigrants, TransportDossierPartage, TransportGrille,
-    TransportHttp, VERSION_PROTOCOLE_GRILLE,
+    TransportHttp, VERSION_PROTOCOLE_GRILLE, deduire_profil_config,
 };
 use crate::meta::{charger_config_reference, redimensionner_a_densite_constante};
 
-/// Dimension du vecteur environnemental normalisé POET (`11` Meta + `6` POET).
-const DIM_ENV_POET: usize = 17;
+/// Dimension du vecteur environnemental normalisé POET (`11` Meta + `6` POET + `4` V2).
+const DIM_ENV_POET: usize = 21;
 /// Capacité maximale de l'archive FIFO des environnements explorés.
 const CAPACITE_ARCHIVE_ENV: usize = 256;
 /// Nombre de plus proches voisins pour la nouveauté environnementale.
@@ -59,7 +59,9 @@ mc_ok,mc_raison,difficulte,nouveaute_env,pop,herbivores,omnivores,carnivores,\
 reensemencements,naissances,morts,nb_especes,entropie_niches,complexite_eff,\
 profondeur,facultes,bedau_tot,bedau_moy,bedau_nouv,im_em_bits,im_rec_bits,\
 froid_nuit,cout_froid_nord,gradient_ns,bonus_meute,portee_signal,debit_nourriture,\
-rendement_pred,force_morsure,part_toxiques,amplitude_saison";
+rendement_pred,force_morsure,part_toxiques,amplitude_saison,\
+declin_memoire_rapide,energie_objet_moyen,energie_objet_lourd,debit_objets_lourds,\
+part_fast_weights,objets_fractures_periode,objets_fractures_coop_periode";
 
 const ENTETE_TRANSFERTS_POET: &str = "iteration,type_transfert,source_niche,cible_niche,distance_env,migrants_injectes,accepte,detail";
 
@@ -105,6 +107,11 @@ pub struct BornesPoet {
     pub bonus_meute: (f32, f32),
     pub portee_signal: (f32, f32),
     pub debit_nourriture: (f32, f32),
+    // Bornes Substrat V2 (figées à `(0.0, 0.0)` si le module correspondant est inactif).
+    pub declin_memoire_rapide: (f32, f32),
+    pub energie_objet_moyen: (f32, f32),
+    pub energie_objet_lourd: (f32, f32),
+    pub debit_objets_lourds: (f32, f32),
 }
 
 impl BornesPoet {
@@ -129,6 +136,26 @@ impl BornesPoet {
             bonus_meute: (0.35, 2.00),
             portee_signal: (25.0, 85.0),
             debit_nourriture: ((debit_base * 0.55).max(5.0), debit_base * 1.35),
+            declin_memoire_rapide: if config.memoire_rapide.actif {
+                (0.0005, 0.010)
+            } else {
+                (0.0, 0.0)
+            },
+            energie_objet_moyen: if config.objets_physiques.actif {
+                (45.0, 140.0)
+            } else {
+                (0.0, 0.0)
+            },
+            energie_objet_lourd: if config.objets_physiques.actif {
+                (140.0, 380.0)
+            } else {
+                (0.0, 0.0)
+            },
+            debit_objets_lourds: if config.objets_physiques.actif {
+                (0.10, 0.80)
+            } else {
+                (0.0, 0.0)
+            },
         }
     }
 
@@ -191,10 +218,22 @@ impl BornesPoet {
             debit_nourriture: r
                 .debit_nourriture
                 .clamp(self.debit_nourriture.0, self.debit_nourriture.1),
+            declin_memoire_rapide: r
+                .declin_memoire_rapide
+                .clamp(self.declin_memoire_rapide.0, self.declin_memoire_rapide.1),
+            energie_objet_moyen: r
+                .energie_objet_moyen
+                .clamp(self.energie_objet_moyen.0, self.energie_objet_moyen.1),
+            energie_objet_lourd: r
+                .energie_objet_lourd
+                .clamp(self.energie_objet_lourd.0, self.energie_objet_lourd.1),
+            debit_objets_lourds: r
+                .debit_objets_lourds
+                .clamp(self.debit_objets_lourds.0, self.debit_objets_lourds.1),
         }
     }
 
-    /// Représentation normalisée `[0 ; 1]^17` d'un profil environnemental,
+    /// Représentation normalisée `[0 ; 1]^21` d'un profil environnemental,
     /// utilisée pour la distance de nouveauté `k`-NN et la sélection de paires
     /// distantes lors des transferts inter-niches.
     pub fn vecteur_normalise(&self, r: &ReglesPoet) -> [f32; DIM_ENV_POET] {
@@ -224,6 +263,10 @@ impl BornesPoet {
             norm(r.bonus_meute, self.bonus_meute),
             norm(r.portee_signal, self.portee_signal),
             norm(r.debit_nourriture, self.debit_nourriture),
+            norm(r.declin_memoire_rapide, self.declin_memoire_rapide),
+            norm(r.energie_objet_moyen, self.energie_objet_moyen),
+            norm(r.energie_objet_lourd, self.energie_objet_lourd),
+            norm(r.debit_objets_lourds, self.debit_objets_lourds),
         ]
     }
 
@@ -304,6 +347,10 @@ pub fn muter_environnement(
         bonus_meute: mut_val(parent.bonus_meute, bornes.bonus_meute),
         portee_signal: mut_val(parent.portee_signal, bornes.portee_signal),
         debit_nourriture: mut_val(parent.debit_nourriture, bornes.debit_nourriture),
+        declin_memoire_rapide: mut_val(parent.declin_memoire_rapide, bornes.declin_memoire_rapide),
+        energie_objet_moyen: mut_val(parent.energie_objet_moyen, bornes.energie_objet_moyen),
+        energie_objet_lourd: mut_val(parent.energie_objet_lourd, bornes.energie_objet_lourd),
+        debit_objets_lourds: mut_val(parent.debit_objets_lourds, bornes.debit_objets_lourds),
     })
 }
 
@@ -382,6 +429,14 @@ pub struct BilanNiche {
     pub bedau_nouv: u32,
     pub im_em_bits: f32,
     pub im_rec_bits: f32,
+    /// Part `[0 ; 1]` de la population dotée d'une mémoire rapide V2.2 active.
+    pub part_fast_weights: f32,
+    /// Objets moyens/lourds fracturés pendant la fenêtre.
+    pub objets_fractures_periode: u64,
+    /// Objets lourds fracturés en coopération pendant la fenêtre.
+    pub objets_fractures_coop_periode: u64,
+    /// Vrai si au moins un module Substrat V2 (`memoire_rapide` ou `objets_physiques`) est actif.
+    pub v2_actif: bool,
     pub regles: ReglesPoet,
     pub energie_exacte: bool,
 }
@@ -407,25 +462,47 @@ pub fn verifier_critere_minimal(bilan: &BilanNiche, pop_min_niche: usize) -> (bo
 }
 
 /// Score d'innovation écologique 100 % agnostique (MODES + Bedau + persistance
-/// trophique + richesse communicationnelle passive).
+/// trophique + richesse communicationnelle passive + télémétrie V2 passive).
+///
+/// Dé-saturé pour le Substrat V2 (étape `19g-2`) : normalisation logarithmique
+/// de `complexite_eff` (`ln(1+x)/ln(901)`, ne sature plus à `80`) et échelle
+/// étendue pour l'information mutuelle (`IM / 1,20`, ne sature plus à `0,35`).
 pub fn calculer_score_poet(bilan: &BilanNiche, nouveaute_env: f64) -> f64 {
     if bilan.pop_fin == 0 {
         return 0.0;
     }
     let penalite_re = 1.0 / (1.0 + 0.12 * bilan.reensemencements_periode as f64);
+    let comp_norm = ((1.0 + f64::from(bilan.complexite_eff.max(0.0))).ln() / (1.0f64 + 900.0).ln())
+        .clamp(0.0, 1.25);
     let score_modes = (f64::from(bilan.entropie_niches) / 2.5).min(1.0) * 0.45
-        + (f64::from(bilan.complexite_eff) / 80.0).min(1.5) * 0.35
+        + comp_norm * 0.35
         + (f64::from(bilan.facultes) / 6.0).min(1.0) * 0.20;
     let score_bedau = (f64::from(bilan.bedau_nouv) / 8.0).min(1.0) * 0.50
         + (f64::from(bilan.bedau_moy) / 10.0).min(1.0) * 0.50;
-    let score_comm = (f64::from(bilan.im_em_bits + bilan.im_rec_bits) / 0.35).min(1.0);
+    let score_comm = (f64::from(bilan.im_em_bits + bilan.im_rec_bits) / 1.20).min(1.0);
     let score_nouv = nouveaute_env.min(1.0);
 
-    let brut = 0.30 * bilan.persistance_trophique
-        + 0.30 * score_modes
-        + 0.15 * score_bedau
-        + 0.15 * score_comm
-        + 0.10 * score_nouv;
+    let brut = if bilan.v2_actif {
+        let s_fw = f64::from(bilan.part_fast_weights.clamp(0.0, 1.0));
+        let s_obj = ((1.0 + bilan.objets_fractures_periode as f64).ln() / (1.0f64 + 20.0).ln())
+            .clamp(0.0, 1.0);
+        let s_coop = ((1.0 + bilan.objets_fractures_coop_periode as f64).ln()
+            / (1.0f64 + 8.0).ln())
+        .clamp(0.0, 1.0);
+        let score_v2 = 0.35 * s_fw + 0.35 * s_obj + 0.30 * s_coop;
+        0.25 * bilan.persistance_trophique
+            + 0.25 * score_modes
+            + 0.15 * score_bedau
+            + 0.10 * score_comm
+            + 0.15 * score_v2
+            + 0.10 * score_nouv
+    } else {
+        0.30 * bilan.persistance_trophique
+            + 0.30 * score_modes
+            + 0.15 * score_bedau
+            + 0.15 * score_comm
+            + 0.10 * score_nouv
+    };
     brut * penalite_re
 }
 
@@ -438,6 +515,8 @@ fn evaluer_niche(niche: &mut NichePoet, horizon_s: f64) -> BilanNiche {
     let evo_avant = niche.monde.statistiques_evolution();
     let morts_avant = niche.monde.statistiques().morts;
     let proto_avant = niche.monde.stats_proto_langage().clone();
+    let fract_avant = niche.monde.objets_fractures();
+    let fract_coop_avant = niche.monde.objets_fractures_coop();
     let budget = niche.monde.energie_totale_exacte();
 
     let mut nb_ech = 0u32;
@@ -485,6 +564,23 @@ fn evaluer_niche(niche: &mut NichePoet, horizon_s: f64) -> BilanNiche {
     let bedau = niche.bedau.enregistrer(creatures);
     niche.bedau_nouv_cumul += u64::from(bedau.nouvelle_activite);
 
+    let cfg_niche = niche.monde.config();
+    let v2_actif = cfg_niche.memoire_rapide.actif || cfg_niche.objets_physiques.actif;
+    let part_fast_weights = if cfg_niche.memoire_rapide.actif && !creatures.is_empty() {
+        let nb_fw = creatures
+            .iter()
+            .filter(|c| c.genome.capacite_memoire_rapide >= 0.05)
+            .count();
+        nb_fw as f32 / creatures.len() as f32
+    } else {
+        0.0
+    };
+    let objets_fractures_periode = niche.monde.objets_fractures().saturating_sub(fract_avant);
+    let objets_fractures_coop_periode = niche
+        .monde
+        .objets_fractures_coop()
+        .saturating_sub(fract_coop_avant);
+
     let energie_exacte = niche.monde.energie_totale_exacte() == budget;
 
     BilanNiche {
@@ -516,6 +612,10 @@ fn evaluer_niche(niche: &mut NichePoet, horizon_s: f64) -> BilanNiche {
         bedau_nouv: bedau.nouvelle_activite,
         im_em_bits: proto_apres.im_emission_delta_bits(&proto_avant),
         im_rec_bits: proto_apres.im_reception_delta_bits(&proto_avant),
+        part_fast_weights,
+        objets_fractures_periode,
+        objets_fractures_coop_periode,
+        v2_actif,
         regles: ReglesPoet::depuis_config(niche.monde.config()),
         energie_exacte,
     }
@@ -556,11 +656,19 @@ fn prelever_cohorte_transfert(
                 .copied(),
             1 => candidates
                 .iter()
-                .max_by_key(|c| {
-                    (
-                        c.genome.nombre_cables_actifs() + 2 * c.genome.neurones_caches.len(),
-                        c.descendants,
-                    )
+                // Rendement parcimonieux anti-bloat (remplace le sélecteur pro-bloat
+                // `cables + 2*caches`) : favorise les cerveaux économes qui collectent
+                // réellement de l'énergie.
+                .max_by(|a, b| {
+                    let score_parc = |cr: &&genofauna_core::Creature| -> f64 {
+                        let e = cr.energie_mangee.en_unites();
+                        let pen = 1.0 + cr.genome.nombre_cables_actifs() as f64 / 160.0;
+                        (1.0 + e) / pen
+                    };
+                    score_parc(a)
+                        .total_cmp(&score_parc(b))
+                        .then_with(|| a.descendants.cmp(&b.descendants))
+                        .then_with(|| b.id.cmp(&a.id))
                 })
                 .copied(),
             2 => candidates
@@ -829,7 +937,7 @@ pub fn commande_poet(opt: &OptionsPoet) -> Result<ResumePoet, String> {
 
             writeln!(
                 csv_hist,
-                "{},{},{},{},{:.1},{:.4},{},{},{:.3},{:.3},{},{},{},{},{},{},{},{},{:.3},{:.2},{:.2},{:.2},{},{:.2},{},{:.4},{:.4},{:.3},{:.3},{:.3},{:.3},{:.1},{:.1},{:.3},{:.1},{:.3},{:.3}",
+                "{},{},{},{},{:.1},{:.4},{},{},{:.3},{:.3},{},{},{},{},{},{},{},{},{:.3},{:.2},{:.2},{:.2},{},{:.2},{},{:.4},{:.4},{:.3},{:.3},{:.3},{:.3},{:.1},{:.1},{:.3},{:.1},{:.3},{:.3},{:.5},{:.1},{:.1},{:.3},{:.3},{},{}",
                 iter,
                 bilan.niche_id,
                 bilan.nom,
@@ -867,6 +975,13 @@ pub fn commande_poet(opt: &OptionsPoet) -> Result<ResumePoet, String> {
                 bilan.regles.meta.force_morsure,
                 bilan.regles.meta.part_toxiques,
                 bilan.regles.meta.amplitude_saison_debit,
+                bilan.regles.declin_memoire_rapide,
+                bilan.regles.energie_objet_moyen,
+                bilan.regles.energie_objet_lourd,
+                bilan.regles.debit_objets_lourds,
+                bilan.part_fast_weights,
+                bilan.objets_fractures_periode,
+                bilan.objets_fractures_coop_periode,
             )
             .map_err(|e| format!("écriture historique-poet.csv : {e}"))?;
         }
@@ -1126,6 +1241,7 @@ pub fn commande_poet(opt: &OptionsPoet) -> Result<ResumePoet, String> {
                     noeud_source: opt.noeud_id.clone(),
                     ilot_source: niches[meilleure_idx].nom.clone(),
                     temps_source_s: niches[meilleure_idx].monde.temps_simule(),
+                    profil: Some(deduire_profil_config(&opt.config)),
                     creature: exp,
                 });
             }
@@ -1152,6 +1268,7 @@ pub fn commande_poet(opt: &OptionsPoet) -> Result<ResumePoet, String> {
             };
             let paquet = PaquetMigrants {
                 version: VERSION_PROTOCOLE_GRILLE,
+                profil: Some(deduire_profil_config(&opt.config)),
                 noeud_source: opt.noeud_id.clone(),
                 temps_s: bilan_grille.temps_s,
                 migrants: migrants_sortants,
@@ -1356,6 +1473,10 @@ mod tests {
             bedau_nouv: 2,
             im_em_bits: 0.05,
             im_rec_bits: 0.04,
+            part_fast_weights: 0.0,
+            objets_fractures_periode: 0,
+            objets_fractures_coop_periode: 0,
+            v2_actif: false,
             regles: ReglesPoet::depuis_config(&cfg),
             energie_exacte: true,
         };
@@ -1435,5 +1556,159 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir_seq);
         let _ = fs::remove_dir_all(&dir_par);
+    }
+
+    #[test]
+    fn poet_v2_curseurs_score_desature_et_cohorte_anti_bloat() {
+        // 1. Les 4 curseurs V2 mutent dans leurs bornes quand les modules sont actifs.
+        let mut cfg = ConfigMonde::default();
+        cfg.memoire_rapide.actif = true;
+        cfg.objets_physiques.actif = true;
+        let bornes = BornesPoet::pour_config(&cfg);
+        assert!(bornes.declin_memoire_rapide.1 > 0.0);
+        assert!(bornes.energie_objet_lourd.1 > bornes.energie_objet_lourd.0);
+        let base = ReglesPoet::depuis_config(&cfg);
+        let mut g = rng::creer(1974);
+        let mut mute = base;
+        for _ in 0..10 {
+            mute = muter_environnement(mute, &bornes, 0.8, &mut g);
+        }
+        let mut cfg_ap = cfg.clone();
+        mute.appliquer_a(&mut cfg_ap);
+        assert!(cfg_ap.valider().is_ok());
+        assert_ne!(
+            (
+                cfg_ap.memoire_rapide.declin_par_s,
+                cfg_ap.objets_physiques.energie_objet_moyen,
+                cfg_ap.objets_physiques.energie_objet_lourd,
+                cfg_ap.objets_physiques.debit_lourds,
+            ),
+            (
+                cfg.memoire_rapide.declin_par_s,
+                cfg.objets_physiques.energie_objet_moyen,
+                cfg.objets_physiques.energie_objet_lourd,
+                cfg.objets_physiques.debit_lourds,
+            )
+        );
+
+        // 2. calculer_score_poet ne sature plus à complexite_eff = 80 ni à IM = 0.35.
+        let b_bas = BilanNiche {
+            niche_id: 0,
+            nom: "v2".to_string(),
+            age_iterations: 1,
+            temps_s: 300.0,
+            pop_fin: 40,
+            herbivores_fin: 35,
+            omnivores_fin: 2,
+            carnivores_fin: 3,
+            reensemencements_periode: 0,
+            naissances_periode: 10,
+            morts_periode: 8,
+            persistance_trophique: 1.0,
+            nb_especes: 4,
+            entropie_niches: 1.5,
+            complexite_eff: 120.0,
+            profondeur: 3.0,
+            facultes: 4.0,
+            bedau_tot: 20,
+            bedau_moy: 3.0,
+            bedau_nouv: 3,
+            im_em_bits: 0.25,
+            im_rec_bits: 0.25,
+            part_fast_weights: 0.5,
+            objets_fractures_periode: 0,
+            objets_fractures_coop_periode: 0,
+            v2_actif: true,
+            regles: base,
+            energie_exacte: true,
+        };
+        let mut b_haut = b_bas.clone();
+        b_haut.complexite_eff = 600.0;
+        b_haut.im_em_bits = 0.55;
+        b_haut.im_rec_bits = 0.55;
+        b_haut.objets_fractures_periode = 6;
+        b_haut.objets_fractures_coop_periode = 2;
+        assert!(
+            calculer_score_poet(&b_haut, 0.5) > calculer_score_poet(&b_bas, 0.5) + 0.08,
+            "le score POET V2 ne doit plus saturer au-dessus de 80 / 0,35 bit"
+        );
+
+        // 3. prelever_cohorte_transfert (k % 4 == 1) ne préfère plus le bloat pur.
+        let mut cfg_m = ConfigMonde {
+            largeur: 100.0,
+            hauteur: 100.0,
+            energie_totale_max: 20_000.0,
+            granules_initiales: 120,
+            debit_nourriture: 8.0,
+            ..ConfigMonde::default()
+        };
+        cfg_m.creatures.nombre = 0;
+        let g_parc = Genome::braitenberg(&cfg_m.creatures);
+        let mut g_bloat = Genome::braitenberg(&cfg_m.creatures);
+        for _ in 0..80 {
+            let id_h = g_bloat.nouvel_identifiant();
+            g_bloat
+                .neurones_caches
+                .push(genofauna_core::genome::NeuroneCache {
+                    id: id_h,
+                    biais: 0.0,
+                    tau: 1.0,
+                });
+            g_bloat.cables.push(genofauna_core::genome::CableGene {
+                source: genofauna_core::genome::RefNeurone::Cache { id: id_h },
+                cible: genofauna_core::genome::RefNeurone::Sortie {
+                    cote: genofauna_core::genome::Cote::Gauche,
+                },
+                poids: 0.01,
+                actif: true,
+            });
+        }
+        let (mut m, _) =
+            Monde::nouveau_avec_population(cfg_m, vec![(g_parc, 1), (g_bloat, 1)]).unwrap();
+        for _ in 0..10 {
+            m.pas();
+        }
+        let coh = prelever_cohorte_transfert(&m, "src", 2, 0);
+        assert_eq!(coh.len(), 2);
+        // Même à énergie égale (0), k=0 prend id 1 (parc) et k=1 prend le seul restant,
+        // donc on teste directement avec 3 individus où 2 sont restants pour k=1.
+        let mut cfg_m3 = ConfigMonde {
+            largeur: 100.0,
+            hauteur: 100.0,
+            energie_totale_max: 20_000.0,
+            granules_initiales: 0,
+            debit_nourriture: 0.0,
+            ..ConfigMonde::default()
+        };
+        cfg_m3.creatures.nombre = 0;
+        let g_p1 = Genome::braitenberg(&cfg_m3.creatures);
+        let mut g_b = Genome::braitenberg(&cfg_m3.creatures);
+        for _ in 0..80 {
+            let id_h = g_b.nouvel_identifiant();
+            g_b.neurones_caches
+                .push(genofauna_core::genome::NeuroneCache {
+                    id: id_h,
+                    biais: 0.0,
+                    tau: 1.0,
+                });
+            g_b.cables.push(genofauna_core::genome::CableGene {
+                source: genofauna_core::genome::RefNeurone::Cache { id: id_h },
+                cible: genofauna_core::genome::RefNeurone::Sortie {
+                    cote: genofauna_core::genome::Cote::Droite,
+                },
+                poids: 0.01,
+                actif: true,
+            });
+        }
+        let g_p2 = Genome::braitenberg(&cfg_m3.creatures);
+        let (m3, _) =
+            Monde::nouveau_avec_population(cfg_m3, vec![(g_p1, 1), (g_b, 1), (g_p2, 1)]).unwrap();
+        let coh3 = prelever_cohorte_transfert(&m3, "src", 2, 0);
+        assert_eq!(coh3.len(), 2);
+        assert!(
+            coh3[1].genome.nombre_cables_actifs() < 10,
+            "k=1 doit retenir le génome parcimonieux plutôt que le bloat à 82 câbles (eu {})",
+            coh3[1].genome.nombre_cables_actifs()
+        );
     }
 }

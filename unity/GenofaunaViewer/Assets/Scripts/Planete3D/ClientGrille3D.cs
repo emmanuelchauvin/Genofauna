@@ -82,6 +82,7 @@ namespace Genofauna.Planete3D
     {
         public uint version_protocole;
         public string version_moteur;
+        public string profil_grille;
         public bool mode_public;
         public uint record_ig_mondial;
         public int palier_mondial;
@@ -503,7 +504,8 @@ namespace Genofauna.Planete3D
 
             // Sessions de 300 s simulées (~15–30 s réelles) afin d'écrire rapidement un
             // instantané observable en 3D (« Observer ma parcelle de la Grille ») et d'enchaîner.
-            string args = $"contribuer --relais \"{UrlRelais}\" --pseudo \"{pseudoPropre}\" --cpu {cpu} --dossier \"{dossierData}\" --sessions 9999 --duree 300";
+            // Profil Substrat V2 Pur + espacement 1 h des `POST /soumettre-record` (anti-auto-DoS).
+            string args = $"contribuer --relais \"{UrlRelais}\" --pseudo \"{pseudoPropre}\" --config \"config/etape19f-unification-p4.toml\" --cpu {cpu} --dossier \"{dossierData}\" --sessions 9999 --duree 300 --intervalle-record-s 3600";
             if (!string.IsNullOrWhiteSpace(horaires))
             {
                 args += $" --horaires \"{horaires.Trim()}\"";

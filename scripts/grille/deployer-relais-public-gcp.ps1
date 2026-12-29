@@ -1,4 +1,4 @@
-﻿# Déploie le relais public permanent « Grande Grille Citoyenne » sur GCP Always Free
+# Déploie le relais public permanent « Grande Grille Citoyenne » sur GCP Always Free
 # (0 EUR/mois : 1 VM e2-micro en us-central1-a + disque standard 20 Go [<= 30 Go gratuits]
 #  + upload des sources Rust locales [compatible dépôt privé] + systemd + HTTPS automatique Caddy).
 #
@@ -38,6 +38,7 @@ $ErrorActionPreference = "Stop"
 # 2. Script de bootstrap système (swap 2 Go + paquets build + Caddy HTTPS)
 $ecoute = if ($Domaine) { "127.0.0.1:7878" } else { "0.0.0.0:7878" }
 $argAdmin = if ($JetonAdmin) { "--jeton-admin $JetonAdmin" } else { "" }
+$argCors = if ($Domaine) { "--cors-origine https://genofauna.com" } else { "" }
 
 $startup = @"
 #!/usr/bin/env bash
@@ -137,7 +138,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/genofauna
-ExecStart=/opt/genofauna/genofauna-lab grille-relais --ecoute $ecoute --public --etat-dir /var/lib/genofauna-relais --capacite-file 1024 --max-req-par-min 180 $argAdmin
+ExecStart=/opt/genofauna/genofauna-lab grille-relais --ecoute $ecoute --public --etat-dir /var/lib/genofauna-relais --capacite-file 1024 --max-req-par-min 180 --config-verif /opt/genofauna/config/etape19f-unification-p4.toml $argCors $argAdmin
 Restart=always
 RestartSec=3
 

@@ -58,6 +58,10 @@ pub struct ConfigReproduction {
     pub poids_topologie: f32,
     /// Poids de l'écart moyen des poids synaptiques sur les câbles homologues.
     pub poids_poids: f32,
+    /// Probabilité de greffer un sous-circuit / module disjoint du parent le plus
+    /// faible lors du croisement NEAT (`0.0` par défaut → empreintes antérieures
+    /// strictement bit-à-bit intactes).
+    pub proba_greffage_modulaire: f32,
 }
 
 impl Default for ConfigReproduction {
@@ -74,6 +78,7 @@ impl Default for ConfigReproduction {
             poids_ecologie: 2.0,
             poids_topologie: 1.0,
             poids_poids: 0.35,
+            proba_greffage_modulaire: 0.0,
         }
     }
 }
@@ -97,6 +102,11 @@ impl ConfigReproduction {
         }
         if !self.proba_repli_asexue.is_finite() || !(0.0..=1.0).contains(&self.proba_repli_asexue) {
             return Err("reproduction.proba_repli_asexue doit être dans [0 ; 1]".to_string());
+        }
+        if !self.proba_greffage_modulaire.is_finite()
+            || !(0.0..=1.0).contains(&self.proba_greffage_modulaire)
+        {
+            return Err("reproduction.proba_greffage_modulaire doit être dans [0 ; 1]".to_string());
         }
         for (nom, val) in [
             ("reproduction.poids_corps", self.poids_corps),
@@ -293,7 +303,35 @@ fn croiser_f32(a: f32, b: f32, rng: &mut Generateur) -> f32 {
     }
 }
 
-/// Croisement génétique déterministe à la NEAT entre deux parents compatibles.
+/// Vérifie s'il existe déjà un chemin dirigé `depart -> ... -> cible` sur les
+/// câbles donnés (évite de créer un cycle lors d'un greffage modulaire non récurrent).
+fn existe_chemin_dirige(cables: &[CableGene], depart: CleNeurone, cible: CleNeurone) -> bool {
+    if depart == cible {
+        return true;
+    }
+    let mut visites: BTreeSet<CleNeurone> = BTreeSet::new();
+    let mut pile = vec![depart];
+    while let Some(n) = pile.pop() {
+        if !visites.insert(n) {
+            continue;
+        }
+        for c in cables {
+            if CleNeurone::depuis(c.source) == n {
+                let next = CleNeurone::depuis(c.cible);
+                if next == cible {
+                    return true;
+                }
+                if !visites.contains(&next) {
+                    pile.push(next);
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Croisement génétique déterministe à la NEAT entre deux parents compatibles,
+/// sans greffage modulaire (préserve strictement les empreintes 10a–19f).
 ///
 /// - `a_plus_fort` désigne le parent dont les gènes topologiques disjoints /
 ///   excédentaires et la structure d'organes de référence sont hérités ;
@@ -308,6 +346,23 @@ pub fn croiser_genomes(
     parent_a: &Genome,
     parent_b: &Genome,
     a_plus_fort: bool,
+    rng: &mut Generateur,
+) -> Genome {
+    croiser_genomes_modulaire(parent_a, parent_b, a_plus_fort, 0.0, false, rng)
+}
+
+/// Croisement génétique déterministe à la NEAT avec greffage probabiliste de
+/// sous-circuits disjoints issus du parent `faible` (étape `19g-2`).
+///
+/// Lorsque `proba_greffage_modulaire == 0.0`, aucun tirage RNG supplémentaire
+/// n'est consommé et le résultat est strictement identique bit à bit à
+/// [`croiser_genomes`].
+pub fn croiser_genomes_modulaire(
+    parent_a: &Genome,
+    parent_b: &Genome,
+    a_plus_fort: bool,
+    proba_greffage_modulaire: f32,
+    recurrent: bool,
     rng: &mut Generateur,
 ) -> Genome {
     let (fort, faible) = if a_plus_fort {
@@ -425,6 +480,181 @@ pub fn croiser_genomes(
         });
     }
 
+    // 4 bis. Greffage modulaire opt-in (étape 19g-2) : importe un sous-circuit
+    //        caché disjoint (avec remappage propre d'identifiant) ou jusqu'à 4
+    //        câbles directs actifs disjoints du parent `faible`.
+    //        Zéro tirage RNG si `proba_greffage_modulaire <= 0.0`.
+    let mut prochain_id_greffe = {
+        let mut max_id = paire_deplaceurs.id;
+        for p in &paires_yeux {
+            max_id = max_id.max(p.id);
+        }
+        for n in &neurones_caches {
+            max_id = max_id.max(n.id);
+        }
+        fort.prochain_id
+            .max(faible.prochain_id)
+            .max(max_id.saturating_add(1))
+    };
+    let mut regles_greffees: Vec<ReglePlasticiteCable> = Vec::new();
+    let mut mod_greffe: Option<(u32, u16)> = None;
+    let mut taux_mutation_modules_greffe = fort.taux_mutation_modules.clone();
+    let mut modulateur_greffe: Option<u32> = None;
+
+    if proba_greffage_modulaire > 0.0 && rng.random::<f32>() < proba_greffage_modulaire {
+        let entree_compatible = |r: RefNeurone| match r {
+            RefNeurone::Entree { paire, .. } => ids_yeux.contains(&paire),
+            _ => true,
+        };
+        let mut caches_faible_candidats: Vec<&NeuroneCache> = Vec::new();
+        for n_f in &faible.neurones_caches {
+            let deja_present_identique = caches_presents.contains(&n_f.id)
+                && fort.cables.iter().any(|c| {
+                    c.actif
+                        && (c.source == RefNeurone::Cache { id: n_f.id }
+                            || c.cible == RefNeurone::Cache { id: n_f.id })
+                });
+            if deja_present_identique {
+                continue;
+            }
+            let a_cable_compatible = faible.cables.iter().any(|c| {
+                c.actif
+                    && (c.source == RefNeurone::Cache { id: n_f.id }
+                        || c.cible == RefNeurone::Cache { id: n_f.id })
+                    && entree_compatible(c.source)
+                    && entree_compatible(c.cible)
+            });
+            if a_cable_compatible {
+                caches_faible_candidats.push(n_f);
+            }
+        }
+        caches_faible_candidats.sort_by_key(|n| n.id);
+
+        if !caches_faible_candidats.is_empty() {
+            let idx = rng.random_range(0..caches_faible_candidats.len() as u32) as usize;
+            let n_f = *caches_faible_candidats[idx];
+            let nouvel_id = prochain_id_greffe;
+            prochain_id_greffe = prochain_id_greffe.saturating_add(1);
+            let mut nouveau_neurone = n_f;
+            nouveau_neurone.id = nouvel_id;
+
+            let remapper = |r: RefNeurone| match r {
+                RefNeurone::Cache { id } if id == n_f.id => RefNeurone::Cache { id: nouvel_id },
+                autre => autre,
+            };
+
+            let mut nouveaux_cables: Vec<CableGene> = Vec::new();
+            let mut cles_ajoutees: BTreeSet<CleCable> = BTreeSet::new();
+            for c in &faible.cables {
+                if !c.actif {
+                    continue;
+                }
+                let touche = c.source == RefNeurone::Cache { id: n_f.id }
+                    || c.cible == RefNeurone::Cache { id: n_f.id };
+                if !touche {
+                    continue;
+                }
+                // Ne greffe que les connexions vers des neurones présents chez
+                // l'enfant (évite les références pendantes vers d'autres cachés de faible).
+                let ok_autre = |r: RefNeurone| match r {
+                    RefNeurone::Entree { paire, .. } => ids_yeux.contains(&paire),
+                    RefNeurone::Cache { id } => id == n_f.id || caches_presents.contains(&id),
+                    _ => true,
+                };
+                if !ok_autre(c.source) || !ok_autre(c.cible) {
+                    continue;
+                }
+                let mut cg = *c;
+                cg.source = remapper(cg.source);
+                cg.cible = remapper(cg.cible);
+                let cle = (CleNeurone::depuis(cg.source), CleNeurone::depuis(cg.cible));
+                if cles_vues.contains(&cle) || !cles_ajoutees.insert(cle) {
+                    continue;
+                }
+                if !recurrent && existe_chemin_dirige(&cables, cle.1, cle.0) {
+                    continue;
+                }
+                if !recurrent {
+                    // Vérifie aussi contre les câbles déjà retenus dans ce greffon.
+                    let mut essai = cables.clone();
+                    essai.extend_from_slice(&nouveaux_cables);
+                    if existe_chemin_dirige(&essai, cle.1, cle.0) {
+                        continue;
+                    }
+                }
+                nouveaux_cables.push(cg);
+            }
+
+            if !nouveaux_cables.is_empty() {
+                neurones_caches.push(nouveau_neurone);
+                caches_presents.insert(nouvel_id);
+                caches_utilises.insert(nouvel_id);
+                for cg in &nouveaux_cables {
+                    let cle = (CleNeurone::depuis(cg.source), CleNeurone::depuis(cg.cible));
+                    cles_vues.insert(cle);
+                    cables.push(*cg);
+                }
+                // Propage les règles de plasticité associées au sous-circuit greffé.
+                for r in &faible.regles_plasticite {
+                    if !r.plasticite.est_active() {
+                        continue;
+                    }
+                    let sr = remapper(r.source);
+                    let cb = remapper(r.cible);
+                    let cle = (CleNeurone::depuis(sr), CleNeurone::depuis(cb));
+                    if cles_ajoutees.contains(&cle) {
+                        regles_greffees.push(ReglePlasticiteCable {
+                            source: sr,
+                            cible: cb,
+                            plasticite: r.plasticite,
+                        });
+                    }
+                }
+                if faible.modulateurs_internes.contains(&n_f.id) {
+                    modulateur_greffe = Some(nouvel_id);
+                }
+                if !taux_mutation_modules_greffe.is_empty() {
+                    let mod_id = taux_mutation_modules_greffe.len().min(u16::MAX as usize) as u16;
+                    taux_mutation_modules_greffe.push(1.0);
+                    mod_greffe = Some((nouvel_id, mod_id));
+                }
+            }
+        } else {
+            // Repli : greffe jusqu'à 4 câbles directs actifs disjoints du parent faible.
+            let mut directs_disjoints: Vec<&CableGene> = faible
+                .cables
+                .iter()
+                .filter(|c| {
+                    c.actif
+                        && entree_compatible(c.source)
+                        && !matches!(c.source, RefNeurone::Cache { .. })
+                        && !matches!(c.cible, RefNeurone::Cache { .. })
+                        && !cles_vues
+                            .contains(&(CleNeurone::depuis(c.source), CleNeurone::depuis(c.cible)))
+                })
+                .collect();
+            directs_disjoints
+                .sort_by_key(|c| (CleNeurone::depuis(c.source), CleNeurone::depuis(c.cible)));
+            let nb = directs_disjoints.len().min(4);
+            if nb > 0 {
+                let depart = rng.random_range(0..directs_disjoints.len() as u32) as usize;
+                for offset in 0..nb {
+                    let c = *directs_disjoints[(depart + offset) % directs_disjoints.len()];
+                    let cle = (CleNeurone::depuis(c.source), CleNeurone::depuis(c.cible));
+                    if !cles_vues.insert(cle) {
+                        continue;
+                    }
+                    cables.push(c);
+                    if let Some(r) = faible.regles_plasticite.iter().find(|r| {
+                        r.source == c.source && r.cible == c.cible && r.plasticite.est_active()
+                    }) {
+                        regles_greffees.push(*r);
+                    }
+                }
+            }
+        }
+    }
+
     // 5. Morphologie 3D héritable
     let ma = &parent_a.morphologie;
     let mb = &parent_b.morphologie;
@@ -454,87 +684,107 @@ pub fn croiser_genomes(
 
     // 5 bis. Méta-plasticité locale V2.1 (étape 18a) : aucun tirage RNG si les
     //        deux parents sont V1 (vecteurs vides → empreintes 10a–17c intactes).
-    let regles_plasticite =
-        if parent_a.regles_plasticite.is_empty() && parent_b.regles_plasticite.is_empty() {
-            Vec::new()
-        } else {
-            let cables_enfant: BTreeSet<(RefNeurone, RefNeurone)> =
-                cables.iter().map(|c| (c.source, c.cible)).collect();
-            let mut regles_faible: BTreeMap<(RefNeurone, RefNeurone), PlasticiteLocale> =
-                BTreeMap::new();
-            for r in &faible.regles_plasticite {
-                regles_faible.insert((r.source, r.cible), r.plasticite);
+    let regles_plasticite = if parent_a.regles_plasticite.is_empty()
+        && parent_b.regles_plasticite.is_empty()
+        && regles_greffees.is_empty()
+    {
+        Vec::new()
+    } else {
+        let cables_enfant: BTreeSet<(RefNeurone, RefNeurone)> = cables
+            .iter()
+            .filter(|c| c.actif)
+            .map(|c| (c.source, c.cible))
+            .collect();
+        let mut regles_faible: BTreeMap<(RefNeurone, RefNeurone), PlasticiteLocale> =
+            BTreeMap::new();
+        for r in &faible.regles_plasticite {
+            regles_faible.insert((r.source, r.cible), r.plasticite);
+        }
+        let mut fusion: BTreeMap<(RefNeurone, RefNeurone), PlasticiteLocale> = BTreeMap::new();
+        for r in &fort.regles_plasticite {
+            let cle = (r.source, r.cible);
+            if !cables_enfant.contains(&cle) {
+                continue;
             }
-            let mut fusion: BTreeMap<(RefNeurone, RefNeurone), PlasticiteLocale> = BTreeMap::new();
-            for r in &fort.regles_plasticite {
-                let cle = (r.source, r.cible);
-                if !cables_enfant.contains(&cle) {
-                    continue;
+            let pl = if let Some(pb) = regles_faible.get(&cle) {
+                PlasticiteLocale {
+                    eta: croiser_f32(r.plasticite.eta, pb.eta, rng).clamp(0.0, 1.0),
+                    a: croiser_f32(r.plasticite.a, pb.a, rng).clamp(-1.0, 1.0),
+                    b: croiser_f32(r.plasticite.b, pb.b, rng).clamp(-1.0, 1.0),
+                    c: croiser_f32(r.plasticite.c, pb.c, rng).clamp(-1.0, 1.0),
+                    d: croiser_f32(r.plasticite.d, pb.d, rng).clamp(-1.0, 1.0),
+                    tau_eligibilite: croiser_f32(
+                        r.plasticite.tau_eligibilite,
+                        pb.tau_eligibilite,
+                        rng,
+                    )
+                    .max(0.1),
                 }
-                let pl = if let Some(pb) = regles_faible.get(&cle) {
-                    PlasticiteLocale {
-                        eta: croiser_f32(r.plasticite.eta, pb.eta, rng).clamp(0.0, 1.0),
-                        a: croiser_f32(r.plasticite.a, pb.a, rng).clamp(-1.0, 1.0),
-                        b: croiser_f32(r.plasticite.b, pb.b, rng).clamp(-1.0, 1.0),
-                        c: croiser_f32(r.plasticite.c, pb.c, rng).clamp(-1.0, 1.0),
-                        d: croiser_f32(r.plasticite.d, pb.d, rng).clamp(-1.0, 1.0),
-                        tau_eligibilite: croiser_f32(
-                            r.plasticite.tau_eligibilite,
-                            pb.tau_eligibilite,
-                            rng,
-                        )
-                        .max(0.1),
-                    }
-                } else {
-                    r.plasticite
-                };
-                if pl.est_active() {
-                    fusion.insert(cle, pl);
-                }
+            } else {
+                r.plasticite
+            };
+            if pl.est_active() {
+                fusion.insert(cle, pl);
             }
-            for r in &faible.regles_plasticite {
-                let cle = (r.source, r.cible);
-                if cables_enfant.contains(&cle)
-                    && !fusion.contains_key(&cle)
-                    && r.plasticite.est_active()
-                    && rng.random::<bool>()
-                {
-                    fusion.insert(cle, r.plasticite);
-                }
+        }
+        for r in &faible.regles_plasticite {
+            let cle = (r.source, r.cible);
+            if cables_enfant.contains(&cle)
+                && !fusion.contains_key(&cle)
+                && r.plasticite.est_active()
+                && rng.random::<bool>()
+            {
+                fusion.insert(cle, r.plasticite);
             }
-            fusion
-                .into_iter()
-                .map(|((source, cible), plasticite)| ReglePlasticiteCable {
-                    source,
-                    cible,
-                    plasticite,
-                })
-                .collect()
-        };
+        }
+        for r in regles_greffees {
+            let cle = (r.source, r.cible);
+            if cables_enfant.contains(&cle) && r.plasticite.est_active() {
+                fusion.entry(cle).or_insert(r.plasticite);
+            }
+        }
+        fusion
+            .into_iter()
+            .map(|((source, cible), plasticite)| ReglePlasticiteCable {
+                source,
+                cible,
+                plasticite,
+            })
+            .collect()
+    };
 
-    let modulateurs_internes =
-        if parent_a.modulateurs_internes.is_empty() && parent_b.modulateurs_internes.is_empty() {
-            Vec::new()
-        } else {
-            let mut mods: Vec<u32> = fort
-                .modulateurs_internes
-                .iter()
-                .copied()
-                .filter(|id| caches_presents.contains(id))
-                .collect();
-            for &id in &faible.modulateurs_internes {
-                if mods.len() >= MODULATEURS_INTERNES_MAX {
-                    break;
-                }
-                if caches_presents.contains(&id) && !mods.contains(&id) && rng.random::<bool>() {
-                    mods.push(id);
-                }
+    let modulateurs_internes = if parent_a.modulateurs_internes.is_empty()
+        && parent_b.modulateurs_internes.is_empty()
+        && modulateur_greffe.is_none()
+    {
+        Vec::new()
+    } else {
+        let mut mods: Vec<u32> = fort
+            .modulateurs_internes
+            .iter()
+            .copied()
+            .filter(|id| caches_presents.contains(id))
+            .collect();
+        for &id in &faible.modulateurs_internes {
+            if mods.len() >= MODULATEURS_INTERNES_MAX {
+                break;
             }
-            mods.sort_unstable();
-            mods.dedup();
-            mods.truncate(MODULATEURS_INTERNES_MAX);
-            mods
-        };
+            if caches_presents.contains(&id) && !mods.contains(&id) && rng.random::<bool>() {
+                mods.push(id);
+            }
+        }
+        if let Some(id_m) = modulateur_greffe
+            && mods.len() < MODULATEURS_INTERNES_MAX
+            && caches_presents.contains(&id_m)
+            && !mods.contains(&id_m)
+        {
+            mods.push(id_m);
+        }
+        mods.sort_unstable();
+        mods.dedup();
+        mods.truncate(MODULATEURS_INTERNES_MAX);
+        mods
+    };
 
     // 6. Prochain identifiant libre > tous les IDs présents
     let mut max_id = paire_deplaceurs.id;
@@ -544,10 +794,7 @@ pub fn croiser_genomes(
     for n in &neurones_caches {
         max_id = max_id.max(n.id);
     }
-    let prochain_id = fort
-        .prochain_id
-        .max(faible.prochain_id)
-        .max(max_id.saturating_add(1));
+    let prochain_id = prochain_id_greffe.max(max_id.saturating_add(1));
 
     Genome {
         version: fort.version,
@@ -665,13 +912,19 @@ pub fn croiser_genomes(
                 croiser_f32(parent_a.biais_vocal[2], parent_b.biais_vocal[2], rng).clamp(-4.0, 4.0),
             ]
         },
-        modules_caches: fort
-            .modules_caches
-            .iter()
-            .copied()
-            .filter(|(id, _)| caches_utilises.contains(id))
-            .collect(),
-        taux_mutation_modules: fort.taux_mutation_modules.clone(),
+        modules_caches: {
+            let mut mc: Vec<(u32, u16)> = fort
+                .modules_caches
+                .iter()
+                .copied()
+                .filter(|(id, _)| caches_utilises.contains(id))
+                .collect();
+            if let Some(m) = mod_greffe {
+                mc.push(m);
+            }
+            mc
+        },
+        taux_mutation_modules: taux_mutation_modules_greffe,
     }
 }
 
@@ -890,5 +1143,103 @@ mod tests {
         assert_eq!(id2, 1, "un individu proche rejoint la même espèce");
         assert_eq!(id3, 2, "un carnivore fonde une nouvelle espèce");
         assert_eq!(reg.nombre_actives(), 2);
+    }
+
+    #[test]
+    fn croisement_modulaire_greffe_sous_circuit_disjoint_sans_collision() {
+        let cc = ConfigCreatures::default();
+        let mut r = rng::creer(1973);
+        let mut fort = Genome::braitenberg(&cc);
+        let mut faible = Genome::braitenberg(&cc);
+
+        // Collision volontaire d'ID sur un neurone caché présent chez fort et faible.
+        let id_fort = fort.prochain_id;
+        fort.prochain_id += 1;
+        fort.neurones_caches.push(NeuroneCache {
+            id: id_fort,
+            biais: 0.1,
+            tau: 1.0,
+        });
+        fort.cables.push(CableGene {
+            source: RefNeurone::Cache { id: id_fort },
+            cible: RefNeurone::Sortie { cote: Cote::Gauche },
+            poids: 0.4,
+            actif: true,
+        });
+
+        let id_faible = faible.prochain_id;
+        faible.prochain_id += 1;
+        faible.neurones_caches.push(NeuroneCache {
+            id: id_faible,
+            biais: -0.2,
+            tau: 3.0,
+        });
+        // Neurone caché disjoint de faible avec ID distinct.
+        let id_disjoint = faible.prochain_id;
+        faible.prochain_id += 1;
+        faible.neurones_caches.push(NeuroneCache {
+            id: id_disjoint,
+            biais: 0.35,
+            tau: 5.0,
+        });
+        let src_in = RefNeurone::Entree {
+            paire: faible.paires_yeux[0].id,
+            cote: Cote::Gauche,
+            canal: 0,
+        };
+        let dst_out = RefNeurone::Sortie { cote: Cote::Droite };
+        faible.cables.push(CableGene {
+            source: src_in,
+            cible: RefNeurone::Cache { id: id_disjoint },
+            poids: 1.2,
+            actif: true,
+        });
+        faible.cables.push(CableGene {
+            source: RefNeurone::Cache { id: id_disjoint },
+            cible: dst_out,
+            poids: -0.7,
+            actif: true,
+        });
+        faible.regles_plasticite.push(ReglePlasticiteCable {
+            source: RefNeurone::Cache { id: id_disjoint },
+            cible: dst_out,
+            plasticite: PlasticiteLocale {
+                eta: 0.4,
+                a: 0.8,
+                b: 0.0,
+                c: 0.0,
+                d: 0.0,
+                tau_eligibilite: 2.0,
+            },
+        });
+        faible.modulateurs_internes.push(id_disjoint);
+
+        // 1. proba = 0.0 strictement bit-identique à croiser_genomes.
+        let mut r1 = rng::creer(4242);
+        let mut r2 = rng::creer(4242);
+        let e_ref = croiser_genomes(&fort, &faible, true, &mut r1);
+        let e_zero = croiser_genomes_modulaire(&fort, &faible, true, 0.0, false, &mut r2);
+        assert_eq!(e_ref, e_zero);
+
+        // 2. proba = 1.0 greffe le sous-circuit disjoint + plasticité avec un ID neuf sans collision.
+        let enfant = croiser_genomes_modulaire(&fort, &faible, true, 1.0, false, &mut r);
+        enfant.valider().expect("génome greffé valide");
+        assert!(enfant.cerveau(1).is_ok());
+        assert_eq!(enfant.neurones_caches.len(), 2);
+        let nouveau_id = enfant
+            .neurones_caches
+            .iter()
+            .find(|n| n.id != id_fort)
+            .expect("neurone caché greffé présent")
+            .id;
+        assert_ne!(nouveau_id, id_fort);
+        assert!(
+            enfant
+                .regles_plasticite
+                .iter()
+                .any(|rg| rg.source == RefNeurone::Cache { id: nouveau_id }),
+            "la règle de plasticité du greffon doit être remappée sur le nouvel ID"
+        );
+        assert!(enfant.modulateurs_internes.contains(&nouveau_id));
     }
 }

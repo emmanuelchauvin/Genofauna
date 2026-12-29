@@ -1146,4 +1146,49 @@ mod tests {
             assert_eq!(a_s.energie_totale_exacte(), a_s.budget_energie_exact());
         }
     }
+
+    #[test]
+    #[ignore = "benchmark CPU 19g : lancer en --release -- --ignored --nocapture"]
+    fn benchmark_etape19f_cpu() {
+        let racine = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let cfg = charger_config_archipel(&racine.join("config/etape19f-unification-p4.toml"))
+            .expect("config/etape19f-unification-p4.toml valide");
+        let p2c = lire_genome(&racine.join("genomes/champion-social-palier2-19c.json")).unwrap();
+        let p2cc = lire_genome(&racine.join("genomes/champion-social-palier2-19c-c.json")).unwrap();
+        let p1 = lire_genome(&racine.join("genomes/champion-palier1-14e.json")).unwrap();
+        let pred1 = lire_genome(&racine.join("genomes/predateur-5c.json")).unwrap();
+        let pred2 = lire_genome(&racine.join("genomes/carnivore-meute-10.json")).unwrap();
+        let pop = vec![(p2c, 70), (p2cc, 55), (p1, 55), (pred1, 12), (pred2, 13)];
+        let pops_depart = vec![pop; cfg.ilots.len()];
+        let mut archipel = Archipel::nouveau(cfg, Some(pops_depart)).expect("archipel 19f");
+        let budget = archipel.budget_energie_exact();
+        let tranches = (120.0 * 30.0 / f64::from(archipel.pas_synchronisation)).round() as usize;
+        let t0 = Instant::now();
+        for _ in 0..tranches {
+            archipel.avancer_tranche();
+        }
+        let duree_s = t0.elapsed().as_secs_f64();
+        let pas_totaux = tranches as u64 * u64::from(archipel.pas_synchronisation);
+        assert_eq!(archipel.energie_totale_exacte(), budget);
+        let pops: Vec<usize> = archipel
+            .ilots
+            .iter()
+            .map(|i| i.monde.creatures().len())
+            .collect();
+        println!(
+            "=== BENCHMARK etape19f (120 s seq, {} tranches, {} pas/ilot) ===",
+            tranches, pas_totaux
+        );
+        println!(
+            "  Duree murale : {:.3} s | Vitesse : {:.1} pas-ilot/s | Empreinte : {:016x} | Pops : {:?}",
+            duree_s,
+            (pas_totaux as f64 * archipel.ilots.len() as f64) / duree_s,
+            archipel.empreinte(),
+            pops
+        );
+    }
 }

@@ -108,6 +108,11 @@ struct EtatMetaPlasticite {
     somme_eta_plastique: f32,
     /// Nombre précalculé de liens actifs réellement plastiques (`eta > 0`).
     nb_synapses_plastiques: usize,
+    /// Cache des coefficients `alpha_e = 1 - exp(-dt / tau_e)` par lien actif
+    /// (évite `exp()` à chaque pas ; résultat strictement bit-à-bit identique).
+    alphas_eligibilite: Vec<f32>,
+    /// Paramètres `(dt, tau_min, tau_max)` correspondant au cache `alphas_eligibilite`.
+    cache_dt_tau: (f32, f32, f32),
 }
 
 /// Réseau de neurones d'une créature.
@@ -129,10 +134,15 @@ pub struct Cerveau {
     /// utilisé par la plasticité hebbienne neuromodulée de l'étape 11 pour le
     /// rappel homéostatique et la mesure de dérive synaptique).
     poids_initiaux: Vec<f32>,
-    /// Masque de bits des entrées (0..64) qui atteignent au moins une sortie
+    /// Masque de bits des entrées (0..128) qui atteignent au moins une sortie
     /// via des câbles actifs (permet de sauter les capteurs inutilisés hors
-    /// enregistrement de rejeu).
-    masque_entrees_lues: u64,
+    /// enregistrement de rejeu, y compris sur Substrat V2 complet à 3 paires d'yeux).
+    masque_entrees_lues: u128,
+    /// Masque de bits des entrées (0..128) qui alimentent directement au moins
+    /// un câble **actif** (y compris vers un neurone caché sans chemin vers une
+    /// sortie ou vers un neuromodulateur interne V2.1, afin de préserver un
+    /// déterminisme bit-à-bit exact sur `etats_caches`, `traces` et `poids`).
+    masque_entrees_connectees: u128,
     /// Vrai en mode CTRNN récurrent (étape 7b : cycles autorisés entre
     /// neurones cachés, état continu persistant `h_i(t)`).
     recurrent: bool,
@@ -273,14 +283,25 @@ impl Cerveau {
                 }
             }
         }
-        let mut masque_entrees_lues = 0u64;
+        let mut masque_entrees_lues = 0u128;
         for (i, &est_utile) in utile.iter().take(nombre_entrees).enumerate() {
             if est_utile {
-                if i < 64 {
-                    masque_entrees_lues |= 1u64 << i;
+                if i < 128 {
+                    masque_entrees_lues |= 1u128 << i;
                 } else {
-                    masque_entrees_lues = u64::MAX;
+                    masque_entrees_lues = u128::MAX;
                 }
+            }
+        }
+        let mut masque_entrees_connectees = 0u128;
+        for c in cables
+            .iter()
+            .filter(|c| c.actif && c.source < nombre_entrees)
+        {
+            if c.source < 128 {
+                masque_entrees_connectees |= 1u128 << c.source;
+            } else {
+                masque_entrees_connectees = u128::MAX;
             }
         }
 
@@ -296,6 +317,7 @@ impl Cerveau {
             liens,
             poids_initiaux,
             masque_entrees_lues,
+            masque_entrees_connectees,
             recurrent,
             meta: None,
         })
@@ -356,6 +378,8 @@ impl Cerveau {
                 indices_modulateurs,
                 somme_eta_plastique: somme_eta,
                 nb_synapses_plastiques: nb_plast,
+                alphas_eligibilite: Vec::new(),
+                cache_dt_tau: (f32::NAN, f32::NAN, f32::NAN),
             }));
         }
     }
@@ -417,6 +441,24 @@ impl Cerveau {
             return mod_interne;
         }
 
+        // Recalcule le cache `alpha_e = 1 - exp(-dt / tau_e)` uniquement si
+        // `(dt, tau_min, tau_max)` a changé ou si le cache est encore vide.
+        if meta.cache_dt_tau != (dt, tau_min, tau_max)
+            || meta.alphas_eligibilite.len() != meta.plasticites.len()
+        {
+            meta.alphas_eligibilite.clear();
+            meta.alphas_eligibilite.reserve(meta.plasticites.len());
+            for pl in &meta.plasticites {
+                if pl.est_active() {
+                    let tau_e = pl.tau_eligibilite.clamp(tau_min, tau_max);
+                    meta.alphas_eligibilite.push(1.0 - (-dt / tau_e).exp());
+                } else {
+                    meta.alphas_eligibilite.push(0.0);
+                }
+            }
+            meta.cache_dt_tau = (dt, tau_min, tau_max);
+        }
+
         let mod_eff = (neuromod_externe + poids_mod_interne * mod_interne).clamp(-1.0, 1.0);
         let mod_actif = mod_eff.abs() > 0.015;
         let rappel_dt = rappel * dt;
@@ -433,8 +475,7 @@ impl Cerveau {
                 let (source, ref mut poids) = self.liens[k];
                 let pre = valeurs[source];
                 let h_local = pl.a * (pre * post) + pl.b * pre + pl.c * post + pl.d;
-                let tau_e = pl.tau_eligibilite.clamp(tau_min, tau_max);
-                let alpha_e = 1.0 - (-dt / tau_e).exp();
+                let alpha_e = meta.alphas_eligibilite[k];
                 let trace = ((1.0 - alpha_e) * meta.traces[k] + alpha_e * h_local)
                     .clamp(-TRACE_MAX, TRACE_MAX);
                 meta.traces[k] = trace;
@@ -787,11 +828,19 @@ impl Cerveau {
         self.recurrent
     }
 
-    /// Masque de bits des entrées (0..64) qui peuvent influencer au moins une
-    /// sortie via des câbles actifs (`u64::MAX` si une entrée ≥ 64 est lue).
+    /// Masque de bits des entrées (0..128) qui peuvent influencer au moins une
+    /// sortie via des câbles actifs (`u128::MAX` si une entrée ≥ 128 est lue).
     #[inline]
-    pub fn masque_entrees_lues(&self) -> u64 {
+    pub fn masque_entrees_lues(&self) -> u128 {
         self.masque_entrees_lues
+    }
+
+    /// Masque de bits des entrées (0..128) directement connectées à au moins un
+    /// câble actif (inclut les neurones cachés orphelins et modulateurs internes
+    /// V2.1 ; `u128::MAX` si une entrée ≥ 128 est connectée).
+    #[inline]
+    pub fn masque_entrees_connectees(&self) -> u128 {
+        self.masque_entrees_connectees
     }
 }
 
@@ -1148,5 +1197,27 @@ mod tests {
             w1 > w0 + 0.05,
             "le modulateur interne seul doit renforcer la synapse plastique ({w0} → {w1})"
         );
+    }
+
+    #[test]
+    fn masque_entrees_connectees_inclut_modulateur_cache_sans_chemin_vers_sortie() {
+        // 2 entrées (0, 1), 1 sortie (2), 1 caché (3 = modulateur sans câble vers la sortie 2).
+        let mut c = Cerveau::nouveau_ctrnn(
+            2,
+            1,
+            1,
+            vec![Cable {
+                source: 1,
+                cible: 3,
+                poids: 1.5,
+                actif: true,
+            }],
+            vec![0.0, 0.0],
+        )
+        .unwrap();
+        c.configurer_meta_plasticite(&[], vec![0]);
+        assert_eq!(c.masque_entrees_lues() & (1u128 << 1), 0);
+        assert_ne!(c.masque_entrees_connectees() & (1u128 << 1), 0);
+        assert_eq!(c.masque_entrees_connectees() & 1u128, 0);
     }
 }
