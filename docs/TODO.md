@@ -1,11 +1,11 @@
 # Genofauna — Active TODO List
 
-*Last updated: December 29, 2026 (**Cumulative Tier 3 `3,396 IG` (`P1+P2+P3`)** achieved by 100% pure evolution on `unif19e-20261229`, `~1,235` island-h at `0 €` residual, **`~9,224` total island-hours**)*
+*Last updated: December 29, 2026 (**Cumulative Tier 3 `3,396 IG` (`P1+P2+P3`)** + **Logo integrated** on Web & Unity, pushed `037c25c` & `afbe634`, **`~9,224` total island-hours**, `unif19f` ready for tonight)*
 
 ---
 
 ## Completed Milestones (Steps 16 → 19e)
-- ✅ **Website live at [https://genofauna.com](https://genofauna.com)** (`0 €/mo`, Cloudflare Workers Static Assets, English default + FR toggle, Light/Dark, vertical 10-Tier `IG` Thermometer now updated to **`2,348 IG` / `23.48%`**, interactive 3D Gallery, 1-click downloads).
+- ✅ **Website live at [https://genofauna.com](https://genofauna.com)** (`0 €/mo`, Cloudflare Workers Static Assets, English default + FR toggle, Light/Dark, vertical 10-Tier `IG` Thermometer updated in repo to **`3,396 IG` / `33.96%`**, Genofauna logo integrated in navbar/hero/footer/favicon/OG, interactive 3D Gallery, 1-click downloads).
 - ✅ **Public Citizen Compute Grid Relay live at [https://grid.genofauna.com](https://grid.genofauna.com)** (`0 €/mo`, GCP Always Free `e2-micro` `35.206.124.154`, Caddy HTTPS, CORS enabled). *(All temporary Spot worker VMs deleted → `0 €` residual.)*
 - ✅ **GitHub Release `v0.18.0` published** ([emmanuelchauvin/Genofauna](https://github.com/emmanuelchauvin/Genofauna), `AGPLNC-1.0`, `GfObjetPhysique` FFI, 3D V2.3 rendering, `◆ P3/P4 V2` showcase, bundled worker V2).
 - ✅ **Step 17 (SIMD AVX2 + Tiers 2 & 3 infra + OOD) — [`PREUVES-ETAPE-17.md`](PREUVES-ETAPE-17.md)**:
@@ -41,14 +41,20 @@
       - [`genomes/champion-palier3-cumul-19e-b.json`](../genomes/champion-palier3-cumul-19e-b.json) (`#25742281`, gen. `8,449`): **`3,391 IG`** (`×2.03` survival, `P2 10g: +2.75 u / 100%`, `P3 10g: 98.5/100`).
       - Plus `#25742284` (`3,384 IG`), `#25743195` (`3,370 IG`, `P2 0.79 / +4.55 u`), `#25742821` (`3,368 IG`, `0%` killed), `#25745697` (`3,334 IG`, `CIC 1.215 b`), `#25744643` (`3,328 IG`, `×2.39`).
 
+- ✅ **Genofauna Logo & Branding (`afbe634`)**: transparent logo (`logo-genofauna.png`, `logo-icon.png`, `logo-og.jpg`) integrated into Web (`index.html`, `styles.css`) and Unity (`LogoGenofauna.png`, `IconeGenofauna.png` in `InterfaceModerne3D.cs` & `BuildGenofauna.cs`). Verified: **`39/39` Unity 6.7 EditMode** + **`428/428` Rust tests** (`clippy -D warnings` clean).
+
 ---
 
 ## Next Up (Start Here in New Session)
 
-### 1. Step 19f — Cumulative Unification **`P1+P2+P3+P4` → `4,000–4,999 IG`**
+### 1. Tonight — Launch Overnight GCP Spot Run **`unif19f` (`P1+P2+P3+P4` → `4,000–4,999 IG`)**
 - [x] **Created & smoke-tested `config/etape19f-unification-p4.toml`** + **`POP_MODE=unif19f`** (`seuil_speciation = 2.2`, `seuil_elagage_bloat = 230`, `aride` P4 turbo `56` heavy × `320 u`, `polaire` P3+P4; `1,800 s` smoke-test `4258c94d9f3eac1e`, exact energy OK, `34.2%` `[1234]` in `polaire` at `30 min`).
-- [x] **Updated Web (`genofauna.com`), Roadmaps (`ROADMAP.md`, `ROADMAP.fr.md`, `README.md`) & Unity** to **`3,396 IG` (Cumulative Tier 3 / `33.96%` thermometer, `9,224.4` island-h, `1,387,840` Bedau)**.
-- [ ] **Launch GCP Spot `unif19f`** (`powershell -ExecutionPolicy Bypass -File scripts\gcp\deployer-grille-gcp.ps1 -ProjectId genofauna -RunTag unif19f-20261229 -DureeHeures 75 -ConfigEquilibre config/etape19f-unification-p4.toml -ConfigPression config/etape19f-unification-p4.toml -PopMode unif19f`), scan checkpoints + finals for `4,000+ IG`, delete temp VMs (`0 €` residual).
+- [x] **Updated Web (`genofauna.com`), Roadmaps (`ROADMAP.md`, `ROADMAP.fr.md`, `README.md`) & Unity** to **`3,396 IG` (Cumulative Tier 3 / `33.96%` thermometer, `9,224.4` island-h, `1,387,840` Bedau)** (`037c25c`).
+- [ ] **Launch tonight (planned ~`7 h 30 – 8 h 00` real time, `~€1.60–2.00` Spot, `~1 h 05` for POET `75` iters):**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts\gcp\deployer-grille-gcp.ps1 -ProjectId genofauna -RunTag unif19f-20261229 -DureeHeures 75 -ConfigEquilibre config/etape19f-unification-p4.toml -ConfigPression config/etape19f-unification-p4.toml -PopMode unif19f
+  ```
+  - Pull results (`target/gcp-run-unif19f-20261229`), delete temp VMs while keeping `genofauna-relais-public` (`0 €` residual), scan checkpoints + finals for `4,000+ IG` (`P1+P2+P3+P4`), verify on `10/10` OOD seeds.
 
 ### 2. Quick Checks & Packaging
 - [ ] **Verify live deploy of `genofauna.com`**: confirm Cloudflare Workers auto-deployed the **`3,396 IG` / `33.96%` thermometer** update (`9,224.4 h`, `1,387,840` Bedau); otherwise run `npx wrangler login` + `npx wrangler deploy`.
