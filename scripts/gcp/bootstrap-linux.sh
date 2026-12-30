@@ -175,6 +175,28 @@ elif [ "${POP_MODE}" = "p3v23bis" ]; then
     --population-depart "genomes/etalon-palier1.json:5"
     --population-depart "genomes/predateur-5c.json:5"
   )
+elif [ "${POP_MODE}" = "unif19k" ]; then
+  # Unification finale Substrat V2 Pur (P1+P2 x P3+P4a V2.3) : distance(19c, 106) = 1.709 <= 2.4.
+  POP_ARGS=(
+    --population-depart "genomes/champion-social-palier2-19c.json:55"
+    --population-depart "genomes/champion-social-palier2-19c-c.json:35"
+    --population-depart "genomes/champion-palier1-14e.json:15"
+    --population-depart "genomes/champion-outils-coop-v23-19j.json:55"
+    --population-depart "genomes/champion-outils-v23-19j.json:15"
+    --population-depart "genomes/champion-coop-v23-19j.json:15"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
+  POET_POP_ARGS=(
+    --population-depart "genomes/champion-social-palier2-19c.json:45"
+    --population-depart "genomes/champion-social-palier2-19c-c.json:30"
+    --population-depart "genomes/champion-palier1-14e.json:10"
+    --population-depart "genomes/champion-outils-coop-v23-19j.json:45"
+    --population-depart "genomes/champion-outils-v23-19j.json:15"
+    --population-depart "genomes/champion-coop-v23-19j.json:15"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
 else
   POP_ARGS=(
     --population-depart "genomes/champion-palier1-14e.json:90"

@@ -530,7 +530,35 @@ pub fn croiser_genomes_modulaire(
         }
         caches_faible_candidats.sort_by_key(|n| n.id);
 
-        if !caches_faible_candidats.is_empty() {
+        // Pré-calcul des câbles directs actifs disjoints du parent `faible`
+        // (ex. `ObjLourd -> moteurs` ou `Signal -> moteurs`). Sans cette liste
+        // évaluée avant le choix, la présence d'un seul neurone caché chez
+        // `faible` empêchait définitivement le greffage de ses câbles directs.
+        let mut directs_disjoints: Vec<&CableGene> = faible
+            .cables
+            .iter()
+            .filter(|c| {
+                c.actif
+                    && entree_compatible(c.source)
+                    && !matches!(c.source, RefNeurone::Cache { .. })
+                    && !matches!(c.cible, RefNeurone::Cache { .. })
+                    && !cles_vues
+                        .contains(&(CleNeurone::depuis(c.source), CleNeurone::depuis(c.cible)))
+            })
+            .collect();
+        directs_disjoints
+            .sort_by_key(|c| (CleNeurone::depuis(c.source), CleNeurone::depuis(c.cible)));
+
+        // Si les deux types de greffon sont disponibles, tirage 50/50 pour
+        // permettre à la fois l'import de sous-circuits cachés et de câbles directs.
+        let greffer_cache = if !caches_faible_candidats.is_empty() && !directs_disjoints.is_empty()
+        {
+            rng.random::<bool>()
+        } else {
+            !caches_faible_candidats.is_empty()
+        };
+
+        if greffer_cache {
             let idx = rng.random_range(0..caches_faible_candidats.len() as u32) as usize;
             let n_f = *caches_faible_candidats[idx];
             let nouvel_id = prochain_id_greffe;
@@ -619,37 +647,21 @@ pub fn croiser_genomes_modulaire(
                     mod_greffe = Some((nouvel_id, mod_id));
                 }
             }
-        } else {
-            // Repli : greffe jusqu'à 4 câbles directs actifs disjoints du parent faible.
-            let mut directs_disjoints: Vec<&CableGene> = faible
-                .cables
-                .iter()
-                .filter(|c| {
-                    c.actif
-                        && entree_compatible(c.source)
-                        && !matches!(c.source, RefNeurone::Cache { .. })
-                        && !matches!(c.cible, RefNeurone::Cache { .. })
-                        && !cles_vues
-                            .contains(&(CleNeurone::depuis(c.source), CleNeurone::depuis(c.cible)))
-                })
-                .collect();
-            directs_disjoints
-                .sort_by_key(|c| (CleNeurone::depuis(c.source), CleNeurone::depuis(c.cible)));
+        } else if !directs_disjoints.is_empty() {
+            // Greffe jusqu'à 4 câbles directs actifs disjoints du parent `faible`.
             let nb = directs_disjoints.len().min(4);
-            if nb > 0 {
-                let depart = rng.random_range(0..directs_disjoints.len() as u32) as usize;
-                for offset in 0..nb {
-                    let c = *directs_disjoints[(depart + offset) % directs_disjoints.len()];
-                    let cle = (CleNeurone::depuis(c.source), CleNeurone::depuis(c.cible));
-                    if !cles_vues.insert(cle) {
-                        continue;
-                    }
-                    cables.push(c);
-                    if let Some(r) = faible.regles_plasticite.iter().find(|r| {
-                        r.source == c.source && r.cible == c.cible && r.plasticite.est_active()
-                    }) {
-                        regles_greffees.push(*r);
-                    }
+            let depart = rng.random_range(0..directs_disjoints.len() as u32) as usize;
+            for offset in 0..nb {
+                let c = *directs_disjoints[(depart + offset) % directs_disjoints.len()];
+                let cle = (CleNeurone::depuis(c.source), CleNeurone::depuis(c.cible));
+                if !cles_vues.insert(cle) {
+                    continue;
+                }
+                cables.push(c);
+                if let Some(r) = faible.regles_plasticite.iter().find(|r| {
+                    r.source == c.source && r.cible == c.cible && r.plasticite.est_active()
+                }) {
+                    regles_greffees.push(*r);
                 }
             }
         }
@@ -1241,5 +1253,112 @@ mod tests {
             "la règle de plasticité du greffon doit être remappée sur le nouvel ID"
         );
         assert!(enfant.modulateurs_internes.contains(&nouveau_id));
+    }
+
+    #[test]
+    fn croisement_modulaire_greffe_aussi_cables_directs_avec_caches() {
+        let cc = ConfigCreatures::default();
+        let fort = Genome::braitenberg(&cc);
+        let mut faible = Genome::braitenberg(&cc);
+
+        // Neurone caché disjoint chez `faible`.
+        let id_disjoint = faible.prochain_id;
+        faible.prochain_id += 1;
+        faible.neurones_caches.push(NeuroneCache {
+            id: id_disjoint,
+            biais: 0.2,
+            tau: 2.0,
+        });
+        let src_in = RefNeurone::Entree {
+            paire: faible.paires_yeux[0].id,
+            cote: Cote::Gauche,
+            canal: 0,
+        };
+        let dst_d = RefNeurone::Sortie { cote: Cote::Droite };
+        faible.cables.push(CableGene {
+            source: src_in,
+            cible: RefNeurone::Cache { id: id_disjoint },
+            poids: 1.0,
+            actif: true,
+        });
+        faible.cables.push(CableGene {
+            source: RefNeurone::Cache { id: id_disjoint },
+            cible: dst_d,
+            poids: -0.5,
+            actif: true,
+        });
+
+        // Câble direct disjoint chez `faible` (ex. ObjLourdDroite -> Sortie Droite) + plasticité.
+        let src_direct = RefNeurone::Interne {
+            etat: crate::EtatInterne::ObjLourdDroite,
+        };
+        faible.cables.push(CableGene {
+            source: src_direct,
+            cible: dst_d,
+            poids: 1.5,
+            actif: true,
+        });
+        faible.regles_plasticite.push(ReglePlasticiteCable {
+            source: src_direct,
+            cible: dst_d,
+            plasticite: PlasticiteLocale {
+                eta: 0.3,
+                a: 0.5,
+                b: 0.0,
+                c: 0.0,
+                d: 0.0,
+                tau_eligibilite: 2.0,
+            },
+        });
+
+        // proba = 0.0 reste strictement identique à croiser_genomes.
+        let mut r1 = rng::creer(77);
+        let mut r2 = rng::creer(77);
+        assert_eq!(
+            croiser_genomes(&fort, &faible, true, &mut r1),
+            croiser_genomes_modulaire(&fort, &faible, true, 0.0, false, &mut r2)
+        );
+
+        let mut vu_cache = false;
+        let mut vu_direct = false;
+        let opt_obj = crate::genome::OptionsCerveau {
+            nombre_canaux: 1,
+            avec_objets_physiques: true,
+            ..Default::default()
+        };
+        for graine in 1..=32u64 {
+            let mut r = rng::creer(graine);
+            let enfant = croiser_genomes_modulaire(&fort, &faible, true, 1.0, false, &mut r);
+            enfant.valider().expect("génome greffé valide");
+            assert!(
+                enfant.cerveau_avec_options(opt_obj).is_ok(),
+                "le cerveau avec objets physiques doit être valide"
+            );
+            if !enfant.neurones_caches.is_empty() {
+                vu_cache = true;
+            }
+            if enfant
+                .cables
+                .iter()
+                .any(|c| c.actif && c.source == src_direct && c.cible == dst_d)
+            {
+                assert!(
+                    enfant
+                        .regles_plasticite
+                        .iter()
+                        .any(|rg| rg.source == src_direct && rg.cible == dst_d),
+                    "la règle de plasticité du câble direct greffé doit être propagée"
+                );
+                vu_direct = true;
+            }
+        }
+        assert!(
+            vu_cache,
+            "le greffage doit pouvoir importer un neurone caché"
+        );
+        assert!(
+            vu_direct,
+            "le greffage doit aussi pouvoir importer un câble direct même si faible a des cachés"
+        );
     }
 }
