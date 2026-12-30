@@ -6,7 +6,7 @@
 #    `spectre_vocal_actif = false`, `observation_comportementale = false`)
 #    pour concentrer les mutations sur `ObjPhysGauche/Droite`,
 #    `ObjLourdGauche/Droite`, `PorteObjPhys`, `Prehension` et `Impulsion`.
-# 2. Cerveaux compacts (`seuil_elagage_bloat = 85`) et symétrisation bilatérale
+# 2. Cerveaux compacts (`seuil_elagage_bloat = 90`) et symétrisation bilatérale
 #    accrue (`proba_symetriser_circuit = 0,12`) pour accélérer l'émergence du
 #    guidage visuo-moteur stéréo vers les objets légers puis énergétiques.
 # 3. Gradient écologique strict de rareté des granules libres (`nombre_essaims = 0`
@@ -110,7 +110,7 @@ proba_figer_synapse_plastique = 0.18
 proba_basculer_modulateur = 0.04
 modularite_protegee = true
 proba_muter_taux_module = 0.08
-seuil_elagage_bloat = 85
+seuil_elagage_bloat = 90
 
 [ecologie]
 actif = true
@@ -185,8 +185,8 @@ graine = 1971
 largeur = 140.0
 hauteur = 140.0
 taille_cellule_grille = 8.0
-energie_totale_max = 240000.0
-debit_nourriture = 34.0
+energie_totale_max = 360000.0
+debit_nourriture = 38.0
 granules_initiales = 360
 gradient_nord_sud = 0.80
 periode_saison_nourriture = 360.0
@@ -274,7 +274,7 @@ graine = 1972
 largeur = 140.0
 hauteur = 140.0
 taille_cellule_grille = 8.0
-energie_totale_max = 240000.0
+energie_totale_max = 360000.0
 debit_nourriture = 22.0
 granules_initiales = 280
 gradient_nord_sud = 0.80
@@ -363,8 +363,8 @@ graine = 1973
 largeur = 140.0
 hauteur = 140.0
 taille_cellule_grille = 8.0
-energie_totale_max = 240000.0
-debit_nourriture = 14.0
+energie_totale_max = 360000.0
+debit_nourriture = 12.0
 granules_initiales = 220
 gradient_nord_sud = 0.80
 periode_saison_nourriture = 360.0
@@ -452,8 +452,8 @@ graine = 1974
 largeur = 140.0
 hauteur = 140.0
 taille_cellule_grille = 8.0
-energie_totale_max = 240000.0
-debit_nourriture = 16.0
+energie_totale_max = 360000.0
+debit_nourriture = 14.0
 granules_initiales = 220
 gradient_nord_sud = 0.80
 periode_saison_nourriture = 360.0

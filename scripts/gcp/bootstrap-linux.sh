@@ -159,6 +159,22 @@ elif [ "${POP_MODE}" = "p3v23" ]; then
     --population-depart "genomes/etalon-palier1.json:25"
     --population-depart "genomes/predateur-5c.json:5"
   )
+elif [ "${POP_MODE}" = "p3v23bis" ]; then
+  # Phase 2 Palier 3 V2.3 : amorçage direct sur les 3 pré-champions compacts évolués (39–57 câbles).
+  POP_ARGS=(
+    --population-depart "genomes/prechampion-outils-v23-a.json:45"
+    --population-depart "genomes/prechampion-outils-v23-b.json:30"
+    --population-depart "genomes/prechampion-outils-v23-c.json:25"
+    --population-depart "genomes/etalon-palier1.json:5"
+    --population-depart "genomes/predateur-5c.json:5"
+  )
+  POET_POP_ARGS=(
+    --population-depart "genomes/prechampion-outils-v23-a.json:45"
+    --population-depart "genomes/prechampion-outils-v23-b.json:30"
+    --population-depart "genomes/prechampion-outils-v23-c.json:25"
+    --population-depart "genomes/etalon-palier1.json:5"
+    --population-depart "genomes/predateur-5c.json:5"
+  )
 else
   POP_ARGS=(
     --population-depart "genomes/champion-palier1-14e.json:90"
