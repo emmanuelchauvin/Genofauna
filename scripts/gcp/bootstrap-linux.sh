@@ -145,6 +145,20 @@ elif [ "${POP_MODE}" = "unif19h" ]; then
     --population-depart "genomes/predateur-5c.json:10"
     --population-depart "genomes/carnivore-meute-10.json:10"
   )
+elif [ "${POP_MODE}" = "p3v23" ]; then
+  # Camp d'entraînement Palier 3 V2.3 pur : cerveaux compacts (12–50 câbles) + prédateurs légers.
+  POP_ARGS=(
+    --population-depart "genomes/proies-5a.json:45"
+    --population-depart "genomes/herbivore-champion-8b3c.json:35"
+    --population-depart "genomes/etalon-palier1.json:25"
+    --population-depart "genomes/predateur-5c.json:5"
+  )
+  POET_POP_ARGS=(
+    --population-depart "genomes/proies-5a.json:45"
+    --population-depart "genomes/herbivore-champion-8b3c.json:35"
+    --population-depart "genomes/etalon-palier1.json:25"
+    --population-depart "genomes/predateur-5c.json:5"
+  )
 else
   POP_ARGS=(
     --population-depart "genomes/champion-palier1-14e.json:90"

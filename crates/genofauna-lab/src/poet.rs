@@ -61,7 +61,7 @@ profondeur,facultes,bedau_tot,bedau_moy,bedau_nouv,im_em_bits,im_rec_bits,\
 froid_nuit,cout_froid_nord,gradient_ns,bonus_meute,portee_signal,debit_nourriture,\
 rendement_pred,force_morsure,part_toxiques,amplitude_saison,\
 declin_memoire_rapide,energie_objet_moyen,energie_objet_lourd,debit_objets_lourds,\
-part_fast_weights,objets_fractures_periode,objets_fractures_coop_periode";
+part_fast_weights,objets_fractures_periode,objets_fractures_coop_periode,reensemencements_herbivores";
 
 const ENTETE_TRANSFERTS_POET: &str = "iteration,type_transfert,source_niche,cible_niche,distance_env,migrants_injectes,accepte,detail";
 
@@ -416,6 +416,8 @@ pub struct BilanNiche {
     pub omnivores_fin: usize,
     pub carnivores_fin: usize,
     pub reensemencements_periode: u64,
+    /// Réensemencements d'herbivores (hors béquilles prédateurs `carnivores_min`/`omnivores_min`).
+    pub reensemencements_herbivores_periode: u64,
     pub naissances_periode: u64,
     pub morts_periode: u64,
     pub persistance_trophique: f64,
@@ -449,7 +451,12 @@ pub fn verifier_critere_minimal(bilan: &BilanNiche, pop_min_niche: usize) -> (bo
     if bilan.pop_fin < seuil_pop {
         return (false, "letal_extinction");
     }
-    if bilan.reensemencements_periode > 15 {
+    // Les béquilles prédateurs (`carnivores_min` / `omnivores_min`) ne traduisent pas
+    // l'extinction de l'écosystème ; seul un réensemencement massif d'herbivores
+    // (> 15 ET > 25 % des naissances de la période) indique un environnement létal.
+    if bilan.reensemencements_herbivores_periode > 15
+        && bilan.reensemencements_herbivores_periode.saturating_mul(4) > bilan.naissances_periode
+    {
         return (false, "letal_reensemencement");
     }
     if bilan.naissances_periode == 0 || bilan.morts_periode == 0 {
@@ -471,7 +478,9 @@ pub fn calculer_score_poet(bilan: &BilanNiche, nouveaute_env: f64) -> f64 {
     if bilan.pop_fin == 0 {
         return 0.0;
     }
-    let penalite_re = 1.0 / (1.0 + 0.12 * bilan.reensemencements_periode as f64);
+    let taux_re_herb = bilan.reensemencements_herbivores_periode as f64
+        / (bilan.naissances_periode.max(1) as f64 + 10.0);
+    let penalite_re = 1.0 / (1.0 + 4.0 * taux_re_herb);
     let comp_norm = ((1.0 + f64::from(bilan.complexite_eff.max(0.0))).ln() / (1.0f64 + 900.0).ln())
         .clamp(0.0, 1.25);
     let score_modes = (f64::from(bilan.entropie_niches) / 2.5).min(1.0) * 0.45
@@ -595,6 +604,9 @@ fn evaluer_niche(niche: &mut NichePoet, horizon_s: f64) -> BilanNiche {
         reensemencements_periode: evo_apres
             .reensemencements
             .saturating_sub(evo_avant.reensemencements),
+        reensemencements_herbivores_periode: evo_apres.reensemencements_par_classe
+            [Classe::Herbivore.rang()]
+        .saturating_sub(evo_avant.reensemencements_par_classe[Classe::Herbivore.rang()]),
         naissances_periode: evo_apres.naissances.saturating_sub(evo_avant.naissances),
         morts_periode: niche.monde.statistiques().morts.saturating_sub(morts_avant),
         persistance_trophique: if nb_ech > 0 {
@@ -937,7 +949,7 @@ pub fn commande_poet(opt: &OptionsPoet) -> Result<ResumePoet, String> {
 
             writeln!(
                 csv_hist,
-                "{},{},{},{},{:.1},{:.4},{},{},{:.3},{:.3},{},{},{},{},{},{},{},{},{:.3},{:.2},{:.2},{:.2},{},{:.2},{},{:.4},{:.4},{:.3},{:.3},{:.3},{:.3},{:.1},{:.1},{:.3},{:.1},{:.3},{:.3},{:.5},{:.1},{:.1},{:.3},{:.3},{},{}",
+                "{},{},{},{},{:.1},{:.4},{},{},{:.3},{:.3},{},{},{},{},{},{},{},{},{:.3},{:.2},{:.2},{:.2},{},{:.2},{},{:.4},{:.4},{:.3},{:.3},{:.3},{:.3},{:.1},{:.1},{:.3},{:.1},{:.3},{:.3},{:.5},{:.1},{:.1},{:.3},{:.3},{},{},{}",
                 iter,
                 bilan.niche_id,
                 bilan.nom,
@@ -982,6 +994,7 @@ pub fn commande_poet(opt: &OptionsPoet) -> Result<ResumePoet, String> {
                 bilan.part_fast_weights,
                 bilan.objets_fractures_periode,
                 bilan.objets_fractures_coop_periode,
+                bilan.reensemencements_herbivores_periode,
             )
             .map_err(|e| format!("écriture historique-poet.csv : {e}"))?;
         }
@@ -1460,6 +1473,7 @@ mod tests {
             omnivores_fin: 2,
             carnivores_fin: 3,
             reensemencements_periode: 0,
+            reensemencements_herbivores_periode: 0,
             naissances_periode: 12,
             morts_periode: 8,
             persistance_trophique: 1.0,
@@ -1486,9 +1500,36 @@ mod tests {
         letal.pop_fin = 3;
         assert!(!verifier_critere_minimal(&letal, 12).0);
 
-        let mut trivial = base;
+        let mut trivial = base.clone();
         trivial.naissances_periode = 0;
         assert!(!verifier_critere_minimal(&trivial, 12).0);
+
+        // Les béquilles prédateurs (reensemencements globaux élevés, 0 herbivore réensemencé)
+        // ne doivent ni bloquer le critère minimal ni écraser le score POET.
+        let mut bequilles = base.clone();
+        bequilles.reensemencements_periode = 250;
+        bequilles.reensemencements_herbivores_periode = 0;
+        assert_eq!(verifier_critere_minimal(&bequilles, 12), (true, "ok"));
+        assert!(
+            (calculer_score_poet(&bequilles, 0.5) - calculer_score_poet(&base, 0.5)).abs() < 1e-12
+        );
+
+        // Un réensemencement massif d'herbivores (> 15 et > 25 % des naissances) est rejeté et pénalisé.
+        let mut extinction_herb = base.clone();
+        extinction_herb.reensemencements_periode = 20;
+        extinction_herb.reensemencements_herbivores_periode = 20;
+        assert_eq!(
+            verifier_critere_minimal(&extinction_herb, 12),
+            (false, "letal_reensemencement")
+        );
+        assert!(calculer_score_poet(&extinction_herb, 0.5) < calculer_score_poet(&base, 0.5) * 0.5);
+
+        // 20 herbivores réensemencés sur 1 000 naissances (2 %) restent viables.
+        let mut faible_part = base;
+        faible_part.naissances_periode = 1000;
+        faible_part.reensemencements_periode = 20;
+        faible_part.reensemencements_herbivores_periode = 20;
+        assert_eq!(verifier_critere_minimal(&faible_part, 12), (true, "ok"));
     }
 
     #[test]
@@ -1602,6 +1643,7 @@ mod tests {
             omnivores_fin: 2,
             carnivores_fin: 3,
             reensemencements_periode: 0,
+            reensemencements_herbivores_periode: 0,
             naissances_periode: 10,
             morts_periode: 8,
             persistance_trophique: 1.0,
