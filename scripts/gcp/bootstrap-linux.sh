@@ -197,6 +197,30 @@ elif [ "${POP_MODE}" = "unif19k" ]; then
     --population-depart "genomes/predateur-5c.json:10"
     --population-depart "genomes/carnivore-meute-10.json:10"
   )
+elif [ "${POP_MODE}" = "unif19l" ]; then
+  # Vague 1 de nuit G2 : fusion P1a/P1b + P2 (100/97/82) + P3+P4a (19j/19k) sous rareté alimentaire.
+  POP_ARGS=(
+    --population-depart "genomes/champion-social-palier2-19c.json:35"
+    --population-depart "genomes/champion-p1b-19k.json:35"
+    --population-depart "genomes/champion-social-p2-100-19k.json:25"
+    --population-depart "genomes/champion-social-p2-97-19k.json:20"
+    --population-depart "genomes/champion-hybride-123-19k.json:25"
+    --population-depart "genomes/champion-outils-coop-v23-19j.json:30"
+    --population-depart "genomes/champion-outils-coop-v23-19k.json:20"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
+  POET_POP_ARGS=(
+    --population-depart "genomes/champion-social-palier2-19c.json:30"
+    --population-depart "genomes/champion-p1b-19k.json:30"
+    --population-depart "genomes/champion-social-p2-100-19k.json:20"
+    --population-depart "genomes/champion-social-p2-97-19k.json:15"
+    --population-depart "genomes/champion-hybride-123-19k.json:25"
+    --population-depart "genomes/champion-outils-coop-v23-19j.json:25"
+    --population-depart "genomes/champion-outils-coop-v23-19k.json:15"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
 else
   POP_ARGS=(
     --population-depart "genomes/champion-palier1-14e.json:90"
