@@ -245,6 +245,32 @@ elif [ "${POP_MODE}" = "unif19lbis" ]; then
     --population-depart "genomes/predateur-5c.json:10"
     --population-depart "genomes/carnivore-meute-10.json:10"
   )
+elif [ "${POP_MODE}" = "unif19m" ]; then
+  # Vague 3 express de nuit G4 : fusion des champions G3+G4 (P1+P2 + P1b + P1a/s100 + P2/s60 + P3/fw4 + P4a/fw2).
+  POP_ARGS=(
+    --population-depart "genomes/champion-palier2-19l.json:35"
+    --population-depart "genomes/champion-p1b-p2-19l.json:30"
+    --population-depart "genomes/champion-p1b-19lbis.json:15"
+    --population-depart "genomes/champion-p1a-s100-19lbis.json:25"
+    --population-depart "genomes/champion-p2-s60-19lbis.json:25"
+    --population-depart "genomes/champion-p3-fw4-19lbis.json:20"
+    --population-depart "genomes/champion-p4a-fw2-19lbis.json:15"
+    --population-depart "genomes/champion-outils-coop-v23-19j.json:25"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
+  POET_POP_ARGS=(
+    --population-depart "genomes/champion-palier2-19l.json:30"
+    --population-depart "genomes/champion-p1b-p2-19l.json:25"
+    --population-depart "genomes/champion-p1b-19lbis.json:15"
+    --population-depart "genomes/champion-p1a-s100-19lbis.json:20"
+    --population-depart "genomes/champion-p2-s60-19lbis.json:20"
+    --population-depart "genomes/champion-p3-fw4-19lbis.json:20"
+    --population-depart "genomes/champion-p4a-fw2-19lbis.json:10"
+    --population-depart "genomes/champion-outils-coop-v23-19j.json:20"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
 else
   POP_ARGS=(
     --population-depart "genomes/champion-palier1-14e.json:90"
