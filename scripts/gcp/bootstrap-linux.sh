@@ -271,6 +271,32 @@ elif [ "${POP_MODE}" = "unif19m" ]; then
     --population-depart "genomes/predateur-5c.json:10"
     --population-depart "genomes/carnivore-meute-10.json:10"
   )
+elif [ "${POP_MODE}" = "unif19n" ]; then
+  # Campagne 48h Palier 4 (quadruple-badge) : fusion G5 triple-badge (3 319 IG) x champions P4a Pur V2.
+  POP_ARGS=(
+    --population-depart "genomes/champion-palier3-19m.json:50"
+    --population-depart "genomes/champion-palier2-p3-19m.json:25"
+    --population-depart "genomes/champion-palier2-19m.json:15"
+    --population-depart "genomes/champion-p1b-19m.json:10"
+    --population-depart "genomes/champion-coop-p4a-19l.json:30"
+    --population-depart "genomes/champion-p4a-fw2-19lbis.json:25"
+    --population-depart "genomes/champion-outils-coop-v23-19k.json:20"
+    --population-depart "genomes/champion-outils-coop-v23-19j.json:15"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
+  POET_POP_ARGS=(
+    --population-depart "genomes/champion-palier3-19m.json:45"
+    --population-depart "genomes/champion-palier2-p3-19m.json:20"
+    --population-depart "genomes/champion-palier2-19m.json:10"
+    --population-depart "genomes/champion-p1b-19m.json:10"
+    --population-depart "genomes/champion-coop-p4a-19l.json:25"
+    --population-depart "genomes/champion-p4a-fw2-19lbis.json:20"
+    --population-depart "genomes/champion-outils-coop-v23-19k.json:15"
+    --population-depart "genomes/champion-outils-coop-v23-19j.json:15"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
 else
   POP_ARGS=(
     --population-depart "genomes/champion-palier1-14e.json:90"

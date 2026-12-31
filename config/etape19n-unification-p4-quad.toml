@@ -1,0 +1,596 @@
+# Étape 19n — Unification quadruple-badge G5 (3 319 IG P1b+P2+P3 × champions P4a, 48 h)
+#
+# Lève le frein exact diagnostiqué sur `unif19l` (`023` 2 435 IG & `001` 2 247 IG P1b+P2
+# possèdent déjà le câblage Braitenberg `ObjLourd -> moteurs`, mais `biais_prehension`
+# dérivait négatif sous `cout_portage_par_masse = 0.022/s`) :
+# - `cout_portage_par_masse = 0.006`, `cout_impulsion = 0.025` sur les 4 îlots.
+# - Pression objets lourds renforcée sur les 4 îlots (`savane 44/360 u`, `foret 48/360 u`, `polaire 42/320 u`, `aride 88/440 u`).
+# - `seuil_speciation = 2.8`, `seuil_elagage_bloat = 205`, `proba_greffage_modulaire = 0.40`, `cout_portage_par_masse = 0.006`.
+#
+# Mode Substrat V2 pur (durcissement 19f) : `[memoire_sociale]` V1 et `[outils]` V1
+# sont désactivés (`actif = false`). Toute la cognition sociale repose sur
+# `[memoire_rapide]` V2.2c (*Fast Weights* ≥ 2 emplacements) et toute la manipulation
+# d'outils (P3) comme la coopération sur objets lourds (P4a/P4b) reposent uniquement
+# sur la physique combinatoire unifiée V2.3 (`[objets_physiques]`, `ObjetPhysique`).
+#
+# 1. Spéciation ciblée (`seuil_speciation = 2,2`, `poids_ecologie = 1,0`, `poids_topologie = 0,55`) :
+#    évite la panmixie (3–5 espèces stables) tout en autorisant le croisement NEAT.
+# 2. `seuil_elagage_bloat = 185` + purge propre des câbles/règles morts (`19f`).
+# 3. 4 niches spécialisées à dimensions I/O neuronales STRICTEMENT identiques
+#    (100 % compatible migrations) : `savane` (P1 alarme), `foret` (P2 Fast Weights),
+#    `polaire` (P3 outils V2.3 + P4 abris), `aride` (P4a/P4b objets lourds turbo).
+
+pas_synchronisation = 30
+cooldown_migration = 90.0
+taux_reequilibrage_reservoir = 0.005
+energie_max_creature = 240.0
+duree_carcasse = 150.0
+proba_symetriser_circuit = 0.12
+proba_dupliquer_module = 0.03
+config_base = "config/climat-pression-p23.toml"
+
+[vie_interieure]
+actif = true
+duree_peur = 6.0
+seuil_effort_fatigue = 0.5
+duree_sprint = 12.0
+duree_repos = 8.0
+penalite_fatigue = 0.30
+memoire_recurrente = true
+tau_min = 0.05
+tau_max = 120.0
+proba_perturber_tau = 0.10
+ecart_type_log_tau = 0.50
+proba_cable_recurrent = 0.20
+poids_initial_recurrent_max = 0.25
+
+[climat]
+duree_jour = 180.0
+lumiere_nuit_min = 0.25
+eblouissement_jour = 0.60
+froid_nuit = 0.42
+cout_vision_nocturne = 0.35
+proba_perturber_vision_nocturne = 0.12
+ecart_type_vision_nocturne = 0.08
+amplitude_saison_debit = 0.52
+
+[social]
+actif = true
+reduction_degats_carapace = 0.75
+surcout_masse_carapace = 1.0
+cout_carapace = 0.42
+proba_perturber_carapace = 0.12
+ecart_type_carapace = 0.10
+poids_presence_allie = 0.35
+portee_cri = 40.0
+cout_cri = 0.15
+rayon_meute = 14.0
+bonus_meute = 1.65
+
+[vol]
+actif = true
+seuil_vol = 0.30
+altitude_croisiere_max = 16.0
+bonus_portee_vue = 0.45
+bonus_vitesse_vol = 0.25
+cout_vol = 2.75
+cout_ailes_sol = 0.24
+surcout_carapace_vol = 2.0
+proba_perturber_vol = 0.14
+ecart_type_vol = 0.12
+
+[reproduction]
+actif = true
+rayon_accouplement = 55.0
+seuil_speciation = 2.8
+seuil_energie_partenaire = 45.0
+part_cout_parent_b = 0.5
+repli_asexue_seuil_pop = 25
+proba_repli_asexue = 0.15
+poids_corps = 0.6
+poids_ecologie = 1.0
+poids_topologie = 0.55
+poids_poids = 0.25
+proba_greffage_modulaire = 0.40
+
+[cognition]
+actif = true
+gain_peur = 0.45
+gain_faim = 0.25
+attenuation_fatigue = 0.35
+reduction_visibilite_max = 0.75
+vitesse_rupture_camouflage = 2.2
+cout_camouflage = 0.21
+penalite_force_camouflage = 0.12
+bonus_embuscade = 0.55
+proba_perturber_camouflage = 0.12
+ecart_type_camouflage = 0.10
+rayon_apprentissage_social = 16.0
+taux_apprentissage_social = 0.40
+plasticite_hebb_active = false
+taux_hebb_max = 0.10
+rappel_homeostatique = 0.004
+cout_plasticite_hebb = 0.05
+meta_plasticite_active = true
+taux_meta_max = 0.25
+tau_eligibilite_min = 0.5
+tau_eligibilite_max = 15.0
+rappel_meta = 0.002
+poids_meta_max = 6.0
+cout_synapse_plastique = 0.006
+cout_neuromod_interne = 0.015
+poids_neuromod_interne = 0.50
+proba_muter_plasticite_cable = 0.08
+proba_figer_synapse_plastique = 0.18
+proba_basculer_modulateur = 0.04
+modularite_protegee = true
+proba_muter_taux_module = 0.08
+seuil_elagage_bloat = 205
+
+[ecologie]
+actif = true
+cout_venin = 0.24
+dose_venin_morsure = 0.55
+facteur_defense_venin = 0.65
+degats_poison_par_s = 3.5
+penalite_force_poison = 0.45
+duree_poison = 8.0
+proba_perturber_venin = 0.12
+ecart_type_venin = 0.10
+olfaction_active = true
+duree_odeur = 45.0
+poids_olfaction = 0.55
+nombre_essaims = 0
+rayon_essaim = 7.0
+energie_essaim_par_s = 2.2
+niche_omnivore = true
+
+[niche]
+actif = true
+
+[culture]
+actif = true
+audition_stereo = true
+portee_signal = 65.0
+cout_signal = 0.025
+spectre_vocal_actif = true
+cout_spectre_vocal = 0.03
+observation_comportementale = true
+
+[memoire_sociale]
+actif = false
+perception_stereo = true
+capacite = 12
+portee_reconnaissance = 28.0
+declin_par_s = 0.005
+gain_interaction_positive = 0.38
+penalite_trahison = 0.90
+cout_memoire_sociale = 0.03
+proba_perturber_memoire = 0.14
+ecart_type_memoire = 0.12
+kleptoparasitisme_actif = true
+part_vol_poche = 0.80
+reduction_cout_allie_fiable = 0.32
+surcout_stress_tricheur = 0.55
+
+[memoire_rapide]
+actif = true
+capacite_max = 6
+portee_signature = 30.0
+declin_par_s = 0.002
+vitesse_ecriture = 4.5
+cout_memoire_rapide = 0.015
+proba_perturber_capacite = 0.14
+ecart_type_capacite = 0.12
+ecriture_modulee_par_saillance = true
+encodage_valeur_centre = true
+ecologie_sociale_repetee = true
+ecriture_par_neuromodulateur = true
+
+[outils]
+actif = false
+
+[objets_physiques]
+actif = true
+nombre_legers = 36
+nombre_moyens = 30
+nombre_lourds = 26
+masse_portage_max = 2.0
+masse_solo_max = 4.5
+friction_statique = 0.22
+amortissement_vitesse = 3.5
+energie_objet_moyen = 75.0
+energie_objet_lourd = 240.0
+debit_moyens = 0.28
+debit_lourds = 0.30
+portee_perception = 36.0
+cout_portage_par_masse = 0.006
+cout_impulsion = 0.025
+cout_liaison = 8.0
+erosion_liaison_par_s = 0.04
+rayon_abri_liaison = 6.5
+reduction_froid_liaison = 0.70
+portee_liaison = 6.0
+delai_action = 0.45
+seuil_prehension = 0.40
+seuil_impulsion = 0.30
+seuil_liaison = 0.55
+
+# ==============================================================================
+# Îlot 1 : SAVANE — Niche P1 (alarme vocale stéréo) + P4 modéré
+# ==============================================================================
+[[ilots]]
+nom = "savane"
+graine = 1961
+largeur = 200.0
+hauteur = 200.0
+taille_cellule_grille = 8.0
+energie_totale_max = 360000.0
+debit_nourriture = 52.0
+granules_initiales = 1200
+gradient_nord_sud = 0.84
+periode_saison_nourriture = 360.0
+cout_froid_nord = 0.0
+population_initiale = 210
+population_min = 60
+population_max = 1800
+carnivores_min = 28
+omnivores_min = 6
+
+[ilots.culture]
+actif = true
+audition_stereo = true
+portee_signal = 75.0
+cout_signal = 0.015
+spectre_vocal_actif = true
+cout_spectre_vocal = 0.018
+observation_comportementale = true
+
+[ilots.objets_physiques]
+actif = true
+nombre_legers = 44
+nombre_moyens = 52
+nombre_lourds = 44
+masse_portage_max = 2.0
+masse_solo_max = 4.5
+friction_statique = 0.22
+amortissement_vitesse = 3.5
+energie_objet_moyen = 120.0
+energie_objet_lourd = 360.0
+debit_moyens = 0.65
+debit_lourds = 0.65
+portee_perception = 36.0
+cout_portage_par_masse = 0.006
+cout_impulsion = 0.025
+cout_liaison = 8.0
+erosion_liaison_par_s = 0.04
+rayon_abri_liaison = 6.5
+reduction_froid_liaison = 0.70
+portee_liaison = 6.0
+delai_action = 0.45
+seuil_prehension = 0.40
+seuil_impulsion = 0.30
+seuil_liaison = 0.55
+
+[ilots.terrain]
+actif = true
+profil = "savane_lac"
+resolution = 48
+hauteur_max = 22.0
+niveau_eau = 0.0
+seuil_pente_bloquant = 0.50
+cout_pente = 1.25
+patchs_nourriture = 0.90
+vie_aquatique = true
+fertilite_aquatique = 0.85
+seuil_terrestre = 0.25
+seuil_aquatique = 0.75
+proba_perturber_aquatique = 0.12
+ecart_type_aquatique = 0.12
+
+[ilots.flore]
+actif = true
+part_fruits = 0.05
+part_toxiques = 0.12
+sol_vivant = true
+defense_adaptative = true
+flore_evolutive = true
+facteur_energie_fruit = 2.0
+cout_toxine = 20.0
+espece_fruit = 1
+espece_toxique = 2
+cout_plasticite_delta = 0.25
+proba_perturber_delta = 0.12
+ecart_type_delta = 0.10
+declin_memoire = 0.995
+
+[[ilots.liens]]
+bord_depart = "est"
+vers = "foret"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots.liens]]
+bord_depart = "nord"
+vers = "polaire"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.20, periode = 600.0, duree_ouverture = 180.0, phase = 0.0, debit_max = 5 }
+
+# ==============================================================================
+# Îlot 2 : FORET — Niche P2 (Fast Weights V2.2c, arène 175×175) + P4 modéré
+# ==============================================================================
+[[ilots]]
+nom = "foret"
+graine = 1962
+largeur = 175.0
+hauteur = 175.0
+taille_cellule_grille = 8.0
+energie_totale_max = 360000.0
+debit_nourriture = 48.0
+granules_initiales = 1150
+gradient_nord_sud = 0.84
+periode_saison_nourriture = 360.0
+cout_froid_nord = 0.0
+population_initiale = 210
+population_min = 60
+population_max = 1800
+carnivores_min = 10
+omnivores_min = 4
+
+[ilots.memoire_rapide]
+actif = true
+capacite_max = 6
+portee_signature = 36.0
+declin_par_s = 0.0015
+vitesse_ecriture = 4.5
+cout_memoire_rapide = 0.008
+proba_perturber_capacite = 0.14
+ecart_type_capacite = 0.12
+ecriture_modulee_par_saillance = true
+encodage_valeur_centre = true
+ecologie_sociale_repetee = true
+ecriture_par_neuromodulateur = true
+
+[ilots.objets_physiques]
+actif = true
+nombre_legers = 44
+nombre_moyens = 52
+nombre_lourds = 48
+masse_portage_max = 2.0
+masse_solo_max = 4.5
+friction_statique = 0.22
+amortissement_vitesse = 3.5
+energie_objet_moyen = 120.0
+energie_objet_lourd = 360.0
+debit_moyens = 0.65
+debit_lourds = 0.70
+portee_perception = 38.0
+cout_portage_par_masse = 0.006
+cout_impulsion = 0.025
+cout_liaison = 7.0
+erosion_liaison_par_s = 0.04
+rayon_abri_liaison = 6.5
+reduction_froid_liaison = 0.72
+portee_liaison = 6.0
+delai_action = 0.45
+seuil_prehension = 0.40
+seuil_impulsion = 0.30
+seuil_liaison = 0.55
+
+[ilots.terrain]
+actif = true
+profil = "foret_riviere"
+resolution = 48
+hauteur_max = 22.0
+niveau_eau = 0.0
+seuil_pente_bloquant = 0.50
+cout_pente = 1.25
+patchs_nourriture = 0.90
+vie_aquatique = true
+fertilite_aquatique = 0.85
+seuil_terrestre = 0.25
+seuil_aquatique = 0.75
+proba_perturber_aquatique = 0.12
+ecart_type_aquatique = 0.12
+
+[ilots.flore]
+actif = true
+part_fruits = 0.05
+part_toxiques = 0.12
+sol_vivant = true
+defense_adaptative = true
+flore_evolutive = true
+facteur_energie_fruit = 2.0
+cout_toxine = 20.0
+espece_fruit = 2
+espece_toxique = 3
+cout_plasticite_delta = 0.25
+proba_perturber_delta = 0.12
+ecart_type_delta = 0.10
+declin_memoire = 0.995
+
+[[ilots.liens]]
+bord_depart = "ouest"
+vers = "savane"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots.liens]]
+bord_depart = "nord"
+vers = "aride"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+# ==============================================================================
+# Îlot 3 : POLAIRE — Niche P3 (outils V2.3 pur) + P4 (lourds & abris thermiques)
+# ==============================================================================
+[[ilots]]
+nom = "polaire"
+graine = 1963
+largeur = 200.0
+hauteur = 200.0
+taille_cellule_grille = 8.0
+energie_totale_max = 360000.0
+debit_nourriture = 36.0
+granules_initiales = 1000
+gradient_nord_sud = 0.84
+periode_saison_nourriture = 360.0
+cout_froid_nord = 1.35
+population_initiale = 210
+population_min = 60
+population_max = 1800
+carnivores_min = 10
+omnivores_min = 4
+
+[ilots.objets_physiques]
+actif = true
+nombre_legers = 64
+nombre_moyens = 88
+nombre_lourds = 42
+masse_portage_max = 2.0
+masse_solo_max = 4.5
+friction_statique = 0.22
+amortissement_vitesse = 3.5
+energie_objet_moyen = 140.0
+energie_objet_lourd = 320.0
+debit_moyens = 1.15
+debit_lourds = 0.55
+portee_perception = 38.0
+cout_portage_par_masse = 0.006
+cout_impulsion = 0.025
+cout_liaison = 6.0
+erosion_liaison_par_s = 0.035
+rayon_abri_liaison = 7.0
+reduction_froid_liaison = 0.80
+portee_liaison = 6.0
+delai_action = 0.45
+seuil_prehension = 0.40
+seuil_impulsion = 0.30
+seuil_liaison = 0.55
+
+[ilots.terrain]
+actif = true
+profil = "polaire_montagnes"
+resolution = 48
+hauteur_max = 26.0
+niveau_eau = 0.0
+seuil_pente_bloquant = 0.48
+cout_pente = 1.25
+patchs_nourriture = 0.90
+vie_aquatique = true
+fertilite_aquatique = 0.85
+seuil_terrestre = 0.25
+seuil_aquatique = 0.75
+proba_perturber_aquatique = 0.12
+ecart_type_aquatique = 0.12
+
+[ilots.flore]
+actif = true
+part_fruits = 0.05
+part_toxiques = 0.12
+sol_vivant = true
+defense_adaptative = true
+flore_evolutive = true
+facteur_energie_fruit = 2.0
+cout_toxine = 20.0
+espece_fruit = 3
+espece_toxique = 1
+cout_plasticite_delta = 0.25
+proba_perturber_delta = 0.12
+ecart_type_delta = 0.10
+declin_memoire = 0.995
+
+[[ilots.liens]]
+bord_depart = "sud"
+vers = "savane"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.20, periode = 600.0, duree_ouverture = 180.0, phase = 0.0, debit_max = 5 }
+
+[[ilots.liens]]
+bord_depart = "est"
+vers = "aride"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.20, periode = 600.0, duree_ouverture = 180.0, phase = 300.0, debit_max = 5 }
+
+# ==============================================================================
+# Îlot 4 : ARIDE — Niche P4 TURBO (coopération sur objets lourds très rémunérateurs)
+# ==============================================================================
+[[ilots]]
+nom = "aride"
+graine = 1964
+largeur = 185.0
+hauteur = 185.0
+taille_cellule_grille = 8.0
+energie_totale_max = 360000.0
+debit_nourriture = 28.0
+granules_initiales = 950
+gradient_nord_sud = 0.84
+periode_saison_nourriture = 360.0
+cout_froid_nord = 0.0
+population_initiale = 210
+population_min = 60
+population_max = 1800
+carnivores_min = 10
+omnivores_min = 4
+
+[ilots.objets_physiques]
+actif = true
+nombre_legers = 44
+nombre_moyens = 40
+nombre_lourds = 88
+masse_portage_max = 2.0
+masse_solo_max = 4.5
+friction_statique = 0.22
+amortissement_vitesse = 3.5
+energie_objet_moyen = 75.0
+energie_objet_lourd = 440.0
+debit_moyens = 0.28
+debit_lourds = 1.05
+portee_perception = 40.0
+cout_portage_par_masse = 0.006
+cout_impulsion = 0.025
+cout_liaison = 6.0
+erosion_liaison_par_s = 0.04
+rayon_abri_liaison = 6.5
+reduction_froid_liaison = 0.78
+portee_liaison = 6.0
+delai_action = 0.45
+seuil_prehension = 0.40
+seuil_impulsion = 0.30
+seuil_liaison = 0.55
+
+[ilots.terrain]
+actif = true
+profil = "aride_oasis"
+resolution = 48
+hauteur_max = 26.0
+niveau_eau = 0.0
+seuil_pente_bloquant = 0.50
+cout_pente = 1.25
+patchs_nourriture = 0.90
+vie_aquatique = true
+fertilite_aquatique = 0.85
+seuil_terrestre = 0.25
+seuil_aquatique = 0.75
+proba_perturber_aquatique = 0.12
+ecart_type_aquatique = 0.12
+
+[ilots.flore]
+actif = true
+part_fruits = 0.05
+part_toxiques = 0.12
+sol_vivant = true
+defense_adaptative = true
+flore_evolutive = true
+facteur_energie_fruit = 2.0
+cout_toxine = 20.0
+espece_fruit = 1
+espece_toxique = 3
+cout_plasticite_delta = 0.25
+proba_perturber_delta = 0.12
+ecart_type_delta = 0.10
+declin_memoire = 0.995
+
+[[ilots.liens]]
+bord_depart = "sud"
+vers = "foret"
+mode = { type = "ouverte", debit_max = 2, periode_debit = 60.0 }
+
+[[ilots.liens]]
+bord_depart = "ouest"
+vers = "polaire"
+mode = { type = "passage_cyclique", centre = 0.5, demi_largeur = 0.20, periode = 600.0, duree_ouverture = 180.0, phase = 300.0, debit_max = 5 }
