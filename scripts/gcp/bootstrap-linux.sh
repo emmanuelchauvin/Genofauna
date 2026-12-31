@@ -369,6 +369,28 @@ elif [ "${POP_MODE}" = "unif19q" ]; then
     --population-depart "genomes/predateur-5c.json:10"
     --population-depart "genomes/carnivore-meute-10.json:10"
   )
+elif [ "${POP_MODE}" = "unif19r" ]; then
+  # Marathon Nouvel An — Vague 3 finale (48h, spéciation 2.4, bloat 220) : poussée survie ×3.5-4.5, P3 95-100% & P4a 100%.
+  POP_ARGS=(
+    --population-depart "genomes/champion-palier4-19q.json:50"
+    --population-depart "genomes/champion-palier4-final-19q.json:45"
+    --population-depart "genomes/champion-palier4-p3-95-19q.json:35"
+    --population-depart "genomes/champion-palier4-19p.json:25"
+    --population-depart "genomes/champion-p1b-19m.json:20"
+    --population-depart "genomes/champion-p3-100-p4a-19n.json:15"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
+  POET_POP_ARGS=(
+    --population-depart "genomes/champion-palier4-19q.json:40"
+    --population-depart "genomes/champion-palier4-final-19q.json:35"
+    --population-depart "genomes/champion-palier4-p3-95-19q.json:30"
+    --population-depart "genomes/champion-palier4-19p.json:20"
+    --population-depart "genomes/champion-p1b-19m.json:20"
+    --population-depart "genomes/champion-p3-100-p4a-19n.json:15"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
 else
   POP_ARGS=(
     --population-depart "genomes/champion-palier1-14e.json:90"
