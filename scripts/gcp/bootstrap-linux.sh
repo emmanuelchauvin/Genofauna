@@ -297,6 +297,32 @@ elif [ "${POP_MODE}" = "unif19n" ]; then
     --population-depart "genomes/predateur-5c.json:10"
     --population-depart "genomes/carnivore-meute-10.json:10"
   )
+elif [ "${POP_MODE}" = "unif19o" ]; then
+  # Tir express 18h (bloat 280, spéciation 3.0) : fusion 3 319 IG x P3 100/100+P4a x P4a 70%.
+  POP_ARGS=(
+    --population-depart "genomes/champion-palier3-19m.json:50"
+    --population-depart "genomes/champion-palier2-final-19n.json:25"
+    --population-depart "genomes/champion-palier2-p3-19m.json:15"
+    --population-depart "genomes/champion-p1b-19m.json:10"
+    --population-depart "genomes/champion-p3-100-p4a-19n.json:35"
+    --population-depart "genomes/champion-p4a-70-fw-19n.json:30"
+    --population-depart "genomes/champion-coop-p4a-19l.json:15"
+    --population-depart "genomes/champion-outils-coop-v23-19j.json:10"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
+  POET_POP_ARGS=(
+    --population-depart "genomes/champion-palier3-19m.json:45"
+    --population-depart "genomes/champion-palier2-final-19n.json:20"
+    --population-depart "genomes/champion-palier2-p3-19m.json:10"
+    --population-depart "genomes/champion-p1b-19m.json:10"
+    --population-depart "genomes/champion-p3-100-p4a-19n.json:30"
+    --population-depart "genomes/champion-p4a-70-fw-19n.json:25"
+    --population-depart "genomes/champion-coop-p4a-19l.json:10"
+    --population-depart "genomes/champion-outils-coop-v23-19j.json:10"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
 else
   POP_ARGS=(
     --population-depart "genomes/champion-palier1-14e.json:90"
