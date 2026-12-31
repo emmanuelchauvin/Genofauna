@@ -1,6 +1,6 @@
 # Genofauna — Active TODO List
 
-*Last updated: December 29, 2026 (**Steps `19f` + `19g` + `19i` pre-redeploy ALL COMPLETED, `unif19h` prepped & locally validated** — reproducible honest baseline **`2,351 IG` (`P1a+P2` on `etape19-chasse-palier2.toml`, 4 real slots)**, workspace **`0.19.0`**, **`449` Rust tests passing (`10` ignored, `459` total)**, `clippy -D warnings` clean, `node --check web/app.js` OK)*  
+*Last updated: December 31, 2026 (**PALIER 4 CONQUERED — `4,407 IG` quadruple-badge `4/4` (`P1b+P2+P3+P4a`) on Pure Substrate V2**, **`10/10` hardened OOD seeds**, **Step `20a` `monde.rs` split into 10 submodules ✅**, **`rejeu.rs` CTRNN decoding fix + 7 verified `.gfrj` replays ✅**, workspace **`0.19.0`**, **`454` Rust tests passing (`10` ignored, `464` total)**, `clippy -D warnings` clean, `node --check web/app.js` OK)*  
 *Full saved audit (profiling, NEAT/POET V2, Citizen Grid live audit, P5–P7 blockers): [`AUDIT-2026-12-29.md`](AUDIT-2026-12-29.md)*
 
 ---
@@ -76,13 +76,14 @@
 
 ## Next Up — Sequence `19f (✅) → 19g (✅) → 19h (prepped) → 19i (local ✅)`
 
-### 1. Step `19h` — GCP Spot Campaign `unif19h` (Pure Substrate V2: P3 V2.3 → P4a → P4b)
-- [x] `POP_MODE=unif19h` added to `scripts/gcp/bootstrap-linux.sh` (Pure V2 lineages only: `19c:70/60`, `19c-c:55/45`, `14e:55/50`, `predateur-5c:12/10`, `carnivore-meute-10:13/10`, zero V1 `[outils]` cables).
-- [x] Local `--release` validations passed (temp dirs deleted):
-  - `grille-noeud val-19g` (`1,800 s`, `unif19h`): **`57.82 s`** (vs `99.10 s` pre-`19g`!), exact energy `1,440,000.0 / 1,440,000.0`, `3` species/island, `40` nids/island; V2.1 `% plastiques` dropped to **`80.9%`** in `savane` (`88.1%` `polaire`, `93.1%` `aride`, `94.6%` `foret`), V2.2 `fw≥0.05` `52.1–92.3%`, V2.3 `obj` `7.0%` `savane` / `66.7%` `foret` / `87.9%` `aride` / `0%` `polaire`.
-  - `poet 4×4` (`300 s`, `unif19h`): **`43.08 s`**, exact energy OK, score de-saturated **`0.024–0.079`**, `part_fast_weights` `0.699–0.959`, 4 V2 env columns active.
-- [ ] Launch `unif19h` on GCP Spot to conquer **Pure V2.3 Cumulative Tier 3 (`3,000–3,999 IG`)**, then **Tier 4a (`4,000–4,499 IG`, non-blind spatial cooperation)** and explore **Tier 4b (`4,500–4,999 IG`, asymmetric roles/recruitment)** + **`P1b`**.
-- [ ] Pull results, delete all temp VMs (`genofauna-relais-public` kept → `0 €` residual), verify all records on `10/10` hardened OOD seeds.
+### 1. Step `19h–19r` — GCP Spot Campaigns (Pure Substrate V2: **`4,407 IG` `4/4` ACHIEVED!**)
+- [x] `unif19l` (`48 h`), `unif19lbis` (`48 h`), `unif19m` (`24 h`): **1st Pure V2 triple-badge `3,319 IG`** (`P1b+P2+P3`, `103` cables) + `P1b 1,372 IG ×4.16` (`0%` killed).
+- [x] `unif19n` (`48 h`): **All-time `P3 V2.3` record `100.0/100` (`+63.2 u`) + `P4a 53.1/100`** (`champion-p3-100-p4a-19n.json`, `146` cables).
+- [x] `unif19o` (`18 h`): **1st compact `P1b+P2+P4a` bridge** (`2,446 IG`, `132` cables) + `P4a 60.2/100` (`112` cables).
+- [x] **`unif19p` (`72 h`, `~€0.98`, `0 €` residual): HISTORIC PALIER 4 `4/4`!** Archived `champion-palier4-19p.json` (**`4,390 IG`**, `P4a 82.7/100 Duo 100%`, `138` cables) & `champion-palier4-p2-100-19p.json` (**`4,361 IG`**, `P2 100.0/100`, `149` cables). Alert email sent.
+- [x] **`unif19q` (`96 h`, `~€1.30`, `0 €` residual): STABILIZATION & NEW RECORD `4,407 IG`!** `8/12` top `[1234]` confirmed `4/4` on `10/10` OOD (`83,120` fractures / `65,537` coop). Archived `champion-palier4-19q.json` (**`4,407 IG`**, `×2.98`, `P2 93.8`, `P3 86.5`, `P4a 81.3 Duo 100%`), `champion-palier4-final-19q.json` (**`4,369 IG`**, final-pop, `P2 100`, `P3 79`, `P4a 76.9 Duo 90%`), `champion-palier4-p3-95-19q.json` (**`4,268 IG`**, final-pop, `P2 100 Δd+12.3`, `P3 95.5`, `P4a 54.0`).
+- [x] **`unif19r` (`48 h`, `~€0.65`, cum. `~€2.93 ≤ €3.00`, `0 €` residual): `11/11` `4/4` IN `archive-final`!** `0044` archived as `champion-palier4-final-19r.json` (**`4,396 IG`**, `0.0%` killed, `P4a 82.4 Duo 100%`), `0240` as `champion-palier4-p3-100-19r.json` (**`4,387 IG`**, `149` cables, **`P1b 0.946 b + P2 93.0 + P3 100.0/100 + P4a 77.8 Duo 90%`**), `0283` as `champion-palier4-poet-19r.json` (**`4,377 IG`**, `POET`, `138` cables). `4,407 IG` (`19q`) survived unchanged into `archive-final`.
+- [x] Pull Wave 3 results (`495` files), delete all 4 temp VMs (`genofauna-relais-public` kept → `0 €` residual), verify all records on `10/10` hardened OOD seeds, generate 8th verified Unity `.gfrj` replay.
 
 ### 2. Step `19i` — Citizen Grid V2 Migration, Async Relay & `v0.19.0` Community Launch
 - [x] **Local relay, protocol, client, web & CI pre-redeployment work completed**:
@@ -98,7 +99,8 @@
 - [ ] Review / clean up the 3 remaining pre-existing unrelated modified files left intact in git: `crates/genofauna-ffi/include/genofauna.h`, `scripts/gcp/arreter-grille-gcp.ps1`, `unity/GenofaunaViewer/ProjectSettings/ProjectSettings.asset`.
 
 ### 4. Step 20 (`20a–20d`) & Step 21 (Long-Term Horizon)
-- [ ] **`20a`**: Split monolithic `monde.rs` into submodules (bit-exact fingerprints unchanged) + 16-output/V2.1 cultural imitation + causal `palier5` (`≥ 5`-gen *cross-fostering* cultural ratchet).
+- [x] **`20a` (refactor)**: Split monolithic `monde.rs` (`13,911` LOC) bit-exact into **10 submodules** under `crates/genofauna-core/src/monde/` (`453/453` tests, `clippy -D warnings` clean, `empreintes_de_reference_de_l_etape_3` OK) + CTRNN `.gfrj` decoding fix (`rejeu.rs`, **`454` Rust tests passing**).
+- [ ] **`20a` (science)**: 16-output/V2.1 cultural imitation + causal `palier5` (`≥ 5`-gen *cross-fostering* cultural ratchet).
 - [ ] **`20b`**: Tier 6 3-band continuous vocal `playback` (compositional language & displaced reference).
 - [ ] **`20c`**: Tier 7 portable composite `Liaison` (chained tool assembly & deferred planning).
 - [ ] **`20d` *(optional)***: Multi-island batch GPU/SIMD HPC engine if needed for Tiers 6–8 (Theory of Mind, teaching, norms).

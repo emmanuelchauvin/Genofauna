@@ -20,7 +20,7 @@ Genofauna is an artificial life and open-ended evolutionary intelligence engine 
 
 ---
 
-## Verified Milestones: Honest Cumulative `2,364 IG` (`P1a + P2`, 4 Real Slots) + **5 / 5 Hardened Pure-V2 OOD Badges (`P1a` · `P1b` · `P2` · `P3` · `P4a`)**
+## Verified Milestones: **Cumulative Tier 4 Quadruple-Badge `4,407 IG` (`4/4` `P1b+P2+P3+P4a`)** on Pure Substrate V2 (`10/10` Hardened OOD Seeds)
 
 Genofauna tracks intelligence along **two complementary, non-diluting metrics**:
 1. **Strict Cumulative `IG (0 → 10,000+)`:** a single genome must pass all causal locks `0 → k` simultaneously (zero points for neural bloat).
@@ -29,19 +29,20 @@ Genofauna tracks intelligence along **two complementary, non-diluting metrics**:
 | Tier | `IG` Range | Unique Causal Cognitive Lock *(OOD)* | Archetype | Cumulative `IG` / Isolated OOD Status |
 |---:|---:|---|---|---|
 | **0** | `0 – 999` | Ecological survival, CTRNN memory, DeltaNet/V2.1 meta-plasticity, nests | Insect / Fish | ✅ Cumul. / ✅ Isol. |
-| **1** | `1,000 – 1,999` | **Causal communication** (`pct_emetteurs > 0`, `CIC ≥ 0.30 b`, `P1a` mono vs `P1b` true 2-channel) | Social Bird | ✅ **`1,447 IG` (`P1a`)** / ✅ **`P1b` (`1,346 IG`)** |
-| **2** | `2,000 – 2,999` | **Multi-slot social memory** (*Fast Weights* V2.2c OOD, `≥ 2` slots + 3rd neutral, `100%` ablation) | Social Rodent / Corvid | ✅ **`2,364 IG` (`P1a+P2`)** / ✅ **P2 `100.0/100`** |
-| **3** | `3,000 – 3,999` | **Simple tool use** (Pure V2.3 `ObjetPhysique` + OOD blocking obstacle, `0.0 u` ablation) | Otter / Octopus | Cumul. 🎯 / ✅ **P3 V2.3 Pur `79.0/100`** *(V1 `100/100`)* |
-| **4a** | `4,000 – 4,499` | **Non-blind OOD spatial cooperation** (random off-axis starts, `±60°` cone, dual ablation) | Wolf / Orca | Cumul. 🎯 / ✅ **P4a V2.3 Pur `76.1/100`** |
+| **1** | `1,000 – 1,999` | **Causal communication** (`pct_emetteurs > 0`, `CIC ≥ 0.30 b`, `P1a` mono vs `P1b` true 2-channel) | Social Bird | ✅ **`4,407 IG` (`P1b` inside `4/4`)** / ✅ **`P1b` `1,372 IG` (`×4.16`)** |
+| **2** | `2,000 – 2,999` | **Multi-slot social memory** (*Fast Weights* V2.2c OOD, `≥ 2` slots + 3rd neutral, `100%` ablation) | Social Rodent / Corvid | ✅ **`93.8/100` (`4/4` `4,407 IG`)** · **`100.0/100` (`4,369 IG` final)** |
+| **3** | `3,000 – 3,999` | **Simple tool use** (Pure V2.3 `ObjetPhysique` + OOD blocking obstacle, `0.0 u` ablation) | Otter / Octopus | ✅ **`86.5/100` (`4/4` `4,407 IG`)** · **`95.5/100` (`4,268 IG` final)** · **`100.0/100` (`19n`)** |
+| **4a** | `4,000 – 4,499` | **Non-blind OOD spatial cooperation** (random off-axis starts, `±60°` cone, dual ablation) | Wolf / Orca | ✅ **`4,407 IG` (`81.3/100`, Duo `100%`)** · **`82.7/100` (`4,390 IG`)** |
 | **4b** | `4,500 – 4,999` | **Asymmetric roles & cooperative recruitment** (dual role ablation) | Orca / Chimpanzee | 🎯 Next target |
-| **5–8** | `5,000 – 8,999` | Cumulative culture → Compositional language → Chained tools → Theory of Mind | Cetacean → Late Hominid | 🔭 Step 20 Research + Grid |
+| **5–8** | `5,000 – 8,999` | Cumulative culture → Compositional language → Chained tools → Theory of Mind | Cetacean → Late Hominid | 🔭 Step 20 Research + Grid (`20a` split ✅) |
 | **9** | `9,000 – 10,000+` | **★ Proto-Human Horizon** (division of labor, exchange, cumulative symbolic culture) | **North Star** | ★ Ultimate Horizon (Step 21) |
 
-Following the **Step `19f` scientific OOD audit & anti-cheat hardening** ([`docs/AUDIT-2026-12-29.md`](docs/AUDIT-2026-12-29.md)) — which closed 1-slot recency exploits on Tier 2 and fixed-alignment blind exploits on Tier 4 — pure evolution on **Pure Substrate V2** (`15,900+` documented island-hours, `100%` exact `Energie(i64)` conservation, POET record **`1,553.62`** complexity) has validated:
-- **Cumulative Tier 2 Verified Record (`2,364 IG` on Pure Substrate V2 / `2,351 IG` on `etape19-chasse-palier2.toml`):** [`genomes/champion-social-palier2-19c.json`](genomes/champion-social-palier2-19c.json) — `P1a vocal ✓` (`100%` emitter, `CIC = 0.978 bit`) + `P2 social ✓` (`69.9/100`, `Δd = +7.39 u`, `1st vs Neutral = +4.03 u`, **`4` real memory slots**, `100%` ablation).
-- **Tier 1 True 2-Channel Vocal (`P1b ✓`, `1,346 IG`):** [`genomes/champion-p1b-19k.json`](genomes/champion-p1b-19k.json) (`CIC = 1.061 bit`, active directional response on both `SigA` and `SigB`), alongside baseline `P1a` [`genomes/champion-palier1-14e.json`](genomes/champion-palier1-14e.json) (`1,447 IG`, `×5.96` survival).
-- **Tier 2 Social *Fast Weights* OOD Record (`100.0 / 100`, `10/10` hardened seeds):** [`genomes/champion-social-p2-100-19k.json`](genomes/champion-social-p2-100-19k.json) (plus [`genomes/champion-social-p2-97-19k.json`](genomes/champion-social-p2-97-19k.json) at `97.1/100`, `Δd = +12.12 u`, `3` slots).
-- **Double Tier 3 + Tier 4a Pure V2.3 OOD (`P3 79.0/100` + `P4a 76.1/100`, `10/10` hardened seeds):** [`genomes/champion-outils-coop-v23-19j.json`](genomes/champion-outils-coop-v23-19j.json) — pure `ObjetPhysique` tool cracking past an OOD blocking obstacle AND non-blind off-axis heavy-object duo cooperation (`0%` solo, `0%` frozen partner, `100%` ablation), confirmed independently on [`genomes/champion-outils-coop-v23-19k.json`](genomes/champion-outils-coop-v23-19k.json).
+Following the **Step `19f` scientific OOD audit & anti-cheat hardening** ([`docs/AUDIT-2026-12-29.md`](docs/AUDIT-2026-12-29.md)) — which closed 1-slot recency exploits on Tier 2 and fixed-alignment blind exploits on Tier 4 — pure evolution on **Pure Substrate V2** (`22,880+` island-hours, `100%` exact `Energie(i64)` conservation, POET record **`1,553.6`** complexity, **`109,763`** Grid exchanges) has conquered **all 4 cumulative badges (`P1b+P2+P3+P4a`) simultaneously** with **`11/11` `4/4` champions surviving directly in `archive-final`** in Wave 3:
+- **All-Time Cumulative Tier 4 Record (`4,407 IG`, `4/4`, `10/10` hardened OOD seeds, survived into Wave 3 `archive-final`):** [`genomes/champion-palier4-19q.json`](genomes/champion-palier4-19q.json) (`174/174` cables, `31` hidden, `×2.98` survival, `1.5%` killed) — `P1b ✓` (`CIC = 0.416 b`, relay `0.551`) · `P2 ✓` (`93.8/100`, `Δd = +4.38 u`, `3` slots, `100%` abl.) · `P3 V2.3 ✓` (`86.5/100`, `100%` grab / `70%` crack, `+40.3 u`) · `P4a ✓` (`81.3/100`, `Duo 100% / Solo 0% / frozen 0%`, `+158.7 u`, `100%` abl.).
+- **Most Complete All-Round `4/4` (`4,387 IG`, `archive-final`, `P3 100/100`!):** [`genomes/champion-palier4-p3-100-19r.json`](genomes/champion-palier4-p3-100-19r.json) (`149/149` cables, `27` hidden, `×2.35`) — `P1b ✓ CIC 0.946 b` · `P2 ✓ 93.0/100` (`4` slots) · **`P3 V2.3 ✓ 100.0/100` (`100%` grab/crack, `+61.8 u`)** · `P4a ✓ 77.8/100` (`Duo 90%`, `0.41 u` disp, `+144.0 u`).
+- **Final-Population IG Record `4/4` (`4,396 IG`, `0.0%` killed):** [`genomes/champion-palier4-final-19r.json`](genomes/champion-palier4-final-19r.json) (`163/163` cables, `P1b CIC 0.707 b`, `P2 60.4/100`, `P3 72.0/100`, `P4a 82.4/100 Duo 100%`).
+- **Ultra-Compact POET `4/4` (`4,377 IG`, `138` cables, `archive-final`):** [`genomes/champion-palier4-poet-19r.json`](genomes/champion-palier4-poet-19r.json) (`P1b CIC 0.974 b`, `relay 0.900`, `P2 73.7/100`, `P3 93.0/100`, `P4a 75.6/100 Duo 90%`).
+- **Prior `19p`/`19q` Quadruple-Badge & Milestone Bricks:** [`champion-palier4-19p.json`](genomes/champion-palier4-19p.json) (`4,390 IG`, `P4a 82.7/100`), [`champion-palier4-final-19q.json`](genomes/champion-palier4-final-19q.json) (`4,369 IG`, `P2 100/100`), [`champion-palier4-p3-95-19q.json`](genomes/champion-palier4-p3-95-19q.json) (`4,268 IG`, `P3 95.5/100`), [`champion-palier4-p2-100-19p.json`](genomes/champion-palier4-p2-100-19p.json) (`4,361 IG`, `P2 100/100 Δd +12.69 u`), [`champion-p3-100-p4a-19n.json`](genomes/champion-p3-100-p4a-19n.json), [`champion-palier3-19m.json`](genomes/champion-palier3-19m.json) (`3,319 IG`).
 
 | Polar & Savanna Biomes (3D PBR + MODES) | Aquatic Ecosystem, Top 10 & Nests |
 | :---: | :---: |
@@ -84,13 +85,20 @@ cargo fmt --all --check
 
 ### 3. Verify & Score Champion Genomes (`IG` + OOD Benchmarks)
 ```bash
-cargo run -p genofauna-lab --release -- score --config config/etape19f-unification-p4.toml --genome genomes/champion-social-palier2-19c.json --graines-fuite 10
+# Cumulative Tier 4 quadruple-badge record (4,407 IG: P1b + P2 + P3 V2.3 + P4a):
+cargo run -p genofauna-lab --release -- score --config config/etape19f-unification-p4.toml --genome genomes/champion-palier4-19q.json --graines-fuite 10
+cargo run -p genofauna-lab --release -- palier2 --config config/etape19f-unification-p4.toml --genome genomes/champion-palier4-19q.json --graines 10
+cargo run -p genofauna-lab --release -- palier3 --config config/etape19f-unification-p4.toml --genome genomes/champion-palier4-19q.json --graines 10
+cargo run -p genofauna-lab --release -- palier4 --config config/etape19f-unification-p4.toml --genome genomes/champion-palier4-19q.json --graines 10
+
+# Most complete all-round 4/4 (4,387 IG, archive-final, P1b 0.946 b + P2 93 + P3 100/100 + P4a Duo 90%):
+cargo run -p genofauna-lab --release -- score --config config/etape19f-unification-p4.toml --genome genomes/champion-palier4-p3-100-19r.json --graines-fuite 10
+cargo run -p genofauna-lab --release -- score --config config/etape19f-unification-p4.toml --genome genomes/champion-palier4-final-19r.json --graines-fuite 10
+cargo run -p genofauna-lab --release -- score --config config/etape19f-unification-p4.toml --genome genomes/champion-palier4-poet-19r.json --graines-fuite 10
+
+# Prior Tier 4 breakthrough (4,390 IG) & Tier 2 baseline (2,351 IG):
+cargo run -p genofauna-lab --release -- score --config config/etape19f-unification-p4.toml --genome genomes/champion-palier4-19p.json --graines-fuite 10
 cargo run -p genofauna-lab --release -- score --config config/etape19-chasse-palier2.toml --genome genomes/champion-social-palier2-19c.json --graines-fuite 10
-cargo run -p genofauna-lab --release -- score --config config/etape19f-unification-p4.toml --genome genomes/champion-p1b-19k.json --graines-fuite 10
-cargo run -p genofauna-lab --release -- score --config config/etape14e-stereo.toml --genome genomes/champion-palier1-14e.json
-cargo run -p genofauna-lab --release -- palier2 --config config/etape19f-unification-p4.toml --genome genomes/champion-social-p2-100-19k.json --graines 10
-cargo run -p genofauna-lab --release -- palier3 --config config/etape19j-chasse-palier3-v23.toml --genome genomes/champion-outils-coop-v23-19j.json --graines 10
-cargo run -p genofauna-lab --release -- palier4 --config config/etape19j-chasse-palier3-v23.toml --genome genomes/champion-outils-coop-v23-19j.json --graines 10
 ```
 
 ### 4. Contribute to the Citizen Compute Grid (*Genofauna@Home*)
