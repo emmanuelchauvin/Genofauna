@@ -999,10 +999,20 @@ fn lire_description(l: &mut Lecteur) -> Lu<DescriptionCreature> {
         });
     }
     let biais = l.liste_f32()?;
-    // Un cerveau incohérent (câble invalide, cycle, nombre de biais) rend
-    // l'image illisible.
-    let cerveau = Cerveau::nouveau(nombre_entrees, nombre_sorties, nombre_caches, cables, biais)
-        .map_err(|_| FinDesOctets)?;
+    // Un cerveau incohérent (câble invalide, nombre de biais) rend l'image
+    // illisible ; les cerveaux CTRNN récurrents (auto-boucles / cycles entre
+    // neurones cachés, étape 7b+) sont acceptés en repli sans changer le format v4.
+    let cerveau = Cerveau::nouveau(
+        nombre_entrees,
+        nombre_sorties,
+        nombre_caches,
+        cables.clone(),
+        biais.clone(),
+    )
+    .or_else(|_| {
+        Cerveau::nouveau_ctrnn(nombre_entrees, nombre_sorties, nombre_caches, cables, biais)
+    })
+    .map_err(|_| FinDesOctets)?;
     let parent = match l.u64()? {
         0 => None,
         id => Some(id),
@@ -1619,5 +1629,60 @@ mod tests {
                 assert_eq!(v.rayon, naissances[&c.id].1.rayon);
             }
         }
+    }
+
+    #[test]
+    fn un_rejeu_avec_cerveau_ctrnn_recurrent_se_decode() {
+        let (octets, _) = enregistrer(config_croissance(), 60, 10);
+        let mut rejeu = decoder(&octets).unwrap();
+        let premier = rejeu
+            .images
+            .iter_mut()
+            .flat_map(|img| img.evenements.iter_mut())
+            .find_map(|ev| match ev {
+                Evenement::Naissance(d) => Some(d),
+                _ => None,
+            })
+            .expect("au moins une naissance");
+        let n_e = premier.cerveau.nombre_entrees;
+        let n_s = premier.cerveau.nombre_sorties;
+        let idx_cache = n_e + n_s;
+        let cables = vec![
+            Cable {
+                source: 0,
+                cible: idx_cache,
+                poids: 0.5,
+                actif: true,
+            },
+            // Auto-boucle récurrente CTRNN (interdite en mode acyclique strict).
+            Cable {
+                source: idx_cache,
+                cible: idx_cache,
+                poids: -0.3,
+                actif: true,
+            },
+            Cable {
+                source: idx_cache,
+                cible: n_e,
+                poids: 0.8,
+                actif: true,
+            },
+        ];
+        let biais = vec![0.0; n_s + 1];
+        premier.cerveau = Cerveau::nouveau_ctrnn(n_e, n_s, 1, cables, biais).unwrap();
+
+        let reencode = encoder(&rejeu);
+        let relu = decoder(&reencode).expect("un cerveau CTRNN récurrent doit se décoder");
+        let d_relu = relu
+            .images
+            .iter()
+            .flat_map(|img| img.evenements.iter())
+            .find_map(|ev| match ev {
+                Evenement::Naissance(d) => Some(d),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(d_relu.cerveau.nombre_caches, 1);
+        assert_eq!(d_relu.cerveau.cables.len(), 3);
     }
 }
