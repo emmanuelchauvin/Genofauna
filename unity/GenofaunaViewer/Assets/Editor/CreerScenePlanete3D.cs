@@ -97,6 +97,7 @@ namespace Genofauna.Editeur
             renduTerrain.materiauCielEtoile = matCielEtoile;
             renduTerrain.materiauAtmosphere = matAtmosphere;
             renduTerrain.materiauNuages = matNuages;
+            renduTerrain.materiauSurcouche = matSurcouche;
             renduTerrain.soleilDirectionnel = soleil;
 
             // Créatures, granules et surcouches 3D.

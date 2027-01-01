@@ -144,11 +144,12 @@ namespace Genofauna.Planete3D
                     float h = 0.20f * macro + 0.34f * fin + 0.12f * micro + 0.14f * mousse;
                     haut[y * Taille + x] = h;
 
-                    float l = 0.66f + 0.30f * macro + 0.16f * (fin - 0.5f) + 0.08f * (micro - 0.5f);
-                    float teinteChaude = (macro - 0.5f) * 0.14f;
-                    float rC = l * (0.94f + teinteChaude - mousse * 0.08f);
-                    float gC = l * (1.03f - teinteChaude * 0.25f + mousse * 0.08f);
-                    float bC = l * (0.84f - teinteChaude * 0.35f - mousse * 0.04f);
+                    float l = 0.68f + 0.24f * macro + 0.14f * (fin - 0.5f) + 0.06f * (micro - 0.5f);
+                    float teinteChaude = (macro - 0.5f) * 0.12f;
+                    // Palette de prairie naturaliste (humus, mousse et olive douce, moins néon).
+                    float rC = l * (0.96f + teinteChaude - mousse * 0.07f);
+                    float gC = l * (0.99f - teinteChaude * 0.20f + mousse * 0.05f);
+                    float bC = l * (0.82f - teinteChaude * 0.30f - mousse * 0.05f);
                     col[y * Taille + x] = VersColor32(rC, gC, bC);
                 }
             }
@@ -162,10 +163,10 @@ namespace Genofauna.Planete3D
                 float ang = Hasard(ref rng) * Mathf.PI * 2f;
                 float len = 7f + Hasard(ref rng) * 18f;
                 float courb = (Hasard(ref rng) - 0.5f) * 0.72f;
-                float lum = 0.80f + Hasard(ref rng) * 0.42f;
+                float lum = 0.80f + Hasard(ref rng) * 0.36f;
                 float tirType = Hasard(ref rng);
-                bool sec = tirType < 0.20f;
-                bool jeunePousse = tirType > 0.86f;
+                bool sec = tirType < 0.28f;
+                bool jeunePousse = tirType > 0.88f;
 
                 int pas = Mathf.CeilToInt(len);
                 for (int s = 0; s <= pas; s++)
@@ -177,17 +178,17 @@ namespace Genofauna.Planete3D
                     int px = ((Mathf.RoundToInt(fx) % Taille) + Taille) % Taille;
                     int py = ((Mathf.RoundToInt(fy) % Taille) + Taille) % Taille;
                     int idx = py * Taille + px;
-                    float hBrin = 0.38f + 0.60f * t;
+                    float hBrin = 0.38f + 0.54f * t;
                     if (hBrin > haut[idx])
                     {
                         haut[idx] = hBrin;
-                        float grad = Mathf.Lerp(0.62f, 1.22f, t) * lum;
+                        float grad = Mathf.Lerp(0.68f, 1.12f, t) * lum;
                         if (sec)
-                            col[idx] = VersColor32(grad * 1.14f, grad * 1.02f, grad * 0.74f);
+                            col[idx] = VersColor32(grad * 1.10f, grad * 0.99f, grad * 0.74f);
                         else if (jeunePousse)
-                            col[idx] = VersColor32(grad * 0.96f, grad * 1.16f, grad * 0.76f);
+                            col[idx] = VersColor32(grad * 0.94f, grad * 1.08f, grad * 0.74f);
                         else
-                            col[idx] = VersColor32(grad * 0.84f, grad * 1.10f, grad * 0.76f);
+                            col[idx] = VersColor32(grad * 0.88f, grad * 1.02f, grad * 0.76f);
                     }
                     // Base du brin légèrement plus épaisse (2 px) pour une densité organique réaliste.
                     if (t < 0.42f)
@@ -198,35 +199,35 @@ namespace Genofauna.Planete3D
                         if (hLat > haut[idx2])
                         {
                             haut[idx2] = hLat;
-                            float grad2 = Mathf.Lerp(0.56f, 1.02f, t) * lum;
+                            float grad2 = Mathf.Lerp(0.62f, 0.98f, t) * lum;
                             col[idx2] = sec
-                                ? VersColor32(grad2 * 1.08f, grad2 * 0.98f, grad2 * 0.72f)
-                                : VersColor32(grad2 * 0.80f, grad2 * 1.04f, grad2 * 0.72f);
+                                ? VersColor32(grad2 * 1.05f, grad2 * 0.95f, grad2 * 0.72f)
+                                : VersColor32(grad2 * 0.84f, grad2 * 0.98f, grad2 * 0.72f);
                         }
                     }
                 }
             }
 
             // Micro-trèfles et touches florales subtiles dans la prairie.
-            for (int f = 0; f < 1400; f++)
+            for (int f = 0; f < 1000; f++)
             {
                 int cx = (int)(Hasard(ref rng) * Taille);
                 int cy = (int)(Hasard(ref rng) * Taille);
                 bool jaune = Hasard(ref rng) < 0.65f;
-                Color32 cF = jaune ? VersColor32(1.12f, 1.06f, 0.68f) : VersColor32(1.06f, 1.04f, 0.98f);
+                Color32 cF = jaune ? VersColor32(1.04f, 0.99f, 0.72f) : VersColor32(0.98f, 0.96f, 0.90f);
                 for (int dy = 0; dy <= 1; dy++)
                 {
                     for (int dx = 0; dx <= 1; dx++)
                     {
                         int idx = ((cy + dy) % Taille) * Taille + ((cx + dx) % Taille);
-                        haut[idx] = Mathf.Max(haut[idx], 0.96f);
+                        haut[idx] = Mathf.Max(haut[idx], 0.92f);
                         col[idx] = cF;
                     }
                 }
             }
 
             albedo = CreerTextureCouleur("TexHerbe1024", col);
-            normal = CreerNormalMap("NormHerbe1024", haut, 4.6f);
+            normal = CreerNormalMap("NormHerbe1024", haut, 3.4f);
         }
 
         private static void GenererSable(out Texture2D albedo, out Texture2D normal)
@@ -240,30 +241,33 @@ namespace Genofauna.Planete3D
                 for (int x = 0; x < Taille; x++)
                 {
                     float u = (float)x / Taille;
-                    float warp = FbmPer(u, v, 5, 4, 401u) * 0.30f;
-                    // Rides de vent asymétriques nettes (20 crêtes fines par tuile 1024) + sous-rides croisées.
-                    float phase = (u * 20f + v * 4f + warp * 6.0f) * Mathf.PI * 2f;
-                    float ride = Mathf.Pow(Mathf.Sin(phase) * 0.5f + 0.5f, 0.72f);
-                    float sousRide = Mathf.Sin((u * 42f - v * 9f + warp * 8f) * Mathf.PI * 2f) * 0.5f + 0.5f;
+                    float warp = FbmPer(u, v, 5, 4, 401u) * 0.34f;
+                    // Rides de vent organiques douces + galets/graviers arrondis discrets (berges & plages).
+                    float phase = (u * 14f + v * 3f + warp * 5.2f) * Mathf.PI * 2f;
+                    float ride = Mathf.Pow(Mathf.Sin(phase) * 0.5f + 0.5f, 0.82f);
+                    float sousRide = Mathf.Sin((u * 30f - v * 7f + warp * 6.5f) * Mathf.PI * 2f) * 0.5f + 0.5f;
+
+                    WorleyPer(u, v, 24, 643u, out float g1, out _);
+                    float masqueGalets = Mathf.SmoothStep(0.54f, 0.78f, FbmPer(u, v, 8, 3, 691u));
+                    float galet = Mathf.SmoothStep(0.32f, 0.08f, g1) * masqueGalets;
 
                     float macro = FbmPer(u, v, 6, 4, 509u);
                     float grain = HashPer(x, y, Taille, 613u);
-                    float scint = grain > 0.982f ? 0.14f : 0f;
-                    float caillou = HashPer(x / 3, y / 3, Taille / 3, 719u);
-                    float picCaillou = caillou > 0.972f ? (caillou - 0.972f) * 22f : 0f;
+                    float scint = grain > 0.990f ? 0.07f : 0f;
 
-                    float h = 0.52f * ride + 0.12f * sousRide + 0.16f * macro + 0.14f * grain + picCaillou;
+                    float h = 0.38f * ride + 0.10f * sousRide + 0.20f * macro + 0.12f * grain + 0.28f * galet;
                     haut[y * Taille + x] = h;
 
-                    float l = 0.84f + 0.24f * (ride - 0.5f) + 0.08f * (sousRide - 0.5f)
-                        + 0.14f * (macro - 0.5f) + 0.14f * (grain - 0.5f) + scint;
-                    if (picCaillou > 0.05f) l *= 0.74f;
-                    col[y * Taille + x] = VersColor32(l * 1.05f, l * 0.98f, l * 0.86f);
+                    float l = 0.86f + 0.16f * (ride - 0.5f) + 0.06f * (sousRide - 0.5f)
+                        + 0.12f * (macro - 0.5f) + 0.10f * (grain - 0.5f) + scint;
+                    float nuanceGalet = Mathf.Lerp(1.0f, 0.82f + 0.16f * HashPer(x / 8, y / 8, Taille / 8, 733u), galet);
+                    l *= nuanceGalet;
+                    col[y * Taille + x] = VersColor32(l * 1.02f, l * 0.97f, l * 0.88f);
                 }
             }
 
             albedo = CreerTextureCouleur("TexSable1024", col);
-            normal = CreerNormalMap("NormSable1024", haut, 4.0f);
+            normal = CreerNormalMap("NormSable1024", haut, 3.0f);
         }
 
         private static void GenererRoche(out Texture2D albedo, out Texture2D normal)
@@ -280,30 +284,31 @@ namespace Genofauna.Planete3D
                     float warpU = u + (FbmPer(u, v, 5, 4, 809u) - 0.5f) * 0.085f;
                     float warpV = v + (FbmPer(u, v, 5, 4, 907u) - 0.5f) * 0.085f;
 
-                    // Double échelle de fractures tectoniques Worley + strates sédimentaires ciselées.
+                    // Roche stratifiée sédimentaire/granitique naturelle (fissures douces sans craquelures noires).
                     WorleyPer(warpU, warpV, 9, 1013u, out float f1a, out float f2a);
-                    float fissureMacro = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((f2a - f1a) * 4.8f));
-                    WorleyPer(warpU, warpV, 22, 1061u, out float f1b, out float f2b);
-                    float fissureMicro = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((f2b - f1b) * 5.2f));
-                    float fissure = fissureMacro * (0.72f + 0.28f * fissureMicro);
+                    float fissureMacro = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((f2a - f1a) * 3.6f));
+                    WorleyPer(warpU, warpV, 20, 1061u, out float f1b, out float f2b);
+                    float fissureMicro = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((f2b - f1b) * 4.2f));
+                    float fissure = fissureMacro * (0.80f + 0.20f * fissureMicro);
 
-                    float strate = Mathf.Sin((warpV * 16f + FbmPer(u, v, 8, 3, 1103u) * 2.1f) * Mathf.PI * 2f) * 0.5f + 0.5f;
+                    float strate = Mathf.Sin((warpV * 14f + FbmPer(u, v, 8, 3, 1103u) * 2.4f) * Mathf.PI * 2f) * 0.5f + 0.5f;
+                    float sousStrate = Mathf.Sin((warpV * 30f + FbmPer(u, v, 12, 3, 1151u) * 1.8f) * Mathf.PI * 2f) * 0.5f + 0.5f;
                     float detail = FbmPer(u, v, 24, 4, 1217u);
                     float grain = HashPer(x, y, Taille, 1301u);
 
-                    float h = fissure * (0.44f + 0.30f * detail + 0.19f * strate) + 0.07f * grain;
+                    float h = Mathf.Lerp(0.32f, 1.0f, fissure) * (0.36f + 0.28f * strate + 0.12f * sousStrate + 0.20f * detail) + 0.05f * grain;
                     haut[y * Taille + x] = h;
 
-                    float l = Mathf.Lerp(0.40f, 1.12f, fissure)
-                        * (0.80f + 0.26f * strate + 0.20f * (detail - 0.5f) + 0.09f * (grain - 0.5f));
-                    // Légère nuance minérale (ocres/ardoises) dans les veines.
-                    float nuance = (detail - 0.5f) * 0.08f;
-                    col[y * Taille + x] = VersColor32(l * (1.01f + nuance), l * 0.99f, l * (0.96f - nuance * 0.6f));
+                    float l = Mathf.Lerp(0.68f, 1.06f, fissure)
+                        * (0.82f + 0.20f * strate + 0.08f * sousStrate + 0.14f * (detail - 0.5f) + 0.06f * (grain - 0.5f));
+                    // Nuances minérales ocre/ardoise subtiles le long des strates.
+                    float nuance = (detail - 0.5f) * 0.07f + (strate - 0.5f) * 0.05f;
+                    col[y * Taille + x] = VersColor32(l * (1.01f + nuance), l * 0.99f, l * (0.96f - nuance * 0.65f));
                 }
             }
 
             albedo = CreerTextureCouleur("TexRoche1024", col);
-            normal = CreerNormalMap("NormRoche1024", haut, 6.2f);
+            normal = CreerNormalMap("NormRoche1024", haut, 4.2f);
         }
 
         private static void GenererNeige(out Texture2D albedo, out Texture2D normal)
@@ -321,18 +326,18 @@ namespace Genofauna.Planete3D
                     float congere = FbmPer(u * 0.8f, v * 1.8f, 6, 4, 1409u);
                     float poudre = FbmPer(u, v, 28, 3, 1511u);
                     float cristal = HashPer(x, y, Taille, 1607u);
-                    float eclat = cristal > 0.978f ? 0.22f : 0f;
+                    float eclat = cristal > 0.992f ? 0.08f : 0f;
 
-                    float h = 0.60f * congere + 0.28f * poudre + 0.12f * cristal;
+                    float h = 0.62f * congere + 0.28f * poudre + 0.10f * cristal;
                     haut[y * Taille + x] = h;
 
-                    float l = 0.87f + 0.18f * (congere - 0.5f) + 0.10f * (poudre - 0.5f) + eclat;
-                    col[y * Taille + x] = VersColor32(l * 0.96f, l * 0.99f, Mathf.Min(1.22f, l * 1.04f));
+                    float l = 0.89f + 0.13f * (congere - 0.5f) + 0.07f * (poudre - 0.5f) + eclat;
+                    col[y * Taille + x] = VersColor32(l * 0.97f, l * 0.99f, Mathf.Min(1.10f, l * 1.03f));
                 }
             }
 
             albedo = CreerTextureCouleur("TexNeige1024", col);
-            normal = CreerNormalMap("NormNeige1024", haut, 2.8f);
+            normal = CreerNormalMap("NormNeige1024", haut, 2.2f);
         }
 
         private static float Hasard(ref uint etat)

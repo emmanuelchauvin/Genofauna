@@ -913,7 +913,7 @@ namespace Genofauna.Planete3D
             terrain3D?.ConstruireContinent(archipel, statsInit, planete96);
         }
 
-        private void LireEtatComplet(bool forcerGranules = true)
+        private void LireEtatComplet(bool forcerGranules = true, float dtSim = 0f)
         {
             if (archipel == null || ilots == null) return;
             float maintenant = Time.unscaledTime;
@@ -954,7 +954,9 @@ namespace Genofauna.Planete3D
             if (monde3D != null)
             {
                 Vector3 posCam = camera3D != null ? camera3D.transform.position : Vector3.zero;
-                float dtAnim = lecture ? Time.unscaledDeltaTime * Mathf.Min(Vitesses[indiceVitesse], 4f) : 0f;
+                float dtAnim = lecture
+                    ? (dtSim > 0f ? dtSim : Time.unscaledDeltaTime * Mathf.Min(Vitesses[indiceVitesse], 4f))
+                    : 0f;
                 monde3D.MettreAJour(terrain3D, ilots, posCam, dtAnim, ilotSelection, idSelection, detailSelection, traceSelection, lireGranules);
                 dernierePosCamPause = posCam;
                 derniereIdSelPause = idSelection;
@@ -988,6 +990,7 @@ namespace Genofauna.Planete3D
             }
 
             GererClicSelection();
+            GererSurvolParcelle96();
             if (terrain3D != null)
                 terrain3D.MettreAJourVisibiliteQuadrillage(camera3D != null ? camera3D.CameraUnity : Camera.main);
 
@@ -1003,7 +1006,8 @@ namespace Genofauna.Planete3D
                         int cap = Mathf.Min(nbPas, 120);
                         accumulateurPas -= cap;
                         migrationsSession += archipel.Avancer((uint)cap);
-                        LireEtatComplet(false);
+                        float dtSim = cap / PasParSecondeSimulee;
+                        LireEtatComplet(false, dtSim);
                     }
                 }
                 else if (terrain3D != null && ilots.Length > 0 && monde3D != null)
@@ -1071,6 +1075,37 @@ namespace Genofauna.Planete3D
                 {
                     BasculerEcranAccueil(!InterfaceUi.EcranAccueilVisible);
                 }
+            }
+        }
+
+        private void GererSurvolParcelle96()
+        {
+            if (terrain3D == null || !terrain3D.ModePlanete96) return;
+            var souris = Mouse.current;
+            Camera cam = camera3D != null ? camera3D.CameraUnity : Camera.main;
+            if (souris == null || cam == null)
+            {
+                terrain3D.SurvolerParcelle96(-1);
+                return;
+            }
+            Vector2 posEcran = souris.position.ReadValue();
+            if (InterfaceUi != null && InterfaceUi.SourisSurInterface(posEcran))
+            {
+                terrain3D.SurvolerParcelle96(-1);
+                return;
+            }
+            Ray rayon = cam.ScreenPointToRay(posEcran);
+            if (terrain3D.TrouverParcelle96SousRayon(rayon, out int idParc))
+            {
+                float altCam = cam.transform.position.magnitude - terrain3D.RayonSphere;
+                bool estVerrouillee = terrain3D.Parcelles96 != null
+                    && idParc >= 0 && idParc < terrain3D.Parcelles96.Length
+                    && terrain3D.Parcelles96[idParc].RangIlotActif < 0;
+                terrain3D.SurvolerParcelle96((altCam > 120f || estVerrouillee) ? idParc : -1);
+            }
+            else
+            {
+                terrain3D.SurvolerParcelle96(-1);
             }
         }
 

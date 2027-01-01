@@ -38,6 +38,7 @@ namespace Genofauna.Planete3D
         public const int GrilleParFace = 4;
         public const int ParcellesParFace = GrilleParFace * GrilleParFace; // 16
         public const int TotalParcelles = 6 * ParcellesParFace;            // 96
+        public const float HauteurBordActif = 1.80f;
 
         private static readonly string[] NomsFaces =
         {
@@ -192,40 +193,213 @@ namespace Genofauna.Planete3D
         }
 
         /// <summary>
-        /// Altitude procédurale légère (en unités monde) pour les 92 parcelles verrouillées,
-        /// afin que toute la planète présente un vrai relief 3D continu (0 % simulation Rust).
+        /// Poids de raccord `[0..1]` vers la bordure du domaine actif 2×2 sur la face 0
+        /// (`1,0` sur toute arête/coin touchant `[1, 3] × [1, 3]`, puis fondu doux vers `0`
+        /// à distance `0,45` parcelle).
+        /// </summary>
+        public static float PoidsBordDomaineActif(int face, float fx, float fy)
+        {
+            if (face != 0) return 0f;
+            float dx = fx < 1f ? (1f - fx) : (fx > 3f ? (fx - 3f) : 0f);
+            float dy = fy < 1f ? (1f - fy) : (fy > 3f ? (fy - 3f) : 0f);
+            float dist = Mathf.Sqrt(dx * dx + dy * dy);
+            return 1f - SmoothStep01(dist / 0.45f);
+        }
+
+        /// <summary>
+        /// Altitude procédurale continue en coordonnées sphériques normalisées pour les
+        /// 92 parcelles verrouillées (0 % simulation Rust) : mélange bilinéaire lissé
+        /// entre les 4 centres de parcelles voisins et raccord exact sur la bordure du
+        /// domaine actif (aucune marche entre biomes, côtes ou faces du cube).
         /// </summary>
         public static float AltitudeParcelleVerrouillee(in InfoParcelle96 p, float u01, float v01)
         {
-            if (p.EstOcean)
+            return AltitudeParcelleVerrouillee(in p, u01, v01, HauteurBordActif);
+        }
+
+        public static float AltitudeParcelleVerrouillee(in InfoParcelle96 p, float u01, float v01, float altBordActif)
+        {
+            u01 = Mathf.Clamp01(u01);
+            v01 = Mathf.Clamp01(v01);
+
+            float pas = 2f / GrilleParFace;
+            float fx = p.Gx + u01;
+            float fy = p.Gy + v01;
+            float u = -1f + fx * pas;
+            float v = -1f + fy * pas;
+            Vector3 dir = DirectionCube(p.Face, u, v);
+
+            float fbmMacro = FbmSpherique(dir * 3.8f + new Vector3(1.7f, -2.3f, 0.9f), 3);
+            float fbmDetail = FbmSpherique(dir * 10.5f + new Vector3(-4.1f, 3.2f, 5.7f), 3);
+            float fbmCrete = 1f - Mathf.Abs(FbmSpherique(dir * 7.2f + new Vector3(2.9f, 1.4f, -3.6f), 2) * 2f - 1f);
+
+            // Interpolation bilinéaire lissée entre les 4 centres de parcelles entourant (fx, fy).
+            float sx = fx - 0.5f;
+            float sy = fy - 0.5f;
+            int ix0 = Mathf.FloorToInt(sx);
+            int iy0 = Mathf.FloorToInt(sy);
+            float tx = SmoothStep01(sx - ix0);
+            float ty = SmoothStep01(sy - iy0);
+
+            float h00 = EvaluerCelluleAltitude(p.Face, ix0, iy0, p.Gx, p.Gy, u01, v01, fbmMacro, fbmDetail, fbmCrete);
+            float h10 = EvaluerCelluleAltitude(p.Face, ix0 + 1, iy0, p.Gx, p.Gy, u01, v01, fbmMacro, fbmDetail, fbmCrete);
+            float h01 = EvaluerCelluleAltitude(p.Face, ix0, iy0 + 1, p.Gx, p.Gy, u01, v01, fbmMacro, fbmDetail, fbmCrete);
+            float h11 = EvaluerCelluleAltitude(p.Face, ix0 + 1, iy0 + 1, p.Gx, p.Gy, u01, v01, fbmMacro, fbmDetail, fbmCrete);
+            float altCont = Mathf.Lerp(Mathf.Lerp(h00, h10, tx), Mathf.Lerp(h01, h11, tx), ty);
+
+            float wDom = PoidsBordDomaineActif(p.Face, fx, fy);
+            return Mathf.Lerp(altCont, altBordActif, wDom);
+        }
+
+        private static float EvaluerCelluleAltitude(
+            int face, int ix, int iy, int gxCourant, int gyCourant,
+            float u01Courant, float v01Courant,
+            float fbmMacro, float fbmDetail, float fbmCrete)
+        {
+            BiomeParcelle biome = BiomeCellule(face, ix, iy);
+            bool estParcelleCourante = (ix == gxCourant && iy == gyCourant);
+            if (biome == BiomeParcelle.Archipel && !estParcelleCourante)
+                return -2.2f;
+            return EvaluerHauteurBiome(biome, fbmMacro, fbmDetail, fbmCrete, u01Courant, v01Courant);
+        }
+
+        private static float EvaluerHauteurBiome(
+            BiomeParcelle biome, float fbmMacro, float fbmDetail, float fbmCrete,
+            float u01Archipel, float v01Archipel)
+        {
+            switch (biome)
             {
-                // Fond océanique sous le niveau 0.
-                float ond = Mathf.Sin((p.Gx + u01) * 5.2f + p.Face * 1.7f) * Mathf.Cos((p.Gy + v01) * 4.8f);
-                return -4.5f + ond * 1.4f;
+                case BiomeParcelle.Ocean:
+                    return Mathf.Clamp(-1.8f - fbmMacro * 3.0f - (1f - fbmDetail) * 1.1f, -6.0f, -1.2f);
+                case BiomeParcelle.Archipel:
+                {
+                    float d = Vector2.Distance(new Vector2(u01Archipel, v01Archipel), new Vector2(0.5f, 0.5f));
+                    float cone = Mathf.Clamp01(1f - (d - 0.08f) / 0.34f);
+                    float masque = cone * cone * (3f - 2f * cone);
+                    return -2.2f + masque * (9.5f + 7.5f * fbmCrete + 3.5f * fbmDetail);
+                }
+                case BiomeParcelle.Savane:
+                    return 1.8f + fbmMacro * 4.8f + fbmDetail * 2.1f;
+                case BiomeParcelle.Foret:
+                    return 2.4f + fbmMacro * 6.8f + fbmDetail * 3.0f + fbmCrete * 1.6f;
+                case BiomeParcelle.Aride:
+                {
+                    float rawMesa = fbmMacro * 0.72f + fbmDetail * 0.28f;
+                    float mesa = Mathf.Floor(rawMesa * 4f) * 0.25f
+                        + Mathf.SmoothStep(0.18f, 0.82f, Mathf.Repeat(rawMesa * 4f, 1f)) * 0.25f;
+                    return 2.2f + mesa * 11.2f + fbmCrete * 1.8f;
+                }
+                case BiomeParcelle.Polaire:
+                    return 2.0f + fbmMacro * 8.5f + fbmCrete * fbmCrete * 8.2f + fbmDetail * 2.4f;
+                default:
+                    return 2.0f + fbmMacro * 5.0f + fbmDetail * 2.0f;
             }
+        }
 
-            float bordU = Mathf.Min(u01, 1f - u01);
-            float bordV = Mathf.Min(v01, 1f - v01);
-            float fondu = Mathf.Clamp01(Mathf.Min(bordU, bordV) / 0.14f);
-            float s = fondu * fondu * (3f - 2f * fondu);
+        private static BiomeParcelle BiomeCellule(int face, int ix, int iy)
+        {
+            if (ix >= 0 && ix < GrilleParFace && iy >= 0 && iy < GrilleParFace)
+                return DeterminerBiome(face, ix, iy, RangActifPour(face, ix, iy));
 
-            float wx = (p.Gx + u01) * 2.1f + p.Face * 7.3f;
-            float wy = (p.Gy + v01) * 2.1f + p.Face * 3.9f;
-            float n1 = Mathf.Sin(wx * 2.4f + Mathf.Cos(wy * 1.9f)) * 0.5f + 0.5f;
-            float n2 = Mathf.Cos(wx * 4.7f - wy * 3.8f) * 0.5f + 0.5f;
-            float colline = n1 * 0.65f + n2 * 0.35f;
+            float pas = 2f / GrilleParFace;
+            float uC = -1f + (ix + 0.5f) * pas;
+            float vC = -1f + (iy + 0.5f) * pas;
+            Vector3 dir = DirectionCube(face, uC, vC);
+            DirectionVersCube(dir, out int nFace, out float nu, out float nv);
+            int nGx = Mathf.Clamp(Mathf.FloorToInt((nu + 1f) * 0.5f * GrilleParFace), 0, GrilleParFace - 1);
+            int nGy = Mathf.Clamp(Mathf.FloorToInt((nv + 1f) * 0.5f * GrilleParFace), 0, GrilleParFace - 1);
+            return DeterminerBiome(nFace, nGx, nGy, RangActifPour(nFace, nGx, nGy));
+        }
 
-            if (p.Biome == BiomeParcelle.Archipel)
+        private static void DirectionVersCube(Vector3 dir, out int face, out float u, out float v)
+        {
+            float ax = Mathf.Abs(dir.x), ay = Mathf.Abs(dir.y), az = Mathf.Abs(dir.z);
+            if (az >= ax && az >= ay)
             {
-                float d = Vector2.Distance(new Vector2(u01, v01), new Vector2(0.5f, 0.5f));
-                float ile = Mathf.Clamp01(1f - (d - 0.16f) / 0.24f);
-                float pic = ile * ile * (14f + 6f * n2);
-                return -2.4f + pic;
+                if (dir.z >= 0f) { face = 0; u = -dir.x / az; v = dir.y / az; }
+                else { face = 2; u = dir.x / az; v = dir.y / az; }
             }
+            else if (ax >= ay)
+            {
+                if (dir.x < 0f) { face = 1; u = -dir.z / ax; v = dir.y / ax; }
+                else { face = 3; u = dir.z / ax; v = dir.y / ax; }
+            }
+            else
+            {
+                if (dir.y >= 0f) { face = 4; u = -dir.x / ay; v = -dir.z / ay; }
+                else { face = 5; u = -dir.x / ay; v = dir.z / ay; }
+            }
+        }
 
-            float hMax = p.Biome == BiomeParcelle.Polaire ? 17f : (p.Biome == BiomeParcelle.Aride ? 13f : 9.5f);
-            float hBrut = 1.6f + colline * hMax;
-            return 1.8f + (hBrut - 1.8f) * s;
+        private static float SmoothStep01(float t)
+        {
+            t = Mathf.Clamp01(t);
+            return t * t * (3f - 2f * t);
+        }
+
+        private static Vector3 DirectionCube(int face, float u, float v)
+        {
+            Vector3 p;
+            switch (face)
+            {
+                case 0: p = new Vector3(-u, v, 1f); break;
+                case 1: p = new Vector3(-1f, v, -u); break;
+                case 2: p = new Vector3(u, v, -1f); break;
+                case 3: p = new Vector3(1f, v, u); break;
+                case 4: p = new Vector3(-u, 1f, -v); break;
+                default: p = new Vector3(-u, -1f, v); break;
+            }
+            float m = p.magnitude;
+            return m > 1e-5f ? p / m : Vector3.up;
+        }
+
+        private static float BruitSpherique3D(Vector3 p)
+        {
+            int ix = Mathf.FloorToInt(p.x);
+            int iy = Mathf.FloorToInt(p.y);
+            int iz = Mathf.FloorToInt(p.z);
+            float fx = p.x - ix;
+            float fy = p.y - iy;
+            float fz = p.z - iz;
+            float sx = fx * fx * (3f - 2f * fx);
+            float sy = fy * fy * (3f - 2f * fy);
+            float sz = fz * fz * (3f - 2f * fz);
+
+            float c000 = Hash3(ix, iy, iz);
+            float c100 = Hash3(ix + 1, iy, iz);
+            float c010 = Hash3(ix, iy + 1, iz);
+            float c110 = Hash3(ix + 1, iy + 1, iz);
+            float c001 = Hash3(ix, iy, iz + 1);
+            float c101 = Hash3(ix + 1, iy, iz + 1);
+            float c011 = Hash3(ix, iy + 1, iz + 1);
+            float c111 = Hash3(ix + 1, iy + 1, iz + 1);
+
+            float x00 = Mathf.Lerp(c000, c100, sx);
+            float x10 = Mathf.Lerp(c010, c110, sx);
+            float x01 = Mathf.Lerp(c001, c101, sx);
+            float x11 = Mathf.Lerp(c011, c111, sx);
+            return Mathf.Lerp(Mathf.Lerp(x00, x10, sy), Mathf.Lerp(x01, x11, sy), sz);
+        }
+
+        private static float FbmSpherique(Vector3 p, int octaves)
+        {
+            float som = 0f, amp = 0.5f, norm = 0f;
+            float freq = 1f;
+            for (int i = 0; i < octaves; i++)
+            {
+                som += amp * BruitSpherique3D(p * freq);
+                norm += amp;
+                amp *= 0.5f;
+                freq *= 2.07f;
+            }
+            return norm > 0f ? som / norm : 0.5f;
+        }
+
+        private static float Hash3(int x, int y, int z)
+        {
+            uint h = (uint)(x * 374761393 + y * 668265263 + z * 2147483647);
+            h = (h ^ (h >> 13)) * 1274126177u;
+            return ((h ^ (h >> 16)) & 0xFFFFu) / 65535f;
         }
     }
 }

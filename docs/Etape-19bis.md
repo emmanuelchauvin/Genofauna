@@ -1,6 +1,6 @@
 # Étape 19bis — Refonte graphique naturaliste & faune squelettique adaptative (Unity 6.7 URP)
 
-**Statut :** 🎨 Active — `19bis-a` ✅ accompli (`44/44` tests Unity EditMode verts) ; prochain sous-lot : `19bis-b`  
+**Statut :** 🎨 Active — `19bis-a` ✅ (`757f0b3`) ; `19bis-b` / `19bis-b+` (flore CC0 *alpha-cutout*, 38 archétypes / 19 essences d’arbres, continuité Planète 96) ✅ ; `19bis-c` (xénofaune squelettique 22 os, IK anti-glissement & PBR) ✅ (**`56/56` tests Unity EditMode verts**, [`PREUVES-ETAPE-19bis.md`](PREUVES-ETAPE-19bis.md)) ; prochain sous-lot : `19bis-d` (profiling FPS standalone & Release `v0.19.1`)  
 **Direction artistique :** semi-réaliste naturaliste (« documentaire nature vivant »)  
 **Moteur cible :** Unity 6.7 LTS (`6000.7.0f1`) + Universal Render Pipeline (URP `17.7.0`)
 
