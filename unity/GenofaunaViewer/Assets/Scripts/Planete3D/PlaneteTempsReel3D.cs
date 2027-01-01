@@ -429,7 +429,7 @@ namespace Genofauna.Planete3D
             }
 
             string dossierSim = ClientGrille.DossierSimulationWorker;
-            ChargerMonde(true, true, true, true, true, true, false, true, dossierSim, "etape14e-stereo.toml");
+            ChargerMonde(true, true, true, true, true, true, false, true, dossierSim, "etape19f-unification-p4.toml");
             partieDejaDemarree = true;
 
             IdentiteWorkerLocale id = ClientGrille.LireIdentiteWorker();
@@ -758,7 +758,8 @@ namespace Genofauna.Planete3D
 
             string fichierCfg = !string.IsNullOrEmpty(configForce)
                 ? configForce
-                : (modeGlobe ? "planete-6faces-10c-complet.toml" : "archipel-2x2-10c-complet.toml");
+                : (modeGlobe ? "planete-6faces-10c-complet.toml"
+                    : (modePlanete96 ? "etape19f-unification-p4.toml" : "archipel-2x2-10c-complet.toml"));
             string configToml = Path.Combine(racineDepot, "config", fichierCfg);
 
             string dossierPop = !string.IsNullOrEmpty(dossierForce)
@@ -769,7 +770,9 @@ namespace Genofauna.Planete3D
             string specDepart = dossierPop != null
                 ? null
                 : (chargerChampions
-                    ? "genomes/herbivore-terrestre-10.json:38;genomes/oiseau-10.json:24;genomes/poisson-10.json:28;genomes/camoufle-10.json:15;genomes/venimeux-10.json:15;genomes/omnivore-10.json:12;genomes/carnivore-meute-10.json:16;genomes/requin-10.json:8"
+                    ? (modePlanete96
+                        ? "genomes/champion-palier4-19q.json:45;genomes/champion-palier4-p3-100-19r.json:45;genomes/champion-palier4-final-19r.json:35;genomes/champion-palier4-poet-19r.json:25;genomes/oiseau-10.json:12;genomes/poisson-10.json:14;genomes/carnivore-meute-10.json:14;genomes/predateur-5c.json:10"
+                        : "genomes/herbivore-terrestre-10.json:38;genomes/oiseau-10.json:24;genomes/poisson-10.json:28;genomes/camoufle-10.json:15;genomes/venimeux-10.json:15;genomes/omnivore-10.json:12;genomes/carnivore-meute-10.json:16;genomes/requin-10.json:8")
                     : "genomes/proies-5a.json:210;genomes/predateur-grands-espaces.json:18");
 
             archipel = ArchipelNatif.Creer(configToml, dossierPop, specDepart, out string erreur);
@@ -788,7 +791,12 @@ namespace Genofauna.Planete3D
 
             string etiquette = modePlanete96 ? "Planète 96 îlots"
                 : (modeGlobe ? "Globe 6 faces" : "Continent 2×2");
-            AfficherMessage($"{etiquette} chargé · {(chargerChampions ? "écosystème complet Terre + Eau + Air" : "départ neuf")}.", false);
+            string msgContenu = chargerChampions
+                ? (modePlanete96
+                    ? "Faune Palier 4 (4/4 · 4 407 IG & P3 100/100) + Terre/Eau/Air"
+                    : "écosystème complet Terre + Eau + Air")
+                : "départ neuf";
+            AfficherMessage($"{etiquette} chargée · {msgContenu}.", false);
         }
 
         private void ChargerChampionPalier1()
@@ -855,18 +863,19 @@ namespace Genofauna.Planete3D
             modeSocialMeutes = true;
             modeFloreDelta = true;
 
-            string configToml = Path.Combine(racineDepot, "config", "etape18d-substrat-v2-complet.toml");
+            string configToml = Path.Combine(racineDepot, "config", "etape19f-unification-p4.toml");
             const string specV2 =
-                "genomes/champion-outils-palier3-18ab.json:45;"
-                + "genomes/champion-coop-palier4-18v2.json:45;"
-                + "genomes/champion-palier1-14e.json:30;"
-                + "genomes/carnivore-meute-10.json:12;"
-                + "genomes/herbivore-terrestre-10.json:20";
+                "genomes/champion-palier4-19q.json:50;"
+                + "genomes/champion-palier4-p3-100-19r.json:50;"
+                + "genomes/champion-palier4-final-19r.json:35;"
+                + "genomes/champion-palier4-poet-19r.json:25;"
+                + "genomes/carnivore-meute-10.json:10;"
+                + "genomes/predateur-5c.json:10";
 
             archipel = ArchipelNatif.Creer(configToml, null, specV2, out string erreur);
             if (archipel == null)
             {
-                AfficherMessage("Erreur chargement Vitrine P3/P4 V2 : " + erreur, true);
+                AfficherMessage("Erreur chargement Vitrine Palier 4 V2 : " + erreur, true);
                 ilots = null;
                 terrain3D?.Effacer();
                 monde3D?.Effacer();
@@ -880,7 +889,7 @@ namespace Genofauna.Planete3D
             if (ilots.Length > 0 && ilots[0].NbCreatures > 0)
                 Selectionner(0, ilots[0].Creatures[0].Id, true);
 
-            AfficherMessage("◆ Vitrine Substrat V2 (P3 Outils 100/100 + P4 Coop 82,9/100) chargée.", false);
+            AfficherMessage("◆ Vitrine Palier 4 (4/4 Pur V2 · 4 407 IG & P3 100/100 · 4 387 IG) chargée.", false);
         }
 
         private void InitialiserStructuresIlots(bool planete96)

@@ -123,8 +123,8 @@ export PATH="/root/.cargo/bin:`$PATH"
 
 cd /opt/genofauna-src
 CARGO_BUILD_JOBS=1 cargo build --release -p genofauna-lab
-cp /opt/genofauna-src/target/release/genofauna-lab /opt/genofauna/genofauna-lab
-chmod +x /opt/genofauna/genofauna-lab
+systemctl stop genofauna-relais || true
+install -m 755 /opt/genofauna-src/target/release/genofauna-lab /opt/genofauna/genofauna-lab
 rm -rf /opt/genofauna/config /opt/genofauna/genomes
 cp -r /opt/genofauna-src/config /opt/genofauna/config
 cp -r /opt/genofauna-src/genomes /opt/genofauna/genomes
