@@ -1,4 +1,4 @@
-﻿# Empaquète le client volontaire léger « Genofauna@Home » pour Windows 64-bit
+# Empaquète le client volontaire léger « Genofauna@Home » pour Windows 64-bit
 # (sans aucune installation de Rust requise pour les contributeurs).
 # Usage : powershell -ExecutionPolicy Bypass -File scripts\empaqueter_worker.ps1
 

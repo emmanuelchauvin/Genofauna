@@ -151,7 +151,7 @@ See [docs/CITIZEN-GRID-GUIDE.md](docs/CITIZEN-GRID-GUIDE.md) for 1-click Windows
 - [docs/ROADMAP.md](docs/ROADMAP.md) — Strategic vision, 10-Tier `IG` scale, isolated OOD badges, recalibrated compute estimates, and detailed roadmap (Steps 1–22)
 - [docs/SUBSTRAT-V2.md](docs/SUBSTRAT-V2.md) — Evolutionary Substrate V2 architecture (V2.1 meta-plasticity, V2.2 Fast Weights, V2.3 unified physics, V2.4 protected modularity & 3-band vocals)
 - [docs/CITIZEN-GRID-GUIDE.md](docs/CITIZEN-GRID-GUIDE.md) — Running a worker, scoring genomes, hosting a `€0/mo` HTTPS relay, and anti-cheat architecture
-- `docs/PREUVES-ETAPE-1.md` … `docs/PREUVES-ETAPE-19e-PALIER3-CUMUL.md` — Empirical validation reports, OOD ablation studies, and proof logs for every completed step *(historical lab notebooks written in French)*
+- `docs/PREUVES-ETAPE-1.md` … [`docs/PREUVES-ETAPE-19-PALIER4.md`](docs/PREUVES-ETAPE-19-PALIER4.md) — Empirical validation reports, OOD ablation studies, and proof logs for every completed step *(historical lab notebooks written in French)*
 - `docs/DECISIONS.md` — Architectural & scientific decision log
 
 ---

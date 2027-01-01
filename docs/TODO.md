@@ -1,6 +1,6 @@
 # Genofauna — Active TODO List
 
-*Last updated: December 31, 2026 (**PALIER 4 CONQUERED — `4,407 IG` quadruple-badge `4/4` (`P1b+P2+P3+P4a`) on Pure Substrate V2**, **`10/10` hardened OOD seeds**, **Step `20a` `monde.rs` split into 10 submodules ✅**, **`rejeu.rs` CTRNN decoding fix + 7 verified `.gfrj` replays ✅**, workspace **`0.19.0`**, **`454` Rust tests passing (`10` ignored, `464` total)**, `clippy -D warnings` clean, `node --check web/app.js` OK)*  
+*Last updated: January 1, 2027 (**STEP 19 OFFICIALLY CLOSED ✅ — `v0.19.0` LIVE everywhere: `genofauna.com`, `grid.genofauna.com` server-verified at `4,407 IG`, GitHub Release `v0.19.0`, Unity `Planet 96` unified showcase + `omnivore-v2-19q.json`**; proof report [`PREUVES-ETAPE-19-PALIER4.md`](PREUVES-ETAPE-19-PALIER4.md); **`454` Rust tests passing**, **`39/39` Unity EditMode passing**, `clippy -D warnings` clean, `node --check web/app.js` OK)*  
 *Full saved audit (profiling, NEAT/POET V2, Citizen Grid live audit, P5–P7 blockers): [`AUDIT-2026-12-29.md`](AUDIT-2026-12-29.md)*
 
 ---
@@ -95,13 +95,14 @@
   - **Deploy & worker bundle updated**: `deployer-relais-public-gcp.ps1` (`--config-verif`, `--cors-origine`), `empaqueter_worker.ps1` (bundles `etape19f-unification-p4.toml` + `champion-social-palier2-19c.json`), `ClientGrille3D.cs` (`profil_grille` + V2 config + throttling), `BuildGenofauna.cs` (`0.19.0`).
   - **Web portal hardened & synced (`web/app.js`, `web/index.html`)**: strict `sanitizeRelayUrl` (`http:`/`https:` only), `biome` whitelist + integer coercion + `escapeHtml` XSS fix on custom relays, honest `19f` reproducible baseline (`2,351 IG`, `P1a 1,447 IG`, `P2 69.9/100`, `P3 V1 100/100`, `P4a` open target), accurate `"Server-verified behavioral score"` wording (also on relay HTML dashboard).
   - **Version sync & automated GitHub Release CI**: `Cargo.toml` workspace bumped `0.1.0 → 0.19.0` (`genofauna_core::version()`, `gf_version()`, relay & score all emit `0.19.0`), `publish-release` job added to `.github/workflows/release-etape16.yml`.
-- [ ] **Remaining deployment actions** (when ready): commit & push, redeploy `grid.genofauna.com` + Cloudflare `genofauna.com`, rebuild Unity standalone `Genofauna-Windows-x64.zip`, and tag `v0.19.0`.
-- [ ] Review / clean up the 3 remaining pre-existing unrelated modified files left intact in git: `crates/genofauna-ffi/include/genofauna.h`, `scripts/gcp/arreter-grille-gcp.ps1`, `unity/GenofaunaViewer/ProjectSettings/ProjectSettings.asset`.
+- [x] **All `v0.19.0` deployment & alignment actions completed (January 1, 2027)**: `git push origin main` + annotated tag `v0.19.0`, GitHub Release published (`Genofauna-Windows-x64.zip` + 3 OS workers), `genofauna.com` live (`4,407 IG`), `grid.genofauna.com` running `moteur: 0.19.0` (`profil: v2-pur`, server-verified **`record_ig: 4407`**), Unity `Planet 96` unified as single Tier 4 showcase with evolved [`genomes/omnivore-v2-19q.json`](../genomes/omnivore-v2-19q.json), and official proof report [`PREUVES-ETAPE-19-PALIER4.md`](PREUVES-ETAPE-19-PALIER4.md).
+- [ ] *(Quick polish, ~5 min once Unity Editor is closed)*: rebuild `Genofauna-Windows-x64.zip` to include the streamlined `Planet 96` UI + `omnivore-v2-19q.json`, re-run `39/39` Unity EditMode tests, and refresh the `v0.19.0` GitHub Release asset (`--clobber`).
 
-### 4. Step 20 (`20a–20d`) & Step 21 (Long-Term Horizon)
+### 3. Step 20 (`20a–20d`) & Step 21 (Long-Term Horizon)
 - [x] **`20a` (refactor)**: Split monolithic `monde.rs` (`13,911` LOC) bit-exact into **10 submodules** under `crates/genofauna-core/src/monde/` (`453/453` tests, `clippy -D warnings` clean, `empreintes_de_reference_de_l_etape_3` OK) + CTRNN `.gfrj` decoding fix (`rejeu.rs`, **`454` Rust tests passing**).
-- [ ] **`20a` (science)**: 16-output/V2.1 cultural imitation + causal `palier5` (`≥ 5`-gen *cross-fostering* cultural ratchet).
-- [ ] **`20b`**: Tier 6 3-band continuous vocal `playback` (compositional language & displaced reference).
-- [ ] **`20c`**: Tier 7 portable composite `Liaison` (chained tool assembly & deferred planning).
+- [ ] **`P4b` *(optional)* (`4,500–4,999 IG`)**: Design OOD benchmark for asymmetric roles & cooperative recruitment on heavy objects.
+- [ ] **`20a` (science — Tier 5, `5,000–5,999 IG`)**: 16-output/V2.1 cultural imitation + causal `palier5` (`≥ 5`-gen *cross-fostering* cultural ratchet).
+- [ ] **`20b` (Tier 6)**: 3-band continuous vocal `playback` (compositional language & displaced reference).
+- [ ] **`20c` (Tier 7)**: Portable composite `Liaison` (chained tool assembly & deferred planning).
 - [ ] **`20d` *(optional)***: Multi-island batch GPU/SIMD HPC engine if needed for Tiers 6–8 (Theory of Mind, teaching, norms).
-- [ ] **Step 21**: Tier 9 Proto-Human Horizon, solo VR sanctuary, domestication & virtual worlds.
+- [ ] **Step 21 & 22**: Tier 9 Proto-Human Horizon, solo VR sanctuary, domestication & `Genofauna Runtime`.
