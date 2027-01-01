@@ -1,0 +1,2565 @@
+{
+  "version": 2,
+  "rayon": 1.032685,
+  "paires_yeux": [
+    {
+      "id": 1,
+      "angle": 0.60369027,
+      "demi_angle": 1.112422,
+      "portee": 18.925743
+    }
+  ],
+  "paire_deplaceurs": {
+    "id": 2,
+    "force": 1.4421368
+  },
+  "biais_sorties": [
+    1.741777,
+    0.08772771
+  ],
+  "neurones_caches": [
+    {
+      "id": 25986,
+      "biais": 0.11610618,
+      "tau": 0.3239434
+    },
+    {
+      "id": 26014,
+      "biais": -0.10162926,
+      "tau": 0.10916722
+    },
+    {
+      "id": 26015,
+      "biais": 0.3867057,
+      "tau": 0.4159595
+    },
+    {
+      "id": 26023,
+      "biais": -0.23662278,
+      "tau": 0.093000114
+    },
+    {
+      "id": 26029,
+      "biais": 0.099120304,
+      "tau": 0.05061237
+    },
+    {
+      "id": 26034,
+      "biais": 0.18523867,
+      "tau": 0.64158267
+    },
+    {
+      "id": 26035,
+      "biais": -0.16278765,
+      "tau": 0.10582206
+    },
+    {
+      "id": 26154,
+      "biais": 0.13533303,
+      "tau": 0.05061237
+    },
+    {
+      "id": 26159,
+      "biais": 0.0,
+      "tau": 0.051571228
+    }
+  ],
+  "cables": [
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 1
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "poids": 0.7755837,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 25986
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "poids": 4.5800185,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 25986
+        }
+      },
+      "poids": -3.3347707,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 25986
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "poids": -2.6448176,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 25986
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 25986
+        }
+      },
+      "poids": -0.4451874,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 25986
+        }
+      },
+      "poids": 0.44020167,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "porteobjphys"
+        }
+      },
+      "cible": "vocalbande0",
+      "poids": 0.066699766,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "objpropenergie"
+        }
+      },
+      "cible": "liaison",
+      "poids": -0.25643516,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "objpropenergie"
+        }
+      },
+      "cible": "vocalbande2",
+      "poids": -2.0196133,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "transport"
+        }
+      },
+      "cible": "niche",
+      "poids": 0.34458196,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "ecoutea"
+        }
+      },
+      "cible": "impulsion",
+      "poids": -1.5919621,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "ecouteagauche"
+        }
+      },
+      "cible": "signalb",
+      "poids": 0.04823777,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "ecouteadroite"
+        }
+      },
+      "cible": "signalb",
+      "poids": 0.29655638,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "vocalbande2gauche"
+        }
+      },
+      "cible": "memoirevalecrire1",
+      "poids": -0.3282854,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "objphysgauche"
+        }
+      },
+      "cible": "niche",
+      "poids": 0.57455164,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": "memoirevalecrire0",
+      "poids": -1.318523,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 1
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "poids": -2.652449,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 1
+        }
+      },
+      "cible": "signalb",
+      "poids": 1.4305824,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 2
+        }
+      },
+      "cible": "cri",
+      "poids": -2.6658556,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26014
+        }
+      },
+      "poids": -1.2134931,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26014
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "poids": 4.727976,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26014
+        }
+      },
+      "poids": 1.513866,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26014
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "poids": -1.2168021,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26014
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26014
+        }
+      },
+      "poids": -1.3365519,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26014
+        }
+      },
+      "poids": -1.7214038,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "memoiregauche"
+        }
+      },
+      "cible": "signala",
+      "poids": 0.5896179,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26015
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "poids": 3.4865522,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26015
+        }
+      },
+      "poids": -3.3257797,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26015
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "poids": -1.145524,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26015
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26015
+        }
+      },
+      "poids": 0.22587584,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26015
+        }
+      },
+      "poids": -1.1916039,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "ecoutea"
+        }
+      },
+      "cible": "vocalbande2",
+      "poids": -0.5080533,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "ecouteagauche"
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "poids": 1.9111362,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "capsignal"
+        }
+      },
+      "cible": "memoirevalecrire0",
+      "poids": -0.83788,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26023
+        }
+      },
+      "poids": 4.8011265,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26023
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "poids": 4.6788607,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26023
+        }
+      },
+      "poids": -2.8049269,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26023
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "poids": -1.2075787,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26023
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26023
+        }
+      },
+      "poids": -1.0430956,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26023
+        }
+      },
+      "poids": -1.1972401,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26029
+        }
+      },
+      "poids": 3.6690834,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26029
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "poids": 4.852791,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26029
+        }
+      },
+      "poids": -3.8536944,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26029
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "poids": -1.1765043,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26029
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26029
+        }
+      },
+      "poids": -0.11967063,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26029
+        }
+      },
+      "poids": -1.3867341,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26034
+        }
+      },
+      "poids": 3.4045665,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26034
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "poids": 4.6340218,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26034
+        }
+      },
+      "poids": -1.2177153,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26034
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "poids": -2.2625375,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26034
+        }
+      },
+      "poids": 0.17181021,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26035
+        }
+      },
+      "poids": 4.528411,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26035
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "poids": 4.7828493,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26035
+        }
+      },
+      "poids": -3.469602,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26035
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "poids": -1.1912719,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26035
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26035
+        }
+      },
+      "poids": -1.7090223,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26035
+        }
+      },
+      "poids": -0.6300217,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "abrinid"
+        }
+      },
+      "cible": "prehension",
+      "poids": 0.1643568,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 1
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "poids": -2.2923508,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "memoiredroite"
+        }
+      },
+      "cible": "signala",
+      "poids": 0.3876351,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "vocalbande0gauche"
+        }
+      },
+      "cible": "impulsion",
+      "poids": -0.08983812,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26154
+        }
+      },
+      "poids": 3.6690834,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26154
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "poids": 5.1064496,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26154
+        }
+      },
+      "poids": -3.506322,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26154
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "poids": -0.93302363,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26154
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26154
+        }
+      },
+      "poids": -0.26281834,
+      "actif": true
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26154
+        }
+      },
+      "poids": -1.1780154,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "objpropenergie"
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26159
+        }
+      },
+      "poids": 0.92297,
+      "actif": true
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26159
+        }
+      },
+      "cible": "vocalbande2",
+      "poids": 0.6022856,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "objpropdurete"
+        }
+      },
+      "cible": "memoirevalecrire0",
+      "poids": 0.12172365,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "memoiredroite"
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "poids": 0.84974056,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "memoiredroite"
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "poids": -0.11711383,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "memoiredroite"
+        }
+      },
+      "cible": "impulsion",
+      "poids": 1.8839753,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "valenceinterne"
+        }
+      },
+      "cible": "memoirevalecrire0",
+      "poids": 0.6338215,
+      "actif": true
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "vocalbande0droite"
+        }
+      },
+      "cible": "impulsion",
+      "poids": -0.08983812,
+      "actif": true
+    }
+  ],
+  "prochain_id": 26165,
+  "machoire": {
+    "taille": 0.7280238
+  },
+  "regime": 0.35012788,
+  "vision_nocturne": 0.5093003,
+  "plasticite_delta": 0.36036938,
+  "carapace": 0.00028614892,
+  "biais_cri": -0.4153036,
+  "biais_niche": -0.26186734,
+  "biais_signal_a": -0.1857054,
+  "biais_signal_b": -0.5333953,
+  "biais_outil": 0.0,
+  "aquatique": 0.09490721,
+  "vol": 0.3088012,
+  "camouflage": 0.18731031,
+  "venin": 0.09576061,
+  "plasticite_hebb": 7.555764e-05,
+  "memoire_sociale": 0.0,
+  "morphologie": {
+    "personnalisee": true,
+    "paires_pattes": 3,
+    "elancement": 0.8861673,
+    "longueur_cou": 0.3448478,
+    "longueur_queue": 0.45443302,
+    "segmentation": 0.48713443,
+    "type_bouche": 1,
+    "teinte": 0.43770385,
+    "motif": 3
+  },
+  "regles_plasticite": [
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26014
+        }
+      },
+      "plasticite": {
+        "eta": 0.47258332,
+        "a": 0.3463469,
+        "b": 0.10474259,
+        "c": -0.07133424,
+        "d": -0.06702414,
+        "tau_eligibilite": 11.48402
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26023
+        }
+      },
+      "plasticite": {
+        "eta": 0.5579382,
+        "a": -0.3027511,
+        "b": -0.5015559,
+        "c": 0.23190947,
+        "d": -0.18743676,
+        "tau_eligibilite": 15.0
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26029
+        }
+      },
+      "plasticite": {
+        "eta": 0.2486956,
+        "a": -0.18551679,
+        "b": -0.03991375,
+        "c": -0.029495597,
+        "d": 0.25484788,
+        "tau_eligibilite": 3.451364
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26034
+        }
+      },
+      "plasticite": {
+        "eta": 0.872312,
+        "a": 0.10669896,
+        "b": -0.24167201,
+        "c": -0.018285543,
+        "d": -0.06776154,
+        "tau_eligibilite": 6.2466764
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26035
+        }
+      },
+      "plasticite": {
+        "eta": 0.19780463,
+        "a": 0.6107358,
+        "b": 0.20289241,
+        "c": 0.115934014,
+        "d": -0.03338589,
+        "tau_eligibilite": 8.856722
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26154
+        }
+      },
+      "plasticite": {
+        "eta": 0.12647614,
+        "a": 0.43812343,
+        "b": 0.04973924,
+        "c": -0.16892166,
+        "d": -0.14542432,
+        "tau_eligibilite": 2.3280444
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 1
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "plasticite": {
+        "eta": 0.8222804,
+        "a": 0.47601965,
+        "b": -0.08118117,
+        "c": -0.28286156,
+        "d": -0.10431249,
+        "tau_eligibilite": 10.622894
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 25986
+        }
+      },
+      "plasticite": {
+        "eta": 0.36497438,
+        "a": 0.5888147,
+        "b": -0.2627913,
+        "c": -0.3413248,
+        "d": 0.25980988,
+        "tau_eligibilite": 2.0105538
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26014
+        }
+      },
+      "plasticite": {
+        "eta": 0.09652601,
+        "a": 0.57922935,
+        "b": -0.19600436,
+        "c": 0.20845383,
+        "d": 0.17884149,
+        "tau_eligibilite": 1.6109352
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26015
+        }
+      },
+      "plasticite": {
+        "eta": 0.24366954,
+        "a": -0.2620552,
+        "b": 0.05796244,
+        "c": -0.15649432,
+        "d": 0.15990356,
+        "tau_eligibilite": 5.9611835
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26023
+        }
+      },
+      "plasticite": {
+        "eta": 0.20278522,
+        "a": 0.9285741,
+        "b": -0.35297027,
+        "c": 0.09950223,
+        "d": 0.1874013,
+        "tau_eligibilite": 1.0393612
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26029
+        }
+      },
+      "plasticite": {
+        "eta": 0.22579306,
+        "a": 0.96991277,
+        "b": -0.31826076,
+        "c": 0.18919878,
+        "d": 0.2046858,
+        "tau_eligibilite": 0.6196485
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26034
+        }
+      },
+      "plasticite": {
+        "eta": 0.60738367,
+        "a": 0.17766741,
+        "b": -0.14647996,
+        "c": -0.081270345,
+        "d": 0.15209758,
+        "tau_eligibilite": 0.65302527
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "gauche",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26035
+        }
+      },
+      "plasticite": {
+        "eta": 0.1494424,
+        "a": 0.7662986,
+        "b": -0.3505632,
+        "c": 0.19898419,
+        "d": 0.20804334,
+        "tau_eligibilite": 0.872368
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": "memoirevalecrire0",
+      "plasticite": {
+        "eta": 0.3664319,
+        "a": -0.36527395,
+        "b": 0.10547411,
+        "c": 0.07163702,
+        "d": -0.19972703,
+        "tau_eligibilite": 4.0412235
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 25986
+        }
+      },
+      "plasticite": {
+        "eta": 0.4432127,
+        "a": 0.0715556,
+        "b": 0.25705516,
+        "c": 0.287937,
+        "d": 0.38731474,
+        "tau_eligibilite": 15.0
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26014
+        }
+      },
+      "plasticite": {
+        "eta": 0.28187954,
+        "a": 0.42598552,
+        "b": -0.09177929,
+        "c": 0.17157564,
+        "d": 0.19029132,
+        "tau_eligibilite": 7.461555
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26015
+        }
+      },
+      "plasticite": {
+        "eta": 0.044720333,
+        "a": 0.04127185,
+        "b": -0.06991482,
+        "c": 0.24965328,
+        "d": 0.071391724,
+        "tau_eligibilite": 1.4266164
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26023
+        }
+      },
+      "plasticite": {
+        "eta": 0.4987471,
+        "a": 0.32941958,
+        "b": 0.38145506,
+        "c": 0.64631164,
+        "d": -0.13043511,
+        "tau_eligibilite": 4.5001044
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26029
+        }
+      },
+      "plasticite": {
+        "eta": 0.56879467,
+        "a": 0.13020368,
+        "b": 0.20212519,
+        "c": -0.016300566,
+        "d": -0.21523722,
+        "tau_eligibilite": 1.3718498
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26034
+        }
+      },
+      "plasticite": {
+        "eta": 0.29298085,
+        "a": 1.0,
+        "b": -0.2805315,
+        "c": 0.07872601,
+        "d": -0.15432307,
+        "tau_eligibilite": 1.7695959
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26035
+        }
+      },
+      "plasticite": {
+        "eta": 0.503972,
+        "a": 0.45134285,
+        "b": 0.21718474,
+        "c": 0.14741787,
+        "d": 0.26949614,
+        "tau_eligibilite": 14.595889
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 0
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26154
+        }
+      },
+      "plasticite": {
+        "eta": 0.17443469,
+        "a": -0.23281366,
+        "b": -0.0888573,
+        "c": 0.021185575,
+        "d": 0.1737606,
+        "tau_eligibilite": 3.2380757
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 1
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "plasticite": {
+        "eta": 0.66674554,
+        "a": 0.7042694,
+        "b": -0.081922114,
+        "c": 0.0869236,
+        "d": 0.007883519,
+        "tau_eligibilite": 3.886859
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 1
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "plasticite": {
+        "eta": 0.51854444,
+        "a": 0.17713064,
+        "b": -0.19663492,
+        "c": -0.37457138,
+        "d": -0.018915832,
+        "tau_eligibilite": 4.6830378
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 1
+        }
+      },
+      "cible": "signalb",
+      "plasticite": {
+        "eta": 0.44645178,
+        "a": 0.9944254,
+        "b": -0.8153887,
+        "c": -0.3264344,
+        "d": 0.5282761,
+        "tau_eligibilite": 10.022226
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 2
+        }
+      },
+      "cible": "cri",
+      "plasticite": {
+        "eta": 0.24937955,
+        "a": 0.43655795,
+        "b": 0.3151816,
+        "c": 0.4315729,
+        "d": 0.08303443,
+        "tau_eligibilite": 2.37588
+      }
+    },
+    {
+      "source": {
+        "entree": {
+          "paire": 1,
+          "cote": "droite",
+          "canal": 3
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26154
+        }
+      },
+      "plasticite": {
+        "eta": 0.14155203,
+        "a": 0.80616176,
+        "b": -0.342801,
+        "c": 0.25199252,
+        "d": 0.28840134,
+        "tau_eligibilite": 0.95303196
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "transport"
+        }
+      },
+      "cible": "niche",
+      "plasticite": {
+        "eta": 0.5561367,
+        "a": 0.8034404,
+        "b": 0.08156753,
+        "c": -0.034775615,
+        "d": 0.114106864,
+        "tau_eligibilite": 5.60357
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "abrinid"
+        }
+      },
+      "cible": "prehension",
+      "plasticite": {
+        "eta": 0.2854473,
+        "a": 0.09245506,
+        "b": 0.21694174,
+        "c": -0.26387975,
+        "d": 0.12053775,
+        "tau_eligibilite": 1.3386952
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "ecoutea"
+        }
+      },
+      "cible": "impulsion",
+      "plasticite": {
+        "eta": 0.0933598,
+        "a": 0.28427047,
+        "b": -0.3768197,
+        "c": 0.22608325,
+        "d": -0.09102449,
+        "tau_eligibilite": 6.758579
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "ecoutea"
+        }
+      },
+      "cible": "vocalbande2",
+      "plasticite": {
+        "eta": 0.10137032,
+        "a": 0.48040426,
+        "b": 0.29085863,
+        "c": 0.023079127,
+        "d": -0.08258128,
+        "tau_eligibilite": 9.39755
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "capsignal"
+        }
+      },
+      "cible": "memoirevalecrire0",
+      "plasticite": {
+        "eta": 0.195788,
+        "a": 0.28839856,
+        "b": 0.42367622,
+        "c": -0.106741324,
+        "d": 0.32138532,
+        "tau_eligibilite": 11.542092
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "ecouteagauche"
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "plasticite": {
+        "eta": 0.22726518,
+        "a": 0.8771661,
+        "b": -0.37744138,
+        "c": -0.15906087,
+        "d": -0.21253178,
+        "tau_eligibilite": 3.829836
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "ecouteagauche"
+        }
+      },
+      "cible": "signalb",
+      "plasticite": {
+        "eta": 0.4916154,
+        "a": 0.9588348,
+        "b": 0.4890774,
+        "c": 0.33764482,
+        "d": 0.2882614,
+        "tau_eligibilite": 3.6253886
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "ecouteadroite"
+        }
+      },
+      "cible": "signalb",
+      "plasticite": {
+        "eta": 0.61093867,
+        "a": 0.1582534,
+        "b": 0.27236056,
+        "c": 0.2752915,
+        "d": 0.16196397,
+        "tau_eligibilite": 3.6568913
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "memoiregauche"
+        }
+      },
+      "cible": "signala",
+      "plasticite": {
+        "eta": 0.38257384,
+        "a": 0.66186345,
+        "b": 0.22452313,
+        "c": -0.27625668,
+        "d": -0.28309706,
+        "tau_eligibilite": 9.1618805
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "memoiredroite"
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "plasticite": {
+        "eta": 0.577886,
+        "a": 0.26325265,
+        "b": 0.28270662,
+        "c": 0.073916525,
+        "d": 0.25096226,
+        "tau_eligibilite": 5.7387753
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "memoiredroite"
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "plasticite": {
+        "eta": 0.5151178,
+        "a": 0.2344912,
+        "b": -0.50815135,
+        "c": 0.20366122,
+        "d": -0.077994406,
+        "tau_eligibilite": 5.403593
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "memoiredroite"
+        }
+      },
+      "cible": "signala",
+      "plasticite": {
+        "eta": 0.37853673,
+        "a": 0.63293695,
+        "b": 0.37795147,
+        "c": -0.04251767,
+        "d": -0.07884081,
+        "tau_eligibilite": 6.866896
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "memoiredroite"
+        }
+      },
+      "cible": "impulsion",
+      "plasticite": {
+        "eta": 0.35483274,
+        "a": 0.4727096,
+        "b": -0.39058334,
+        "c": -0.36706856,
+        "d": -0.2045489,
+        "tau_eligibilite": 0.5
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "valenceinterne"
+        }
+      },
+      "cible": "memoirevalecrire0",
+      "plasticite": {
+        "eta": 0.65060055,
+        "a": 0.66275954,
+        "b": 0.25980216,
+        "c": 0.07049362,
+        "d": -0.24670318,
+        "tau_eligibilite": 1.1842204
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "objphysgauche"
+        }
+      },
+      "cible": "niche",
+      "plasticite": {
+        "eta": 0.09626876,
+        "a": 0.18305346,
+        "b": -0.21066508,
+        "c": 0.10809977,
+        "d": -0.015452178,
+        "tau_eligibilite": 7.832394
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "porteobjphys"
+        }
+      },
+      "cible": "vocalbande0",
+      "plasticite": {
+        "eta": 0.6223843,
+        "a": 0.72612995,
+        "b": -0.09488568,
+        "c": -0.021972803,
+        "d": 0.022291895,
+        "tau_eligibilite": 3.158561
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "objpropenergie"
+        }
+      },
+      "cible": "liaison",
+      "plasticite": {
+        "eta": 0.7623455,
+        "a": 0.63962233,
+        "b": 0.049105972,
+        "c": -0.056257226,
+        "d": 0.015692104,
+        "tau_eligibilite": 2.2342868
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "objpropenergie"
+        }
+      },
+      "cible": "vocalbande2",
+      "plasticite": {
+        "eta": 0.68771374,
+        "a": -0.06519636,
+        "b": 0.17736125,
+        "c": -0.09821147,
+        "d": 0.06806278,
+        "tau_eligibilite": 1.0413482
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "vocalbande0gauche"
+        }
+      },
+      "cible": "impulsion",
+      "plasticite": {
+        "eta": 0.23918718,
+        "a": 0.61579424,
+        "b": 0.24508108,
+        "c": -0.11761534,
+        "d": -0.05436316,
+        "tau_eligibilite": 5.4777575
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "vocalbande0droite"
+        }
+      },
+      "cible": "impulsion",
+      "plasticite": {
+        "eta": 0.23918718,
+        "a": 0.61579424,
+        "b": 0.24508108,
+        "c": -0.11761534,
+        "d": -0.05436316,
+        "tau_eligibilite": 5.4777575
+      }
+    },
+    {
+      "source": {
+        "interne": {
+          "etat": "vocalbande2gauche"
+        }
+      },
+      "cible": "memoirevalecrire1",
+      "plasticite": {
+        "eta": 0.29631776,
+        "a": 0.16829614,
+        "b": 0.21619229,
+        "c": 0.04080917,
+        "d": -0.34763056,
+        "tau_eligibilite": 3.4287815
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 25986
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "plasticite": {
+        "eta": 0.61371857,
+        "a": 0.693613,
+        "b": -0.078323275,
+        "c": 0.38142458,
+        "d": -0.15984295,
+        "tau_eligibilite": 1.5222297
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 25986
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "plasticite": {
+        "eta": 0.004883066,
+        "a": 0.44434646,
+        "b": -0.23284394,
+        "c": 0.4000701,
+        "d": -0.12183452,
+        "tau_eligibilite": 12.127831
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 25986
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 25986
+        }
+      },
+      "plasticite": {
+        "eta": 0.29984504,
+        "a": 0.47496837,
+        "b": 0.0498639,
+        "c": 0.21176311,
+        "d": 0.14056699,
+        "tau_eligibilite": 5.3203907
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26014
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "plasticite": {
+        "eta": 0.39873314,
+        "a": 0.7616321,
+        "b": -0.13562663,
+        "c": 0.23476717,
+        "d": 0.20630288,
+        "tau_eligibilite": 1.5605468
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26014
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "plasticite": {
+        "eta": 0.18327023,
+        "a": 0.574521,
+        "b": -0.25373656,
+        "c": -0.09221476,
+        "d": -0.17140687,
+        "tau_eligibilite": 0.6997639
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26014
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26014
+        }
+      },
+      "plasticite": {
+        "eta": 0.35973194,
+        "a": -0.071903974,
+        "b": -0.16290176,
+        "c": 0.3258605,
+        "d": -0.042058624,
+        "tau_eligibilite": 3.0977225
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26015
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "plasticite": {
+        "eta": 0.12635212,
+        "a": 0.68470067,
+        "b": -0.2827137,
+        "c": -0.15526652,
+        "d": -0.18939209,
+        "tau_eligibilite": 7.595824
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26015
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "plasticite": {
+        "eta": 0.077550605,
+        "a": 0.22722721,
+        "b": -0.52675647,
+        "c": 0.4199283,
+        "d": -0.077370346,
+        "tau_eligibilite": 2.8651278
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26015
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26015
+        }
+      },
+      "plasticite": {
+        "eta": 0.28807592,
+        "a": 0.3036679,
+        "b": 0.08320671,
+        "c": 0.16987939,
+        "d": 0.22297204,
+        "tau_eligibilite": 10.842297
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26023
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "plasticite": {
+        "eta": 0.3636952,
+        "a": 0.33630112,
+        "b": -0.5377979,
+        "c": 0.18388453,
+        "d": -0.058633238,
+        "tau_eligibilite": 1.3368883
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26023
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "plasticite": {
+        "eta": 0.08112997,
+        "a": 0.70377696,
+        "b": 0.023590062,
+        "c": 0.23800467,
+        "d": 0.10983968,
+        "tau_eligibilite": 2.7108634
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26023
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26023
+        }
+      },
+      "plasticite": {
+        "eta": 0.33964968,
+        "a": 0.43434823,
+        "b": 0.0004765801,
+        "c": -0.25391906,
+        "d": 0.16346335,
+        "tau_eligibilite": 6.2572885
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26029
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "plasticite": {
+        "eta": 0.13062416,
+        "a": 0.3293863,
+        "b": -0.12243874,
+        "c": 0.13811041,
+        "d": -0.18986525,
+        "tau_eligibilite": 1.0520067
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26029
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "plasticite": {
+        "eta": 0.18725228,
+        "a": -0.1663859,
+        "b": -0.2462668,
+        "c": 0.32297283,
+        "d": -0.060718957,
+        "tau_eligibilite": 4.3235564
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26029
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26029
+        }
+      },
+      "plasticite": {
+        "eta": 0.1272329,
+        "a": 0.23665069,
+        "b": -0.107258655,
+        "c": 0.3018958,
+        "d": 0.1585131,
+        "tau_eligibilite": 2.947678
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26034
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "plasticite": {
+        "eta": 0.07998655,
+        "a": 0.7189933,
+        "b": -0.016921885,
+        "c": -0.52007467,
+        "d": -0.15102467,
+        "tau_eligibilite": 5.6703453
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26034
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "plasticite": {
+        "eta": 0.31404266,
+        "a": -0.39490938,
+        "b": 0.009936797,
+        "c": -0.24156505,
+        "d": -0.027214162,
+        "tau_eligibilite": 3.8408144
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26035
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "gauche"
+        }
+      },
+      "plasticite": {
+        "eta": 0.80565757,
+        "a": 0.7856066,
+        "b": -0.1254429,
+        "c": 0.24417531,
+        "d": 0.2722528,
+        "tau_eligibilite": 0.6798091
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26035
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26035
+        }
+      },
+      "plasticite": {
+        "eta": 0.05752431,
+        "a": 0.382529,
+        "b": -0.1780793,
+        "c": 0.16399263,
+        "d": 0.15543613,
+        "tau_eligibilite": 3.0511408
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26154
+        }
+      },
+      "cible": {
+        "sortie": {
+          "cote": "droite"
+        }
+      },
+      "plasticite": {
+        "eta": 0.1662143,
+        "a": 0.3102085,
+        "b": 0.031179493,
+        "c": 0.06965342,
+        "d": -0.06665173,
+        "tau_eligibilite": 0.6500789
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26154
+        }
+      },
+      "cible": {
+        "cache": {
+          "id": 26154
+        }
+      },
+      "plasticite": {
+        "eta": 0.57142866,
+        "a": 0.2836988,
+        "b": 0.14824086,
+        "c": -0.023923352,
+        "d": 0.1803765,
+        "tau_eligibilite": 1.3845961
+      }
+    },
+    {
+      "source": {
+        "cache": {
+          "id": 26159
+        }
+      },
+      "cible": "vocalbande2",
+      "plasticite": {
+        "eta": 0.8389987,
+        "a": 0.6098064,
+        "b": -0.13242021,
+        "c": 0.16396692,
+        "d": 0.25719917,
+        "tau_eligibilite": 3.498225
+      }
+    }
+  ],
+  "modulateurs_internes": [
+    25986,
+    26015
+  ],
+  "capacite_memoire_rapide": 0.5826873,
+  "biais_memoire_porte": 0.1806235,
+  "biais_memoire_val0": -0.3805446,
+  "biais_memoire_val1": 0.2894543,
+  "biais_prehension": 0.4779528,
+  "biais_impulsion": 0.561854,
+  "biais_liaison": -0.5188768,
+  "biais_vocal": [
+    -0.037313506,
+    -0.6435875,
+    0.20920628
+  ],
+  "modules_caches": [
+    [
+      25986,
+      1
+    ],
+    [
+      26014,
+      1
+    ],
+    [
+      26015,
+      1
+    ],
+    [
+      26023,
+      1
+    ],
+    [
+      26029,
+      2
+    ],
+    [
+      26034,
+      3
+    ],
+    [
+      26035,
+      2
+    ],
+    [
+      26154,
+      4
+    ],
+    [
+      26159,
+      5
+    ]
+  ],
+  "taux_mutation_modules": [
+    0.31388918,
+    0.4779577,
+    1.0498104,
+    0.4634804,
+    1.050715,
+    0.7554145
+  ]
+}
