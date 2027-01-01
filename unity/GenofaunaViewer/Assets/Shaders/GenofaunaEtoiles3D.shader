@@ -9,7 +9,7 @@ Shader "Genofauna/Etoiles3D"
     {
         Tags
         {
-            "Queue" = "Background+10"
+            "Queue" = "Background"
             "RenderType" = "Opaque"
             "RenderPipeline" = "UniversalPipeline"
         }
@@ -21,7 +21,8 @@ Shader "Genofauna/Etoiles3D"
 
         Pass
         {
-            Name "GenofaunaEtoiles3D"
+            Name "UniversalForward"
+            Tags { "LightMode" = "UniversalForward" }
 
             HLSLPROGRAM
             #pragma vertex Vert
@@ -97,12 +98,12 @@ Shader "Genofauna/Etoiles3D"
                 float dist = length(local - offset);
                 float rayon = lerp(0.05, 0.14, frac(h * 19.7));
                 float pic = smoothstep(rayon, 0.0, dist);
-                float scintil = 0.78 + 0.22 * sin(_Time.y * (1.8 + frac(h * 37.0) * 3.5) + h * 60.0);
+                float scintil = 0.80 + 0.20 * sin(_Time.y * (1.6 + frac(h * 37.0) * 3.2) + h * 60.0);
 
                 float tCol = frac(h * 53.1);
                 float3 teinte = tCol < 0.35
                     ? float3(0.72, 0.84, 1.0)
-                    : (tCol < 0.72 ? float3(1.0, 0.99, 0.96) : float3(1.0, 0.84, 0.62));
+                    : (tCol < 0.72 ? float3(1.0, 0.98, 0.94) : float3(1.0, 0.84, 0.62));
                 return teinte * (pic * pic * brillance * scintil);
             }
 
@@ -110,8 +111,8 @@ Shader "Genofauna/Etoiles3D"
             {
                 Varyings o;
                 float3 dir = normalize(input.positionOS.xyz);
-                // Dôme centré sur la caméra à grande distance : zéro parallaxe en mode plat ou sphère !
-                float3 posWS = _WorldSpaceCameraPos.xyz + dir * 6800.0;
+                // Rayon 4200 u strictement inférieur à farClipPlane (9500 u) : jamais clippé.
+                float3 posWS = _WorldSpaceCameraPos.xyz + dir * 4200.0;
                 o.positionCS = TransformWorldToHClip(posWS);
                 o.dir = dir;
                 return o;
@@ -125,57 +126,75 @@ Shader "Genofauna/Etoiles3D"
                     ? normalize(_WorldSpaceCameraPos.xyz + float3(0.0, 0.0001, 0.0))
                     : float3(0.0, 1.0, 0.0);
 
-                // --- 1. Voûte spatiale / nocturne (étoiles + voie lactée) ---
-                float bande = exp(-pow((d.y * 0.78 + d.x * 0.42 - d.z * 0.46) * 3.4, 2.0));
-                float3 fondEspace = float3(0.012, 0.018, 0.044) + float3(0.026, 0.038, 0.076) * bande;
-                float3 etoiles = CoucheEtoiles(d, _Densite * 0.62, 0.972, 1.85);
-                etoiles += CoucheEtoiles(d + float3(1.7, 2.3, 0.9), _Densite * 1.28, 0.962, 0.90);
+                // --- 1. Voûte spatiale / nocturne (étoiles + fine voie lactée) ---
+                float bande = exp(-pow((d.y * 0.78 + d.x * 0.42 - d.z * 0.46) * 3.6, 2.0));
+                float3 fondEspace = float3(0.010, 0.016, 0.038) + float3(0.022, 0.034, 0.068) * bande;
+                float3 etoiles = CoucheEtoiles(d, _Densite * 0.62, 0.972, 1.75);
+                etoiles += CoucheEtoiles(d + float3(1.7, 2.3, 0.9), _Densite * 1.28, 0.962, 0.85);
 
                 float3 l = normalize(_GfSoleilDir.xyz + float3(0.0, 0.0001, 0.0));
                 float ndl = saturate(dot(d, l));
                 float jour = saturate(_GfLumiereJour);
+                float crepuscule = exp(-pow((jour - 0.30) / 0.24, 2.0));
 
-                // Soleil brillant (le jour / espace) ou Lune argentée (la nuit au sol).
-                float disqueAstre = smoothstep(0.9975, 0.9993, ndl);
-                float haloSoleil = pow(ndl, 28.0) * 0.48 + pow(ndl, 420.0) * 1.8 + disqueAstre * 2.4;
-                float3 colSoleil = float3(1.0, 0.94, 0.78) * haloSoleil;
+                // Soleil HDR (jour) et lune argentée (nuit).
+                float disqueAstre = smoothstep(0.9976, 0.9994, ndl);
+                float haloSoleil = pow(ndl, 22.0) * 0.42 + pow(ndl, 360.0) * 1.65 + disqueAstre * 2.2;
+                float3 colSoleil = lerp(float3(1.0, 0.64, 0.34), float3(1.0, 0.94, 0.80), smoothstep(0.18, 0.65, jour)) * haloSoleil;
 
-                // Lune argentée douce la nuit.
-                float haloLune = pow(ndl, 48.0) * 0.22 + disqueAstre * 1.45;
+                float haloLune = pow(ndl, 52.0) * 0.20 + disqueAstre * 1.35;
                 float3 colLune = float3(0.76, 0.86, 1.0) * haloLune;
 
                 float3 astreAtmo = lerp(colLune, colSoleil, smoothstep(0.18, 0.55, jour));
                 float3 espace = fondEspace + etoiles + colSoleil;
 
-                // --- 2. Ciel atmosphérique au sol (dégradé bleu/crépuscule + nuages animés le jour + nuit étoilée) ---
+                // --- 2. Ciel atmosphérique Rayleigh + Mie naturaliste ---
                 float elev = dot(d, upLoc);
                 float elevPos = saturate(elev);
-                float3 cielJour = lerp(_GfHorizonJourCouleur.rgb, _GfCielJourCouleur.rgb, pow(elevPos, 0.58));
+                float3 cielBase = lerp(_GfHorizonJourCouleur.rgb, _GfCielJourCouleur.rgb, pow(elevPos, 0.52));
 
-                // Nuages blancs duveteux animés dans le ciel au-dessus de l'horizon.
+                // Diffusion Mie dorée vers le soleil, renforcée à l'aube et au crépuscule.
+                float mieHorizon = pow(ndl, 4.5) * exp(-abs(elev) * 2.8);
+                float3 teinteMie = lerp(float3(1.0, 0.82, 0.56), float3(1.0, 0.48, 0.22), crepuscule);
+                cielBase += teinteMie * (mieHorizon * lerp(0.18, 0.72, crepuscule) * smoothstep(0.05, 0.45, jour));
+
+                // Double couche nuageuse (cumulus bas + fins cirrus d'altitude).
                 float3 refA = abs(upLoc.y) < 0.92 ? float3(0.0, 1.0, 0.0) : float3(0.0, 0.0, 1.0);
                 float3 t1 = normalize(cross(refA, upLoc));
                 float3 t2 = cross(upLoc, t1);
-                float2 uvPlan = float2(dot(d, t1), dot(d, t2)) / max(elevPos + 0.22, 0.22);
-                float2 derive = float2(_Time.y * 0.018, _Time.y * 0.007);
-                float nCloud = FbmNuagesCiel(uvPlan * 1.35 + derive);
-                float masqueNuage = smoothstep(0.50, 0.76, nCloud) * smoothstep(0.02, 0.24, elev) * smoothstep(0.14, 0.45, jour);
-                float3 colNuage = lerp(
-                    _GfHorizonJourCouleur.rgb * 0.95 + float3(0.12, 0.08, 0.06),
-                    float3(0.98, 0.99, 1.0),
-                    saturate(jour * 0.85 + 0.15));
-                cielJour = lerp(cielJour, colNuage, masqueNuage * 0.78);
+                float2 uvPlan = float2(dot(d, t1), dot(d, t2)) / max(elevPos + 0.20, 0.20);
+                float masqueElev = smoothstep(0.02, 0.22, elev);
 
-                // Mélange fluide nuit étoilée (au sol la nuit) ↔ ciel bleu nuageux (le jour).
-                float3 cielNuitSol = fondEspace + etoiles * smoothstep(0.0, 0.18, elev) + colLune * smoothstep(-0.02, 0.08, elev);
+                float nCumulus = FbmNuagesCiel(uvPlan * 1.25 + float2(_Time.y * 0.015, _Time.y * 0.006));
+                float mCumulus = smoothstep(0.50, 0.77, nCumulus) * masqueElev;
+                float nCirrus = FbmNuagesCiel(uvPlan * 2.6 + float2(-_Time.y * 0.009, _Time.y * 0.011));
+                float mCirrus = smoothstep(0.58, 0.84, nCirrus) * masqueElev * 0.42;
+
+                float rimNuage = pow(ndl, 3.0);
+                float3 cNuageJour = lerp(float3(0.84, 0.88, 0.94), float3(1.0, 0.98, 0.92), 0.5 + 0.5 * rimNuage);
+                float3 cNuageCrep = lerp(float3(0.46, 0.30, 0.36), float3(1.0, 0.62, 0.36), 0.4 + 0.6 * rimNuage);
+                float3 cNuageNuit = float3(0.06, 0.09, 0.16) + float3(0.14, 0.19, 0.28) * rimNuage;
+                float3 colNuage = lerp(cNuageNuit, cNuageJour, smoothstep(0.10, 0.62, jour));
+                colNuage = lerp(colNuage, cNuageCrep, crepuscule * 0.68);
+
+                float alphaNuages = saturate(mCumulus * 0.72 + mCirrus * 0.55) * smoothstep(0.06, 0.36, jour + 0.14);
+                float3 cielJour = lerp(cielBase, colNuage, alphaNuages);
+
+                // Nuit lunaire naturelle : horizon légèrement plus lumineux que le zénith.
+                float3 cielNuitSol = fondEspace
+                    + lerp(float3(0.036, 0.056, 0.105), float3(0.0, 0.0, 0.0), pow(elevPos, 0.6))
+                    + etoiles * smoothstep(0.02, 0.20, elev) * (1.0 - alphaNuages * 0.85)
+                    + colLune * smoothstep(-0.02, 0.08, elev);
+                cielNuitSol = lerp(cielNuitSol, cNuageNuit, mCumulus * 0.32);
+
                 float3 cielAtmo = lerp(cielNuitSol, cielJour + astreAtmo * smoothstep(-0.04, 0.06, elev), smoothstep(0.12, 0.55, jour));
 
-                // En mode plat : toujours ciel atmosphérique ; en mode sphère : fondu progressif vers l'espace en orbite !
+                // En mode plat : ciel atmosphérique ; en mode sphère : fondu doux vers l'espace en orbite.
                 float partAtmo = 1.0;
                 if (estSphere)
                 {
                     float altCam = length(_WorldSpaceCameraPos.xyz) - max(_GfRayonSphere, 1.0);
-                    partAtmo = 1.0 - smoothstep(85.0, 320.0, altCam);
+                    partAtmo = 1.0 - smoothstep(90.0, 280.0, altCam);
                 }
 
                 float3 col = lerp(espace, cielAtmo, partAtmo);

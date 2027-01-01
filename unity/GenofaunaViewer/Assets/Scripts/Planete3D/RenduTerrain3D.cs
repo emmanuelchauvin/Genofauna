@@ -40,9 +40,16 @@ namespace Genofauna.Planete3D
         private static readonly int IdCielJourCouleur = Shader.PropertyToID("_GfCielJourCouleur");
         private static readonly int IdHorizonJourCouleur = Shader.PropertyToID("_GfHorizonJourCouleur");
         private static readonly int IdLumiereJour = Shader.PropertyToID("_GfLumiereJour");
+        private static readonly int IdOmbresForce = Shader.PropertyToID("_GfOmbresForce");
 
         public Material materiauTerrain;
         public Material materiauEau;
+        public Material materiauCielEtoile;
+        public Material materiauAtmosphere;
+        public Material materiauNuages;
+        public Light soleilDirectionnel;
+
+        private float forceOmbresQualite = 0.90f;
 
         public float LargeurIlot { get; private set; } = 400f;
         public float HauteurIlot { get; private set; } = 400f;
@@ -91,6 +98,74 @@ namespace Genofauna.Planete3D
                 filtreDecors = CreerEnfantMaillage("DecorsContinent", materiauTerrain, out maillageDecors);
                 filtreDecors.gameObject.SetActive(afficherDecors);
             }
+            AssurerSoleilDirectionnel();
+        }
+
+        private void AssurerSoleilDirectionnel()
+        {
+            if (soleilDirectionnel != null) return;
+            var existant = transform.Find("SoleilDirectionnel");
+            if (existant != null)
+            {
+                soleilDirectionnel = existant.GetComponent<Light>();
+                if (soleilDirectionnel != null) return;
+            }
+            var lumieres = FindObjectsByType<Light>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            foreach (Light lum in lumieres)
+            {
+                if (lum.type == LightType.Directional)
+                {
+                    soleilDirectionnel = lum;
+                    return;
+                }
+            }
+            var go = new GameObject("SoleilDirectionnel");
+            go.transform.SetParent(transform, false);
+            soleilDirectionnel = go.AddComponent<Light>();
+            soleilDirectionnel.type = LightType.Directional;
+            soleilDirectionnel.shadows = LightShadows.Soft;
+            soleilDirectionnel.shadowStrength = 0.80f;
+            soleilDirectionnel.shadowBias = 0.05f;
+            soleilDirectionnel.shadowNormalBias = 0.55f;
+            soleilDirectionnel.intensity = 1.15f;
+            soleilDirectionnel.color = new Color(1.0f, 0.96f, 0.88f);
+        }
+
+        public void AppliquerQualiteLumiere(QualiteGraphique3D qualite)
+        {
+            AssurerSoleilDirectionnel();
+            switch (qualite)
+            {
+                case QualiteGraphique3D.Bas:
+                    forceOmbresQualite = 0f;
+                    if (soleilDirectionnel != null) soleilDirectionnel.shadows = LightShadows.None;
+                    break;
+                case QualiteGraphique3D.Moyen:
+                    forceOmbresQualite = 0.75f;
+                    if (soleilDirectionnel != null)
+                    {
+                        soleilDirectionnel.shadows = LightShadows.Hard;
+                        soleilDirectionnel.shadowStrength = 0.72f;
+                    }
+                    break;
+                case QualiteGraphique3D.Ultra:
+                    forceOmbresQualite = 1.0f;
+                    if (soleilDirectionnel != null)
+                    {
+                        soleilDirectionnel.shadows = LightShadows.Soft;
+                        soleilDirectionnel.shadowStrength = 0.86f;
+                    }
+                    break;
+                default:
+                    forceOmbresQualite = 0.90f;
+                    if (soleilDirectionnel != null)
+                    {
+                        soleilDirectionnel.shadows = LightShadows.Soft;
+                        soleilDirectionnel.shadowStrength = 0.80f;
+                    }
+                    break;
+            }
+            Shader.SetGlobalFloat(IdOmbresForce, forceOmbresQualite);
         }
 
         private static void AppliquerTexturesGlobales(PackTexturesTerrain pack)
@@ -457,7 +532,7 @@ namespace Genofauna.Planete3D
             {
                 Mesh sphCiel = ConstruireSphereUv(32, 20);
                 sphCiel.bounds = new Bounds(Vector3.zero, Vector3.one * 25000f);
-                objetEtoiles = CreerCoucheSphere("CielEtoile", sphCiel, "Genofauna/Etoiles3D");
+                objetEtoiles = CreerCoucheSphere("CielEtoile", sphCiel, "Genofauna/Etoiles3D", materiauCielEtoile);
             }
             if (objetEtoiles != null)
             {
@@ -475,8 +550,8 @@ namespace Genofauna.Planete3D
             if (objetAtmosphere == null)
             {
                 Mesh sph = ConstruireSphereUv(44, 28);
-                objetAtmosphere = CreerCoucheSphere("AtmospherePlanete", sph, "Genofauna/Atmosphere3D");
-                objetNuages = CreerCoucheSphere("NuagesPlanete", sph, "Genofauna/Nuages3D");
+                objetAtmosphere = CreerCoucheSphere("AtmospherePlanete", sph, "Genofauna/Atmosphere3D", materiauAtmosphere);
+                objetNuages = CreerCoucheSphere("NuagesPlanete", sph, "Genofauna/Nuages3D", materiauNuages);
             }
 
             if (objetAtmosphere != null)
@@ -493,10 +568,15 @@ namespace Genofauna.Planete3D
             }
         }
 
-        private GameObject CreerCoucheSphere(string nom, Mesh mesh, string nomShader)
+        private GameObject CreerCoucheSphere(string nom, Mesh mesh, string nomShader, Material materiauPrefere = null)
         {
-            Shader sh = Shader.Find(nomShader);
-            if (sh == null) return null;
+            Material mat = materiauPrefere;
+            if (mat == null)
+            {
+                Shader sh = Shader.Find(nomShader);
+                if (sh == null) return null;
+                mat = new Material(sh);
+            }
             var existant = transform.Find(nom);
             GameObject go = existant != null ? existant.gameObject : new GameObject(nom);
             go.transform.SetParent(transform, false);
@@ -505,7 +585,7 @@ namespace Genofauna.Planete3D
             mf.sharedMesh = mesh;
             var mr = go.GetComponent<MeshRenderer>();
             if (mr == null) mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = new Material(sh);
+            mr.sharedMaterial = mat;
             mr.shadowCastingMode = ShadowCastingMode.Off;
             mr.receiveShadows = false;
             return go;
@@ -1303,78 +1383,118 @@ namespace Genofauna.Planete3D
 
         public void MettreAJourAtmosphere(Camera cam, float phaseJour, float lumiere)
         {
+            AssurerSoleilDirectionnel();
 
             float angle = phaseJour * Mathf.PI * 2f;
             float sinA = Mathf.Sin(angle); // +1 à midi, -1 à minuit
             float cosA = Mathf.Cos(angle);
 
-            // Direction de la source principale : soleil orbital en mode sphère,
-            // soleil/lune zénithal en diorama plat.
+            float altCam = (ModeSphere && cam != null)
+                ? Mathf.Max(0f, cam.transform.position.magnitude - RayonSphere)
+                : 0f;
+            float tAlt = Mathf.InverseLerp(75f, 240f, altCam);
+            float facteurSol = ModeSphere ? (1f - Mathf.SmoothStep(0f, 1f, tAlt)) : 1f;
+
+            Vector3 upCam = Vector3.up;
             Vector3 dir;
             if (ModeSphere)
             {
-                dir = new Vector3(cosA, 0.26f, sinA).normalized;
+                Vector3 posCam = cam != null ? cam.transform.position : Vector3.forward * RayonSphere;
+                upCam = posCam.sqrMagnitude > 1e-4f ? posCam.normalized : Vector3.up;
+                Vector3 refA = Mathf.Abs(upCam.y) < 0.92f ? Vector3.up : Vector3.forward;
+                Vector3 estCam = Vector3.Cross(refA, upCam).normalized;
+                Vector3 nordCam = Vector3.Cross(upCam, estCam).normalized;
+
+                // Soleil local le jour, lune haute la nuit (avec garde-fou non nul).
+                Vector3 dirLocal = sinA >= -0.05f
+                    ? (estCam * (cosA * 0.85f) + upCam * Mathf.Max(0.20f, sinA) + nordCam * 0.34f)
+                    : (-estCam * (cosA * 0.68f) + upCam * Mathf.Max(0.30f, -sinA * 0.82f) - nordCam * 0.28f);
+                Vector3 dirOrbite = new Vector3(cosA, 0.26f, sinA);
+                if (dirLocal.sqrMagnitude < 1e-5f) dirLocal = upCam;
+                if (dirOrbite.sqrMagnitude < 1e-5f) dirOrbite = Vector3.forward;
+
+                Vector3 melange = Vector3.Lerp(dirOrbite.normalized, dirLocal.normalized, facteurSol);
+                dir = melange.sqrMagnitude > 1e-5f ? melange.normalized : upCam;
             }
             else if (sinA >= -0.05f)
             {
-                dir = new Vector3(cosA * 0.85f, Mathf.Max(0.18f, sinA), 0.35f).normalized;
+                dir = new Vector3(cosA * 0.85f, Mathf.Max(0.20f, sinA), 0.35f).normalized;
             }
             else
             {
-                dir = new Vector3(-cosA * 0.7f, Mathf.Max(0.28f, -sinA * 0.85f), -0.30f).normalized;
+                dir = new Vector3(-cosA * 0.7f, Mathf.Max(0.30f, -sinA * 0.85f), -0.30f).normalized;
             }
 
-            float jour = Mathf.Clamp01((sinA + 0.15f) / 0.85f);
-            float crepuscule = Mathf.Exp(-Mathf.Pow(sinA / 0.24f, 2f));
+            float jour = Mathf.Clamp01((sinA + 0.16f) / 0.82f);
+            float crepuscule = Mathf.Exp(-Mathf.Pow(sinA / 0.26f, 2f));
 
-            Color soleilJour = new Color(0.84f, 0.80f, 0.70f);
-            Color soleilCrep = new Color(0.92f, 0.50f, 0.26f);
-            Color luneNuit = new Color(0.28f, 0.40f, 0.64f);
-            Color colSoleil = Color.Lerp(luneNuit, soleilJour, jour);
-            colSoleil = Color.Lerp(colSoleil, soleilCrep, crepuscule * 0.75f);
-            colSoleil *= Mathf.Lerp(0.58f, 0.95f, lumiere);
+            // Palettes naturalistes calibrées en linéaire HDR pour Tonemapping ACES.
+            Color soleilJour = new Color(1.00f, 0.94f, 0.84f);
+            Color soleilCrep = new Color(1.00f, 0.56f, 0.30f);
+            Color luneNuit = new Color(0.34f, 0.46f, 0.72f);
+            Color colSoleilAtmo = Color.Lerp(luneNuit, soleilJour, jour);
+            colSoleilAtmo = Color.Lerp(colSoleilAtmo, soleilCrep, crepuscule * 0.72f);
+            colSoleilAtmo *= Mathf.Lerp(0.55f, 1.05f, lumiere);
 
-            Color cielJour = new Color(0.34f, 0.48f, 0.64f);
-            Color cielCrep = new Color(0.42f, 0.28f, 0.38f);
-            Color cielNuit = new Color(0.07f, 0.11f, 0.22f);
-            Color colCiel = Color.Lerp(cielNuit, cielJour, jour);
-            colCiel = Color.Lerp(colCiel, cielCrep, crepuscule * 0.60f);
+            Color cielJour = new Color(0.42f, 0.56f, 0.72f);
+            Color cielCrep = new Color(0.48f, 0.32f, 0.38f);
+            Color cielNuit = new Color(0.10f, 0.15f, 0.28f);
+            Color colCielAtmo = Color.Lerp(cielNuit, cielJour, jour);
+            colCielAtmo = Color.Lerp(colCielAtmo, cielCrep, crepuscule * 0.58f);
 
-            Color solJour = new Color(0.18f, 0.17f, 0.15f);
-            Color solNuit = new Color(0.05f, 0.07f, 0.13f);
-            Color colSol = Color.Lerp(solNuit, solJour, jour);
+            Color solJour = new Color(0.22f, 0.21f, 0.17f);
+            Color solNuit = new Color(0.06f, 0.08f, 0.14f);
+            Color colSolAtmo = Color.Lerp(solNuit, solJour, jour);
 
-            Color fondJour = new Color(0.28f, 0.48f, 0.70f);
-            Color fondCrep = new Color(0.34f, 0.20f, 0.28f);
-            Color fondNuit = new Color(0.03f, 0.05f, 0.11f);
-            Color colFond = Color.Lerp(fondNuit, fondJour, jour);
-            colFond = Color.Lerp(colFond, fondCrep, crepuscule * 0.65f);
+            Color fondJour = new Color(0.46f, 0.64f, 0.82f);
+            Color fondCrep = new Color(0.56f, 0.34f, 0.30f);
+            Color fondNuit = new Color(0.04f, 0.07f, 0.14f);
+            Color colFondAtmo = Color.Lerp(fondNuit, fondJour, jour);
+            colFondAtmo = Color.Lerp(colFondAtmo, fondCrep, crepuscule * 0.65f);
 
-            if (ModeSphere)
+            // Ambiance orbitale douce (uniquement en haute altitude en mode sphère).
+            Color colSoleilOrbite = new Color(1.02f, 0.96f, 0.86f);
+            Color colCielOrbite = new Color(0.36f, 0.44f, 0.56f);
+            Color colSolOrbite = new Color(0.18f, 0.22f, 0.30f);
+            Color colFondOrbite = new Color(0.015f, 0.025f, 0.060f);
+
+            Color colSoleil = Color.Lerp(colSoleilOrbite, colSoleilAtmo, facteurSol);
+            Color colCiel = Color.Lerp(colCielOrbite, colCielAtmo, facteurSol);
+            Color colSol = Color.Lerp(colSolOrbite, colSolAtmo, facteurSol);
+            Color colFond = Color.Lerp(colFondOrbite, colFondAtmo, facteurSol);
+
+            float densiteBrouillard = ModeSphere
+                ? Mathf.Lerp(0.000025f, 0.00058f, facteurSol)
+                : 0.00052f;
+
+            Color colCielJourAtmo = Color.Lerp(new Color(0.04f, 0.08f, 0.18f), new Color(0.20f, 0.46f, 0.82f), jour);
+            colCielJourAtmo = Color.Lerp(colCielJourAtmo, new Color(0.44f, 0.26f, 0.38f), crepuscule * 0.62f);
+            Color colHorizAtmo = Color.Lerp(new Color(0.08f, 0.12f, 0.24f), new Color(0.68f, 0.80f, 0.92f), jour);
+            colHorizAtmo = Color.Lerp(colHorizAtmo, new Color(0.98f, 0.58f, 0.34f), crepuscule * 0.78f);
+
+            // Synchronise la DirectionalLight URP pour les ombres cascadées temps réel.
+            if (soleilDirectionnel != null)
             {
-                // En vue globe, un éclairage spatial doux laisse voir l'hémisphère nuit sans le noyer.
-                colSoleil = new Color(0.95f, 0.92f, 0.84f);
-                colCiel = new Color(0.36f, 0.44f, 0.56f);
-                colSol = new Color(0.20f, 0.24f, 0.32f);
-                colFond = new Color(0.02f, 0.04f, 0.10f);
+                Vector3 upRef = Mathf.Abs(Vector3.Dot(dir, upCam)) < 0.98f ? upCam : Vector3.forward;
+                if (Mathf.Abs(Vector3.Dot(dir, upRef)) >= 0.98f) upRef = Vector3.right;
+                soleilDirectionnel.transform.rotation = Quaternion.LookRotation(-dir, upRef);
+                soleilDirectionnel.color = colSoleil;
+                float intensiteAtmo = Mathf.Lerp(0.32f, 1.25f, jour) * Mathf.Lerp(0.70f, 1.05f, lumiere);
+                soleilDirectionnel.intensity = Mathf.Max(0.25f, Mathf.Lerp(1.05f, intensiteAtmo, facteurSol));
             }
-
-            Color colCielJourAtmo = Color.Lerp(new Color(0.05f, 0.09f, 0.20f), new Color(0.22f, 0.48f, 0.82f), jour);
-            colCielJourAtmo = Color.Lerp(colCielJourAtmo, new Color(0.42f, 0.24f, 0.36f), crepuscule * 0.60f);
-            Color colHorizAtmo = Color.Lerp(new Color(0.08f, 0.12f, 0.24f), new Color(0.62f, 0.78f, 0.94f), jour);
-            colHorizAtmo = Color.Lerp(colHorizAtmo, new Color(0.96f, 0.56f, 0.32f), crepuscule * 0.72f);
 
             Shader.SetGlobalVector(IdSoleilDir, new Vector4(dir.x, dir.y, dir.z, 0f));
             Shader.SetGlobalColor(IdSoleilCouleur, colSoleil);
             Shader.SetGlobalColor(IdCielCouleur, colCiel);
             Shader.SetGlobalColor(IdSolCouleur, colSol);
             Shader.SetGlobalColor(IdBrouillardCouleur, colFond);
-            Shader.SetGlobalFloat(IdBrouillardDensite, ModeSphere ? 0.00003f : 0.00032f);
+            Shader.SetGlobalFloat(IdBrouillardDensite, densiteBrouillard);
             Shader.SetGlobalFloat(IdModeSphere, ModeSphere ? 1f : 0f);
             Shader.SetGlobalFloat(IdRayonSphere, RayonSphere);
             Shader.SetGlobalColor(IdCielJourCouleur, colCielJourAtmo);
             Shader.SetGlobalColor(IdHorizonJourCouleur, colHorizAtmo);
             Shader.SetGlobalFloat(IdLumiereJour, Mathf.Clamp01(jour));
+            Shader.SetGlobalFloat(IdOmbresForce, forceOmbresQualite * facteurSol);
 
             if (cam != null)
             {
@@ -1514,7 +1634,8 @@ namespace Genofauna.Planete3D
                         continue;
                     }
 
-                    if (alt < terrain.NiveauEau + 0.04f) continue;
+                    // Garde-fou strict : aucune végétation terrestre ne pousse sous la surface de l'eau.
+                    if (alt < terrain.NiveauEau + 0.14f) continue;
 
                     // Pente locale estimée.
                     float hx = terrain.Hauteur(Mathf.Min(l, lx + 3f), lz, l, h) - terrain.Hauteur(Mathf.Max(0f, lx - 3f), lz, l, h);
@@ -1537,7 +1658,7 @@ namespace Genofauna.Planete3D
                     float hauteurVegetation = 0f;
                     float rayonVegetation = 0f;
 
-                    // Roseaux et joncs vivants sur les berges douces (hors polaire).
+                    // Roseaux et joncs uniquement sur les berges émergées (hors polaire).
                     if (alt <= terrain.NiveauEau + 1.25f && pente < 0.24f && !estPolaire)
                     {
                         if (tirage < 0.65f)
@@ -1547,6 +1668,11 @@ namespace Genofauna.Planete3D
                             hauteurVegetation = 2.8f * echelle;
                             rayonVegetation = 1.8f * echelle;
                         }
+                    }
+                    else if (alt < terrain.NiveauEau + 0.28f)
+                    {
+                        // Bande très basse de rivage : rien de terrestre ne traverse la surface de l'eau.
+                        continue;
                     }
                     else if (alt < terrain.NiveauEau + 0.35f)
                     {

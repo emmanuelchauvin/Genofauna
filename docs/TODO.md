@@ -74,6 +74,17 @@
 
 ---
 
+## Active Priority — Step 19bis (Naturalistic 3D Overhaul & Adaptive Skeletal Fauna)
+
+**Specification:** [`Etape-19bis.md`](Etape-19bis.md) — Unity 6.7 URP (`17.7.0`), **semi-realistic naturalistic** art direction, **zero changes to `genofauna-core` rules/determinism**, target `≥ 60 FPS` at `High`.
+
+- [x] **`19bis-a` — Naturalistic URP Pipeline, Lighting, Shadows, Sky & Physical Water:** `Renderer3D.asset` (Forward + SSAO `BlueNoise`) promoted to index 0 in `UniversalRP.asset` (`Renderer2D` kept at index 1), depth/opaque textures + soft 3-cascade shadows + anti-strip prefiltering, `DirectionalLight` + HDR `Volume` in `Planete3D.unity` (wired to `ReglagesGraphiques3D.cs`), 4-pass `Genofauna3D.shader` (`UniversalForward`, `ShadowCaster`, `DepthOnly`, `DepthNormals` + single ACES tonemap), optical `GenofaunaEau3D.shader` (depth Beer-Lambert, safe refraction, shore foam, Fresnel, shadows), Rayleigh/Mie `GenofaunaEtoiles3D.shader`, `SmoothStep` bugfix in `MettreAJourAtmosphere`, and strict underwater kelp/lilypad confinement (`44/44` Unity EditMode tests passed).
+- [ ] **`19bis-b` — Naturalistic Terrain, GPU-Instanced Flora & Planet 96 Continuity:** naturalistic palettes/normal maps & slope/altitude/moisture blending, replace harsh turquoise square border with subtle hover/selection + neighbor relief/ocean/biome continuity on Planet 96, wind-swaying **GPU-instanced (`DrawMeshInstanced`)** flora & props.
+- [ ] **`19bis-c` — Fauna Overhaul (Animated Skeletons, Adaptive Morphology & Animal PBR Shader):** modular `unity/GenofaunaViewer/Assets/Scripts/Planete3D/Faune/` driven 100% by existing `GfCreature` FFI genes (`MorphologieCreature3D`, zero-GC cached organic `BoneWeight` meshes, `SqueletteCreature3D` + `AnimateurFaune3D` with 2-bone IK/spine/neck/jaw/tail/wings/swimming/carried objects, `GenofaunaFaunePBR.shader`, and 3-tier hybrid LOD).
+- [ ] **`19bis-d` — Validation, EditMode Tests, FPS Profiling & `v0.19.1` Release:** morphological archetype EditMode tests, `cargo test --workspace` non-regression, `docs/PREUVES-ETAPE-19bis.md` before/after + FPS report, and rebuild/publish `Genofauna-Windows-x64.zip` (`v0.19.1`, bundling the streamlined `Planet 96` UI + `omnivore-v2-19q.json` — or earlier on request once Unity Editor is closed).
+
+---
+
 ## Next Up — Sequence `19f (✅) → 19g (✅) → 19h (prepped) → 19i (local ✅)`
 
 ### 1. Step `19h–19r` — GCP Spot Campaigns (Pure Substrate V2: **`4,407 IG` `4/4` ACHIEVED!**)

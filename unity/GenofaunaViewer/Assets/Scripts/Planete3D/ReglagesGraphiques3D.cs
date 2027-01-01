@@ -194,15 +194,59 @@ namespace Genofauna.Planete3D
             if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
             {
                 urp.renderScale = EchelleRenduUrp;
+                urp.supportsCameraDepthTexture = true;
+                urp.supportsCameraOpaqueTexture = Qualite >= QualiteGraphique3D.Moyen;
+
+                switch (Qualite)
+                {
+                    case QualiteGraphique3D.Bas:
+                        urp.shadowDistance = 0f;
+                        urp.msaaSampleCount = 1;
+                        break;
+                    case QualiteGraphique3D.Moyen:
+                        urp.shadowDistance = 120f;
+                        urp.msaaSampleCount = 2;
+                        break;
+                    case QualiteGraphique3D.Ultra:
+                        urp.shadowDistance = 320f;
+                        urp.msaaSampleCount = 4;
+                        break;
+                    default:
+                        urp.shadowDistance = 220f;
+                        urp.msaaSampleCount = 4;
+                        break;
+                }
+
+                // Active/désactive SSAO selon le préréglage graphique (sans erreur si absent).
+                if (urp.rendererDataList.Length > 0 && urp.rendererDataList[0] is UniversalRendererData r3d)
+                {
+                    bool activerSsao = Qualite >= QualiteGraphique3D.Moyen;
+                    foreach (ScriptableRendererFeature feature in r3d.rendererFeatures)
+                    {
+                        if (feature is ScreenSpaceAmbientOcclusion ssao)
+                        {
+                            ssao.SetActive(activerSsao);
+                        }
+                    }
+                }
+            }
+
+            if (Camera.main != null && Camera.main.TryGetComponent(out Camera3D cam3D))
+            {
+                cam3D.AppliquerQualitePostTraitement(Qualite);
             }
 
             if (monde3D != null)
             {
                 monde3D.AppliquerReglages(this);
             }
-            if (terrain3D != null && Qualite == QualiteGraphique3D.Bas)
+            if (terrain3D != null)
             {
-                terrain3D.AfficherDecors = false;
+                terrain3D.AppliquerQualiteLumiere(Qualite);
+                if (Qualite == QualiteGraphique3D.Bas)
+                {
+                    terrain3D.AfficherDecors = false;
+                }
             }
         }
     }

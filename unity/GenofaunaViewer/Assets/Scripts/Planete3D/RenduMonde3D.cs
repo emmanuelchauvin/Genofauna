@@ -409,7 +409,9 @@ namespace Genofauna.Planete3D
                     {
                         GfGranule g = ilot.Granules[k];
                         bool estAlgue = ilot.Terrain != null && ilot.Terrain.Actif && g.Altitude < ilot.Terrain.NiveauEau;
-                        float wy = estAlgue ? (ilot.Terrain.NiveauEau - 0.04f) : g.Altitude;
+                        float profEau = estAlgue ? Mathf.Max(0f, ilot.Terrain.NiveauEau - g.Altitude) : 0f;
+                        bool estNenuphar = estAlgue && profEau <= 0.42f;
+                        float wy = estAlgue ? (estNenuphar ? ilot.Terrain.NiveauEau + 0.015f : g.Altitude) : g.Altitude;
                         Vector3 posG, estG = Vector3.right, nordG = Vector3.forward, hautG = Vector3.up;
                         if (modeSphere)
                         {
@@ -439,9 +441,16 @@ namespace Genofauna.Planete3D
                             {
                                 Color cPlante = CouleurEspecePlante(g.Espece);
                                 if (estAlgue)
-                                    cPlante = Color.Lerp(cPlante, new Color(0.14f, 0.78f, 0.66f), 0.48f);
-                                float hautLoin = g.Espece == 0 ? rGran * 1.45f : rGran * 1.95f;
-                                AjouterPyramideOrientee(posG, estG, nordG, hautG, rGran * (g.Espece == 0 ? 1f : 1.18f), hautLoin, cPlante, g.Espece == 0 ? 0.08f : 0.25f);
+                                {
+                                    cPlante = Color.Lerp(cPlante, new Color(0.16f, 0.46f, 0.30f), 0.62f);
+                                    float hautAlgue = estNenuphar ? 0.025f : Mathf.Min(CalculerHauteurKelpImmergee(rGran, profEau), Mathf.Max(0.08f, profEau - 0.20f));
+                                    AjouterPyramideOrientee(posG, estG, nordG, hautG, rGran * (estNenuphar ? 1.05f : 0.85f), hautAlgue, cPlante, 0.0f);
+                                }
+                                else
+                                {
+                                    float hautLoin = g.Espece == 0 ? rGran * 1.45f : rGran * 1.95f;
+                                    AjouterPyramideOrientee(posG, estG, nordG, hautG, rGran * (g.Espece == 0 ? 1f : 1.18f), hautLoin, cPlante, g.Espece == 0 ? 0.08f : 0.25f);
+                                }
                             }
                             continue;
                         }
@@ -476,13 +485,18 @@ namespace Genofauna.Planete3D
                         {
                             Color cPlante = CouleurEspecePlante(g.Espece);
                             if (estAlgue)
-                                cPlante = Color.Lerp(cPlante, new Color(0.14f, 0.78f, 0.66f), 0.48f);
+                                cPlante = Color.Lerp(cPlante, new Color(0.16f, 0.46f, 0.30f), 0.62f);
                             if (proche)
                             {
                                 float hDet = Mathf.Abs(Mathf.Sin(g.X * 12.9898f + g.Y * 78.233f) * 43758.5453f);
                                 float rotPl = (hDet - Mathf.Floor(hDet)) * (Mathf.PI * 2f);
                                 float echPl = (0.84f + 0.36f * Mathf.Repeat(hDet * 3.17f, 1f)) * 1.35f;
-                                AjouterPlanteClimat3D(gx, gy, gz, rGran * echPl, g.Espece, cPlante, biomePlante, estAlgue, rotPl, tempsHorloge);
+                                AjouterPlanteClimat3D(gx, gy, gz, rGran * echPl, g.Espece, cPlante, biomePlante, estAlgue, profEau, rotPl, tempsHorloge);
+                            }
+                            else if (estAlgue)
+                            {
+                                float hautAlgue = estNenuphar ? 0.025f : CalculerHauteurKelpImmergee(rGran, profEau);
+                                AjouterPyramideGranule(gx, gy, gz, rGran * (estNenuphar ? 1.05f : 0.85f), hautAlgue, cPlante, 0.0f);
                             }
                             else
                             {
@@ -1791,13 +1805,26 @@ namespace Genofauna.Planete3D
             return 0; // savane
         }
 
+        /// <summary>
+        /// Calcule une hauteur d'algue strictement contenue sous la surface de l'eau
+        /// (Étape 19bis-a : zéro touffe aquatique ne perce plus les rivières et lacs).
+        /// </summary>
+        public static float CalculerHauteurKelpImmergee(float rayon, float profondeurEau)
+        {
+            float maxSousSurface = Mathf.Max(0.10f, profondeurEau - 0.28f);
+            return Mathf.Clamp(rayon * 0.85f, 0.10f, maxSousSurface);
+        }
+
         private void AjouterPlanteClimat3D(
-            float x, float y, float z, float r, byte espece, Color cEsp, int biome, bool estAlgue, float rot, float temps)
+            float x, float y, float z, float r, byte espece, Color cEsp, int biome, bool estAlgue, float profondeurEau, float rot, float temps)
         {
             Vector3 p = new Vector3(x, y, z);
             if (estAlgue)
             {
-                AjouterAlgueKelp3D(p, r, espece, cEsp, rot, temps);
+                if (profondeurEau <= 0.42f)
+                    AjouterNenuphar3D(p, r, espece, cEsp, rot);
+                else
+                    AjouterAlgueKelp3D(p, r, espece, cEsp, profondeurEau, rot, temps);
                 return;
             }
 
@@ -1938,24 +1965,36 @@ namespace Genofauna.Planete3D
             }
         }
 
-        private void AjouterAlgueKelp3D(Vector3 p, float r, byte espece, Color cEsp, float rot, float temps)
+        private void AjouterNenuphar3D(Vector3 p, float r, byte espece, Color cEsp, float rot)
         {
-            // 3 rubans d'algues ondulant doucement dans le courant.
-            Color cBase = new Color(0.08f, 0.44f, 0.38f);
-            Color cHaut = Color.Lerp(new Color(0.18f, 0.82f, 0.62f), cEsp, espece > 0 ? 0.52f : 0.15f);
-            float ondul = Mathf.Sin(temps * 2.0f + rot) * (r * 0.42f);
+            // Feuille flottante plate posée juste à la surface des eaux peu profondes (berges/mares).
+            Color cFeuille = Color.Lerp(new Color(0.16f, 0.38f, 0.22f), cEsp, espece > 0 ? 0.25f : 0.08f);
+            float rad = Mathf.Clamp(r * 0.68f, 0.28f, 0.95f);
+            AjouterEllipsoide3D(p, Vector3.forward, Vector3.up, Vector3.right,
+                rad, 0.02f, rad * 0.92f, cFeuille * 1.06f, cFeuille, cFeuille * 0.72f, 0.0f, 0.50f);
+            if (espece > 0)
+            {
+                Vector3 pFleur = p + new Vector3(Mathf.Cos(rot) * rad * 0.18f, 0.05f, Mathf.Sin(rot) * rad * 0.18f);
+                Color cPetale = Color.Lerp(cEsp, new Color(0.95f, 0.92f, 0.84f), 0.45f);
+                AjouterEllipsoide3D(pFleur, Vector3.forward, Vector3.up, Vector3.right,
+                    rad * 0.26f, 0.045f, rad * 0.26f, cPetale, cPetale * 0.90f, cPetale * 0.72f, 0.06f, 0.50f);
+            }
+        }
+
+        private void AjouterAlgueKelp3D(Vector3 p, float r, byte espece, Color cEsp, float profondeurEau, float rot, float temps)
+        {
+            // Rubans d'algues naturalistement immergés et ancrés au fond (strictement sous la surface).
+            float hKelp = CalculerHauteurKelpImmergee(r, profondeurEau);
+            Color cBase = new Color(0.08f, 0.24f, 0.18f);
+            Color cHaut = Color.Lerp(new Color(0.18f, 0.42f, 0.28f), cEsp, espece > 0 ? 0.35f : 0.10f);
+            float ondul = Mathf.Sin(temps * 1.8f + rot) * Mathf.Min(0.32f, r * 0.28f);
             for (int i = 0; i < 3; i++)
             {
                 float a = rot + i * (Mathf.PI * 2f / 3f);
                 Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                Vector3 pBase = p + d * (r * 0.25f) - Vector3.up * (r * 0.65f);
+                Vector3 pBase = p + d * (r * 0.20f);
                 Vector3 dOnd = (d * 0.55f + new Vector3(ondul, 0f, -ondul * 0.7f)).normalized;
-                AjouterFeuilleCourbe3D(pBase, dOnd, r * 1.15f, r * 0.44f, r * 1.35f, r * 0.15f, cBase, cHaut, espece > 0 ? 0.28f : 0.12f);
-            }
-            if (espece > 0)
-            {
-                AjouterEllipsoide3D(p + Vector3.up * (r * 0.35f), Vector3.forward, Vector3.up, Vector3.right,
-                    r * 0.36f, r * 0.36f, r * 0.36f, Color.Lerp(cEsp, Color.white, 0.3f), cEsp, cEsp * 0.75f, 0.42f, 0.50f);
+                AjouterFeuilleCourbe3D(pBase, dOnd, r * 0.65f, r * 0.28f, hKelp, hKelp * 0.16f, cBase, cHaut, 0.0f);
             }
         }
 
@@ -2544,7 +2583,10 @@ namespace Genofauna.Planete3D
                 {
                     GfGranule g = ilot.Granules[k];
                     bool estAlgue = ilot.Terrain != null && ilot.Terrain.Actif && g.Altitude < ilot.Terrain.NiveauEau;
-                    float wy = estAlgue ? (ilot.Terrain.NiveauEau - 0.04f) : g.Altitude;
+                    float profEau = estAlgue ? Mathf.Max(0f, ilot.Terrain.NiveauEau - g.Altitude) : 0f;
+                    float wy = estAlgue
+                        ? (profEau <= 0.42f ? ilot.Terrain.NiveauEau : g.Altitude + CalculerHauteurKelpImmergee(0.6f, profEau) * 0.5f)
+                        : g.Altitude;
                     Vector3 posG;
                     if (modeSphere)
                     {

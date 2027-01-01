@@ -23,7 +23,8 @@ Shader "Genofauna/Atmosphere3D"
 
         Pass
         {
-            Name "GenofaunaAtmosphere3D"
+            Name "UniversalForward"
+            Tags { "LightMode" = "UniversalForward" }
 
             HLSLPROGRAM
             #pragma vertex Vert

@@ -12,6 +12,7 @@ using Genofauna.Planete3D;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 
 namespace Genofauna.Editeur
 {
@@ -21,6 +22,9 @@ namespace Genofauna.Editeur
         private const string CheminMatTerrain = "Assets/Materiaux/Terrain3D.mat";
         private const string CheminMatEau = "Assets/Materiaux/Eau3D.mat";
         private const string CheminMatSurcouche = "Assets/Materiaux/Surcouche3D.mat";
+        private const string CheminMatCielEtoile = "Assets/Materiaux/CielEtoile3D.mat";
+        private const string CheminMatAtmosphere = "Assets/Materiaux/Atmosphere3D.mat";
+        private const string CheminMatNuages = "Assets/Materiaux/Nuages3D.mat";
 
         [MenuItem("Genofauna/Créer la scène Planète 3D")]
         public static void Creer()
@@ -43,13 +47,21 @@ namespace Genofauna.Editeur
 
         private static void Construire()
         {
+            if (AssetDatabase.LoadAssetAtPath<UniversalRendererData>(ConfigurerPipelineUrp3D.CheminRenderer3D) == null)
+            {
+                ConfigurerPipelineUrp3D.ConfigurerSansQuestion();
+            }
+
             Material matTerrain = CreerOuChargerMateriau(CheminMatTerrain, "Genofauna/Monde3D", "Terrain3D");
             Material matEau = CreerOuChargerMateriau(CheminMatEau, "Genofauna/Eau3D", "Eau3D");
             Material matSurcouche = CreerOuChargerMateriau(CheminMatSurcouche, "Genofauna/Surcouche3D", "Surcouche3D");
+            Material matCielEtoile = CreerOuChargerMateriau(CheminMatCielEtoile, "Genofauna/Etoiles3D", "CielEtoile3D");
+            Material matAtmosphere = CreerOuChargerMateriau(CheminMatAtmosphere, "Genofauna/Atmosphere3D", "Atmosphere3D");
+            Material matNuages = CreerOuChargerMateriau(CheminMatNuages, "Genofauna/Nuages3D", "Nuages3D");
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-            // Caméra perspective 3D orbitale.
+            // Caméra perspective 3D orbitale HDR + URP Post-Processing / Depth / Opaque.
             var objetCamera = new GameObject("Main Camera") { tag = "MainCamera" };
             var cam = objetCamera.AddComponent<Camera>();
             cam.orthographic = false;
@@ -57,14 +69,35 @@ namespace Genofauna.Editeur
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.28f, 0.48f, 0.70f);
             cam.nearClipPlane = 0.8f;
-            cam.farClipPlane = 3500f;
+            cam.farClipPlane = 9500f;
+            cam.allowHDR = true;
+            var urpCam = objetCamera.AddComponent<UniversalAdditionalCameraData>();
+            urpCam.renderPostProcessing = true;
+            urpCam.requiresDepthOption = CameraOverrideOption.On;
+            urpCam.requiresColorOption = CameraOverrideOption.On;
             var camera3D = objetCamera.AddComponent<Camera3D>();
 
-            // Relief 3D, eau et ponts.
+            // Lumière directionnelle principale (Soleil/Lune) pilotée par PhaseJour.
+            var objetSoleil = new GameObject("SoleilDirectionnel");
+            var soleil = objetSoleil.AddComponent<Light>();
+            soleil.type = LightType.Directional;
+            soleil.shadows = LightShadows.Soft;
+            soleil.shadowStrength = 0.80f;
+            soleil.shadowBias = 0.05f;
+            soleil.shadowNormalBias = 0.55f;
+            soleil.intensity = 1.15f;
+            soleil.color = new Color(1.0f, 0.96f, 0.88f);
+            objetSoleil.transform.rotation = Quaternion.Euler(42f, -35f, 0f);
+
+            // Relief 3D, eau, ciel et ponts.
             var objetTerrain = new GameObject("Terrain3D");
             var renduTerrain = objetTerrain.AddComponent<RenduTerrain3D>();
             renduTerrain.materiauTerrain = matTerrain;
             renduTerrain.materiauEau = matEau;
+            renduTerrain.materiauCielEtoile = matCielEtoile;
+            renduTerrain.materiauAtmosphere = matAtmosphere;
+            renduTerrain.materiauNuages = matNuages;
+            renduTerrain.soleilDirectionnel = soleil;
 
             // Créatures, granules et surcouches 3D.
             var objetVivant = new GameObject("MondeVivant3D");

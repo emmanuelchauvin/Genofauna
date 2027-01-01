@@ -67,6 +67,10 @@ namespace Genofauna.Planete3D
         private float tailleMinZoom = 10f;
         private float tailleMaxZoom = 1200f;
         private Bounds limitesMonde = new Bounds(new Vector3(416f, 0f, 416f), new Vector3(1000f, 100f, 1000f));
+        private UniversalAdditionalCameraData urpCamData;
+        private Volume volumePostTraitement;
+        private Bloom bloomPost;
+        private Vignette vignettePost;
 
         public Camera CameraUnity { get; private set; }
 
@@ -88,46 +92,94 @@ namespace Genofauna.Planete3D
 
         private void ConfigurerPostTraitementUrp()
         {
-            var urpCam = GetComponent<UniversalAdditionalCameraData>();
-            if (urpCam == null) urpCam = gameObject.AddComponent<UniversalAdditionalCameraData>();
-            urpCam.renderPostProcessing = true;
-            urpCam.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
-            urpCam.antialiasingQuality = AntialiasingQuality.High;
+            urpCamData = GetComponent<UniversalAdditionalCameraData>();
+            if (urpCamData == null) urpCamData = gameObject.AddComponent<UniversalAdditionalCameraData>();
+            urpCamData.renderPostProcessing = true;
+            urpCamData.requiresDepthOption = CameraOverrideOption.On;
+            urpCamData.requiresColorOption = CameraOverrideOption.On;
+            urpCamData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            urpCamData.antialiasingQuality = AntialiasingQuality.High;
 
             var existant = transform.Find("PostTraitementCinema");
-            if (existant != null) return;
+            if (existant != null)
+            {
+                volumePostTraitement = existant.GetComponent<Volume>();
+                if (volumePostTraitement != null && volumePostTraitement.sharedProfile != null)
+                {
+                    volumePostTraitement.sharedProfile.TryGet(out bloomPost);
+                    volumePostTraitement.sharedProfile.TryGet(out vignettePost);
+                }
+                return;
+            }
             var go = new GameObject("PostTraitementCinema");
             go.transform.SetParent(transform, false);
-            var vol = go.AddComponent<Volume>();
-            vol.isGlobal = true;
-            vol.priority = 10f;
+            volumePostTraitement = go.AddComponent<Volume>();
+            volumePostTraitement.isGlobal = true;
+            volumePostTraitement.priority = 10f;
 
             var profil = ScriptableObject.CreateInstance<VolumeProfile>();
             var tone = profil.Add<Tonemapping>(true);
             tone.mode.overrideState = true;
             tone.mode.value = TonemappingMode.ACES;
 
-            var bloom = profil.Add<Bloom>(true);
-            bloom.threshold.overrideState = true;
-            bloom.threshold.value = 1.05f;
-            bloom.intensity.overrideState = true;
-            bloom.intensity.value = 0.34f;
-            bloom.scatter.overrideState = true;
-            bloom.scatter.value = 0.64f;
+            bloomPost = profil.Add<Bloom>(true);
+            bloomPost.threshold.overrideState = true;
+            bloomPost.threshold.value = 1.18f;
+            bloomPost.intensity.overrideState = true;
+            bloomPost.intensity.value = 0.22f;
+            bloomPost.scatter.overrideState = true;
+            bloomPost.scatter.value = 0.58f;
 
             var couleur = profil.Add<ColorAdjustments>(true);
+            couleur.postExposure.overrideState = true;
+            couleur.postExposure.value = 0.08f;
             couleur.contrast.overrideState = true;
-            couleur.contrast.value = 7f;
+            couleur.contrast.value = 8f;
             couleur.saturation.overrideState = true;
-            couleur.saturation.value = 9f;
+            couleur.saturation.value = 4f;
 
-            var vignette = profil.Add<Vignette>(true);
-            vignette.intensity.overrideState = true;
-            vignette.intensity.value = 0.14f;
-            vignette.smoothness.overrideState = true;
-            vignette.smoothness.value = 0.45f;
+            vignettePost = profil.Add<Vignette>(true);
+            vignettePost.intensity.overrideState = true;
+            vignettePost.intensity.value = 0.10f;
+            vignettePost.smoothness.overrideState = true;
+            vignettePost.smoothness.value = 0.52f;
 
-            vol.sharedProfile = profil;
+            volumePostTraitement.sharedProfile = profil;
+        }
+
+        public void AppliquerQualitePostTraitement(QualiteGraphique3D qualite)
+        {
+            if (urpCamData == null) urpCamData = GetComponent<UniversalAdditionalCameraData>();
+            if (urpCamData != null)
+            {
+                urpCamData.renderPostProcessing = true;
+                urpCamData.requiresDepthOption = CameraOverrideOption.On;
+                urpCamData.requiresColorOption = qualite >= QualiteGraphique3D.Moyen
+                    ? CameraOverrideOption.On
+                    : CameraOverrideOption.Off;
+                switch (qualite)
+                {
+                    case QualiteGraphique3D.Bas:
+                        urpCamData.antialiasing = AntialiasingMode.None;
+                        break;
+                    case QualiteGraphique3D.Moyen:
+                        urpCamData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+                        urpCamData.antialiasingQuality = AntialiasingQuality.Medium;
+                        break;
+                    default:
+                        urpCamData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+                        urpCamData.antialiasingQuality = AntialiasingQuality.High;
+                        break;
+                }
+            }
+            if (bloomPost != null)
+            {
+                bloomPost.active = qualite >= QualiteGraphique3D.Moyen;
+            }
+            if (vignettePost != null)
+            {
+                vignettePost.active = qualite >= QualiteGraphique3D.Moyen;
+            }
         }
 
         public void ConfigurerLimites(Bounds limites, bool modeSphere = false, float rayonSphere = 255f)

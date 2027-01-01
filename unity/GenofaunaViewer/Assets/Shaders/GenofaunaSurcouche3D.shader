@@ -20,7 +20,8 @@ Shader "Genofauna/Surcouche3D"
 
         Pass
         {
-            Name "GenofaunaSurcouche3D"
+            Name "UniversalForward"
+            Tags { "LightMode" = "UniversalForward" }
 
             HLSLPROGRAM
             #pragma vertex Vert
