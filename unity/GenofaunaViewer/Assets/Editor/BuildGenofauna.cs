@@ -86,12 +86,15 @@ namespace Genofauna.Editor
             }
 
             string lisezMoi =
-                "GENOFAUNA 0.19 — Substrat V2 Pur, Benchmarks OOD durcis & Grille Citoyenne V2\n" +
-                "==============================================================================\n\n" +
+                "GENOFAUNA 0.19.0 — Palier 4 quadruple-badge (4 407 IG), Substrat V2 Pur & Grille V2\n" +
+                "===================================================================================\n\n" +
                 $"Lancement : lancez {nomBinaire}.\n\n" +
-                "Nouveautés v0.19 (Étape 19f–19i) :\n" +
+                "Nouveautés v0.19.0 (Étapes 19f–19r & 20a) :\n" +
+                "- Palier 4 (4/4 P1b+P2+P3+P4a) conquis sur Substrat V2 pur (10/10 graines OOD durcies)\n" +
+                "- Record absolu : 4 407 IG (champion-palier4-19q.json), P3 100/100 en 4/4 (4 387 IG)\n" +
                 "- Benchmarks OOD durcis anti-triche (P1a/P1b, P2 >= 2 slots, P3 V2.3 pur, P4a)\n" +
-                "- Ligne de base honnête ré-étalonnée : 2 364 IG (Palier 2 cumulatif P1a+P2, 4 slots)\n" +
+                "- Découpage modulaire bit-exact de monde.rs en 10 sous-modules (Étape 20a)\n" +
+                "- Décodage .gfrj corrigé pour les cerveaux CTRNN récurrents (rejeu.rs)\n" +
                 "- Optimisations CPU bit-exactes (19g-1), greffage modulaire NEAT & POET V2 (19g-2)\n" +
                 "- Relais Grille Citoyenne durci (pool HTTP, worker record borné, profils V2)\n" +
                 "- Rendu 3D des outils, coques énergétiques et blocs lourds coopératifs (V2.3)\n" +

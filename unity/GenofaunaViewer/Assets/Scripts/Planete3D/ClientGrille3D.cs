@@ -191,7 +191,7 @@ namespace Genofauna.Planete3D
         }
 
         /// <summary>
-        /// Instantané officiel de référence (Palier 3 cumulatif atteint à 3 396 IG) affiché
+        /// Instantané officiel de référence (Palier 4 quadruple-badge 4/4 à 4 407 IG) affiché
         /// lorsqu'aucun relais distant n'est connecté.
         /// </summary>
         public static TableauDeBordGrille CreerSnapshotReference()
@@ -199,26 +199,26 @@ namespace Genofauna.Planete3D
             return new TableauDeBordGrille
             {
                 version_protocole = 2,
-                version_moteur = "0.1.0",
+                version_moteur = "0.19.0",
                 mode_public = false,
-                record_ig_mondial = 3396,
-                palier_mondial = 3,
-                nom_palier_mondial = "Palier 3 — Outils simples (P1+P2+P3)",
+                record_ig_mondial = 4407,
+                palier_mondial = 4,
+                nom_palier_mondial = "Palier 4 — Coopération quadruple-badge (4/4)",
                 radar_champion = new RadarSixAxesGrille
                 {
-                    eco = 70.0f,
-                    adapt = 54.0f,
-                    comm = 96.0f,
-                    soc = 82.0f,
-                    outil = 100.0f,
-                    cult = 100.0f,
+                    eco = 81.9f,
+                    adapt = 75.1f,
+                    comm = 86.9f,
+                    soc = 96.3f,
+                    outil = 96.6f,
+                    cult = 97.2f,
                 },
                 noeuds_actifs = 0,
                 parcelles_actives = 0,
                 parcelles_totales = 96,
                 migrants_en_file = 0,
-                echanges_totaux = 33798,
-                heures_simulees_totales = 9224.4,
+                echanges_totaux = 109763,
+                heures_simulees_totales = 22880.4,
                 bedau_innovations_totales = 1387840,
                 records_verifies = 5,
                 records_rejetes = 0,
@@ -226,98 +226,98 @@ namespace Genofauna.Planete3D
                 {
                     new EntreeHallOfFameGrille
                     {
-                        id = 999005,
-                        pseudo = "Genofauna-V2 (P1+P2+P3 Cumul. · 3 396 IG)",
-                        noeud_id = "unif19e-eu4-savane",
+                        id = 999006,
+                        pseudo = "Genofauna-V2 (4/4 P1b+P2+P3+P4a · 4 407 IG)",
+                        noeud_id = "unif19q-aride",
                         parcelle_id = 0,
-                        generation = 8448,
-                        temps_simule_s = 270000.0,
-                        ig_total = 3396,
-                        palier_atteint = 3,
-                        nom_palier = "Palier 3 — Outils simples (P1+P2+P3, 100 % cass.)",
-                        empreinte_genome = "champion-palier3-cumul-19e",
-                        radar = new RadarSixAxesGrille { eco = 70.0f, adapt = 54.0f, comm = 96.0f, soc = 82.0f, outil = 100.0f, cult = 100.0f },
-                        cic_bits = 1.030f,
-                        ratio_survie = 1.65,
-                        cables_actifs = 201,
-                        neurones_caches = 51,
-                        statut_verif = "reference_p3_cumulatif",
+                        generation = 0,
+                        temps_simule_s = 0.0,
+                        ig_total = 4407,
+                        palier_atteint = 4,
+                        nom_palier = "Palier 4 — Coopération quadruple-badge (4/4)",
+                        empreinte_genome = "champion-palier4-19q",
+                        radar = new RadarSixAxesGrille { eco = 81.9f, adapt = 75.1f, comm = 86.9f, soc = 96.3f, outil = 96.6f, cult = 97.2f },
+                        cic_bits = 0.416f,
+                        ratio_survie = 2.98,
+                        cables_actifs = 174,
+                        neurones_caches = 31,
+                        statut_verif = "reference_p4_quadruple",
                     },
                     new EntreeHallOfFameGrille
                     {
-                        id = 999002,
-                        pseudo = "Genofauna-V2 (P1+P2 Cumul. · 2 348 IG)",
-                        noeud_id = "p2v22c-poet-foret",
-                        parcelle_id = 0,
-                        generation = 4,
-                        temps_simule_s = 126000.0,
-                        ig_total = 2348,
-                        palier_atteint = 2,
-                        nom_palier = "Palier 2 — Mémoire sociale (P1+P2, Δd +4.99 u)",
-                        empreinte_genome = "champion-social-palier2-19c",
-                        radar = new RadarSixAxesGrille { eco = 64.0f, adapt = 58.0f, comm = 90.0f, soc = 89.0f, outil = 0.0f, cult = 93.0f },
-                        cic_bits = 0.783f,
-                        ratio_survie = 1.53,
-                        cables_actifs = 174,
-                        neurones_caches = 40,
-                        statut_verif = "reference_p2_cumulatif",
+                        id = 999007,
+                        pseudo = "Genofauna-V2 (Final 4/4 · 0 % tués · 4 396 IG)",
+                        noeud_id = "unif19r-aride-final",
+                        parcelle_id = 1,
+                        generation = 0,
+                        temps_simule_s = 0.0,
+                        ig_total = 4396,
+                        palier_atteint = 4,
+                        nom_palier = "Palier 4 — Final 4/4 (0 % tués, P4a Duo 100 %)",
+                        empreinte_genome = "champion-palier4-final-19r",
+                        radar = new RadarSixAxesGrille { eco = 79.0f, adapt = 75.0f, comm = 91.0f, soc = 96.0f, outil = 92.0f, cult = 96.0f },
+                        cic_bits = 0.707f,
+                        ratio_survie = 2.58,
+                        cables_actifs = 163,
+                        neurones_caches = 29,
+                        statut_verif = "reference_p4_final",
+                    },
+                    new EntreeHallOfFameGrille
+                    {
+                        id = 999008,
+                        pseudo = "Genofauna-V2 (Final 4/4 · P3 100/100 · 4 387 IG)",
+                        noeud_id = "unif19r-aride-final",
+                        parcelle_id = 2,
+                        generation = 0,
+                        temps_simule_s = 0.0,
+                        ig_total = 4387,
+                        palier_atteint = 4,
+                        nom_palier = "Palier 4 — P1b + P2 93 + P3 100/100 + P4a Duo 90 %",
+                        empreinte_genome = "champion-palier4-p3-100-19r",
+                        radar = new RadarSixAxesGrille { eco = 78.1f, adapt = 74.1f, comm = 95.8f, soc = 95.6f, outil = 100.0f, cult = 96.7f },
+                        cic_bits = 0.946f,
+                        ratio_survie = 2.35,
+                        cables_actifs = 149,
+                        neurones_caches = 27,
+                        statut_verif = "reference_p4_p3_100",
+                    },
+                    new EntreeHallOfFameGrille
+                    {
+                        id = 999009,
+                        pseudo = "Genofauna-V2 (POET 4/4 · 138 cab · 4 377 IG)",
+                        noeud_id = "unif19r-poet-foret",
+                        parcelle_id = 3,
+                        generation = 0,
+                        temps_simule_s = 0.0,
+                        ig_total = 4377,
+                        palier_atteint = 4,
+                        nom_palier = "Palier 4 — POET compact 138 câbles",
+                        empreinte_genome = "champion-palier4-poet-19r",
+                        radar = new RadarSixAxesGrille { eco = 78.0f, adapt = 74.0f, comm = 96.0f, soc = 95.0f, outil = 98.0f, cult = 96.0f },
+                        cic_bits = 0.974f,
+                        ratio_survie = 2.40,
+                        cables_actifs = 138,
+                        neurones_caches = 24,
+                        statut_verif = "reference_p4_poet",
                     },
                     new EntreeHallOfFameGrille
                     {
                         id = 0,
-                        pseudo = "Genofauna-Ref (P1 Cumul.)",
+                        pseudo = "Genofauna-Ref (P1a Cumul. · 1 447 IG)",
                         noeud_id = "mega-run-14e",
                         parcelle_id = 0,
                         generation = 142,
                         temps_simule_s = 2306520.0,
-                        ig_total = 1439,
+                        ig_total = 1447,
                         palier_atteint = 1,
                         nom_palier = "Palier 1 — Communication causale",
                         empreinte_genome = "champion-palier1-14e",
                         radar = new RadarSixAxesGrille { eco = 98.5f, adapt = 72.0f, comm = 86.2f, soc = 18.0f, outil = 24.0f, cult = 58.0f },
-                        cic_bits = 1.006f,
-                        ratio_survie = 5.92,
+                        cic_bits = 1.052f,
+                        ratio_survie = 5.96,
                         cables_actifs = 100,
                         neurones_caches = 24,
                         statut_verif = "reference_locale",
-                    },
-                    new EntreeHallOfFameGrille
-                    {
-                        id = 999003,
-                        pseudo = "Genofauna-V2 (Badge P3 Outils 100/100)",
-                        noeud_id = "mega18ab-foret",
-                        parcelle_id = 1,
-                        generation = 957,
-                        temps_simule_s = 144000.0,
-                        ig_total = 100,
-                        palier_atteint = 3,
-                        nom_palier = "Badge OOD Palier 3 — Outils simples (100/100)",
-                        empreinte_genome = "champion-outils-palier3-18ab",
-                        radar = new RadarSixAxesGrille { eco = 92.0f, adapt = 76.0f, comm = 30.0f, soc = 25.0f, outil = 100.0f, cult = 30.0f },
-                        cic_bits = 0.0f,
-                        ratio_survie = 3.60,
-                        cables_actifs = 148,
-                        neurones_caches = 40,
-                        statut_verif = "badge_ood_p3",
-                    },
-                    new EntreeHallOfFameGrille
-                    {
-                        id = 999004,
-                        pseudo = "Genofauna-V2 (Badge P4 Coop 82.9/100)",
-                        noeud_id = "mega18v2-poet-foret",
-                        parcelle_id = 2,
-                        generation = 464,
-                        temps_simule_s = 129600.0,
-                        ig_total = 83,
-                        palier_atteint = 4,
-                        nom_palier = "Badge OOD Palier 4 — Coopération (82.9/100)",
-                        empreinte_genome = "champion-coop-palier4-18v2",
-                        radar = new RadarSixAxesGrille { eco = 80.0f, adapt = 74.0f, comm = 35.0f, soc = 83.0f, outil = 70.0f, cult = 35.0f },
-                        cic_bits = 0.0f,
-                        ratio_survie = 2.80,
-                        cables_actifs = 118,
-                        neurones_caches = 32,
-                        statut_verif = "badge_ood_p4",
                     }
                 },
                 parcelles = Array.Empty<EtatParcelleGrille>(),
@@ -378,7 +378,7 @@ namespace Genofauna.Planete3D
                 else
                 {
                     EnLigne = false;
-                    DernierStatut = $"Hors-ligne ({UrlRelais}) — référence Palier 1 affichée";
+                    DernierStatut = $"Hors-ligne ({UrlRelais}) — référence Palier 4 (4 407 IG) affichée";
                 }
             }
             RequeteEnCours = false;
@@ -387,20 +387,24 @@ namespace Genofauna.Planete3D
 
         /// <summary>
         /// Télécharge le génome JSON d'un record du Hall of Fame (ou lit un champion
-        /// local de référence : `0` = P1 14e, `999002` = P2 Social, `999003` = P3 Outils, `999004` = P4 Coop, `999005` = P3 Cumul. 19e)
+        /// local de référence : `0` = P1 14e, `999002..999009` = champions V2)
         /// et invoque le rappel.
         /// </summary>
         public void TelechargerGenomeRecord(ulong recordId, Action<string, string> surTermine)
         {
-            string fichierLocal = recordId == 0
-                ? "champion-palier1-14e.json"
-                : (recordId == 999005
-                    ? "champion-palier3-cumul-19e.json"
-                    : (recordId == 999002
-                        ? "champion-social-palier2-19c.json"
-                        : (recordId == 999003
-                            ? "champion-outils-palier3-18ab.json"
-                            : (recordId == 999004 ? "champion-coop-palier4-18v2.json" : null))));
+            string fichierLocal = recordId switch
+            {
+                0 => "champion-palier1-14e.json",
+                999002 => "champion-social-palier2-19c.json",
+                999003 => "champion-outils-palier3-18ab.json",
+                999004 => "champion-coop-palier4-18v2.json",
+                999005 => "champion-palier3-cumul-19e.json",
+                999006 => "champion-palier4-19q.json",
+                999007 => "champion-palier4-final-19r.json",
+                999008 => "champion-palier4-p3-100-19r.json",
+                999009 => "champion-palier4-poet-19r.json",
+                _ => null,
+            };
             if (fichierLocal != null)
             {
                 string local = Path.Combine(racineDepot, "genomes", fichierLocal);

@@ -595,8 +595,8 @@ namespace Genofauna.Tests
             Assert.AreEqual("http://127.0.0.1:7878", ClientGrille3D.NettoyerUrl("http://127.0.0.1:7878/"));
 
             TableauDeBordGrille refSnap = ClientGrille3D.CreerSnapshotReference();
-            Assert.AreEqual(3396u, refSnap.record_ig_mondial);
-            Assert.AreEqual(3, refSnap.palier_mondial);
+            Assert.AreEqual(4407u, refSnap.record_ig_mondial);
+            Assert.AreEqual(4, refSnap.palier_mondial);
             Assert.AreEqual(96, refSnap.parcelles_totales);
 
             string jsonTest =

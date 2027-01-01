@@ -1,4 +1,4 @@
-# Empaquète le client volontaire léger « Genofauna@Home » pour Windows 64-bit
+﻿# Empaquète le client volontaire léger « Genofauna@Home » pour Windows 64-bit
 # (sans aucune installation de Rust requise pour les contributeurs).
 # Usage : powershell -ExecutionPolicy Bypass -File scripts\empaqueter_worker.ps1
 
@@ -38,6 +38,8 @@ Copy-Item "config\climat-pression-p23.toml" (Join-Path $dest "config\") -Force
 Copy-Item "genomes\etalon-palier1.json" (Join-Path $dest "genomes\") -Force
 Copy-Item "genomes\champion-palier1-14e.json" (Join-Path $dest "genomes\") -Force
 Copy-Item "genomes\champion-social-palier2-19c.json" (Join-Path $dest "genomes\") -Force
+Copy-Item "genomes\champion-palier4-19q.json" (Join-Path $dest "genomes\") -Force
+Copy-Item "genomes\champion-palier4-p3-100-19r.json" (Join-Path $dest "genomes\") -Force
 Copy-Item "genomes\champion-outils-palier3-18ab.json" (Join-Path $dest "genomes\") -Force
 Copy-Item "genomes\champion-coop-palier4-18v2.json" (Join-Path $dest "genomes\") -Force
 Copy-Item "genomes\carnivore-meute-10.json" (Join-Path $dest "genomes\") -Force
