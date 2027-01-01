@@ -63,7 +63,7 @@
       parcels_title: "Carte des 96 parcelles planétaires",
       leg_active: "Active (worker)", leg_savane: "Savane", leg_foret: "Forêt", leg_polaire: "Polaire", leg_aride: "Aride",
       hof_title: "★ Hall of Fame (vérifié serveur)",
-      th_discoverer: "Découvreur", th_score: "Score IG", th_metrics: "CIC / Survie", th_genome: "Génome",
+      th_discoverer: "Découvreur", th_score: "Score IG", th_metrics: "CIC / Survie", th_date: "Date", th_genome: "Génome",
       dl_eyebrow: "DISTRIBUTION 1-CLIC MULTI-PLATEFORMES",
       dl_title: "Observer la planète 3D ou prêter son CPU la nuit",
       dl1_badge: "Recommandé · Client Complet 3D",
@@ -202,7 +202,7 @@
       parcels_title: "96 Planetary Parcels Map",
       leg_active: "Active (worker)", leg_savane: "Savanna", leg_foret: "Forest", leg_polaire: "Polar", leg_aride: "Arid",
       hof_title: "★ Hall of Fame (server-verified)",
-      th_discoverer: "Discoverer", th_score: "IG Score", th_metrics: "CIC / Survival", th_genome: "Genome",
+      th_discoverer: "Discoverer", th_score: "IG Score", th_metrics: "CIC / Survival", th_date: "Date", th_genome: "Genome",
       dl_eyebrow: "1-CLICK MULTI-OS DISTRIBUTION",
       dl_title: "Explore the 3D Planet or lend idle CPU overnight",
       dl1_badge: "Recommended · Full 3D Client",
@@ -297,10 +297,10 @@
     bedau_innovations_totales: 1387840,
     records_verifies: 4,
     hall_of_fame: [
-      { id: -4, pseudo: "Genofauna-V2 (Vague 19q/19r · 4/4 archive-final)", ig_total: 4407, palier_atteint: 4, cic_bits: 0.416, ratio_survie: 2.98, repoPath: "genomes/champion-palier4-19q.json" },
-      { id: -5, pseudo: "Genofauna-V2 (Vague 19r · Final 4/4 0% tués)", ig_total: 4396, palier_atteint: 4, cic_bits: 0.707, ratio_survie: 2.58, repoPath: "genomes/champion-palier4-final-19r.json" },
-      { id: -6, pseudo: "Genofauna-V2 (Vague 19r · Final 4/4 P3 100/100)", ig_total: 4387, palier_atteint: 4, cic_bits: 0.946, ratio_survie: 2.35, repoPath: "genomes/champion-palier4-p3-100-19r.json" },
-      { id: -7, pseudo: "Genofauna-V2 (Vague 19r · POET 4/4 138 cab)", ig_total: 4377, palier_atteint: 4, cic_bits: 0.974, ratio_survie: 2.40, repoPath: "genomes/champion-palier4-poet-19r.json" }
+      { id: -4, pseudo: "Genofauna-V2 (Vague 19q/19r · 4/4 archive-final)", ig_total: 4407, palier_atteint: 4, cic_bits: 0.416, ratio_survie: 2.98, dateRef: "2026-12-31", repoPath: "genomes/champion-palier4-19q.json" },
+      { id: -5, pseudo: "Genofauna-V2 (Vague 19r · Final 4/4 0% tués)", ig_total: 4396, palier_atteint: 4, cic_bits: 0.707, ratio_survie: 2.58, dateRef: "2026-12-31", repoPath: "genomes/champion-palier4-final-19r.json" },
+      { id: -6, pseudo: "Genofauna-V2 (Vague 19r · Final 4/4 P3 100/100)", ig_total: 4387, palier_atteint: 4, cic_bits: 0.946, ratio_survie: 2.35, dateRef: "2026-12-31", repoPath: "genomes/champion-palier4-p3-100-19r.json" },
+      { id: -7, pseudo: "Genofauna-V2 (Vague 19r · POET 4/4 138 cab)", ig_total: 4377, palier_atteint: 4, cic_bits: 0.974, ratio_survie: 2.40, dateRef: "2026-12-31", repoPath: "genomes/champion-palier4-poet-19r.json" }
     ],
     parcelles: Array.from({ length: 96 }, (_, i) => ({
       id: i, biome: ["savane", "foret", "polaire", "aride"][i % 4], noeud_id: null, pseudo: null
@@ -553,14 +553,36 @@
       const metricsCell = e.badgeLabel
         ? `10/10 OOD · ×${(Number(e.ratio_survie) || 0).toFixed(2)}`
         : `${(Number(e.cic_bits) || 0).toFixed(3)} b · ×${(Number(e.ratio_survie) || 0).toFixed(2)}`;
+      const { text: dateText, title: dateTitle } = formatRecordDate(e);
       return `<tr>
         <td><strong>#${i + 1}</strong></td>
         <td>${escapeHtml(e.pseudo || (lang === "en" ? "Anonymous" : "Anonyme"))} ${srcTag}</td>
         <td>${scoreCell}</td>
         <td>${metricsCell}</td>
+        <td style="white-space:nowrap;" title="${escapeHtml(dateTitle)}">${escapeHtml(dateText)}</td>
         <td><a class="btn btn-secondary btn-sm" href="${escapeHtml(dlHref)}" download>JSON</a></td>
       </tr>`;
     }).join("");
+  }
+
+  function formatRecordDate(entry) {
+    const ts = Number(entry?.horodatage_unix_s);
+    if (Number.isFinite(ts) && ts > 0) {
+      const d = new Date(ts * 1000);
+      if (!Number.isNaN(d.getTime())) {
+        const locale = lang === "fr" ? "fr-FR" : "en-GB";
+        const text = d.toLocaleString(locale, {
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit"
+        });
+        return { text, title: d.toISOString().replace("T", " ").slice(0, 16) + " UTC" };
+      }
+    }
+    const ref = entry?.dateRef || "—";
+    return { text: ref, title: ref };
   }
 
   function escapeHtml(s) {

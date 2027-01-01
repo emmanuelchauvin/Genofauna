@@ -39,6 +39,32 @@ pub fn unix_secs_maintenant() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+/// Formate un horodatage Unix (secondes) en `YYYY-MM-DD HH:MM UTC` sans dépendance externe.
+/// Renvoie `"—"` si `unix_s == 0`.
+pub fn formater_date_utc(unix_s: u64) -> String {
+    if unix_s == 0 {
+        return "—".to_string();
+    }
+    let jours = (unix_s / 86_400) as i64;
+    let reste = unix_s % 86_400;
+    let heure = reste / 3_600;
+    let minute = (reste % 3_600) / 60;
+
+    // Algorithme civil-from-days (Howard Hinnant) en calendrier grégorien proleptique.
+    let z = jours + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let jour = doy - (153 * mp + 2) / 5 + 1;
+    let mois = if mp < 10 { mp + 3 } else { mp - 9 };
+    let annee = if mois <= 2 { y + 1 } else { y };
+
+    format!("{annee:04}-{mois:02}-{jour:02} {heure:02}:{minute:02} UTC")
+}
+
 /// Nettoie et valide un pseudo de contributeur (`1..=32` caractères sûrs).
 pub fn nettoyer_pseudo(brut: &str) -> Result<String, String> {
     let propre = brut.trim();
@@ -755,8 +781,9 @@ pub fn page_html_tableau_de_bord(tb: &TableauDeBordPublic) -> String {
 
     let mut hof_html = String::new();
     for (idx, e) in tb.hall_of_fame.iter().take(15).enumerate() {
+        let date_utc = formater_date_utc(e.horodatage_unix_s);
         hof_html.push_str(&format!(
-            "<tr><td>#{}</td><td><b>{} IG</b></td><td>P{}</td><td>{}</td><td><span data-i18n='gen_pfx'>gen.</span> {}</td><td>{:.3} b</td><td>×{:.2}</td><td><a href='/api/records/{}/genome.json'>JSON</a></td></tr>",
+            "<tr><td>#{}</td><td><b>{} IG</b></td><td>P{}</td><td>{}</td><td><span data-i18n='gen_pfx'>gen.</span> {}</td><td>{:.3} b</td><td>×{:.2}</td><td class='hof-date' data-ts='{}' title='{}'>{}</td><td><a href='/api/records/{}/genome.json'>JSON</a></td></tr>",
             idx + 1,
             e.ig_total,
             e.palier_atteint,
@@ -764,12 +791,15 @@ pub fn page_html_tableau_de_bord(tb: &TableauDeBordPublic) -> String {
             e.generation,
             e.cic_bits,
             e.ratio_survie,
+            e.horodatage_unix_s,
+            date_utc,
+            date_utc,
             e.id
         ));
     }
     if hof_html.is_empty() {
         hof_html.push_str(
-            "<tr><td colspan='8' style='text-align:center;color:#94a3b8' data-i18n='hof_empty'>No verified record submitted on this relay yet.</td></tr>",
+            "<tr><td colspan='9' style='text-align:center;color:#94a3b8' data-i18n='hof_empty'>No verified record submitted on this relay yet.</td></tr>",
         );
     }
 
@@ -834,6 +864,7 @@ a{{color:#38bdf8;}} .meta{{color:#94a3b8;font-size:.9rem;margin:.25rem 0 1.25rem
 .parc.savane{{background:#eab308;}} .parc.foret{{background:#22c55e;}} .parc.polaire{{background:#38bdf8;}} .parc.aride{{background:#f97316;}}\
 table{{border-collapse:collapse;width:100%;font-size:.86rem;}} th,td{{padding:.55rem .7rem;text-align:left;border-bottom:1px solid #1e293b;}}\
 th{{color:#7dd3fc;background:#0b1220;}}\
+.hof-date{{white-space:nowrap;}}\
 @media(max-width:900px){{.grid2,.kpis{{grid-template-columns:1fr;}}}}\
 </style></head><body>\
 <div class='top'>\
@@ -864,13 +895,13 @@ th{{color:#7dd3fc;background:#0b1220;}}\
 <div style='font-size:.78rem;color:#94a3b8;margin-top:.3rem'><span data-i18n='verif_lbl'>Verified records</span>: {} · <span data-i18n='rej_lbl'>Rejected</span>: {}</div>\
 </div></div>\
 <div class='card' style='margin-bottom:1.25rem'><h2 data-i18n='hof_h'>Verified Hall of Fame (Deterministic Server-Side Behavioral Verification)</h2>\
-<table><thead><tr><th data-i18n='th_rank'>Rank</th><th data-i18n='th_ig'>IG Score</th><th data-i18n='th_tier'>Tier</th><th data-i18n='th_disc'>Discoverer</th><th data-i18n='th_gen'>Generation</th><th data-i18n='th_cic'>Causal CIC</th><th data-i18n='th_surv'>Survival</th><th data-i18n='th_genome'>Genome</th></tr></thead><tbody>{hof_html}</tbody></table></div>\
+<table><thead><tr><th data-i18n='th_rank'>Rank</th><th data-i18n='th_ig'>IG Score</th><th data-i18n='th_tier'>Tier</th><th data-i18n='th_disc'>Discoverer</th><th data-i18n='th_gen'>Generation</th><th data-i18n='th_cic'>Causal CIC</th><th data-i18n='th_surv'>Survival</th><th data-i18n='th_date'>Date</th><th data-i18n='th_genome'>Genome</th></tr></thead><tbody>{hof_html}</tbody></table></div>\
 <div class='card'><h2><span data-i18n='nodes_h'>Connected Volunteer Nodes</span> ({})</h2>\
 <table><thead><tr><th data-i18n='th_node'>Node</th><th data-i18n='th_time'>Sim. Time</th><th data-i18n='th_pop'>Pop.</th><th data-i18n='th_sp'>Species</th><th>MODES</th><th data-i18n='th_bedau'>Bedau (tot/+new)</th><th data-i18n='th_mig'>Migrants</th><th data-i18n='th_energy'>Energy</th></tr></thead><tbody>{noeuds_html}</tbody></table></div>\
 <script>(function(){{\
 const D={{\
-en:{{title:'Genofauna — Citizen Compute Grid',portal_link:'← genofauna.com',mode_public:'Secure Public Relay',mode_lan:'LAN / Private Relay',proto:'Protocol',profile_lbl:'Profile',engine:'Engine',api_json:'Dashboard API JSON',raw_state:'Raw state',kpi_ig:'Verified world record',kpi_parcels:'Active parcels',kpi_hours:'Cumulative simulated hours',kpi_bedau:'Bedau innovations',kpi_exch:'Migrant exchanges',queued:'queued',scale_h:'Official 10-Tier Cognitive Scale — Genofauna Index (0 → 10,000 IG)',to_next:'to reach',planet_h:'Shared Planet — 96 Parcels (Savanna · Forest · Polar · Arid)',radar_h:'Champion 6-Axis Radar',verif_lbl:'Verified records',rej_lbl:'Rejected',hof_h:'Verified Hall of Fame (Deterministic Server-Side Behavioral Verification)',th_rank:'Rank',th_ig:'IG Score',th_tier:'Tier',th_disc:'Discoverer',th_gen:'Generation',th_cic:'Causal CIC',th_surv:'Survival',th_genome:'Genome',gen_pfx:'gen.',hof_empty:'No verified record submitted on this relay yet.',nodes_h:'Connected Volunteer Nodes',th_node:'Node',th_time:'Sim. Time',th_pop:'Pop.',th_sp:'Species',th_bedau:'Bedau (tot/+new)',th_mig:'Migrants',th_energy:'Energy',nodes_empty:'Waiting for volunteer nodes…',tiers:['Tier 0 — Adaptive Organism (Insect / Fish)','Tier 1 — Causal Communication (Social Bird)','Tier 2 — Social Memory (Social Rodent)','Tier 3 — Simple Tool Use (Otter / Corvid)','Tier 4 — Role Cooperation (Wolf / Orca)','Tier 5 — Cumulative Culture (Cetacean / Crow)','Tier 6 — Compositional Language (Primate / Parrot)','Tier 7 — Chained Tools (Early Hominin)','Tier 8 — Theory of Mind (Late Hominid)','Tier 9 — Proto-Human Horizon ★']}},\
-fr:{{title:'Genofauna — Grande Grille Citoyenne',portal_link:'← genofauna.com',mode_public:'Relais Public Sécurisé',mode_lan:'Relais LAN / Privé',proto:'Protocole',profile_lbl:'Profil',engine:'Moteur',api_json:'API Tableau de bord JSON',raw_state:'État brut',kpi_ig:'Record mondial vérifié',kpi_parcels:'Parcelles actives',kpi_hours:'Heures simulées cumulées',kpi_bedau:'Innovations de Bedau',kpi_exch:'Échanges de migrants',queued:'en file',scale_h:'Échelle officielle des 10 Paliers — Indice Genofauna (0 → 10 000 IG)',to_next:'avant le seuil',planet_h:'Planète partagée — 96 parcelles (Savane · Forêt · Polaire · Aride)',radar_h:'Radar 6 axes du champion',verif_lbl:'Records vérifiés',rej_lbl:'Rejetés',hof_h:'Hall of Fame (score comportemental vérifié serveur)',th_rank:'Rang',th_ig:'Score IG',th_tier:'Palier',th_disc:'Découvreur',th_gen:'Génération',th_cic:'CIC causal',th_surv:'Survie',th_genome:'Génome',gen_pfx:'gén.',hof_empty:'Aucun record vérifié soumis sur ce relais pour le moment.',nodes_h:'Nœuds volontaires connectés',th_node:'Nœud',th_time:'Temps simulé',th_pop:'Pop.',th_sp:'Espèces',th_bedau:'Bedau (tot/+nouv)',th_mig:'Migrants',th_energy:'Énergie',nodes_empty:'En attente de nœuds volontaires…',tiers:['Palier 0 — Organisme adaptatif (Insecte / Poisson)','Palier 1 — Communication causale (Oiseau grégaire)','Palier 2 — Mémoire sociale (Rongeur social)','Palier 3 — Outil simple (Loutre / Corvidé)','Palier 4 — Coopération à rôles (Loup / Orque)','Palier 5 — Culture cumulative (Cétacé / Corbeau)','Palier 6 — Langage compositionnel (Primate / Perroquet)','Palier 7 — Outils en chaîne (Homininé archaïque)','Palier 8 — Théorie de l’esprit (Hominidé tardif)','Palier 9 — Horizon Proto-Humain ★']}}\
+en:{{title:'Genofauna — Citizen Compute Grid',portal_link:'← genofauna.com',mode_public:'Secure Public Relay',mode_lan:'LAN / Private Relay',proto:'Protocol',profile_lbl:'Profile',engine:'Engine',api_json:'Dashboard API JSON',raw_state:'Raw state',kpi_ig:'Verified world record',kpi_parcels:'Active parcels',kpi_hours:'Cumulative simulated hours',kpi_bedau:'Bedau innovations',kpi_exch:'Migrant exchanges',queued:'queued',scale_h:'Official 10-Tier Cognitive Scale — Genofauna Index (0 → 10,000 IG)',to_next:'to reach',planet_h:'Shared Planet — 96 Parcels (Savanna · Forest · Polar · Arid)',radar_h:'Champion 6-Axis Radar',verif_lbl:'Verified records',rej_lbl:'Rejected',hof_h:'Verified Hall of Fame (Deterministic Server-Side Behavioral Verification)',th_rank:'Rank',th_ig:'IG Score',th_tier:'Tier',th_disc:'Discoverer',th_gen:'Generation',th_cic:'Causal CIC',th_surv:'Survival',th_date:'Date',th_genome:'Genome',gen_pfx:'gen.',hof_empty:'No verified record submitted on this relay yet.',nodes_h:'Connected Volunteer Nodes',th_node:'Node',th_time:'Sim. Time',th_pop:'Pop.',th_sp:'Species',th_bedau:'Bedau (tot/+new)',th_mig:'Migrants',th_energy:'Energy',nodes_empty:'Waiting for volunteer nodes…',tiers:['Tier 0 — Adaptive Organism (Insect / Fish)','Tier 1 — Causal Communication (Social Bird)','Tier 2 — Social Memory (Social Rodent)','Tier 3 — Simple Tool Use (Otter / Corvid)','Tier 4 — Role Cooperation (Wolf / Orca)','Tier 5 — Cumulative Culture (Cetacean / Crow)','Tier 6 — Compositional Language (Primate / Parrot)','Tier 7 — Chained Tools (Early Hominin)','Tier 8 — Theory of Mind (Late Hominid)','Tier 9 — Proto-Human Horizon ★']}},\
+fr:{{title:'Genofauna — Grande Grille Citoyenne',portal_link:'← genofauna.com',mode_public:'Relais Public Sécurisé',mode_lan:'Relais LAN / Privé',proto:'Protocole',profile_lbl:'Profil',engine:'Moteur',api_json:'API Tableau de bord JSON',raw_state:'État brut',kpi_ig:'Record mondial vérifié',kpi_parcels:'Parcelles actives',kpi_hours:'Heures simulées cumulées',kpi_bedau:'Innovations de Bedau',kpi_exch:'Échanges de migrants',queued:'en file',scale_h:'Échelle officielle des 10 Paliers — Indice Genofauna (0 → 10 000 IG)',to_next:'avant le seuil',planet_h:'Planète partagée — 96 parcelles (Savane · Forêt · Polaire · Aride)',radar_h:'Radar 6 axes du champion',verif_lbl:'Records vérifiés',rej_lbl:'Rejetés',hof_h:'Hall of Fame (score comportemental vérifié serveur)',th_rank:'Rang',th_ig:'Score IG',th_tier:'Palier',th_disc:'Découvreur',th_gen:'Génération',th_cic:'CIC causal',th_surv:'Survie',th_date:'Date',th_genome:'Génome',gen_pfx:'gén.',hof_empty:'Aucun record vérifié soumis sur ce relais pour le moment.',nodes_h:'Nœuds volontaires connectés',th_node:'Nœud',th_time:'Temps simulé',th_pop:'Pop.',th_sp:'Espèces',th_bedau:'Bedau (tot/+nouv)',th_mig:'Migrants',th_energy:'Énergie',nodes_empty:'En attente de nœuds volontaires…',tiers:['Palier 0 — Organisme adaptatif (Insecte / Poisson)','Palier 1 — Communication causale (Oiseau grégaire)','Palier 2 — Mémoire sociale (Rongeur social)','Palier 3 — Outil simple (Loutre / Corvidé)','Palier 4 — Coopération à rôles (Loup / Orque)','Palier 5 — Culture cumulative (Cétacé / Corbeau)','Palier 6 — Langage compositionnel (Primate / Perroquet)','Palier 7 — Outils en chaîne (Homininé archaïque)','Palier 8 — Théorie de l’esprit (Hominidé tardif)','Palier 9 — Horizon Proto-Humain ★']}}\
 }};\
 let lang=localStorage.getItem('genofauna_lang')||'en';\
 const pIdx={palier_idx};\
@@ -880,6 +911,7 @@ document.title=t.title+' ({} IG)';\
 document.querySelectorAll('[data-i18n]').forEach(el=>{{const k=el.getAttribute('data-i18n');if(t[k])el.textContent=t[k];}});\
 const tn=document.getElementById('tier-name');if(tn&&t.tiers[pIdx])tn.textContent=t.tiers[pIdx];\
 document.querySelectorAll('.jalon').forEach((el,i)=>{{if(t.tiers[i])el.title=t.tiers[i];}});\
+document.querySelectorAll('td.hof-date[data-ts]').forEach(el=>{{const ts=Number(el.getAttribute('data-ts'));if(Number.isFinite(ts)&&ts>0){{const d=new Date(ts*1000);if(!Number.isNaN(d.getTime())){{el.textContent=d.toLocaleString(lang==='fr'?'fr-FR':'en-GB',{{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}});}}}}}});\
 const b=document.getElementById('btn-lang');if(b)b.textContent=lang==='en'?'FR':'EN';\
 localStorage.setItem('genofauna_lang',lang);\
 }}\
@@ -1079,5 +1111,74 @@ mod tests {
         // Révoquer une entrée libère immédiatement une place.
         assert!(reg.revoquer_par_hash("hmac256:test-0"));
         assert!(reg.inscrire("ApresLiberation").is_ok());
+    }
+
+    #[test]
+    fn formater_date_utc_gere_zero_et_bissextile() {
+        assert_eq!(formater_date_utc(0), "—");
+        assert_eq!(formater_date_utc(1), "1970-01-01 00:00 UTC");
+        assert_eq!(formater_date_utc(1_704_067_200), "2024-01-01 00:00 UTC");
+        assert_eq!(formater_date_utc(1_709_217_300), "2024-02-29 14:35 UTC");
+        assert_eq!(formater_date_utc(1_798_761_600), "2027-01-01 00:00 UTC");
+    }
+
+    #[test]
+    fn page_html_affiche_colonne_date_hall_of_fame() {
+        let radar = RadarSixAxes {
+            eco: 0.0,
+            adapt: 0.0,
+            comm: 0.0,
+            soc: 0.0,
+            outil: 0.0,
+            cult: 0.0,
+        };
+        let mut tb = TableauDeBordPublic {
+            version_protocole: VERSION_PROTOCOLE_GRILLE,
+            version_moteur: "0.19.0".to_string(),
+            profil_grille: "v2-pur".to_string(),
+            mode_public: true,
+            record_ig_mondial: 0,
+            palier_mondial: 0,
+            nom_palier_mondial: nom_palier(0).to_string(),
+            radar_champion: radar,
+            noeuds_actifs: 0,
+            parcelles_actives: 0,
+            parcelles_totales: NB_PARCELLES_PLANETE,
+            migrants_en_file: 0,
+            echanges_totaux: 0,
+            heures_simulees_totales: 0.0,
+            bedau_innovations_totales: 0,
+            records_verifies: 0,
+            records_rejetes: 0,
+            hall_of_fame: Vec::new(),
+            parcelles: Vec::new(),
+            noeuds: Vec::new(),
+        };
+        let html_vide = page_html_tableau_de_bord(&tb);
+        assert!(html_vide.contains("th_date"));
+        assert!(html_vide.contains("colspan='9'"));
+
+        tb.hall_of_fame.push(EntreeHallOfFame {
+            id: 1,
+            pseudo: "Alice".to_string(),
+            noeud_id: "pc-1".to_string(),
+            parcelle_id: Some(0),
+            horodatage_unix_s: 1_709_217_300,
+            generation: 42,
+            temps_simule_s: 3600.0,
+            ig_total: 626,
+            palier_atteint: 0,
+            nom_palier: nom_palier(0).to_string(),
+            empreinte_genome: "deadbeef".to_string(),
+            radar,
+            cic_bits: 0.401,
+            ratio_survie: 2.20,
+            cables_actifs: 12,
+            neurones_caches: 2,
+            statut_verif: "verifie".to_string(),
+        });
+        let html_plein = page_html_tableau_de_bord(&tb);
+        assert!(html_plein.contains("data-ts='1709217300'"));
+        assert!(html_plein.contains("2024-02-29 14:35 UTC"));
     }
 }
