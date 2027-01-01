@@ -391,6 +391,50 @@ elif [ "${POP_MODE}" = "unif19r" ]; then
     --population-depart "genomes/predateur-5c.json:10"
     --population-depart "genomes/carnivore-meute-10.json:10"
   )
+elif [ "${POP_MODE}" = "unif19s" ]; then
+  # Poussée P4+ au-delà de 4 407 IG en intégrant les meilleurs champions 4/4 du 2027-01-01.
+  POP_ARGS=(
+    --population-depart "genomes/champion-palier4-19q.json:45"
+    --population-depart "genomes/champion-palier4-allround-202701.json:45"
+    --population-depart "genomes/champion-palier4-final-19r.json:35"
+    --population-depart "genomes/champion-palier4-compact-202701.json:35"
+    --population-depart "genomes/champion-palier4-p3-100-19r.json:30"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
+  POET_POP_ARGS=(
+    --population-depart "genomes/champion-palier4-19q.json:40"
+    --population-depart "genomes/champion-palier4-allround-202701.json:40"
+    --population-depart "genomes/champion-palier4-final-19r.json:30"
+    --population-depart "genomes/champion-palier4-compact-202701.json:25"
+    --population-depart "genomes/champion-palier4-p3-100-19r.json:25"
+    --population-depart "genomes/predateur-5c.json:10"
+    --population-depart "genomes/carnivore-meute-10.json:10"
+  )
+elif [ "${POP_MODE}" = "carnv2" ]; then
+  # Co-évolution de carnivores terrestres CTRNN V2 (ZÉRO requin à 2 câbles).
+  POP_ARGS=(
+    --population-depart "genomes/omnivore-v2-202701.json:35"
+    --population-depart "genomes/omnivore-v2-19q.json:35"
+    --population-depart "genomes/omnivore-volant-v2-202701.json:25"
+    --population-depart "genomes/carnivore-meute-10.json:25"
+    --population-depart "genomes/predateur-5c.json:15"
+    --population-depart "genomes/champion-palier4-allround-202701.json:30"
+    --population-depart "genomes/champion-palier4-compact-202701.json:25"
+    --population-depart "genomes/oiseau-v2-202701.json:10"
+    --population-depart "genomes/nageur-v2-202701.json:10"
+  )
+  POET_POP_ARGS=(
+    --population-depart "genomes/omnivore-v2-202701.json:30"
+    --population-depart "genomes/omnivore-v2-19q.json:30"
+    --population-depart "genomes/omnivore-volant-v2-202701.json:20"
+    --population-depart "genomes/carnivore-meute-10.json:20"
+    --population-depart "genomes/predateur-5c.json:15"
+    --population-depart "genomes/champion-palier4-allround-202701.json:25"
+    --population-depart "genomes/champion-palier4-compact-202701.json:20"
+    --population-depart "genomes/oiseau-v2-202701.json:10"
+    --population-depart "genomes/nageur-v2-202701.json:10"
+  )
 else
   POP_ARGS=(
     --population-depart "genomes/champion-palier1-14e.json:90"

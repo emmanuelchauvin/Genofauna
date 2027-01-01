@@ -255,6 +255,9 @@ namespace Genofauna.Planete3D
             float distMaxBasse = distMax * 0.62f;
             float seuilLod1Sq = 165f * 165f;
             float seuilHorizon = rayonSphere - 36f;
+            float distOmbreMax = qualiteCourante == QualiteGraphique3D.Ultra
+                ? 280f
+                : (qualiteCourante == QualiteGraphique3D.Moyen ? 120f : 140f);
 
             for (int i = 0; i < lots.Count; i++)
             {
@@ -273,7 +276,10 @@ namespace Genofauna.Planete3D
 
                 if (!TestSphereContreFrustum(lot.Centre, lot.Rayon, plansFrustum)) continue;
 
-                ShadowCastingMode ombres = BibliothequeMaillagesFlore3D.DoitProjeterOmbre(lot.Type, qualiteCourante)
+                float limOmbre = distOmbreMax + lot.Rayon;
+                ShadowCastingMode ombres = (!lot.EstBasseVeg
+                    && distSq <= limOmbre * limOmbre
+                    && BibliothequeMaillagesFlore3D.DoitProjeterOmbre(lot.Type, qualiteCourante))
                     ? ShadowCastingMode.On
                     : ShadowCastingMode.Off;
 

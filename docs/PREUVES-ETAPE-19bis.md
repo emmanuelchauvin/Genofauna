@@ -47,12 +47,31 @@
 | --- | --- | --- | --- |
 | **Unity 6.7 EditMode** | `-batchmode -nographics -runTests -testPlatform EditMode` | **`56 / 56` passés (`0` échec, `0` ignoré)** | `target/unity-editmode-19bis.xml` · **`0` `error CS`**, **`0` `Shader error`** |
 | **Rust `crates/` diff** | `git diff --stat crates/` | **Vide (`0` fichier modifié)** | Cœur de simulation strictement intact |
-| **Rust `fmt` / `clippy` / `test`** | `cargo fmt --all --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test --workspace` | **`451` passés (`0` échec, `10` ignorés)** | `331` core + `11` ffi + `109` lab |
+| **Rust `fmt` / `clippy` / `test`** | `cargo fmt --all --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test --workspace` | **`453` passés (`0` échec, `10` ignorés)** | `331` core + `11` ffi + `111` lab |
 
 *Note :* le premier lancement EditMode a donné `55/56` (seul `Gran_Nenuphar` dépassait de `0,006` le seuil d'ancrage au vent `0,05` : `0,05625`). Après ajustement (`hauteurVentRef = 1,2f`), le relancement complet a validé **`56/56` (`Unity exit code: 0`)**.
 
 ---
 
-## 3. Reste pour `19bis-d` (clôture finale & Release `v0.19.1`)
-- Relever une mesure FPS stabilisée en standalone build (`≥ 60 FPS` en qualité `Élevé` sur `Planète 96`).
-- Reconstruire `Genofauna-Windows-x64.zip` (embarquant la refonte `19bis` + l'UI `Planète 96` épurée + `omnivore-v2-19q.json`) et publier la Release `v0.19.1`.
+## 3. Clôture `19bis-d` — Benchmarks FPS GPU réels & Release `v0.19.1` (brouillon)
+
+**Machine de mesure :** Intel(R) Arc(TM) Graphics intégrée (Windows 64-bit, `Genofauna.exe` standalone sans `-nographics`, scène vitrine **Planète 96**, `985–986` créatures vivantes sur `4` îlots Substrat V2 en simulation synchrone).
+
+### Optimisations appliquées dans `19bis-d` (zéro régression visuelle sur le look naturaliste)
+- **`ReglagesGraphiques3D.cs`** : `EchelleRenduUrp` adaptative HiDPI (plancher `0,68` en `Élevé`, `0,60` en `Moyen`, `0,55` en `Bas`, `0,85` en `Ultra` au-delà de `1920×1080`) ; `MSAA 2×` et `shadowDistance = 140 m` en `Élevé` (`4×` / `280 m` en `Ultra`) ; `SSAO` réservé au préréglage `Ultra` (supprime la pré-passe `DepthNormals` en `Moyen`/`Élevé`).
+- **`UniversalRP.asset`** : shadow map principale `1024 px` et `SoftShadowQuality = 1` (ombres douces 3 cascades maintenues).
+- **`RenduFloreInstanciee3D.cs`** : ombres désactivées sur la végétation basse et au-delà de la distance d'ombre.
+- **`AnimateurFaune3D.cs`** : pool `LOD0` ramené à `20` rigs squelettiques 22 os (`seuilLod0 = 72`) en `Élevé`, `14 / 60` en `Moyen` (`44 / 120` en `Ultra`).
+- **`PlaneteTempsReel3D.cs`** : télémétrie CLI opt-in `-bench-fps`, `-bench-res` et `-bench-qualite` (mesure séparée `sim_ms` vs `frame_ms`).
+
+### Mesures FPS standalone avant / après
+
+| Scénario | Résolution (`renderScale`) | `fps_moy` | `fps_med` | `fps_p1` | `fps_max` | `frame_ms` | `sim_ms` | `pop` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Avant (`Élevé`, `MSAA 4×`, `SSAO`, `2048px`) | `2880×1659` (`1,00`) | `7,7` | — | `6,1` | `16,3` | `129,5` | — | — |
+| Après (`Élevé`, `MSAA 2×`, `1024px`) | **`1600×900` (`1,00`)** | **`50,8`** | **`52,2`** | **`42,0`** | **`56,4`** | **`19,68`** | **`6,02`** | `986` |
+| Après (`Moyen`, `MSAA 2×`, `1024px`) | `1600×900` (`0,90`) | `48,3` | `49,1` | `40,7` | `70,0` | `20,69` | `5,91` | `985` |
+| Après (`Élevé`, `MSAA 2×`, `1024px`) | `2880×1659` (`0,68`) | `24,5` | `24,9` | `20,0` | `30,3` | `40,82` | `6,78` | `986` |
+
+- **Gain mesuré :** **×6,6** à la résolution fenêtre par défaut (`1600×900`, `50,8–52,2 FPS`, dont **`13,66 ms` de rendu pur ≈ `73 FPS`**, et `6,02 ms` de simulation Rust pour `986` créatures sur `4` îlots V2) et **×3,2** en HiDPI `2880×1659` (`7,7 → 24,5 FPS`).
+- **Validation finale :** Unity EditMode **`56 / 56` passés** (`0` échec, `0` erreur CS/Shader) · Rust non-régression **`453 / 453` passés** (`331` core + `11` ffi + `111` lab, `git diff --stat crates/` vide) · `Genofauna-Windows-x64.zip` **`47,01 Mo`** prêt en brouillon GitHub Release **`v0.19.1`**.

@@ -86,8 +86,8 @@ namespace Genofauna.Planete3D.Faune
         private readonly Plane[] plansFrustum = new Plane[6];
 
         private int compteurImages;
-        private int maxRigsLod0 = 32;
-        private float seuilLod0 = 92f;
+        private int maxRigsLod0 = 20;
+        private float seuilLod0 = 72f;
         private QualiteGraphique3D qualiteCourante = QualiteGraphique3D.Eleve;
         private bool modeSphere;
         private float rayonSphere = 255f;
@@ -119,9 +119,9 @@ namespace Genofauna.Planete3D.Faune
             switch (qualite)
             {
                 case QualiteGraphique3D.Bas: maxRigsLod0 = 8; seuilLod0 = 45f; break;
-                case QualiteGraphique3D.Moyen: maxRigsLod0 = 18; seuilLod0 = 68f; break;
+                case QualiteGraphique3D.Moyen: maxRigsLod0 = 14; seuilLod0 = 60f; break;
                 case QualiteGraphique3D.Ultra: maxRigsLod0 = 44; seuilLod0 = 120f; break;
-                default: maxRigsLod0 = 32; seuilLod0 = 92f; break;
+                default: maxRigsLod0 = 20; seuilLod0 = 72f; break;
             }
             AssurerPoolRigs();
         }

@@ -143,12 +143,13 @@ namespace Genofauna.Tests
                 Assert.IsTrue(urp.supportsCameraOpaqueTexture);
 
                 new ReglagesGraphiques3D { Qualite = QualiteGraphique3D.Eleve }.AppliquerAuMoteur(null, null);
-                Assert.AreEqual(220f, urp.shadowDistance, 0.01f);
-                Assert.AreEqual(4, urp.msaaSampleCount);
-                Assert.AreEqual(1.0f, urp.renderScale, 0.01f);
+                Assert.AreEqual(140f, urp.shadowDistance, 0.01f);
+                Assert.AreEqual(2, urp.msaaSampleCount);
+                Assert.GreaterOrEqual(urp.renderScale, 0.68f);
+                Assert.LessOrEqual(urp.renderScale, 1.0f);
 
                 new ReglagesGraphiques3D { Qualite = QualiteGraphique3D.Ultra }.AppliquerAuMoteur(null, null);
-                Assert.AreEqual(320f, urp.shadowDistance, 0.01f);
+                Assert.AreEqual(280f, urp.shadowDistance, 0.01f);
                 Assert.AreEqual(4, urp.msaaSampleCount);
             }
             finally

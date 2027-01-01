@@ -45,7 +45,7 @@ namespace Genofauna.Editor
 
             PlayerSettings.companyName = "Genofauna";
             PlayerSettings.productName = "Genofauna";
-            PlayerSettings.bundleVersion = "0.19.0";
+            PlayerSettings.bundleVersion = "0.19.1";
             var iconeApp = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/UI/IconeGenofauna.png");
             if (iconeApp != null)
             {
@@ -86,19 +86,23 @@ namespace Genofauna.Editor
             }
 
             string lisezMoi =
-                "GENOFAUNA 0.19.0 — Palier 4 quadruple-badge (4 407 IG), Substrat V2 Pur & Grille V2\n" +
+                "GENOFAUNA 0.19.1 — Refonte graphique naturaliste & faune squelettique (Étape 19bis)\n" +
                 "===================================================================================\n\n" +
                 $"Lancement : lancez {nomBinaire}.\n\n" +
+                "Nouveautés v0.19.1 (Étape 19bis) :\n" +
+                "- Pipeline URP naturaliste : ombres douces 3 cascades, SSAO, ACES, Bloom, ciel Rayleigh/Mie\n" +
+                "- Eau physique (absorption Beer-Lambert, réfraction, écume de rivage, Fresnel)\n" +
+                "- Terrain Planète 96 sans couture (interpolation inter-faces, triplanaire double échelle)\n" +
+                "- 38 archétypes botaniques CC0 (19 essences d'arbres) en GPU Instancing alpha-cutout\n" +
+                "- Xénofaune squelettique 22 os (IK 2-os anti-glissement, LOD hybride 3 niveaux, PBR animal)\n" +
+                "- Vitrine unifiée Planète 96 avec les champions Palier 4 (4 407 IG) et omnivore V2\n\n" +
                 "Nouveautés v0.19.0 (Étapes 19f–19r & 20a) :\n" +
                 "- Palier 4 (4/4 P1b+P2+P3+P4a) conquis sur Substrat V2 pur (10/10 graines OOD durcies)\n" +
                 "- Record absolu : 4 407 IG (champion-palier4-19q.json), P3 100/100 en 4/4 (4 387 IG)\n" +
                 "- Benchmarks OOD durcis anti-triche (P1a/P1b, P2 >= 2 slots, P3 V2.3 pur, P4a)\n" +
                 "- Découpage modulaire bit-exact de monde.rs en 10 sous-modules (Étape 20a)\n" +
-                "- Décodage .gfrj corrigé pour les cerveaux CTRNN récurrents (rejeu.rs)\n" +
                 "- Optimisations CPU bit-exactes (19g-1), greffage modulaire NEAT & POET V2 (19g-2)\n" +
-                "- Relais Grille Citoyenne durci (pool HTTP, worker record borné, profils V2)\n" +
-                "- Rendu 3D des outils, coques énergétiques et blocs lourds coopératifs (V2.3)\n" +
-                "- Vitrine dédiée « ◆ P3/P4 V2 » et Hall of Fame local injectable en 1 clic\n\n" +
+                "- Relais Grille Citoyenne durci (pool HTTP, worker record borné, profils V2)\n\n" +
                 "Commandes :\n" +
                 "- Clic gauche : inspecter une créature, une plante ou une parcelle\n" +
                 "- Clic droit maintenu : pivoter la caméra 3D · Molette : zoomer\n" +

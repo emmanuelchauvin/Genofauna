@@ -114,12 +114,24 @@ namespace Genofauna.Planete3D
         {
             get
             {
+                float echelleBase;
+                float plancherHiDpi;
                 switch (Qualite)
                 {
-                    case QualiteGraphique3D.Bas: return 0.78f;
-                    case QualiteGraphique3D.Moyen: return 0.90f;
-                    default: return 1.0f;
+                    case QualiteGraphique3D.Bas: echelleBase = 0.78f; plancherHiDpi = 0.55f; break;
+                    case QualiteGraphique3D.Moyen: echelleBase = 0.90f; plancherHiDpi = 0.60f; break;
+                    case QualiteGraphique3D.Ultra: echelleBase = 1.0f; plancherHiDpi = 0.85f; break;
+                    default: echelleBase = 1.0f; plancherHiDpi = 0.68f; break;
                 }
+                // Sur écrans HiDPI (> 1080p), ramène le budget de pixels interne vers ~1080p.
+                float pixels = (float)Math.Max(1, Screen.width) * Math.Max(1, Screen.height);
+                const float budget1080p = 1920f * 1080f;
+                if (pixels > budget1080p)
+                {
+                    float facteur = Mathf.Sqrt(budget1080p / pixels);
+                    echelleBase = Mathf.Max(plancherHiDpi, Mathf.Min(echelleBase, facteur));
+                }
+                return echelleBase;
             }
         }
 
@@ -208,19 +220,19 @@ namespace Genofauna.Planete3D
                         urp.msaaSampleCount = 2;
                         break;
                     case QualiteGraphique3D.Ultra:
-                        urp.shadowDistance = 320f;
+                        urp.shadowDistance = 280f;
                         urp.msaaSampleCount = 4;
                         break;
                     default:
-                        urp.shadowDistance = 220f;
-                        urp.msaaSampleCount = 4;
+                        urp.shadowDistance = 140f;
+                        urp.msaaSampleCount = 2;
                         break;
                 }
 
-                // Active/désactive SSAO selon le préréglage graphique (sans erreur si absent).
+                // Active/désactive SSAO selon le préréglage graphique (Ultra uniquement pour garder Élevé fluide sur iGPU).
                 if (urp.rendererDataList.Length > 0 && urp.rendererDataList[0] is UniversalRendererData r3d)
                 {
-                    bool activerSsao = Qualite >= QualiteGraphique3D.Moyen;
+                    bool activerSsao = Qualite >= QualiteGraphique3D.Ultra;
                     foreach (ScriptableRendererFeature feature in r3d.rendererFeatures)
                     {
                         if (feature is ScreenSpaceAmbientOcclusion ssao)

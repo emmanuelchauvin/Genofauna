@@ -176,9 +176,129 @@ namespace Genofauna.Planete3D
         public int FiltreChampionIndex => (int)filtreChampion;
         public int CritereChampionIndex => (int)critereChampion;
 
+        // Télémétrie FPS autonome opt-in (activée uniquement par l'argument CLI `-bench-fps <secondes>`).
+        private bool benchFpsActif;
+        private float benchFpsDuree = 12f;
+        private float benchFpsChauffe = 6f;
+        private float benchFpsDebut = -1f;
+        private bool benchFpsEnMesure;
+        private System.Collections.Generic.List<float> benchFpsDts;
+        private double benchSimMsTotal;
+        private int benchSimSamples;
+        private bool benchResDemandee;
+        private int benchResW;
+        private int benchResH;
+        private QualiteGraphique3D benchQualite = QualiteGraphique3D.Eleve;
+
+        private void InitialiserBenchFpsSiDemande()
+        {
+            string[] args = System.Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (string.Equals(args[i], "-bench-res", System.StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    string[] p = args[i + 1].ToLowerInvariant().Split('x');
+                    if (p.Length == 2 && int.TryParse(p[0], out int w) && int.TryParse(p[1], out int h) && w >= 640 && h >= 360)
+                    {
+                        benchResDemandee = true;
+                        benchResW = w;
+                        benchResH = h;
+                    }
+                }
+                else if (string.Equals(args[i], "-bench-qualite", System.StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    if (int.TryParse(args[i + 1], out int q)) benchQualite = (QualiteGraphique3D)Mathf.Clamp(q, 0, 3);
+                }
+                else if (string.Equals(args[i], "-bench-fps", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    benchFpsActif = true;
+                    if (i + 1 < args.Length && float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.InvariantCulture, out float d) && d > 1f)
+                    {
+                        benchFpsDuree = d;
+                    }
+                    benchFpsDts = new System.Collections.Generic.List<float>(2048);
+                    benchFpsDebut = -1f;
+                    benchFpsEnMesure = false;
+                    benchSimMsTotal = 0;
+                    benchSimSamples = 0;
+                    Reglages.Qualite = benchQualite;
+                    Reglages.VSync = false;
+                    Reglages.LimiteFps = 0;
+                }
+            }
+            if (benchFpsActif && benchResDemandee)
+            {
+                Screen.SetResolution(benchResW, benchResH, FullScreenMode.Windowed);
+            }
+        }
+
+        private void MettreAJourBenchFps()
+        {
+            if (!benchFpsActif) return;
+            float t = Time.unscaledTime;
+            if (benchFpsDebut < 0f)
+            {
+                benchFpsDebut = t;
+                BasculerEcranAccueil(false);
+                CadrerIlot(0);
+                return;
+            }
+            float ecoule = t - benchFpsDebut;
+            if (ecoule < benchFpsChauffe) return;
+            if (!benchFpsEnMesure)
+            {
+                // Ignore la toute première image après la chauffe (éventuelle fin de chargement/compilation).
+                benchFpsEnMesure = true;
+                Reglages?.AppliquerAuMoteur(monde3D, terrain3D);
+                return;
+            }
+            float dt = Time.unscaledDeltaTime;
+            if (dt > 0.0001f) benchFpsDts.Add(dt);
+            if (ecoule < benchFpsChauffe + benchFpsDuree) return;
+
+            benchFpsActif = false;
+            int n = benchFpsDts.Count;
+            if (n == 0)
+            {
+                Debug.Log($"[BENCH-FPS] qualite={benchQualite} frames=0");
+                Application.Quit(0);
+                return;
+            }
+            float somme = 0f, dtMin = float.MaxValue, dtMax = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float v = benchFpsDts[i];
+                somme += v;
+                if (v < dtMin) dtMin = v;
+                if (v > dtMax) dtMax = v;
+            }
+            benchFpsDts.Sort();
+            float dtMed = benchFpsDts[n / 2];
+            float dtP99 = benchFpsDts[Mathf.Clamp((int)(n * 0.99f), 0, n - 1)];
+            float fpsMoy = n / Mathf.Max(somme, 1e-4f);
+            float fpsMed = 1f / Mathf.Max(dtMed, 1e-4f);
+            float fpsMin = 1f / Mathf.Max(dtMax, 1e-4f);
+            float fpsP1 = 1f / Mathf.Max(dtP99, 1e-4f);
+            float fpsMax = 1f / Mathf.Max(dtMin, 1e-4f);
+            double frameMsMoy = (somme * 1000.0) / n;
+            double simMsMoy = benchSimSamples > 0 ? benchSimMsTotal / benchSimSamples : 0.0;
+            int nbCreatures = 0;
+            if (ilots != null)
+            {
+                for (int k = 0; k < ilots.Length; k++) nbCreatures += ilots[k].NbCreatures;
+            }
+            float scale = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline is UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset u ? u.renderScale : 1f;
+            Debug.Log(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "[BENCH-FPS] qualite={0} gpu={1} res={2}x{3} scale={4:F2} frames={5} duree_s={6:F2} fps_moy={7:F1} fps_med={8:F1} fps_p1={9:F1} fps_min={10:F1} fps_max={11:F1} frame_ms={12:F2} sim_ms={13:F2} pop={14}",
+                benchQualite, SystemInfo.graphicsDeviceName, Screen.width, Screen.height, scale, n, somme, fpsMoy, fpsMed, fpsP1, fpsMin, fpsMax, frameMsMoy, simMsMoy, nbCreatures));
+            Application.Quit(0);
+        }
+
         private void Start()
         {
             Reglages = ReglagesGraphiques3D.Charger();
+            InitialiserBenchFpsSiDemande();
             racineDepot = TrouverRacineDepot();
             string baseDonneesUtilisateur = Application.isEditor ? racineDepot : Application.persistentDataPath;
             dossierBestiaire = Path.Combine(baseDonneesUtilisateur, "bestiaire");
@@ -969,6 +1089,7 @@ namespace Genofauna.Planete3D
 
         private void Update()
         {
+            MettreAJourBenchFps();
             imagesFenetre++;
             float maintenant = Time.unscaledTime;
             if (maintenant - debutFenetre >= 0.5f)
@@ -1005,9 +1126,15 @@ namespace Genofauna.Planete3D
                     {
                         int cap = Mathf.Min(nbPas, 120);
                         accumulateurPas -= cap;
+                        long t0Sim = benchFpsActif ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                         migrationsSession += archipel.Avancer((uint)cap);
                         float dtSim = cap / PasParSecondeSimulee;
                         LireEtatComplet(false, dtSim);
+                        if (benchFpsActif && benchFpsDebut >= 0f && (Time.unscaledTime - benchFpsDebut) >= benchFpsChauffe)
+                        {
+                            benchSimMsTotal += (System.Diagnostics.Stopwatch.GetTimestamp() - t0Sim) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                            benchSimSamples++;
+                        }
                     }
                 }
                 else if (terrain3D != null && ilots.Length > 0 && monde3D != null)
