@@ -1,6 +1,6 @@
 # Genofauna — Active TODO List
 
-*Last updated: January 1, 2027 (**STEP 19 OFFICIALLY CLOSED ✅ — `v0.19.0` LIVE everywhere: `genofauna.com`, `grid.genofauna.com` server-verified at `4,407 IG`, GitHub Release `v0.19.0`, Unity `Planet 96` unified showcase + `omnivore-v2-19q.json`**; proof report [`PREUVES-ETAPE-19-PALIER4.md`](PREUVES-ETAPE-19-PALIER4.md); **`454` Rust tests passing**, **`39/39` Unity EditMode passing**, `clippy -D warnings` clean, `node --check web/app.js` OK)*  
+*Last updated: January 2, 2027 (**DUAL-TRACK STRATEGY ACTIVE — Track A active priority now, Track B in its own time**; **STEP 19 OFFICIALLY CLOSED ✅ — `v0.19.0` LIVE**; `19bis-d` **`v0.19.1` draft**; **`453/453` Rust tests passing**, **`56/56` Unity EditMode passing**, `clippy -D warnings` clean, `grid.genofauna.com` TLS verified valid until `2027-03-25`)*  
 *Full saved audit (profiling, NEAT/POET V2, Citizen Grid live audit, P5–P7 blockers): [`AUDIT-2026-12-29.md`](AUDIT-2026-12-29.md)*
 
 ---
@@ -109,11 +109,21 @@
 - [x] **All `v0.19.0` deployment & alignment actions completed (January 1, 2027)**: `git push origin main` + annotated tag `v0.19.0`, GitHub Release published (`Genofauna-Windows-x64.zip` + 3 OS workers), `genofauna.com` live (`4,407 IG`), `grid.genofauna.com` running `moteur: 0.19.0` (`profil: v2-pur`, server-verified **`record_ig: 4407`**), Unity `Planet 96` unified as single Tier 4 showcase with evolved [`genomes/omnivore-v2-19q.json`](../genomes/omnivore-v2-19q.json), and official proof report [`PREUVES-ETAPE-19-PALIER4.md`](PREUVES-ETAPE-19-PALIER4.md).
 - [ ] *(Quick polish, ~5 min once Unity Editor is closed)*: rebuild `Genofauna-Windows-x64.zip` to include the streamlined `Planet 96` UI + `omnivore-v2-19q.json`, re-run `39/39` Unity EditMode tests, and refresh the `v0.19.0` GitHub Release asset (`--clobber`).
 
-### 3. Step 20 (`20a–20d`) & Step 21 (Long-Term Horizon)
-- [x] **`20a` (refactor)**: Split monolithic `monde.rs` (`13,911` LOC) bit-exact into **10 submodules** under `crates/genofauna-core/src/monde/` (`453/453` tests, `clippy -D warnings` clean, `empreintes_de_reference_de_l_etape_3` OK) + CTRNN `.gfrj` decoding fix (`rejeu.rs`, **`454` Rust tests passing**).
-- [ ] **`P4b` *(optional)* (`4,500–4,999 IG`)**: Design OOD benchmark for asymmetric roles & cooperative recruitment on heavy objects.
+### 3. Active Priority — Track A (Citizen Compute Grid Autonomous Readiness & Step 20)
+*TLS note: `grid.genofauna.com` certificate already verified valid (`NotAfter: 2027-03-25`).*
+- [ ] **Citizen Grid Warm-Start (`contribuer` + relay)**: automatically seed fresh citizen parcels with verified V2 / Hall of Fame champions & inject Hall of Fame migrants when the remote queue is empty (ending cold-start `~500–600 IG` sessions).
+- [ ] **10-Seed Server Parity**: align relay `/soumettre-record` verification seed count (`5 → 10`) with hardened local OOD scoring.
+- [ ] **Terrestrial CTRNN Carnivores (`19s`)**: run `config/etape19s-carnivores-terrestres-v2.toml` to evolve genuine terrestrial CTRNN predators without 2-cable shark takeover.
+- [ ] **Unlock `4,499 IG` Ceiling (`P4b`, `4,500–4,999 IG`)**: OOD benchmark for asymmetric roles / non-clone cooperation on heavy objects, followed by Substrate V2 freeze.
+- [x] **`20a` (refactor)**: Split monolithic `monde.rs` (`13,911` LOC) bit-exact into **10 submodules** under `crates/genofauna-core/src/monde/` (`453/453` tests, `clippy -D warnings` clean, `empreintes_de_reference_de_l_etape_3` OK) + CTRNN `.gfrj` decoding fix (`rejeu.rs`).
 - [ ] **`20a` (science — Tier 5, `5,000–5,999 IG`)**: 16-output/V2.1 cultural imitation + causal `palier5` (`≥ 5`-gen *cross-fostering* cultural ratchet).
 - [ ] **`20b` (Tier 6)**: 3-band continuous vocal `playback` (compositional language & displaced reference).
 - [ ] **`20c` (Tier 7)**: Portable composite `Liaison` (chained tool assembly & deferred planning).
 - [ ] **`20d` *(optional)***: Multi-island batch GPU/SIMD HPC engine if needed for Tiers 6–8 (Theory of Mind, teaching, norms).
-- [ ] **Step 21 & 22**: Tier 9 Proto-Human Horizon, solo VR sanctuary, domestication & `Genofauna Runtime`.
+- [ ] **Step 21 (Track A horizon)**: Tier 9 Proto-Human Horizon, solo VR sanctuary, domestication.
+
+### 4. Deferred — Track B (Living 3D Product & `Genofauna Runtime`, Step 22 — in its own time)
+*Fed directly by the rich evolved lineages produced by Track A.*
+- [ ] Playable 2–3 min vertical slice with interactive player avatar & full open-world V2 ecosystem.
+- [ ] Designer authoring layer (*directed emergence*, zero scripted behavior: pressure maps, ecological sliders, drop-in pre-evolved lineages, production-oriented behavioral inspector).
+- [ ] Production realtime runtime (strict `< 2 ms/frame` CPU budget via decoupled tick & graceful degradation, robust ecosystem save/load, determinism leveraged for multiplayer/replays, Unity package then Unreal plugin, dual commercial licensing + CLA).
