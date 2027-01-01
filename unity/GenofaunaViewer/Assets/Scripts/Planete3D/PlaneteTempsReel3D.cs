@@ -771,7 +771,7 @@ namespace Genofauna.Planete3D
                 ? null
                 : (chargerChampions
                     ? (modePlanete96
-                        ? "genomes/champion-palier4-19q.json:45;genomes/champion-palier4-p3-100-19r.json:45;genomes/champion-palier4-final-19r.json:35;genomes/champion-palier4-poet-19r.json:25;genomes/oiseau-10.json:12;genomes/poisson-10.json:14;genomes/carnivore-meute-10.json:14;genomes/predateur-5c.json:10"
+                        ? "genomes/champion-palier4-19q.json:42;genomes/champion-palier4-p3-100-19r.json:42;genomes/champion-palier4-final-19r.json:32;genomes/champion-palier4-poet-19r.json:24;genomes/omnivore-v2-19q.json:16;genomes/oiseau-10.json:12;genomes/poisson-10.json:14;genomes/carnivore-meute-10.json:14;genomes/predateur-5c.json:10"
                         : "genomes/herbivore-terrestre-10.json:38;genomes/oiseau-10.json:24;genomes/poisson-10.json:28;genomes/camoufle-10.json:15;genomes/venimeux-10.json:15;genomes/omnivore-10.json:12;genomes/carnivore-meute-10.json:16;genomes/requin-10.json:8")
                     : "genomes/proies-5a.json:210;genomes/predateur-grands-espaces.json:18");
 
@@ -793,7 +793,7 @@ namespace Genofauna.Planete3D
                 : (modeGlobe ? "Globe 6 faces" : "Continent 2×2");
             string msgContenu = chargerChampions
                 ? (modePlanete96
-                    ? "Faune Palier 4 (4/4 · 4 407 IG & P3 100/100) + Terre/Eau/Air"
+                    ? "Vitrine Palier 4 (4/4 · 4 407 IG, P3 100/100, omnivores V2, Terre/Eau/Air)"
                     : "écosystème complet Terre + Eau + Air")
                 : "départ neuf";
             AfficherMessage($"{etiquette} chargée · {msgContenu}.", false);

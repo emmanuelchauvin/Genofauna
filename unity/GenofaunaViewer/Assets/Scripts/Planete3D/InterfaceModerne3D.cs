@@ -80,7 +80,6 @@ namespace Genofauna.Planete3D
         private Button btnLecture;
         private Label lblVitesse;
         private Button btnPlanete96;
-        private Button btnPalier1;
         private Button btnCouleur;
         private SwitchUi swSaisons;
         private SwitchUi swDecors;
@@ -507,11 +506,7 @@ namespace Genofauna.Planete3D
             barreHaut.Add(CreerSeparateurVertical());
 
             btnPlanete96 = CreerBouton(T("Planète 96", "Planet 96"), () => ctrl.ChargerModePlanete96(), 78f);
-            btnPalier1 = CreerBouton(T("★ Palier 1", "★ Tier 1"), () => ctrl.ChargerModePalier1(), 74f);
-            var btnP34 = CreerBouton(T("◆ Palier 4 V2", "◆ Tier 4 V2"), () => ctrl.ChargerModePalier34(), 82f);
             barreHaut.Add(btnPlanete96);
-            barreHaut.Add(btnPalier1);
-            barreHaut.Add(btnP34);
             barreHaut.Add(CreerBouton(T("Départ 0", "Reset 0"), () => ctrl.ChargerModeDepartNeuf(), 62f));
             barreHaut.Add(CreerBouton(T("Sauver", "Save"), () => ctrl.SauvegarderPartie(), 52f));
 
@@ -962,7 +957,7 @@ namespace Genofauna.Planete3D
             btnAccueilSauvegarde.style.display = DisplayStyle.None;
             carte.Add(btnAccueilSauvegarde);
 
-            var bP96 = CreerBoutonAccueil(T("◆ Planète 96 — Faune Palier 4 (4 407 IG · Recommandé)", "◆ Planet 96 — Tier 4 Fauna (4,407 IG · Recommended)"), ColBoutonActif, () =>
+            var bP96 = CreerBoutonAccueil(T("◆ Planète 96 — Vitrine Palier 4 (4 407 IG · Recommandé)", "◆ Planet 96 — Tier 4 Showcase (4,407 IG · Recommended)"), ColBoutonActif, () =>
             {
                 if (!ctrl.ModePlanete96 || ctrl.PartieDejaDemarree)
                     ctrl.ChargerModePlanete96();
@@ -970,14 +965,6 @@ namespace Genofauna.Planete3D
             });
             AppliquerBordure(bP96, ColAccentCyan);
             carte.Add(bP96);
-
-            var bP1 = CreerBoutonAccueil(T("★ Vitrine Palier 1 — Champions 14e Stéréo (1 447 IG)", "★ Tier 1 Showcase — 14e Stereo Champions (1,447 IG)"), new Color(0.16f, 0.34f, 0.24f, 0.96f), () =>
-            {
-                ctrl.ChargerModePalier1();
-                ctrl.BasculerEcranAccueil(false);
-            });
-            AppliquerBordure(bP1, ColAccentVert);
-            carte.Add(bP1);
 
             var ligneOutils = new VisualElement { style = { flexDirection = FlexDirection.Row, marginTop = 6f, marginBottom = 12f } };
             var bGrille = CreerBouton(T("◇ Grande Grille & Contribuer", "◇ Citizen Grid & Contribute"), () =>
@@ -1030,7 +1017,6 @@ namespace Genofauna.Planete3D
             lblVitesse.text = $"×{ctrl.VitesseCourante:0.#}";
 
             btnPlanete96.style.backgroundColor = ctrl.ModePlanete96 ? ColBoutonActif : ColBouton;
-            btnPalier1.style.backgroundColor = ctrl.ModePalier1 ? new Color(0.18f, 0.48f, 0.30f, 0.98f) : ColBouton;
 
             if (ctrl.monde3D != null)
             {
