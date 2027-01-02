@@ -435,6 +435,28 @@ elif [ "${POP_MODE}" = "carnv2" ]; then
     --population-depart "genomes/oiseau-v2-202701.json:10"
     --population-depart "genomes/nageur-v2-202701.json:10"
   )
+elif [ "${POP_MODE}" = "unif19t" ]; then
+  # Co-évolution après-midi (72h) : meilleurs champions 4/4 face aux nouveaux carnivores terrestres CTRNN V2.
+  POP_ARGS=(
+    --population-depart "genomes/champion-palier4-19q.json:40"
+    --population-depart "genomes/champion-palier4-compact-20270102.json:40"
+    --population-depart "genomes/champion-palier4-allround-202701.json:35"
+    --population-depart "genomes/champion-palier4-final-19r.json:30"
+    --population-depart "genomes/champion-palier4-p3-100-19r.json:25"
+    --population-depart "genomes/omnivore-v2-202701.json:10"
+    --population-depart "genomes/carnivore-terrestre-v2-20270102.json:15"
+    --population-depart "genomes/carnivore-poet-v2-20270102.json:15"
+  )
+  POET_POP_ARGS=(
+    --population-depart "genomes/champion-palier4-19q.json:35"
+    --population-depart "genomes/champion-palier4-compact-20270102.json:35"
+    --population-depart "genomes/champion-palier4-allround-202701.json:30"
+    --population-depart "genomes/champion-palier4-final-19r.json:25"
+    --population-depart "genomes/champion-palier4-p3-100-19r.json:20"
+    --population-depart "genomes/omnivore-v2-202701.json:10"
+    --population-depart "genomes/carnivore-terrestre-v2-20270102.json:13"
+    --population-depart "genomes/carnivore-poet-v2-20270102.json:12"
+  )
 else
   POP_ARGS=(
     --population-depart "genomes/champion-palier1-14e.json:90"
